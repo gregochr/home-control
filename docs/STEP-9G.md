@@ -144,6 +144,52 @@ lock. The state of a session (starting, started, stopped, replaced, over) is one
 measured on a monotonic clock; only start, end and deadline use the wall clock. The store opens its own transactions, and disables
 a one-off alarm with an update of that one column.
 
+### 3.2b What the second reviews settled (2026-12-24)
+Two more reviews, of the reworked engine. Most faults had passed the tests because the fake services were kinder than the real ones.
+**Where this section and the ones before it differ, this section holds.**
+
+**The fakes come first.** They answer as the services' sources do, and each rule names the source it copies: a ramp with a past `startAt` and
+no `from` (or a mirek range without `mirekFrom`) is 400; a transport command is 503 when the room's *coordinator* is offline, unless its
+`members` make the room leave that group; a member room reports its coordinator's playback; a slow command keeps the call open for the time
+waited and lands by itself, whether or not anybody asks again; a ramp moves the volume; a cancelled ramp names the command that did it, liminal's own too;
+after a restart rooms are listed before favourites are; every command shows in `GET /v1/commands`. A test ends only once all that is due has landed.
+
+**A person's wish wins, and is remembered.**
+- A part (music, or one light) that is over **is saved as over**, with the number of losses and the wake's end. A restart starts only the parts that
+  are not over.
+- Other music `PLAYING` or `TRANSITIONING` in an online room of ours means that somebody chose it: the music part is over. Only silence is a loss.
+- Before silence counts as a loss, `GET /v1/commands` for the room and its coordinator is read: a pause, playpause, stop, play or regroup of
+  another client since the music last sounded is a person's, with a ramp running or not. If it cannot be read, the silence counts as a loss.
+- After liminal was away, a late end action for a light is sent only if the light is still as the fade last left it, and a light that is off is never
+  faded again when its fade had it on.
+
+**An end volume belongs to a fade.** It is sent only if this session's fade was seen and the volume is still what that fade last set, read afresh when the ramp
+is found ended; the last volume seen is saved. An alarm with no ramp time plays, and lights, at its **target** from the start (at the start level when that is the
+higher), and gets no end volume.
+
+**A fade that starts late** has no `from` to give for a sleep. It is then posted from the level now, starting now, for the time left, and the last `ramp` member seen
+is saved so that a restart can post it as it stood. Music that comes back after a loss plays at the volume the curve has reached, which past the fade's
+end is the target.
+
+**What is sounding.** A room sounds only if it *and* its coordinator are online. An offline coordinator that is not in use is left behind: the play is sent with `members`
+naming the rooms in use, and only a group whose coordinator is online is played as it stands.
+
+**Stop is dropped only when it is sure.**
+- Not sure, and so read again for up to 60 s, then "could not stop": an offline room that was sent a play; a room with a `pendingCommandId` while a play of this session is unsettled;
+  sound with a null favourite when ours has one. A dropped-out speaker is paused as soon as it is back within that time.
+- For a pause, a level or an off, `stale` means *not applied*: look again and send it again, unless somebody has acted since.
+- A saved stop is finished after a restart for an hour from when it was pressed, also when the session had ended. After that nothing is sent.
+- An end action whose favourite reads null looks again in the same way.
+
+**Between two sessions.** Every call that can change a room or a light, a stop's too, is made after checking in one step that this session still owns the target, and is marked as on
+the wire until it returns, under every room it names. A newer session waits for the calls marked on every target it takes, before its first read as well as its first call,
+and each of its parts waits for its own. A room left over is waited for as long as the newer session is starting; giving up is pushed. A session already over leaves nothing over.
+A sleep asked for while one is running is refused, and an id is never used twice.
+
+**Saved state.** A wake is missed only when its *saved* deadline has passed; one that rang and then ended while liminal was down is told as that, not as missed. A shutdown never saves an
+end, and nothing starts after it. A one-off alarm is disabled only if its date is not after the firing. A second firing of an alarm cancels one still being read. Past the fade's end the
+fresh state decides, not the follower's copy. Sessions that ended 30 days ago are deleted at start-up.
+
 ### 3.3 Sleep
 1. If the first room is `PLAYING` and its `members` are exactly the configured rooms, skip the play. Else play the favourite
    with explicit `members` (`[]` for one room) and no `volume`.
@@ -376,6 +422,7 @@ Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
   play followed by a session in another room; a stop while the database hangs; a push that hangs while another alarm fires; a stop
   before the first snapshot; one firing begun twice at once; and every order of a session's state changes.
 
+- **For 3.2b:** each of its sentences has a test, and every finding of the second reviews has one that fails without its fix. The fakes' rules are tested on their own.
 - **For 3.9:** liminal down over an alarm for 5 minutes, for 30 minutes and for three days, with the real Quartz job store: rung once, told once,
   told once. A restart between a snooze and its ringing, and a crash between a firing and its save. The database lost just before Quartz
   starts. A trigger in `ERROR`. A one-off's date changed with the reschedule failing. Stop and disable against a firing just beginning. A new
@@ -409,3 +456,6 @@ the rooms it uses.
 2026-12-24, section 3.9, one lens (lost alarms and unstoppable music; Quartz's behaviour checked in its code), 14 findings, all folded in. The main
 changes: alerts that no phone could receive; a Stop button for a wake whose fade has ended; one whole `state` event in place of six partial ones;
 an alarm and its schedule saved together; and firings that survive a crash.
+
+2026-12-24, the reworked engine, two lenses (the person in bed; concurrency, saved state and tests), 22 must, 13 should and the weak tests, several found by
+both. Settled in 3.2b.
