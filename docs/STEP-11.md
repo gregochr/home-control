@@ -189,8 +189,8 @@ loaded with something else. A reload back to the station does not need the brows
 - `household/home` gains `reported.relay`: `on`, `off` or `unreachable`. It is always present.
 
 ### 3.7 Rooms that stop by themselves
-Not resumed, with one exception: a stop caused by a stereo pair re-forming (section 11, ADR-0038). Otherwise the known
-cause is a cut, and those are now hidden. The relay holds the speaker's connection, so it can
+Not resumed. The known cause is a cut, and those are now hidden. A restart for a stereo pair that re-forms is planned but on
+hold (section 11, ADR-0038). The relay holds the speaker's connection, so it can
 often tell a drop from someone pressing stop, but not always (a speaker that is switched off looks the same), and a wrong
 guess restarts music someone stopped. 11b logs, for each stop of a relayed room, how the connection ended. If rooms still
 stop by themselves, that log decides how to build the resume.
@@ -272,7 +272,7 @@ promises it works (seen 2026-12-22). Find the form the speaker accepts, or corre
 1. A station started **in the Sonos app** is not moved to the relay for now: the app would show it as a plain stream instead
    of the favourite. It is still learned from.
 2. This step comes before liminal (9g).
-3. Rooms that stop by themselves are not resumed yet (3.7). Changed on 2026-12-24 for one cause: section 11.
+3. Rooms that stop by themselves are not resumed yet (3.7). A plan for one cause is on hold: section 11.
 
 ## 10. What the review changed
 - One guarded `reload` command replaces four separate ways of switching. The first draft had no way to know that nothing had
@@ -283,7 +283,9 @@ promises it works (seen 2026-12-22). Find the form the speaker accepts, or corre
 - Cut: relaying `/stream` URLs. Deferred: resuming stopped rooms.
 
 ## 11. Music that stops because a speaker rejoins its pair (11c)
-Owner request, 2026-12-24, after it happened: "Yes, build it".
+Owner request, 2026-12-24, after it happened: "Yes, build it". **On hold the same day, by the owner,** after the speaker test in
+11.7: the speakers recover by themselves, and the stop was probably the relay turning the returning speaker away. That is fixed
+separately. This is finished only if the music stops this way again. What was built is on the branch `feat/rejoin-restart`.
 
 ### 11.1 What was seen
 The office is a stereo pair of Roams. Its first speaker (the one the household shows; "the primary") had been unreachable
@@ -377,9 +379,18 @@ deciding on the supervisor's tick. The new move and its guard go beside the exis
 - A louder C is turned down before the first sound, also to the cap, and a quieter one is not raised.
 - A pair that re-forms twice; C offline at first; a first call that never arrives; the station no longer served.
 
-### 11.7 To check on the speakers
-P6: with the office playing, the primary is switched off and on again while the topology is recorded. It confirms the shapes in
-11.1 and 11.2, and shows whether losing the primary, or getting the other speaker back, stops the music.
+### 11.7 What the speakers did (P6, 2026-12-24)
+The primary C was powered off and on, and then put to sleep and woken, during a relayed favourite. No command was sent.
+- **Both ways the music carried on by itself**, after a gap of 2 to 5 s: P took the stream over when C left, and C when it returned.
+- **Leaving:** P leads its group but stays invisible for up to 37 s, so there is no room for that time. Then P is the room.
+- **Returning:** first two groups with a visible P and a visible C, both with the room's name; then one group led by C with both
+  visible; then P invisible in it, for a moment in a group with no coordinator; then the normal shape. 9 s in all.
+- Every member carries the same `ChannelMapSet`, which names both. **Condition 1 of 11.2 must be rewritten around it** before
+  this is built: as written, it would not have fired here.
+- **Why it stopped that morning (probable, not proven).** C fetches the stream itself when it takes over. In the test it had been back
+  for 19 s by then, and the service's topology named it. That morning it had been back for about 1.6 s, and the topology
+  that named it came about 0.3 s after the stop. The relay closes a connection from an address its topology does not name, and logged
+  nothing about it.
 
 ### 11.8 What the review changed (2026-12-24, one reviewer, two lenses)
 The first draft timed the stop by its report, which a network outage can deliver half an hour late; read the command count at a

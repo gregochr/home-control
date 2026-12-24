@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted, 2026-12-24, by the owner (`docs/STEP-11.md`, section 11). Narrows ADR-0037, which left rooms that stop by
-themselves alone.
+Proposed. Accepted and then put on hold by the owner on 2026-12-24 (`docs/STEP-11.md`, section 11): a speaker test showed that
+the speakers normally recover by themselves, and the stop probably had another cause. Until it is taken up again, ADR-0037
+holds, and rooms that stop by themselves are left alone.
 
 ## Context
 
