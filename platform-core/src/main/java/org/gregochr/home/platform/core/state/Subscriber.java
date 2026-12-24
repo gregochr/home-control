@@ -26,6 +26,11 @@ import org.slf4j.LoggerFactory;
  * event and goes to the tail, so the queue stays in {@code seq} order. Heartbeats go through the same queue, so the
  * sender is the only writer to the sink.
  *
+ * <p>Every stream opens with its snapshot or replay and then one heartbeat, at once, not a period later. A web
+ * server may send the response headers only with the first thing written, so without it a resume that missed nothing
+ * would look unanswered for {@value #HEARTBEAT_PERIOD_SECONDS} seconds. It comes after the replay, never before,
+ * because a client may take the first heartbeat of a resumed stream to mean it has caught up.
+ *
  * <p>The subscriber closes itself when its queue is full, when the sink fails, and when one delivery has blocked
  * for {@value #STALL_LIMIT_SECONDS} seconds. Closing releases the subscriber's slot first, and then closes the
  * sink on a separate virtual thread, never from a lock holder or the scheduler, because closing can block behind
@@ -95,13 +100,18 @@ public final class Subscriber {
         opening.forEach(event -> initial.addLast(new EventEntry(event)));
     }
 
-    /** Starts the sender thread, the stall check and the heartbeat. Does nothing if already closed. */
+    /**
+     * Queues the opening heartbeat behind the opening events, then starts the sender thread, the stall check and the
+     * periodic heartbeat. Does nothing if already closed.
+     */
     void start() {
         lock.lock();
         try {
             if (closed.get()) {
                 return;
             }
+            // Behind the snapshot or replay and ahead of every live event, and like them not counted in the capacity.
+            initial.addLast(new HeartbeatEntry());
             timers.add(scheduler.scheduleAtFixedRate(this::checkStall, STALL_CHECK_PERIOD, STALL_CHECK_PERIOD));
             timers.add(scheduler.scheduleAtFixedRate(this::heartbeat, HEARTBEAT_PERIOD, HEARTBEAT_PERIOD));
             Thread.ofVirtual().name("event-subscriber").start(this::runSender);

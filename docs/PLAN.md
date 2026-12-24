@@ -448,6 +448,7 @@ not new conventions.
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
     reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat
+    when the stream opens (behind the snapshot or replay, so the headers go out even when nothing was missed) and
     every 15 s.
 - A `state` event is emitted only when the resource's state actually changes, with one exception: a resource's
   first appearance is always announced, even as an empty state, so a client that is already following the stream

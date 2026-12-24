@@ -342,8 +342,10 @@ data: {"type":"state","service":"sonos","resource":"rooms/lounge","seq":42,"epoc
 
 ```
 
-A comment line (`: heartbeat`) arrives every 15 seconds. A client that sees nothing at all for
-about 45 seconds should reconnect.
+A comment line (`: heartbeat`) is sent as soon as a stream opens, behind its snapshot or replay, and then every 15
+seconds. So the response headers arrive at once, even for a resume that missed nothing, and a resumed stream has
+delivered everything it missed when its first comment arrives. A client that sees nothing at all for about 45 seconds
+should reconnect.
 
 **The envelope.** Every event is `{"type","service","resource","seq","epoch","ts","data"}`:
 
