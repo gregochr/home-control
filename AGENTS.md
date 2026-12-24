@@ -472,7 +472,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0036](docs/adr/0036-relative-brightness-by-the-bridge.md)
 - Radio favourites may be relayed by sonos-service to hide cut connections (step 11). It learns a station's
   address from the speaker, never from a caller or config; anything it cannot relay plays directly. A room that stops by
-  itself is not resumed, and a station started in the Sonos app is not moved to the relay. The service moves rooms with
+  itself is not resumed (one exception below), and a station started in the Sonos app is not moved to the relay. The service moves rooms with
   its own `reload` command, guarded by a direct read and a per-room count of accepted transport, play, ramp and grouping
   commands (volume and mute do not count; "accepted" is by the queue, so a refused command ends no claim); the station address is never in state, events, problems or logs; all relay
   knowledge is in memory, so it is learned again after a restart. A room is started by the service only if a command of
@@ -485,6 +485,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
   station its own group's speakers are connected to, not by whether anyone hears the favourite's station; known speakers
   include bonded players (a stereo pair's other speaker, a sub, surrounds), which the relay admits. The eight versions taken last are kept per favourite.
   [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md)
+- One stop is undone (STEP-11 section 11, planned as 11c): a relayed favourite that ends because the room's stereo pair
+  re-forms is started again on the pair. The proof is the topology and the time the relay's own connection ended, never a
+  report's arrival or the transport state, which look the same for a stop in the Sonos app. Any command since the play, a
+  ramp, mute or another room in the group ends the claim, and the volume is never raised. A stop pressed in the app within
+  10 s of the pair re-forming is overruled once; accepted.
+  [ADR-0038](docs/adr/0038-restart-after-a-speaker-rejoins.md)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.
 - Only the legacy `root-bridge` Hue CA ships; the newer Hue root needs an unpublished intermediate. Recovery is an

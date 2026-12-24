@@ -189,7 +189,8 @@ loaded with something else. A reload back to the station does not need the brows
 - `household/home` gains `reported.relay`: `on`, `off` or `unreachable`. It is always present.
 
 ### 3.7 Rooms that stop by themselves
-Not resumed yet. The known cause is a cut, and those are now hidden. The relay holds the speaker's connection, so it can
+Not resumed, with one exception: a stop caused by a stereo pair re-forming (section 11, ADR-0038). Otherwise the known
+cause is a cut, and those are now hidden. The relay holds the speaker's connection, so it can
 often tell a drop from someone pressing stop, but not always (a speaker that is switched off looks the same), and a wrong
 guess restarts music someone stopped. 11b logs, for each stop of a relayed room, how the connection ended. If rooms still
 stop by themselves, that log decides how to build the resume.
@@ -271,7 +272,7 @@ promises it works (seen 2026-12-22). Find the form the speaker accepts, or corre
 1. A station started **in the Sonos app** is not moved to the relay for now: the app would show it as a plain stream instead
    of the favourite. It is still learned from.
 2. This step comes before liminal (9g).
-3. Rooms that stop by themselves are not resumed yet (3.7).
+3. Rooms that stop by themselves are not resumed yet (3.7). Changed on 2026-12-24 for one cause: section 11.
 
 ## 10. What the review changed
 - One guarded `reload` command replaces four separate ways of switching. The first draft had no way to know that nothing had
@@ -280,3 +281,91 @@ promises it works (seen 2026-12-22). Find the form the speaker accepts, or corre
 - The relay address is used only once audio is flowing, and a clean stop hands every room back first.
 - Learning uses one direct read, and state maps the relay address back to the favourite.
 - Cut: relaying `/stream` URLs. Deferred: resuming stopped rooms.
+
+## 11. Music that stops because a speaker rejoins its pair (11c)
+Owner request, 2026-12-24, after it happened: "Yes, build it".
+
+### 11.1 What was seen
+The office is a stereo pair of Roams. Its first speaker (the one the household shows; "the primary") had been unreachable
+since 03:30. At 09:48 the favourite played, through the relay, on the other speaker alone. At 09:49:28 the primary came back,
+the pair re-formed, and in the same second the room reported `STOPPED`, its connection to the relay `CLIENT_CLOSED`. No command
+had been sent. A second press of the button played it on the pair.
+
+For radio a pause in the Sonos app also reads `STOPPED`, and the connection closes the same way. So the stop itself proves
+nothing. **Only the pair re-forming does.**
+
+P was a visible room leading its own group until the primary returned: the parser drops a group with no visible player, so
+in any other shape the 09:48 play could not have worked. In other shapes nothing below fires, which is safe.
+
+### 11.2 The rule
+P is the player that was the room, C the one that is the room now. The music is started again when **all** of these hold.
+Otherwise the room is left as it is, and one log line says which condition failed.
+1. **The pair re-formed around P.** In the last topology that listed P as a room, it led its own group and no other room was in
+   it. In a later one P is an invisible member (not a satellite) of a group led by C, which was not a room before, has the room
+   key P had, and shares its group with no other room. The first topology since start-up proves nothing.
+2. **P was playing on the relay**, a favourite this service played, and P's own connection to the relay ended within 10 s of
+   that topology, before or after, with `CLIENT_CLOSED` or `WRITE_STUCK`. The time is the relay's own (`Ending.tick`), never
+   that of a report, because reports can arrive late together. P is matched by the address it had. P's `STOPPED` is not
+   waited for: once P is no room its subscription goes, and the report may never come.
+3. **Nobody asked for anything.** The last counted command for P or C is the play of this favourite (`CommandCounts` keeps
+   both). It is a new check over the two players: the existing one compares group members and fails once P is in no group.
+4. **No ramp** covered the room at the stop or in the minute before: `rampCovers` is sampled on each tick while P plays, and
+   the time kept, because an ended ramp leaves no trace. A sleeper is never woken, and a wake's client retries by itself.
+5. **P was not muted**, and its mute and volume are known from its last rendering report.
+6. C's group, coordinator and invisible members have been the same for 3 s (`readSeq` is not compared), C is online, and has
+   not been heard `PLAYING` since the pair re-formed. One such report ends the claim for good.
+7. No more than 60 s have passed since the connection ended, and the room has had fewer than 3 of these restarts in an hour.
+
+What is noted of a player is dropped when it leaves the topology or goes offline, so an old `PLAYING` never counts.
+
+### 11.3 The restart
+- **C inherits P's record:** the intent and the station given, set before anything is sent. An address this run gave to any
+  player is never "left over" from an earlier run, so start-up recovery leaves C alone.
+- **A new kind of move.** Its guard ignores what C holds, which may be anything, and requires `STOPPED` or no media, conditions
+  3 and 4 again, and the 60 s, all in the final check. A reload that waited in the queue too long is dropped there.
+- **It has its own debt**, with its target, volume limit and deadline: at most 5 tries, ended by a command, by C playing, by
+  shutdown or by the 60 s. The "owed" of 3.5 goes only to the station and accepts less.
+- **To the relay** if the station gives audio within 2 s (waited for off the tick) and the room may be moved (3.1); else to the
+  station. It counts towards the 3 reloads in 15 minutes, and a move to the relay starts the 5 s connection check. No ramp may
+  cover the room in either direction.
+- **Volume first.** The speaker that was away keeps its own. In the same hold, under C's write lock and through `MemberWrite`:
+  C's volume is read and, if higher, set to the lower of P's and the room's cap. It is never raised. Then the speaker is read,
+  then the load is sent, with no wait between those two (3.1). If the volume cannot be read or set, nothing is started.
+- It shows as a `reload` in `GET /v1/commands` and the events. Every restart is logged, and the third in an hour adds a warning
+  that a speaker of the room keeps leaving.
+
+### 11.4 What it does not cover
+- Somebody who presses stop in the Sonos app, or on the speaker, within 10 s of a speaker rejoining is overruled, once. A
+  second press works, because the claim is spent.
+- The other speaker returning while the primary plays, and a speaker that leaves and takes the music with it. Neither has been
+  seen to stop the music. P6 shows whether they do.
+- Favourites that play directly, and streams.
+- Why the speaker leaves. This hides one effect of it.
+
+### 11.5 Where it goes
+A new `RejoinWatch` in `command`, told of topologies and rendering reports by `RelayObserver` (which only takes notes) and
+deciding on the supervisor's tick. The new move and its guard go beside the existing ones. No change to the API.
+
+### 11.6 Tests that matter
+- The sequence of 2026-12-24 restarts the favourite on C exactly once, with the connection ending before the topology and after
+  it, with P's `STOPPED` heard and never heard, and with C holding this favourite's relay address, another address or nothing.
+  Start-up recovery sends nothing.
+- **Not** restarted, each on its own:
+  - a pause accepted before the stop but still waiting for its locks, and one between the stop and the restart;
+  - the notifications of a half-hour outage arriving together, with a stop in the app during it;
+  - a primary that was playing when it vanished hours ago and returns `STOPPED`;
+  - a ramp running, ended by its own pause, and ended 59 s before; a muted room;
+  - another room in P's group or C's; P paired in the app with a speaker that was a room;
+  - C already playing, or playing for a moment within the 3 s; 11 s between connection and topology; 61 s; a fourth in an hour;
+  - shutdown at each step.
+- A louder C is turned down before the first sound, also to the cap, and a quieter one is not raised.
+- A pair that re-forms twice; C offline at first; a first call that never arrives; the station no longer served.
+
+### 11.7 To check on the speakers
+P6: with the office playing, the primary is switched off and on again while the topology is recorded. It confirms the shapes in
+11.1 and 11.2, and shows whether losing the primary, or getting the other speaker back, stops the music.
+
+### 11.8 What the review changed (2026-12-24, one reviewer, two lenses)
+The first draft timed the stop by its report, which a network outage can deliver half an hour late; read the command count at a
+report, which could miss a pause; ignored mute; and leaned on a reload that refuses a speaker holding another address. It also
+covered the other speaker's return by `BootSeq`, which nothing has shown to be needed.
