@@ -167,21 +167,60 @@ class SubscriberTest {
         subscriber.heartbeat();
         subscriber.offer(third);
         sink.release();
-        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(4));
-        assertThat(sink.delivered()).containsExactly(first, second, RecordingSubscriber.HEARTBEAT, third);
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(5));
+        assertThat(sink.delivered()).containsExactly(RecordingSubscriber.HEARTBEAT, first, second,
+            RecordingSubscriber.HEARTBEAT, third);
+    }
+
+    @Test
+    void opensTheStreamWithAHeartbeatBehindTheOpeningEventsAndAheadOfLiveOnes() {
+        Event opening1 = TestData.stateEvent(1, "a");
+        Event opening2 = TestData.stateEvent(2, "b");
+        Event live = TestData.stateEvent(3, "c");
+        Subscriber subscriber = subscriber(opening1, opening2);
+        subscriber.offer(live);
+
+        subscriber.start();
+
+        // The clock never moves, so this heartbeat is not the periodic one.
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).containsExactly(opening1,
+            opening2, RecordingSubscriber.HEARTBEAT, live));
+    }
+
+    @Test
+    void aResumeThatMissedNothingStillGetsAHeartbeatAtOnce() {
+        subscriber().start();
+
+        await().atMost(PATIENCE).untilAsserted(
+            () -> assertThat(sink.delivered()).containsExactly(RecordingSubscriber.HEARTBEAT));
+    }
+
+    @Test
+    void theOpeningHeartbeatDoesNotCountTowardsCapacity() {
+        Subscriber subscriber = subscriber();
+        for (int i = 0; i < Subscriber.QUEUE_CAPACITY; i++) {
+            subscriber.offer(TestData.stateEvent(i + 1, "r" + i));
+        }
+
+        subscriber.start();
+
+        assertThat(subscriber.isClosed()).isFalse();
+        await().atMost(PATIENCE).untilAsserted(
+            () -> assertThat(sink.delivered()).hasSize(Subscriber.QUEUE_CAPACITY + 1));
     }
 
     @Test
     void queuesAHeartbeatEveryFifteenSecondsAndNotBefore() {
         Subscriber subscriber = subscriber();
         subscriber.start();
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(1));
         scheduler.advance(Duration.ofMillis(14_999));
         assertThat(subscriber.pending()).isEmpty();
-        assertThat(sink.delivered()).isEmpty();
+        assertThat(sink.delivered()).hasSize(1);
         scheduler.advance(Duration.ofMillis(1));
-        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(1));
-        scheduler.advance(Duration.ofSeconds(15));
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(2));
+        scheduler.advance(Duration.ofSeconds(15));
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(3));
         assertThat(sink.delivered()).containsOnly(RecordingSubscriber.HEARTBEAT);
         assertThat(subscriber.isClosed()).isFalse();
     }
@@ -190,11 +229,12 @@ class SubscriberTest {
     void anIdleSubscriberIsNeverClosedByTheStallCheck() {
         Subscriber subscriber = subscriber();
         subscriber.start();
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.heartbeats()).isEqualTo(1));
         // One heartbeat interval at a time, each delivered before time moves on, so the real sender thread never
         // lags the manual clock far enough for the stall check to see a stall.
         for (int heartbeat = 1; heartbeat <= 40; heartbeat++) {
             scheduler.advance(Duration.ofSeconds(15));
-            long expected = heartbeat;
+            long expected = heartbeat + 1L;
             await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.heartbeats()).isEqualTo(expected));
         }
         assertThat(subscriber.isClosed()).isFalse();
@@ -334,7 +374,7 @@ class SubscriberTest {
 
             @Override
             public void sendHeartbeat() {
-                throw new IllegalStateException("boom");
+                // the opening heartbeat goes through, so the failure tested is that of an event
             }
 
             @Override
@@ -389,9 +429,10 @@ class SubscriberTest {
     void closingWhileTheSenderWaitsStopsTheSender() {
         Subscriber subscriber = subscriber();
         subscriber.start();
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.heartbeats()).isEqualTo(1));
         subscriber.close();
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.closeCalls()).isEqualTo(1));
-        assertThat(sink.delivered()).isEmpty();
+        assertThat(sink.delivered()).containsExactly(RecordingSubscriber.HEARTBEAT);
     }
 
     private void awaitStarted() {

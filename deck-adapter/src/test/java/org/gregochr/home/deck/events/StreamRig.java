@@ -67,8 +67,13 @@ final class StreamRig implements AutoCloseable {
             Duration.ofSeconds(120), maxEventBytes, maxResources);
     }
 
+    /** The settings of {@link #hue}. */
+    static StreamSettings hueSettings() {
+        return settings(Duration.ofMillis(300), 1_048_576L, 1_000);
+    }
+
     static StreamRig hue() throws IOException {
-        return new StreamRig(ServiceName.HUE, settings(Duration.ofMillis(300), 1_048_576L, 1_000));
+        return new StreamRig(ServiceName.HUE, hueSettings());
     }
 
     /** A Hue rig whose headers timeout is 300 ms real time, for the tests that wait it out. */

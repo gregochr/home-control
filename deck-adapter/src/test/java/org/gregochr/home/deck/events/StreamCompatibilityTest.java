@@ -30,7 +30,8 @@ import org.springframework.test.context.ActiveProfiles;
 /**
  * The one test that proves the adapter reads what the platform really writes: the {@code id:} lines, the comment
  * heartbeats and the envelope. Pact cannot check streams, so a real starter serves {@code /v1/events} and the
- * adapter's loop follows it: snapshot, two updates, a heartbeat, and a resume after the subscriber is closed.
+ * adapter's loop follows it: snapshot, two updates, a heartbeat, and a resume after the subscriber is closed, which
+ * catches up on the comment that opens every stream.
  */
 @Tag("spring")
 @SpringBootTest(classes = CompatApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -108,11 +109,8 @@ class StreamCompatibilityTest {
 
         awaitAnnouncement();
         assertThat(((HueGroupView) mirror.view("rooms/lounge").orElseThrow()).reportedBrightness()).isEqualTo(40.0);
-        assertThat(freshness.link()).as("a replay waits for a heartbeat")
-            .isEqualTo(LinkState.SYNCING);
-        scheduler.advance(Duration.ofSeconds(15));
-        StreamRig.until("the first heartbeat after the replay", () -> freshness.link()
-            == LinkState.OK);
+        // The clock does not move: the comment the platform writes behind the replay is what catches the loop up.
+        StreamRig.until("the comment behind the replay", () -> freshness.link() == LinkState.OK);
         assertThat(loop.epochChanges()).as("a resume keeps the epoch").isZero();
     }
 }

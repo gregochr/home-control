@@ -38,7 +38,8 @@ class EventStreamTest {
     private static final String LOOPBACK = "127.0.0.1";
 
     private final List<SseClient> clients = new ArrayList<>();
-    private final AtomicInteger counter = new AtomicInteger();
+    /** Shared by the tests: the lamp keeps its state between them, and a change to the same value publishes nothing. */
+    private static final AtomicInteger COUNTER = new AtomicInteger();
 
     @LocalServerPort
     private int port;
@@ -78,7 +79,7 @@ class EventStreamTest {
      * {@code state} event it has not sent yet, so a test takes each event before it changes the lamp again.
      */
     private void flip() {
-        queues.updateReported(LampController.lamp("desk"), Map.of("power", "v" + counter.incrementAndGet()));
+        queues.updateReported(LampController.lamp("desk"), Map.of("power", "v" + COUNTER.incrementAndGet()));
     }
 
     private static long seq(SseClient.Frame frame) {
@@ -129,6 +130,40 @@ class EventStreamTest {
         assertThat(type(replayOne)).isEqualTo("state");
     }
 
+    /** The clock never moves in these three tests, so the comment can only be the one that opening writes. */
+    @Test
+    void resumingWithNothingMissedSendsTheHeadersAndACommentAtOnce() throws Exception {
+        SseClient first = connect(null);
+        SseClient.Frame snapshot = first.nextEvent();
+
+        SseClient resumed = connect(snapshot.id());
+
+        assertThat(resumed.next().comment()).isEqualTo("heartbeat");
+    }
+
+    @Test
+    void aFreshStreamIsSentACommentBehindItsSnapshot() throws Exception {
+        SseClient client = connect(null);
+
+        assertThat(type(client.next())).isEqualTo("snapshot");
+        assertThat(client.next().comment()).isEqualTo("heartbeat");
+    }
+
+    @Test
+    void aResumedStreamIsSentItsCommentBehindTheReplayAndBeforeLaterChanges() throws Exception {
+        SseClient first = connect(null);
+        SseClient.Frame seen = first.nextEvent();
+        flip();
+        SseClient.Frame missed = first.nextEvent();
+
+        SseClient resumed = connect(seen.id());
+
+        assertThat(resumed.next().id()).isEqualTo(missed.id());
+        assertThat(resumed.next().comment()).isEqualTo("heartbeat");
+        flip();
+        assertThat(resumed.next().id()).isEqualTo(first.nextEvent().id());
+    }
+
     @Test
     void resumingFromAnotherRunStartsOverWithASnapshot() throws Exception {
         SseClient client = connect("not-this-run-5");
@@ -154,6 +189,7 @@ class EventStreamTest {
     void aHeartbeatCommentArrivesEveryFifteenSeconds() throws Exception {
         SseClient client = connect(null);
         client.nextEvent();
+        assertThat(client.next().comment()).as("the opening comment").isEqualTo("heartbeat");
         scheduler.advance(Duration.ofSeconds(15));
         SseClient.Frame heartbeat = client.next();
         assertThat(heartbeat.isComment()).isTrue();
