@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.api;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
 import java.util.List;
@@ -25,7 +24,6 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.Step;
-import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Gate;
@@ -36,7 +34,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
@@ -81,15 +78,8 @@ class SonosAdminPactTest extends SonosApiTestBase {
         context.verifyInteraction();
     }
 
-    private static Predicate<ResourceState> room(Predicate<RoomState> test) {
-        return state -> state.reported() instanceof RoomState room && test.test(room);
-    }
-
     private void awaitRoom(String key, String what, Predicate<ResourceState> test) {
-        Eventually.await(what, () -> {
-            ResourceState state = store.snapshot().get("rooms/" + key);
-            return state != null && test.test(state);
-        });
+        PactArrangements.awaitRoom(store, key, what, test);
     }
 
     @State(ROOMS)
@@ -101,14 +91,14 @@ class SonosAdminPactTest extends SonosApiTestBase {
         sonos.report(1, PactArt.playingWithArt());
         PactHousehold.publishWithASleeper(sonos, store, 2, "guest_room", "Lounge", "Bed1", "Kitchen");
         awaitRoom("study", "the study to be gone", state -> PactHousehold.gone().test(state));
-        awaitRoom("lounge", "the lounge to be playing its favourite", room(
+        awaitRoom("lounge", "the lounge to be playing its favourite", PactArrangements.room(
             lounge -> "PLAYING".equals(lounge.playback()) && "radio_one".equals(lounge.favourite())));
 
         mvcAccepted(post("/v1/rooms/kitchen/stream").contentType("application/json")
             .content("{\"url\":\"http://stream.example.com/a\",\"title\":\"Stream A\"}"));
         Eventually.await("the stream to be started", () -> !sonos.streams().isEmpty());
         sonos.report(3, PactHousehold.playingStream(sonos.streams().get(sonos.streams().size() - 1).uri()));
-        awaitRoom("kitchen", "the kitchen to be playing its stream", room(
+        awaitRoom("kitchen", "the kitchen to be playing its stream", PactArrangements.room(
             kitchen -> "PLAYING".equals(kitchen.playback()) && kitchen.streamTitle() != null));
 
         held = sonos.hold(Step.SET_VOLUME, 1);
@@ -212,10 +202,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     @State("a succeeded command is on record")
     Map<String, Object> aSucceededCommand() throws Exception {
-        householdWithTheLoungeKnown();
-        String id = accept(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":20}"));
-        Eventually.await("the command to succeed", () -> statusOf(id).equals("succeeded"));
-        return Map.of("commandId", id);
+        return PactArrangements.succeededCommand(mvc, sonos, store, "deck");
     }
 
     @State("a cancelled ramp command is on record")
@@ -235,9 +222,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
     }
 
     private void householdWithTheLoungeKnown() {
-        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
-        sonos.report(1, PactHousehold.playing());
-        awaitRoom("lounge", "the lounge to be playing", room(lounge -> "PLAYING".equals(lounge.playback())));
+        PactArrangements.playingInAGroup(sonos, store);
     }
 
     /** A command of client {@code deck}, which the service answers with 202. */
@@ -246,20 +231,10 @@ class SonosAdminPactTest extends SonosApiTestBase {
     }
 
     private String accept(MockHttpServletRequestBuilder request) throws Exception {
-        MvcResult accepted = mvc.perform(request.header("X-Client-Id", "deck")).andExpect(status().isAccepted())
-            .andReturn();
-        return JsonPath.read(accepted.getResponse().getContentAsString(), "$.commandId");
+        return PactArrangements.accept(mvc, "deck", request);
     }
 
     private String statusOf(String id) {
-        return read("/v1/commands/" + id, "$.status");
-    }
-
-    private <T> T read(String path, String expression) {
-        try {
-            return JsonPath.read(mvc.perform(get(path)).andReturn().getResponse().getContentAsString(), expression);
-        } catch (Exception e) {
-            throw new IllegalStateException("The read of " + path + " failed", e);
-        }
+        return PactArrangements.statusOf(mvc, id);
     }
 }

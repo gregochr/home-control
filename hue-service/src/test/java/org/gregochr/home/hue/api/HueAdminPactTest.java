@@ -41,7 +41,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.node.ArrayNode;
 
@@ -169,9 +168,7 @@ class HueAdminPactTest extends HueApiTestBase {
 
     @State("a succeeded command is on record")
     Map<String, Object> aSucceededCommand() throws Exception {
-        String id = accept(post("/v1/rooms/room_1/on"));
-        Eventually.await("the command to succeed", () -> statusOf(id).equals("succeeded"));
-        return Map.of("commandId", id);
+        return HuePactArrangements.succeededCommand(mvc, "deck", post("/v1/rooms/room_1/on"));
     }
 
     @State("a cancelled ramp command is on record")
@@ -193,20 +190,10 @@ class HueAdminPactTest extends HueApiTestBase {
     }
 
     private String accept(MockHttpServletRequestBuilder request) throws Exception {
-        MvcResult accepted = mvc.perform(request.header("X-Client-Id", "deck")).andExpect(status().isAccepted())
-            .andReturn();
-        return JsonPath.read(accepted.getResponse().getContentAsString(), "$.commandId");
+        return HuePactArrangements.accept(mvc, "deck", request);
     }
 
     private String statusOf(String id) {
-        return read("/v1/commands/" + id, "$.status");
-    }
-
-    private <T> T read(String path, String expression) {
-        try {
-            return JsonPath.read(mvc.perform(get(path)).andReturn().getResponse().getContentAsString(), expression);
-        } catch (Exception e) {
-            throw new IllegalStateException("The read of " + path + " failed", e);
-        }
+        return HuePactArrangements.statusOf(mvc, id);
     }
 }

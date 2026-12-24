@@ -3,7 +3,6 @@ package org.gregochr.home.hue.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.hue.api.HuePactFixtures.lounge;
 import static org.gregochr.home.hue.api.HuePactFixtures.named;
-import static org.gregochr.home.hue.api.HuePactFixtures.sceneActive;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -98,7 +97,7 @@ class HuePactVerificationTest extends HueApiTestBase {
 
     @State("room lounge is on, zone guest_room shows scene guest_room_relax and the bridge is online")
     void lit() {
-        service.cacheChanged(Fx.changed(named().andThen(sceneActive(308)).andThen(lounge(true, 40.0))));
+        service.cacheChanged(Fx.changed(HuePactFixtures.lit()));
     }
 
     @State("room lounge is on and a ramp runs on it")
@@ -169,7 +168,7 @@ class HuePactVerificationTest extends HueApiTestBase {
 
     @PactVerifyProvider("a snapshot with a lit room, a zone showing a scene and the bridge")
     String snapshot() throws InterruptedException {
-        return codec.encode(EventProbe.firstMatching(store, () -> { }, EventProbe.snapshot()));
+        return HuePactArrangements.snapshot(codec, store);
     }
 
     @PactVerifyProvider("a state event for a room with a pending lighting change")
