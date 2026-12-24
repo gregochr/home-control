@@ -190,6 +190,42 @@ A sleep asked for while one is running is refused, and an id is never used twice
 end, and nothing starts after it. A one-off alarm is disabled only if its date is not after the firing. A second firing of an alarm cancels one still being read. Past the fade's end the
 fresh state decides, not the follower's copy. Sessions that ended 30 days ago are deleted at start-up.
 
+### 3.2c What the last reviews settled (2026-12-24)
+Two reviews of the engine after 3.2b. Most of what they found has one cause: the engine *guessed* from a level or a time whether it, the service or a person had
+acted, where it could have known. **Where this section and the ones before it differ, this section holds.**
+
+**What is saved, so that nothing is guessed.**
+- For each ramp its command id, the service's epoch, its start and length, and the last level seen. Before a ramp is posted again, or its end is sent, after a gap, that command's
+  outcome is read. `overridden`, `external-change`, `replaced` or `deleted` by another ends the part. If the epoch is the same and the ramp's end has passed, the service finished it and
+  nothing is sent for a light. If the epoch changed, the light must still be within the leeway of the last level seen.
+- For each target of a stop, whether its call has **landed**, and whether the stop was for the lights too. A restart sends only what has not landed. A stop pressed after a session's end never touches a light,
+  then or after a restart.
+- When the music last sounded and when it was lost, so that a person's pause during a gap is found.
+- The rooms left over by a handover, until they are quiet or given up. A restart goes on waiting for them.
+- **Every change is saved, not only the first.** What could not be written is tried again every 15 s, the newest state only, until it is written or liminal stops.
+
+**Music.**
+- A fade cancelled as `paused` with nobody named is not yet a loss. What sounds now decides: silence is a loss by the rules of 3.2b; sound that is not ours, a named favourite or not,
+  has the 30 s of 3.2b to turn out to be ours, and then a person chose it. Nothing is played over sound, and a wake left for sound with no name is told once.
+- After a new epoch a null favourite means nothing while the catalogue lists no favourites.
+- A person's volume is kept. Music that comes back plays at the level of the *saved* fade, as the person's nudge moved it, and after the fade at the last level seen if that is below the target.
+- A command of another client counts as a person's only if it `succeeded`. It is looked for from 10 s before the music last sounded, because the speaker's event comes after the command's end.
+- For a sleep, a volume between the fade's target and the last level seen is the fade's own, on a new epoch too.
+- The new session's play is never skipped because of a state read within 2 s of the end of an older session's pause.
+
+**Stop.**
+- The time of the press is in memory before anything is sent, is given to the workers, and is saved after. A second press counts from its own time and is told of its own failure.
+- "Somebody has acted since" applies to a sleep's `off` alone, and only when our own ramp is no longer on the light. A wake's rising ramp is always taken off.
+- All targets are counted before the first worker starts, in the same change that records the press.
+- A room left over is a target like any other: the newest reason for it (stop, or left to which session) is kept in the state and used by each new look. It is waited for only while the newer session's
+  *music* is starting.
+
+**Between two sessions, and at the start.** The rooms and the permission to act come from one reading of the state; a wake that loses its first room goes on in those that are left. A wake whose music part is over is
+not "missed", and its lights go on. A failure of several parts is told once.
+
+**The fakes** also do this, as the services do: a stop or another source from outside cancels the ramp as `paused` with nobody named; the state changes up to a second after the command's end; another client's command can
+fail; favourites can stay away after a restart; `GET /v1/commands` lists final outcomes only, for ten minutes. A stop's worker is also tested running **before** `stop()` has returned.
+
 ### 3.3 Sleep
 1. If the first room is `PLAYING` and its `members` are exactly the configured rooms, skip the play. Else play the favourite
    with explicit `members` (`[]` for one room) and no `volume`.
@@ -462,3 +498,5 @@ an alarm and its schedule saved together; and firings that survive a crash.
 
 2026-12-24, the reworked engine, two lenses (the person in bed; concurrency, saved state and tests), 22 must, 13 should and the weak tests, several found by
 both. Settled in 3.2b.
+
+2026-12-24, the engine after 3.2b, the same two lenses: 3 must, 21 should. One root cause, the engine guessing who had acted; settled in 3.2c.
