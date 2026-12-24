@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.command;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
@@ -18,6 +20,7 @@ import org.gregochr.home.sonos.relay.EndReason;
 import org.gregochr.home.sonos.relay.Ending;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeStation;
+import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.room.SonosSettings;
@@ -36,6 +39,14 @@ final class RejoinRig implements AutoCloseable {
     static final InetAddress FIRST_ADDRESS = InetAddress.ofLiteral("127.0.0.12");
     static final String ROOM = "Office";
 
+    /** One thing done differently on the night. */
+    @FunctionalInterface
+    interface Act {
+        void on(RejoinRig rig) throws Exception;
+    }
+
+    static final Act NOTHING = rig -> { };
+
     final RelayRig relay;
     private long seq;
 
@@ -50,6 +61,25 @@ final class RejoinRig implements AutoCloseable {
     RejoinRig(SonosRig rig) {
         relay = new RelayRig(rig);
         publish(apart());
+    }
+
+    /** Why rooms were left alone, as logged. */
+    static List<String> reasons(LogCapture log) {
+        return log.messages().stream().filter(line -> line.startsWith("A speaker rejoined")).map(line ->
+            line.substring(line.indexOf("reason=") + 7)).toList();
+    }
+
+    /** The night plays out with one thing different; returns the one reason logged, with nothing sent. */
+    static List<String> night(Act before, Act rejoin) throws Exception {
+        try (RejoinRig rig = new RejoinRig(); LogCapture log = new LogCapture()) {
+            rig.playsOnTheRelay();
+            before.on(rig);
+            rig.rig().sonos.clearCalls();
+            rejoin.on(rig);
+            rig.run(20);
+            assertThat(rig.writes()).isEmpty();
+            return reasons(log);
+        }
     }
 
     static PlayerId id(int number) {
