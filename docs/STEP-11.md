@@ -297,13 +297,22 @@ nothing. **Only the pair re-forming does.**
 P was a visible room leading its own group until the primary returned: the parser drops a group with no visible player, so
 in any other shape the 09:48 play could not have worked. In other shapes nothing below fires, which is safe.
 
+**Why it will happen again.** The primary is powered from a monitor's USB port. With the monitor off it goes to sleep or runs flat
+when idle, and it comes back when the monitor is turned on. There is no other socket for it, so the service has to cope.
+So the pair also loses its primary **while playing**: the other speaker may then carry on alone, holding the relay address
+it was never sent a command for, and the primary returns minutes or hours later.
+
+**A speaker that is not the room says nothing reliable.** With the pair paused, the invisible speaker still reads `PLAYING` with
+the last address. When the primary vanishes, it can report that `PLAYING` as the room for a moment, and then `STOPPED`.
+
 ### 11.2 The rule
 P is the player that was the room, C the one that is the room now. The music is started again when **all** of these hold.
 Otherwise the room is left as it is, and one log line says which condition failed.
 1. **The pair re-formed around P.** In the last topology that listed P as a room, it led its own group and no other room was in
    it. In a later one P is an invisible member (not a satellite) of a group led by C, which was not a room before, has the room
    key P had, and shares its group with no other room. The first topology since start-up proves nothing.
-2. **P was playing on the relay**, a favourite this service played, and P's own connection to the relay ended within 10 s of
+2. **P was playing on the relay**, a favourite this run of the service played on P or on C (P may have taken over from C
+   during the music, so its own record may be empty), and P's own connection to the relay ended within 10 s of
    that topology, before or after, with `CLIENT_CLOSED` or `WRITE_STUCK`. The time is the relay's own (`Ending.tick`), never
    that of a report, because reports can arrive late together. P is matched by the address it had. P's `STOPPED` is not
    waited for: once P is no room its subscription goes, and the report may never come.
@@ -350,7 +359,11 @@ deciding on the supervisor's tick. The new move and its guard go beside the exis
 - The sequence of 2026-12-24 restarts the favourite on C exactly once, with the connection ending before the topology and after
   it, with P's `STOPPED` heard and never heard, and with C holding this favourite's relay address, another address or nothing.
   Start-up recovery sends nothing.
+- The primary vanishing during a relayed favourite, the other speaker carrying on, and the primary returning ten minutes later:
+  restarted once.
 - **Not** restarted, each on its own:
+  - the pair paused, the primary vanishing, the other speaker reporting `PLAYING` and then `STOPPED` as the room, and the primary
+    returning, at once and hours later;
   - a pause accepted before the stop but still waiting for its locks, and one between the stop and the restart;
   - the notifications of a half-hour outage arriving together, with a stop in the app during it;
   - a primary that was playing when it vanished hours ago and returns `STOPPED`;
