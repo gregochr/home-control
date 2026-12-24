@@ -321,7 +321,7 @@ Otherwise the room is left as it is, and one log line says which condition faile
 4. **No ramp** covered the room at the stop or in the minute before: `rampCovers` is sampled on each tick while P plays, and
    the time kept, because an ended ramp leaves no trace. A sleeper is never woken, and a wake's client retries by itself.
 5. **P was not muted**, and its mute and volume are known from its last rendering report.
-6. C's group, coordinator and invisible members have been the same for 3 s (`readSeq` is not compared), C is online, and has
+6. C's group, coordinator and invisible members have been the same for 1 s (`readSeq` is not compared), C is online, and has
    not been heard `PLAYING` since the pair re-formed. One such report ends the claim for good.
 7. No more than 60 s have passed since the connection ended, and the room has had fewer than 3 of these restarts in an hour.
 
@@ -334,6 +334,9 @@ What is noted of a player is dropped when it leaves the topology or goes offline
   3 and 4 again, and the 60 s, all in the final check. A reload that waited in the queue too long is dropped there.
 - **It has its own debt**, with its target, volume limit and deadline: at most 5 tries, ended by a command, by C playing, by
   shutdown or by the 60 s. The "owed" of 3.5 goes only to the station and accepts less.
+- **As short a silence as the speakers allow.** The relay still holds the station (it stays open for 60 s after its last
+  listener), so its audio is there at once. What is left is the 1 s above and the speaker's own load. On 2026-12-24 the pair
+  settled within 0.4 s; if it moves again after the load, the debt below tries again.
 - **To the relay** if the station gives audio within 2 s (waited for off the tick) and the room may be moved (3.1); else to the
   station. It counts towards the 3 reloads in 15 minutes, and a move to the relay starts the 5 s connection check. No ramp may
   cover the room in either direction.
@@ -369,7 +372,7 @@ deciding on the supervisor's tick. The new move and its guard go beside the exis
   - a primary that was playing when it vanished hours ago and returns `STOPPED`;
   - a ramp running, ended by its own pause, and ended 59 s before; a muted room;
   - another room in P's group or C's; P paired in the app with a speaker that was a room;
-  - C already playing, or playing for a moment within the 3 s; 11 s between connection and topology; 61 s; a fourth in an hour;
+  - C already playing, or playing for a moment within that second; 11 s between connection and topology; 61 s; a fourth in an hour;
   - shutdown at each step.
 - A louder C is turned down before the first sound, also to the cap, and a quieter one is not raised.
 - A pair that re-forms twice; C offline at first; a first call that never arrives; the station no longer served.
