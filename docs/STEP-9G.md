@@ -84,6 +84,66 @@ A session is one sleep or one wake. Ramp keys carry its identity: `sleep-<userId
 | `cancelled`: `replaced`, `overridden`, `deleted` | over | over; the volume stays as somebody left it |
 | `external-change`, `device-offline`, `resource-gone`, `failed`, `ramp-limit`, any other | post it again once with the same key, `startAt` and curve; then pause the room at the original end, and push if that fails | post it again once; then set the target volume at the original end, and push if that fails |
 
+### 3.2a What the engine's reviews settled (2026-12-24)
+Two reviews of L3a's code found that starts and ordinary stops were sound, and that what follows once the music plays was not.
+**Where this section and 3.2 to 3.4 differ, this section holds.**
+
+**Whose group it is.** One rule replaces "exactly the session's rooms" everywhere: the group is **ours** when no room in it that
+is *online* is one we did not choose. An offline member makes no sound and does not count. A chosen room that has dropped out
+does not count either. Only a room nobody chose, online and in the group, means that somebody has regrouped it.
+
+**A session is saved whole, for sleep and wake alike,** before its first call: its owner, rooms, favourite, lights, levels, curve,
+start and end, and later whether its music has started and whether it was stopped. So:
+- nothing is looked up again once it has started, and changing the settings does not touch a running session;
+- at start-up every session whose end has not passed exists again at once, before any follower has reported. **Stop and Snooze
+  work from that moment**, and a stop is saved, so a restart straight after it does not undo it;
+- a fade still running is recognised by its key and followed. If the first full snapshot shows none, the session goes on as after a
+  service restart: a sleep posts its fade again as it would stand now, a wake goes back to its loop. This is also how a
+  power cut is survived;
+- a sleep whose end passed while liminal was down gets its pause and lights-off, if at most an hour has passed, the group is ours
+  and it still plays the favourite. An older one, or an older wake, ends with a push;
+- if the save fails, or the settings cannot be read when an alarm fires, that is tried again on the session's own thread until the
+  deadline, with the same pushes as for missing music. A wake starts without its save if the settings can be read.
+
+**A wake looks after its music until its end:** the end of the fade, or 10 minutes after the music started if that is later.
+- It has lost its music when, for 30 s, no online room of it is `PLAYING` or `TRANSITIONING` the favourite. It then goes back to
+  the loop with the rooms that are online, and posts its fade as it would stand now.
+- **Who stopped it.** A stop with a `byCommandId`, from the deck or any other client, is a person's: the wake is over. An unexplained
+  one is a lost speaker or a press in the Sonos app, which look the same. **The music is started again once, with a push. A
+  second unexplained stop ends the wake,** with a push. This holds after a service restart too, in place of the 2 minutes of 3.2.
+- The loop's goal also needs that no ramp with another key is on the coordinator: an older sleep's fade would end the alarm. A play
+  with a `volume` cancels it.
+- A play that `Unknown` or `Done` answered is given its 20 s before the deadline is applied, and a run taken up late has at least 3
+  minutes. `TRANSITIONING` with the right favourite is given up to 60 s.
+- When the group is ours but holds an offline room, a play with `members` fails, because the service first tells that room to leave.
+  Then each online room's `volume` is set, and the favourite is played without `members` or `volume`.
+
+**Nothing waits for ever, or in silence.**
+- A service that cannot be read for 2 minutes during a wake's fade, or 10 during a sleep's, is told by push. Tracking never outlives
+  the fade's end by more than 2 minutes without a fresh read.
+- A sleep's last pause is tried for 30 minutes. A wake's fade that cannot be posted is told after 60 s.
+- At the end of a wake each online room gets its target volume on its own, whatever happens to the others.
+- **An end action never overrides a person:** it is sent only if the group is ours, it still plays the favourite and the volume is
+  what liminal last saw of its fade. `superseded`, or `stale` behind a newer command, is done.
+- For lights, `external-change` means a switch or the Hue app: the light part is over, as after an all-off.
+
+**Stop.**
+- It is heard at any time until an hour after the session ended, for sleep as for wake. A state that cannot be read, or is
+  `TRANSITIONING`, is read again for up to 60 s, then "could not stop" is pushed. Only a positive answer, that other
+  music plays, that the group is not ours or that it is quiet, drops the stop. The caller learns which.
+- It covers every room this session sent a play to, not only the present coordinator.
+- One set of stop calls per target at a time, however often it is pressed. Nothing but "could not stop" is pushed after it.
+- The calls go out before the stop is saved, so a slow database does not delay them.
+
+**A newer session takes only what it uses.** The older one keeps, and finishes, what is left: rooms it no longer shares are paused
+(sleep or a stop under way), lights it no longer shares go on. This is per room and per light, also for the same owner. The newer
+one waits, for at most 15 s, until the older one's call to a shared room has returned, before its own first call there.
+
+**Threads.** Pushes, screen news and database work never run on the thread that starts, plays or stops music, and never under a
+lock. The state of a session (starting, started, stopped, replaced, over) is one value changed in one step. Elapsed times are
+measured on a monotonic clock; only start, end and deadline use the wall clock. The store opens its own transactions, and disables
+a one-off alarm with an update of that one column.
+
 ### 3.3 Sleep
 1. If the first room is `PLAYING` and its `members` are exactly the configured rooms, skip the play. Else play the favourite
    with explicit `members` (`[]` for one room) and no `volume`.
@@ -211,12 +271,20 @@ Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
   past its end, and a cancelled session.
 - The follower: resume, snapshot replacing state, silence, a service down at start.
 
+- **For 3.2a:** each of its sentences has a test. The fakes are as strict as the services: a command to an offline room fails, a
+  play with `members` fails when one that must leave is offline, a regroup cancels a ramp, a follower stops hearing when its
+  service is down, and `ramp-ending` occurs.
+- Real threads, held at latches and never by sleeping: an older session's call held on the wire while a wake starts; a stop during a
+  play followed by a session in another room; a stop while the database hangs; a push that hangs while another alarm fires; a stop
+  before the first snapshot; one firing begun twice at once; and every order of a session's state changes.
+
 ## 6. Owner decisions (2026-12-23)
 1. If the chosen favourite cannot play at wake time, liminal keeps trying it and **alerts**. It plays nothing else instead.
 2. Settings offers radio favourites only, because a playlist can end mid-wake (the plan's default, not objected to).
 3. The Test Bench is deleted (the plan's default, not objected to). Done on 2026-12-24, ahead of L1 (liminal PR 164).
 4. Once the old code is gone, all of home-control's standards are applied to what is left of liminal, and each pull request
    until then cleans as thoroughly as it can (2026-12-24).
+5. A wake whose music stops with no known cause is started again once (the plan's default, put to the owner on 2026-12-24).
 
 ## 7. Review log
 2026-12-23, two lenses (reliability; facts and buildability), 23 findings, 5 of them raised by both. All folded in. The
@@ -228,3 +296,8 @@ group is never faded or paused by a fallback.
 
 2026-12-24, two lenses on L1's code. They corrected this plan in 3.1: a command may queue before its 30 s start, a failure can be
 known to have ended, a connect timeout sent nothing, and a resumed quiet stream sends no headers until its first heartbeat.
+
+2026-12-24, two lenses on L3a's engine (what the person experiences; concurrency, state and tests): 10 must-fix and 24 should-fix
+findings, several raised by both. They are settled together in 3.2a. The largest changes: a session is saved whole and exists again
+at start-up; a wake looks after its music until its fade ends; one rule says whose group it is; and a newer session takes only
+the rooms it uses.
