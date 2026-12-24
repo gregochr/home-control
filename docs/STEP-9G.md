@@ -203,7 +203,7 @@ alarm with no ramp time, or a start at or above its target, gets none.
   volume name. The owner registers again, and deletes the old volume when content.
 
 ### 3.6 Screens
-`sleep:progress` and `wake:progress` carry `volume`, `startAt` and `endAt` in place of step counts. The struggling push goes
+The screens show `volume`, `startAt` and `endAt` in place of step counts (3.9). The struggling push goes
 out at 5 `failures` in a row and "recovered" when they return to 0. A banner appears when a service is unreachable, a chosen
 room is offline, or a chosen favourite or light is missing from the catalogue.
 
@@ -220,16 +220,114 @@ longer exist), Resilience4j, `SonosClientTimeoutConfig`, both `local-repo` libra
 With them go what refers to them: the `Dockerfile`'s copy of `local-repo`, the public paths in `SecurityConfig`, the entries
 in `dependabot.yml` and `codeql-config.yml`, `mock-server.cjs`, and the pom's repository, AOP and analysis entries.
 
+### 3.9 Wiring the engine into the app (2026-12-24)
+L3 is built as three pull requests: **L3a** the engine, **L3b** the backend, **L3c** the screens. L3b and L3c meet only at the API
+below, so they can be built side by side; between their merges the app on `main` is not usable, which is fine because nothing is
+deployed before L4.
+
+**Start and stop, in this order.** Quartz does not start by itself. Once the app is ready: `SessionEngine.resume()`, then the two
+followers, then the schedules are checked (below), then Quartz starts. At shutdown Quartz stops first, then `shutdown()`, then the
+followers. A step that fails is logged and does not keep the later ones from running; a check that failed is tried again every 15 s until
+it works. **If Quartz itself cannot start, the app exits with an error** and compose starts it again: a second `start()` in the same
+process would skip Quartz's own recovery and lose firings.
+
+**A firing that liminal slept through** must reach `WakeRuns.fire` with the time it was *due*; that is what decides between ringing
+late and "missed".
+- Alarm and snooze triggers use Quartz's ignore-misfire policy, which keeps the due time (fire-now replaces it with the present).
+- After a long absence a repeating alarm then fires once for each day missed. A firing whose *next* one is already past too does
+  nothing, so only the last is rung or told.
+- The start-up check must not replace a trigger that is still right, or the missed firing is lost with it. Each job carries what it was
+  built from (date, time, days in week order, type, zone). It is rebuilt if that differs, if the job **or its trigger** is gone, or if
+  the trigger is in state `ERROR`. Jobs without an enabled alarm go, except a pending snooze.
+- A snooze due while liminal was down follows the same rule: under 10 minutes late it rings, older is told as missed.
+- `AlarmJob` asks for recovery and returns only once its firing is saved, cancelled or given up, so a crash in between fires it
+  again. Quartz's instance id is fixed, because recovery looks for it.
+
+**`AlarmJob`** checks that the alarm exists and, for a scheduled firing only, that it is `enabled`; then calls `fire`.
+If the alarm cannot be read, it fires all the same with the user id kept in the job, because `WakeRuns` reads on until its deadline.
+A firing cancels a pending snooze of the same alarm. For one alarm, that check with its `fire`, and every snooze, stop, disable and
+delete, take turns on one lock, so nothing rings after it was stopped. No service is called under the lock.
+
+**An alarm and its schedule change together.** The row and the Quartz job are written in one transaction, which Spring's Quartz job store
+joins: an alarm shown as on is always scheduled. A running wake is stopped after the commit. Creating, changing or enabling a one-off
+whose time is past is refused, as is a repeating alarm with no days.
+
+**Snooze** (9 minutes) is Quartz job `snooze-<alarmId>`, carrying its own mark. Only a wake that is live or being started can be snoozed; else
+409. The new job is committed first, then the wake is stopped: if it cannot be stored, the music plays on and the
+answer is an error. Pending already: 409. Stop, disable and delete each cancel the snooze **and** stop the wake, and a failure of one
+does not skip the other. What is pending is always read from Quartz, never from memory. Changing an alarm's time leaves a running
+wake alone.
+
+**Alerts must arrive.** Today none can: the app never gets the public key it needs to subscribe, and its service worker shows nothing when
+a push comes. L3b serves the key; L3c adds a service worker with `push` and `notificationclick`. The push service's answer counts:
+2xx is delivered, 404 or 410 deletes that subscription, anything else is logged and is not a delivery.
+
+**Settings.** `PlaybackConfig` is changed as 3.5 says. Saving checks against the catalogue only what differs from what is saved, so the sleep
+minutes can be changed while a service is down. The names shown are the catalogue's, never the caller's. A service that is switched on needs
+its choices: Sonos a room and the favourite in question, Hue a room or zone. A wake with Sonos on but no room or favourite still runs its
+lights, and pushes that there is no music.
+
+**What L3b adds to the engine:** a wake whose music cannot be started reaches the observer, not only the push; `WakeRuns` tells whether a
+firing is pending, and stopping one, or a pending snooze, counts as `STOPPING`; `sessions()` also returns those that have ended but can still be
+stopped, with their phase and target volume.
+
+**The API**, all JSON, errors as `{"error": "<sentence for a person>"}` with `fields` for a bad field, as today:
+
+| Call | Answer |
+|---|---|
+| `GET /api/config` | `{sonosEnabled, sonosRooms: [{key, name}], wakeFavourite, sleepFavourite: {key, name} or null, sleepMinutes, sleepCurve, hueEnabled, hueGroups: [{resource, name}]}`; `sleepMinutes` is 5 to 90, `sleepCurve` is `linear` or `logarithmic`, `resource` is `rooms/<key>` or `zones/<key>` |
+| `PUT /api/config` | The same shape, whole; names are ignored. 400 with `fields` for an unknown, unplayable or non-radio choice, or a zone with one of its rooms; 503 if a changed key cannot be checked, and nothing is saved |
+| `GET /api/catalogue` | `{sonos: {available, rooms: [{key, name, volumeCap, pinned}], favourites: [{key, name, pinned}]}, hue: {available, rooms: [{resource, name, pinned}], zones: [{resource, name, pinned, rooms}]}}`; always 200, with empty lists where `available` is false. `volumeCap` may be null. A zone's `rooms` are the resources it may not be chosen with |
+| `POST /api/sleep/start` | 202; 409 if one is running, nothing is switched on, or a choice is missing |
+| `POST /api/sleep/stop`, `POST /api/alarms/{id}/stop` | 200 `{outcome}`: `STOPPING` (also when the end is not known within 3 s), `NO_SESSION`, `QUIET`, `OTHER_MUSIC`, `REGROUPED` or `COULD_NOT_STOP` |
+| `POST /api/alarms/{id}/snooze` | 200 `{alarmId, restartAt}` or 409 |
+| `DELETE /api/alarms/{id}/snooze` | 204 |
+| `GET /api/notifications/key` | 200 `{key}`, null when alerts are not set up on the server |
+| `POST /api/notifications/test` | 200 `{devices}`, how many it was delivered to; 0 is an answer, not an error |
+
+The other alarm calls, `/api/users`, `/api/auth/login` and `register`, the event ticket and `/api/notifications/subscribe` stay as they are.
+`GET /api/sleep/active`, `GET /api/alarms/active`, the service toggles, devices and households are removed. Another user's alarm is 404.
+
+Events on `GET /api/events` are three. **`state` is the whole picture**, sent on connecting and whenever anything in it changes, built afresh each
+time and in order for each user, so no late event can hide an alarm that is ringing. Times are ISO instants:
+
+| Event | Data |
+|---|---|
+| `state` | `{sleep: Session or null, wakes: [Session with alarmId], snoozes: [{alarmId, restartAt}], banners: [{kind, name}]}`, where Session is `{phase, volume, targetVolume, startAt, endAt}` |
+| `sleep:failed` | `{reason}`; the lights may still be fading |
+| `wake:failed` | `{alarmId, reason}` |
+
+- `phase` is `STARTING`, `RUNNING`, `STOPPING` or `ENDED`. An ended session stays for the hour in which it can still be stopped, unless its stop
+  has landed: a wake's radio plays on after its fade, and there must be a Stop button for it. The screens offer Stop in every phase, and
+  Snooze only in the first two.
+- `volume`, `startAt` and `endAt` are null while not known. `targetVolume` is what the session was started with; null for a sleep.
+- Banners: `SONOS_UNREACHABLE`, `HUE_UNREACHABLE` (after 30 s, only for a service that is switched on), `ROOM_OFFLINE`, `ROOM_MISSING`,
+  `FAVOURITE_MISSING`, `LIGHT_MISSING` (not in the catalogue), and, while an alarm is enabled, `NOT_SET_UP` (a service that is on lacks a choice)
+  and `NO_ALERTS` (no device subscribed, or no key on the server). `name` is null where the kind names nothing.
+- They come from the followers' states and the last catalogue read, which is read again on every snapshot, when a service says it changed, and
+  until a read succeeds.
+- Sending an event never blocks the engine: a browser that does not read is dropped.
+
+**The screens** get a new ticket when the event stream closes for good, because a ticket lasts 60 s and the browser's own retry
+would be refused. All that shows a session comes from `state`, never from a button press. Known limit, said on the alarm screen: a
+repeating alarm between 01:00 and 01:59 does not ring on the Sunday the clocks go forward.
+
+**Compose.** A new volume name for the database, a fixed subnet for the app's network in `.env` (no house address in the repository), and
+`HOME_CONTROL_SONOS_URL` and `HOME_CONTROL_HUE_URL` at its gateway. The app refuses to start under `prod` when either is unset. One
+start-up line per service says whether it answered.
+
 ## 4. Pull requests
 | | Repository | Contents |
 |---|---|---|
 | L1 | liminal | `homecontrol`: clients, results, follower. The new package joins the ArchUnit layers and PIT's scope, and PIT runs on pull requests, as in home-control. Consumer pacts: both catalogues, `snapshot`, `GET /v1/state`, a favourite with `members: []` and with `members` and `volume`, its 404, 409 and 503, `unmute`, `PUT …/volume`, `PUT …/light`, and reading a command's outcome. Not used yet |
 | L2 | home-control | L1's pact files and their provider states; `docs/SETUP.md` §5 gains the firewall rule for a client in its own Docker network |
-| L3 | liminal | Sessions, sleep, wake, the snooze fixes, settings, screens, compose; and everything that uses a removed `PlaybackConfig` field is deleted with it, since it would not compile |
+| L3a | liminal | The session engine, sleep and wake (3.2 to 3.4), not wired in yet |
+| L3b | liminal | The backend (3.9): Quartz, snooze fixes, controllers, settings, events, compose; and everything that uses a removed `PlaybackConfig` field is deleted with it, since it would not compile |
+| L3c | liminal | The screens against 3.9's API, and what the frontend no longer needs |
 | L4 | liminal | The independent leftovers of 3.8 (Resilience4j, `local-repo`, build and workflow entries) and the documents |
 | L5 | liminal | The standards pass over everything that is left (4.1), in as many pull requests as it needs |
 
-L1 and L3 are foundational: two review lenses each before the PR opens. home-control's merge rules apply to all five. Nothing
+L1, L3a and L3b are foundational: two review lenses each before the PR opens. home-control's merge rules apply to all. Nothing
 is deployed on the new database before L4 has merged, because `ddl-auto: update` would keep columns that L4 no longer fills.
 
 ### 4.1 The standards pass (owner, 2026-12-24)
@@ -278,6 +376,12 @@ Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
   play followed by a session in another room; a stop while the database hangs; a push that hangs while another alarm fires; a stop
   before the first snapshot; one firing begun twice at once; and every order of a session's state changes.
 
+- **For 3.9:** liminal down over an alarm for 5 minutes, for 30 minutes and for three days, with the real Quartz job store: rung once, told once,
+  told once. A restart between a snooze and its ringing, and a crash between a firing and its save. The database lost just before Quartz
+  starts. A trigger in `ERROR`. A one-off's date changed with the reschedule failing. Stop and disable against a firing just beginning. A new
+  wake of an alarm whose old one is ending. A wake that has ended with its music playing. A push that is answered 410. A save while a
+  service is down. A browser that never reads while a wake starts.
+
 ## 6. Owner decisions (2026-12-23)
 1. If the chosen favourite cannot play at wake time, liminal keeps trying it and **alerts**. It plays nothing else instead.
 2. Settings offers radio favourites only, because a playlist can end mid-wake (the plan's default, not objected to).
@@ -301,3 +405,7 @@ known to have ended, a connect timeout sent nothing, and a resumed quiet stream 
 findings, several raised by both. They are settled together in 3.2a. The largest changes: a session is saved whole and exists again
 at start-up; a wake looks after its music until its fade ends; one rule says whose group it is; and a newer session takes only
 the rooms it uses.
+
+2026-12-24, section 3.9, one lens (lost alarms and unstoppable music; Quartz's behaviour checked in its code), 14 findings, all folded in. The main
+changes: alerts that no phone could receive; a Stop button for a wake whose fade has ended; one whole `state` event in place of six partial ones;
+an alarm and its schedule saved together; and firings that survive a crash.
