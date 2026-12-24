@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -85,6 +87,27 @@ class RelayAdmissionTest {
 
     private void awaitWait() throws InterruptedException {
         assertThat(looks.tryAcquire(TestPatience.NETWORK.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+    }
+
+    /** Admits nobody at once; what a wait comes to is the test's. */
+    private Admission waitsThen(Wait wait) {
+        return new Admission() {
+            @Override
+            public boolean now(InetAddress address) {
+                return false;
+            }
+
+            @Override
+            public boolean soon(InetAddress address, Deadline deadline) throws InterruptedException {
+                looks.release();
+                return wait.end();
+            }
+        };
+    }
+
+    /** How a wait ends. */
+    private interface Wait {
+        boolean end() throws InterruptedException;
     }
 
     @Test
@@ -210,5 +233,111 @@ class RelayAdmissionTest {
 
             assertThat(log.messages()).containsExactly(WARNING + "unknown speaker", WARNING + "unknown speaker");
         }
+    }
+
+    @Test
+    void aWaitThatTurnsAwayGivesItsWaitingPlaceBack() throws Exception {
+        serve(waitsThen(() -> false));
+        for (int i = 0; i <= RelayServer.WAITING_MOST; i++) {
+            assertClosedUnanswered(request());
+
+            assertThat(looks.availablePermits()).as("waits begun").isEqualTo(i + 1);
+        }
+    }
+
+    @Test
+    void aWaitThatAdmitsGivesItsWaitingPlaceBack() throws Exception {
+        serve(waitsThen(() -> true));
+        for (int i = 0; i <= RelayServer.WAITING_MOST; i++) {
+            assertServed(request());
+        }
+        assertThat(looks.availablePermits()).as("waits begun").isEqualTo(RelayServer.WAITING_MOST + 1);
+    }
+
+    @Test
+    void aFaultInTheWaitIsLoggedByClassAndFreesBothPlaces() throws Exception {
+        serve(waitsThen(() -> {
+            throw new IllegalStateException(Rig.ADDRESS.url());
+        }));
+        try (LogCapture log = new LogCapture(RelayServer.class)) {
+            assertClosedUnanswered(request());
+
+            assertThat(log.messages()).containsExactly(
+                "A relay connection failed unexpectedly: IllegalStateException", WARNING + "unknown speaker");
+            assertThat(log.everything().toString()).doesNotContain("sEcReT");
+            assertThat(server.room()).isEqualTo(RelayServer.CONNECTIONS_MOST);
+        }
+        for (int i = 0; i < RelayServer.WAITING_MOST; i++) {
+            assertClosedUnanswered(request());
+        }
+        assertThat(looks.availablePermits()).as("waits begun").isEqualTo(RelayServer.WAITING_MOST + 1);
+    }
+
+    @Test
+    void anUnknownSpeakerWithNoRoomIsWarnedOfAsUnknown() throws Exception {
+        AtomicBoolean known = new AtomicBoolean(true);
+        serve(address -> known.get());
+        for (int i = 0; i < RelayServer.CONNECTIONS_MOST; i++) {
+            sockets.add(new Socket(InetAddress.getLoopbackAddress(), server.port()));
+        }
+        Eventually.await("every place taken", () -> server.room() == 0);
+        known.set(false);
+
+        try (LogCapture log = new LogCapture(RelayServer.class)) {
+            assertClosedUnanswered(request());
+
+            assertThat(log.messages()).containsExactly(WARNING + "unknown speaker");
+        }
+    }
+
+    @Test
+    void aConnectionTakenAsTheServerStopsIsNotWaitedFor() throws Exception {
+        server = new RelayServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), waitsThen(() -> false),
+            id -> Optional.of(rig.station()), ticker);
+        server.close();
+        try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Socket client = new Socket(InetAddress.getLoopbackAddress(), listener.getLocalPort());
+            client.setSoTimeout((int) TestPatience.NETWORK.toMillis());
+            sockets.add(client);
+
+            server.admit(listener.accept());
+
+            assertClosedUnanswered(client);
+        }
+        assertThat(looks.availablePermits()).as("waits begun").isZero();
+    }
+
+    @Test
+    void anInterruptedWaitKeepsItsThreadInterrupted() throws Exception {
+        CompletableFuture<Thread> waited = new CompletableFuture<>();
+        serve(waitsThen(() -> {
+            waited.complete(Thread.currentThread());
+            throw new InterruptedException();
+        }));
+
+        assertClosedUnanswered(request());
+
+        Thread thread = waited.get(TestPatience.PATIENCE.toMillis(), TimeUnit.MILLISECONDS);
+        assertThat(thread.join(TestPatience.PATIENCE)).isTrue();
+        assertThat(thread.isInterrupted()).isTrue();
+    }
+
+    @Test
+    void anAddressAdmittedAsTheServerStopsIsNotServed() throws Exception {
+        serve(waitsThen(() -> {
+            try {
+                new CountDownLatch(1).await();
+                return false;
+            } catch (InterruptedException stop) {
+                // Shutdown interrupts only after it has ended all it found listed: this one is admitted too late.
+                return true;
+            }
+        }));
+        Socket socket = request();
+        awaitWait();
+
+        server.close();
+
+        assertClosedUnanswered(socket);
     }
 }

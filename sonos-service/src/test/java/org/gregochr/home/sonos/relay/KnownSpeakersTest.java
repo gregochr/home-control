@@ -91,6 +91,19 @@ class KnownSpeakersTest {
     }
 
     @Test
+    void aWaitThatHasEndedLeavesTheMemoryToOthers() throws Exception {
+        known.soon(address(1), Deadline.after(ticker, Duration.ZERO));
+        FutureTask<Boolean> other = new FutureTask<>(() -> {
+            known.household(List.of(address(1)));
+            return known.now(address(1));
+        });
+
+        Thread.ofVirtual().start(other);
+
+        assertThat(other.get(TestPatience.PATIENCE.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+    }
+
+    @Test
     void anAddressNamedWhileItIsWaitedForIsAdmitted() throws Exception {
         Deadline patience = Deadline.after(ticker, Duration.ofSeconds(2));
         FutureTask<Boolean> waiting = new FutureTask<>(() -> known.soon(address(1), patience));
