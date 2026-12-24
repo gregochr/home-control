@@ -5,7 +5,98 @@
   "interactions": [
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
+      },
+      "description": "a read of the outcome of a command",
+      "key": "ea47440b",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a succeeded command is on record"
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/v1/commands/${commandId}",
+            "type": "ProviderState"
+          }
+        },
+        "headers": {
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/commands/00000000-0000-4000-8000-000000000042"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "clientId": "liminal",
+            "command": "light",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "finishedAt": "2026-12-14T22:35:00.000Z",
+            "status": "succeeded"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.clientId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.finishedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "description": "a cancel of a wake ramp",
       "key": "6fa42713",
@@ -77,7 +168,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "description": "a cancel of a wake ramp that had already ended",
       "key": "ce94e9a3",
@@ -135,7 +226,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "contents": {
         "content": {
@@ -345,7 +436,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "contents": {
         "content": {
@@ -544,7 +635,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "contents": {
         "content": {
@@ -614,7 +705,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "description": "a dusk fade of a room that ends off",
       "key": "f07d5c37",
@@ -749,7 +840,101 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
+      },
+      "description": "a setting of the light of a room",
+      "key": "7eacc32a",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on the bridge and the bridge answers commands"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "brightness": 40.0
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.brightness": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            }
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/rooms/lounge/light"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "clientId": "liminal",
+            "command": "light",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "status": "succeeded"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Preference-Applied": [
+            "wait"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "description": "a wake ramp of a room",
       "key": "21b01e80",
@@ -882,7 +1067,224 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
+      },
+      "description": "a read of the state of a room with a dusk fade",
+      "key": "36f78301",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on the bridge, the bridge answers commands, and a dusk fade runs on it"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "resources": {
+              "rooms/lounge": {
+                "ramp": {
+                  "commandId": "00000000-0000-4000-8000-000000000042",
+                  "curve": "cubic",
+                  "durationMs": 2100000,
+                  "endAt": "2026-12-14T22:35:00.000Z",
+                  "failures": 0,
+                  "from": 60.00,
+                  "lastProblem": null,
+                  "mirekFrom": 222,
+                  "mirekTo": 500,
+                  "rampKey": "dusk-9f2c1e",
+                  "startAt": "2026-12-14T22:00:00.000Z",
+                  "state": "running",
+                  "thenOff": true,
+                  "to": 0.00
+                },
+                "reported": {
+                  "brightness": 40.0,
+                  "on": true,
+                  "online": true
+                }
+              }
+            },
+            "service": "hue"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.resources['rooms/lounge'].ramp.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.curve": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "cubic|linear|logarithmic|wake"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.durationMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.endAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.failures": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                },
+                {
+                  "match": "regex",
+                  "regex": "0"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.from": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.mirekFrom": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.mirekTo": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.rampKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[A-Za-z0-9._-]{1,64}"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.startAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.state": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "scheduled|running|ending"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.thenOff": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].ramp.to": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.brightness": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.on": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.online": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "description": "an off of a room with a dusk fade running",
       "key": "9090414e",
@@ -954,7 +1356,90 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "resources": {
+              "bridge/home": {
+                "reported": {
+                  "online": true
+                }
+              },
+              "rooms/lounge": {
+                "reported": {
+                  "brightness": 40.0,
+                  "on": true,
+                  "online": true
+                }
+              },
+              "zones/guest_room": {
+                "reported": {
+                  "activeScene": "guest_room_relax",
+                  "online": true
+                }
+              }
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "seq": 1,
+          "service": "hue",
+          "type": "snapshot"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a snapshot with a lit room, a zone showing a scene and the bridge",
+      "key": "361a891d",
+      "matchingRules": {
+        "body": {
+          "$.data.resources['rooms/lounge'].reported.brightness": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "number"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on, zone guest_room shows scene guest_room_relax and the bridge is online"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "contents": {
         "content": {
@@ -1033,7 +1518,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "contents": {
         "content": {
@@ -1116,7 +1601,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "contents": {
         "content": {
@@ -1196,7 +1681,7 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "contents": {
         "content": {
@@ -1286,7 +1771,196 @@
     },
     {
       "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
+      },
+      "description": "a read of the rooms and zones",
+      "key": "933b1753",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the bridge's catalogue is known"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/catalogue"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "rooms": [
+              {
+                "id": "0123456789abcdef",
+                "key": "lounge",
+                "lights": [
+                  "lounge_lamp"
+                ],
+                "name": "Lounge",
+                "pinned": false
+              }
+            ],
+            "zones": [
+              {
+                "id": "0123456789abcdef",
+                "key": "lounge",
+                "lights": [
+                  "lounge_lamp"
+                ],
+                "name": "Lounge",
+                "pinned": false
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.rooms": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.rooms[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].lights": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].lights[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].pinned": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.zones[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].lights": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].lights[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].pinned": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
       "description": "a re-post of the dusk fade after the service restarted",
       "key": "4a21e9b8",

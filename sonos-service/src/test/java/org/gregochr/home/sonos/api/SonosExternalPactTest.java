@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import au.com.dius.pact.provider.PactVerifyProvider;
@@ -16,6 +17,7 @@ import au.com.dius.pact.provider.junit5.PactVerificationContext;
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider;
 import au.com.dius.pact.provider.junitsupport.Provider;
 import au.com.dius.pact.provider.junitsupport.State;
+import au.com.dius.pact.provider.junitsupport.StateChangeAction;
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
 import org.gregochr.home.platform.core.codec.EventCodec;
@@ -25,8 +27,8 @@ import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.RampState;
-import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.EventProbe;
+import org.gregochr.home.sonos.room.RoomStates;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -35,8 +37,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * Verifies the pact liminal wrote for sonos-service (STEP-9, 9d) from the committed {@code pacts/external} folder: its
- * ramp calls, the state messages that carry a ramp, and the command events a ramp ends with. liminal's file is
+ * Verifies the pact liminal wrote for sonos-service (STEP-9, 9d; STEP-9G) from the committed {@code pacts/external}
+ * folder: its favourite plays, ramps and other commands, its reads, the state and snapshot messages, and the command
+ * events a ramp ends with. liminal's file is
  * refreshed by its owner and copied here, never edited here (docs/API.md, "External consumers").
  *
  * <p>The calls are answered by the running service over MockMvc on its real queues, executor and ramp runner, against
@@ -62,6 +65,9 @@ class SonosExternalPactTest extends SonosApiTestBase {
 
     @Autowired
     private Clock clock;
+
+    @Autowired
+    private RoomStates states;
 
     @BeforeEach
     void chooseTheTarget(PactVerificationContext context) {
@@ -105,8 +111,9 @@ class SonosExternalPactTest extends SonosApiTestBase {
         mvc.perform(post("/v1/rooms/lounge/ramp").header("X-Client-Id", LIMINAL).contentType("application/json")
             .content("{\"rampKey\":\"sleep-9f2c1e\",\"curve\":\"logarithmic\",\"from\":40,\"to\":0,"
                 + "\"durationMs\":2100000,\"thenOff\":true}")).andExpect(status().isAccepted());
-        Eventually.await("the ramp to be installed", () -> queues.ledger().ramp(PactHousehold.room("lounge"))
-            .isPresent());
+        // The read of the state the pact makes needs the ramp in the store, not only on the ledger.
+        PactArrangements.awaitRoom(store, "lounge", "the ramp to be reported", state -> state.ramp() != null);
+        assertThat(queues.ledger().ramp(PactHousehold.room("lounge"))).isPresent();
     }
 
     @State("room lounge plays and a ramp runs on it")
@@ -142,6 +149,85 @@ class SonosExternalPactTest extends SonosApiTestBase {
     @State("room lounge's ramp was cancelled when its speaker stayed offline")
     void rampCancelledOffline() {
         playing();
+    }
+
+    @State("room lounge plays a track in a group with bed1 and the household is online")
+    void playingInAGroup() {
+        playing();
+    }
+
+    @State("rooms lounge and bed1 answer commands and radio favourite radio_one is listed")
+    void radioListed() {
+        PactArrangements.apart(sonos, store);
+        PactArrangements.listed(sonos, states, PactHousehold.favourites());
+    }
+
+    @State("rooms lounge and bed1 answer commands and no favourite is listed under missing_one")
+    void missingNotListed() {
+        radioListed();
+    }
+
+    /** The favourite is listed and has an address to play, but the speaker refuses it, as a signed-out service does. */
+    @State("room lounge answers commands and favourite signed_out_one cannot be played")
+    void signedOut() {
+        PactArrangements.apart(sonos, store);
+        PactArrangements.listed(sonos, states, List.of(PactArrangements.radio("FV:2/3", "Signed Out One")));
+        PactArrangements.refuseNextPlayAsUnplayable(sonos);
+    }
+
+    @State("room lounge's speaker is offline")
+    void loungeOffline() {
+        offline(1, "lounge");
+    }
+
+    @State("room bed1's speaker is offline")
+    void bed1Offline() {
+        offline(2, "bed1");
+    }
+
+    @State(value = "room lounge's speaker is offline", action = StateChangeAction.TEARDOWN)
+    void loungeBackOnline() {
+        PactArrangements.online(sonos, store, 1, "lounge", true);
+    }
+
+    @State(value = "room bed1's speaker is offline", action = StateChangeAction.TEARDOWN)
+    void bed1BackOnline() {
+        PactArrangements.online(sonos, store, 2, "bed1", true);
+    }
+
+    @State("rooms lounge and bed1 play favourite radio_one as one group, neither muted, and the household is online")
+    void favouriteInAGroup() {
+        PactArrangements.favouriteInAGroup(sonos, states, store);
+    }
+
+    private void offline(int player, String key) {
+        PactArrangements.apart(sonos, store);
+        PactArrangements.listed(sonos, states, PactHousehold.favourites());
+        PactArrangements.online(sonos, store, player, key, false);
+    }
+
+    @State("room lounge is muted and can be unmuted")
+    void mutedAndUnmutable() {
+        playing();
+        sonos.muteOf(1, true);
+        sonos.report(1, PactHousehold.muted());
+        PactHousehold.awaitMuted(store);
+    }
+
+    @State("the household's catalogue is known")
+    void catalogueKnown() {
+        PactArrangements.apart(sonos, store);
+        PactArrangements.listed(sonos, states, PactHousehold.favourites());
+    }
+
+    @State("a succeeded command is on record")
+    Map<String, Object> aSucceededCommand() throws Exception {
+        return PactArrangements.succeededCommand(mvc, sonos, store, LIMINAL);
+    }
+
+    @PactVerifyProvider("a snapshot with a playing grouped room and the household")
+    String snapshot() throws InterruptedException {
+        return PactArrangements.snapshot(codec, store);
     }
 
     @PactVerifyProvider("a state event for a room with a ramp")
@@ -185,8 +271,7 @@ class SonosExternalPactTest extends SonosApiTestBase {
     }
 
     private void playing() {
-        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
-        sonos.report(1, PactHousehold.playing());
+        PactArrangements.playingInAGroup(sonos, store);
     }
 
     private static RampState rampState(int failures, RampState.LastProblem problem) {

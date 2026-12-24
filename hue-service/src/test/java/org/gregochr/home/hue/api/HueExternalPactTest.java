@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.hue.api.HuePactFixtures.named;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -33,6 +34,7 @@ import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.EventProbe;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.Ramps;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
@@ -47,7 +49,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Verifies the pacts that consumers outside this repository wrote for hue-service (STEP-9, 9h-pact), from the
- * committed {@code pacts/external} folder: today CineLight's {@code cinelight-hue-service.json}. Every interaction
+ * committed {@code pacts/external} folder: CineLight's and liminal's. Every interaction
  * is answered by the running service over MockMvc with the real filters, from a bridge the provider state arranges
  * through the service's own cache, and a command is run by the stub executor (which succeeds, or fails once as a
  * state asks). The command events of a ramp's cancellations are not scripted: liminal's ramp is posted, run by the
@@ -161,6 +163,9 @@ class HueExternalPactTest extends HueApiTestBase {
     void duskRunning() throws Exception {
         service.cacheChanged(Fx.changed(named()));
         postRamp("/v1/rooms/lounge/ramp", DUSK_RAMP);
+        // The read of the state the pact makes needs the ramp in the store, not only installed on the queue.
+        Eventually.await("the ramp to be reported",
+            () -> store.snapshot().get(LOUNGE).ramp() != null);
     }
 
     @State("zone guest_room is on the bridge, the bridge answers commands, and a dusk fade started 20 minutes ago")
@@ -181,6 +186,23 @@ class HueExternalPactTest extends HueApiTestBase {
         "room lounge's ramp was cancelled by a later lighting command"})
     void loungeRampEnded() {
         service.cacheChanged(Fx.changed(named()));
+    }
+
+    @State("room lounge is on, zone guest_room shows scene guest_room_relax and the bridge is online")
+    void litWithAScene() {
+        service.cacheChanged(Fx.changed(HuePactFixtures.lit()));
+    }
+
+    @State("a succeeded command is on record")
+    Map<String, Object> aSucceededCommand() throws Exception {
+        service.cacheChanged(Fx.changed(named()));
+        return HuePactArrangements.succeededCommand(mvc, LiminalPactData.LIMINAL,
+            json(put("/v1/rooms/lounge/light"), "{\"brightness\":40}"));
+    }
+
+    @PactVerifyProvider("a snapshot with a lit room, a zone showing a scene and the bridge")
+    String snapshot() throws InterruptedException {
+        return HuePactArrangements.snapshot(codec, store);
     }
 
     /** A message is the state of a room whose ramp the test puts in the store, written by the service's own codec. */

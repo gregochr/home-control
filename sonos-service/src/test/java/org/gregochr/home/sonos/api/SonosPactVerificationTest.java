@@ -93,8 +93,7 @@ class SonosPactVerificationTest extends SonosApiTestBase {
 
     @State("room lounge plays a track in a group with bed1 and the household is online")
     void playingInAGroup() {
-        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
-        sonos.report(1, PactHousehold.playing());
+        PactArrangements.playingInAGroup(sonos, store);
     }
 
     @State("room lounge plays and a ramp runs on it")
@@ -181,7 +180,7 @@ class SonosPactVerificationTest extends SonosApiTestBase {
 
     @PactVerifyProvider("a snapshot with a playing grouped room and the household")
     String snapshot() throws InterruptedException {
-        return codec.encode(EventProbe.firstMatching(store, () -> { }, EventProbe.snapshot()));
+        return PactArrangements.snapshot(codec, store);
     }
 
     @PactVerifyProvider("a state event for a room with pending volume and grouping")

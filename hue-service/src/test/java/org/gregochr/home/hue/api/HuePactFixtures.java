@@ -48,6 +48,11 @@ final class HuePactFixtures {
         return state -> state.reported() instanceof ReportsOnline home && !home.online();
     }
 
+    /** The named fixture with room lounge lit and zone guest_room showing its scene guest_room_relax. */
+    static Consumer<ArrayNode> lit() {
+        return named().andThen(sceneActive(308)).andThen(lounge(true, 40.0));
+    }
+
     /** The named room lounge's light, on or off, at a brightness. */
     static Consumer<ArrayNode> lounge(boolean on, double brightness) {
         return data -> {

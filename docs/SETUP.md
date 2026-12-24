@@ -202,7 +202,24 @@ has a second SSH connection open. Replace `192.0.2.0/24` with the real LAN subne
    sudo ufw allow from 192.0.2.0/24 to any port 8791 proto tcp
    ```
 
-6. Turn it on, and check from a second terminal that SSH still connects, over Tailscale **and** over the LAN address,
+6. A client that runs in its own Docker network on this box (liminal, step 9g) reaches `sonos-service` and
+   `hue-service` through that network's gateway, so its calls arrive from the network's subnet and need their own
+   rules. Fix the subnet in the client's compose file so that it never moves, and add one rule per port for it
+   (here `198.51.100.0/24`, gateway `198.51.100.1`):
+
+   ```bash
+   sudo ufw allow from 198.51.100.0/24 to any port 8781 proto tcp
+   ```
+
+   ```bash
+   sudo ufw allow from 198.51.100.0/24 to any port 8782 proto tcp
+   ```
+
+   Point the client at the gateway's **IP address** (`http://198.51.100.1:8781` and `:8782`), not at a name: the
+   services' Host check refuses a name that is not in `home.allowed-hosts` (section 8), and an IP address always
+   passes.
+
+7. Turn it on, and check from a second terminal that SSH still connects, over Tailscale **and** over the LAN address,
    before closing the first:
 
    ```bash
