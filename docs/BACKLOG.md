@@ -37,6 +37,42 @@ test played by its address instead of the favourite.
 - **Never** play Calm by its public address in place of the favourite, and never copy the phone app's login or tokens
   into a service. An address may carry a token: treat it as a secret, as step 11 does for every station address.
 
+## Music sources: Apple Music, Spotify and Global Player
+
+*Raised by the owner 2026-12-24, who agreed the direction: the layer is added when Apple Music is, and Global Player moves into it
+at the same time. After liminal (9g) and CineLight (9h).*
+
+**The idea.** Where music comes from is separate from what plays it. Today sonos-service does both.
+
+| Layer | What is in it | What it answers |
+|---|---|---|
+| Sources | one new music service, with a provider each for Apple Music, Global Player and later Spotify | What can I play? |
+| Players | sonos-service, perhaps others later | Play this, here |
+| Clients | deck-adapter, liminal, CineLight | Which one, and when? |
+
+- **They share one idea, an item**: a provider, a type (album, playlist, track, station) and an id. A source hands it out, a client
+  passes it on, and a player that knows the provider plays it. The services still never call each other.
+- **One service with providers, not a service each.** The providers do the same job in different ways. Sonos and Hue are apart
+  because they are different devices.
+- **It adds to `/v1` and changes nothing in it.** Favourites keep working, so no client has to move.
+
+**Order**, each step useful by itself:
+1. sonos-service plays an item, and an Apple Music or Spotify share link as one. The open-source SoCo library does this over
+   the speakers' local API (its ShareLink plugin). It is unofficial, and the account is the one added in the Sonos app.
+2. The music service, with Apple Music search, and Global Player as its second provider.
+3. The owner's own Apple Music library and playlists, if wanted.
+
+**To settle in the plan:**
+- **What moving Global Player means.** No official API for browsing it is known. Its stations may simply be the Sonos favourites
+  that belong to it. Whatever moves, the ad-free Calm must stay as it is (the section above): never the public address, and
+  never the phone app's login or tokens.
+- **Where the relay (step 11) stays.** It learns each station's address from the speaker, which argues for leaving it in
+  sonos-service.
+- **Apple's rules.** Its Apple Music API needs a paid developer membership, and the owner's library needs a sign-in too, which may have
+  to be renewed by hand. Its older search needs no key and covers songs and albums; whether it covers playlists is not known.
+- **What the owner browses on.** A deck button always plays one thing, and favourites already do that. Search needs a screen.
+- Which items the queue, the media keys and state must learn to name.
+
 ## Event history and a Kafka sandbox
 
 *Raised by the owner 2026-12-16 as Kafka for an event bus, partly as a learning exercise for work. The decision is
