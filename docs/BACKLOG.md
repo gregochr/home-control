@@ -56,6 +56,15 @@ at the same time. After liminal (9g) and CineLight (9h).*
   because they are different devices.
 - **It adds to `/v1` and changes nothing in it.** Favourites keep working, so no client has to move.
 
+**The goal: nothing outside sonos-service depends on Sonos favourites** (owner, 2026-12-24). The test of the design is another make of
+speaker: a new player service, with the clients changing only which player a room uses.
+- The owner's list of things to play ("Calm", "Dinner playlist") moves to the music service. An entry names an item, and
+  clients keep the entry's key instead of a Sonos favourite's.
+- A Sonos favourite becomes one way for sonos-service to play an entry, not the entry itself. For Global Player it is the only
+  one known that keeps Calm free of adverts, so on another make that station may be the hard part.
+- What every player must do alike (play an item, pause, volume, ramps, groups, the media keys) is written down once, from
+  what sonos-service does now. A player that can't do one says so in its catalogue.
+
 **Order**, each step useful by itself:
 1. sonos-service plays an item, and an Apple Music or Spotify share link as one. The open-source SoCo library does this over
    the speakers' local API (its ShareLink plugin). It is unofficial, and the account is the one added in the Sonos app.
