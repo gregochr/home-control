@@ -50,6 +50,10 @@ final class RelayReloads {
             .orElseGet(() -> new ReloadSpec.Target(key, null, null, null));
     }
 
+    Optional<Catalogue.RoomEntry> roomOf(PlayerId player) {
+        return states.catalogue().roomOf(player);
+    }
+
     boolean favouritesListed() {
         return states.favouritesKnown();
     }
@@ -102,6 +106,13 @@ final class RelayReloads {
     private static void note(RelayRoom room, ReloadSpec.Target favourite, ReloadSpec.Move move,
                              BooleanSupplier unchanged, ReloadSpec.Result result) {
         room.release();
+        // A restart after a speaker rejoined has its own debt: nothing here owes the room or holds it back.
+        if (move.rejoin() != null && result != ReloadSpec.Result.SENT) {
+            if (result == ReloadSpec.Result.FELL_BACK) {
+                room.reloaded();
+            }
+            return;
+        }
         switch (result) {
             case SENT -> {
                 // What was just set, until the speaker's event says so: the next tick must not act on the old address.

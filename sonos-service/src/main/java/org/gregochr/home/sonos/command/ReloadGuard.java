@@ -45,6 +45,9 @@ final class ReloadGuard {
     static Optional<ReloadSpec.Result> refusal(ReloadSpec spec, Playing now) {
         ReloadSpec.Move move = spec.move();
         TransportState state = now.transport();
+        if (move.rejoin() != null) {
+            return restart(move, state);
+        }
         // A paused room was stopped by someone. One still heard may yet run out of audio, so it stays owed.
         if (!loaded(spec, now) || move.resume() && state == TransportState.PAUSED) {
             return Optional.of(ReloadSpec.Result.MOVED_ON);
@@ -53,6 +56,17 @@ final class ReloadGuard {
         if (move.resume() && state == TransportState.PLAYING
                 && RelayUris.favouriteId(now.mediaUri()).isEmpty()) {
             return Optional.of(ReloadSpec.Result.SKIPPED);
+        }
+        return move.from().contains(state) ? Optional.empty() : Optional.of(ReloadSpec.Result.SKIPPED);
+    }
+
+    /**
+     * A restart after a speaker rejoined its pair ignores what the room holds. One that plays or is paused is
+     * someone's doing.
+     */
+    private static Optional<ReloadSpec.Result> restart(ReloadSpec.Move move, TransportState state) {
+        if (state == TransportState.PLAYING || state == TransportState.PAUSED) {
+            return Optional.of(ReloadSpec.Result.MOVED_ON);
         }
         return move.from().contains(state) ? Optional.empty() : Optional.of(ReloadSpec.Result.SKIPPED);
     }

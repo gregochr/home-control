@@ -85,8 +85,23 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Bool
      * @param playIn the states of those after which the reload starts playing
      * @param resume whether it starts again a room this service left stopped: the room may then hold either the
      *     favourite or its relay address
+     * @param rejoin what a restart after a speaker rejoined its pair must still find, or null for any other reload;
+     *     such a restart ignores what the room holds
      */
-    public record Move(String relayUri, Set<TransportState> from, Set<TransportState> playIn, boolean resume) {
+    public record Move(String relayUri, Set<TransportState> from, Set<TransportState> playIn, boolean resume,
+                       Rejoin rejoin) {
+
+        /**
+         * A reload that is no restart after a speaker rejoined.
+         *
+         * @param relayUri the relay address, or null
+         * @param from the states it may find
+         * @param playIn the states after which it plays
+         * @param resume whether it starts a room left stopped
+         */
+        public Move(String relayUri, Set<TransportState> from, Set<TransportState> playIn, boolean resume) {
+            this(relayUri, from, playIn, resume, null);
+        }
 
         /**
          * Copies the states.
@@ -111,7 +126,8 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Bool
 
         @Override
         public String toString() {
-            return "Move[toRelay=" + relayed() + ", from=" + from + ", playIn=" + playIn + "]";
+            return "Move[toRelay=" + relayed() + ", from=" + from + ", playIn=" + playIn
+                + (rejoin == null ? "]" : ", rejoin]");
         }
     }
 

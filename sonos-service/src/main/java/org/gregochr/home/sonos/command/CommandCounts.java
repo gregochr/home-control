@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -22,7 +23,11 @@ public final class CommandCounts {
     private final SonosTransport transport;
     private final AtomicLong sequence = new AtomicLong();
     private final Map<PlayerId, Long> last = new ConcurrentHashMap<>();
-    private final Map<PlayerId, Long> lastPlay = new ConcurrentHashMap<>();
+    private final Map<PlayerId, Play> lastPlay = new ConcurrentHashMap<>();
+
+    /** A favourite's play: its number, and which favourite if the caller said. */
+    private record Play(long number, String favouriteId) {
+    }
 
     /**
      * Creates the counts.
@@ -41,11 +46,29 @@ public final class CommandCounts {
 
     /** Numbers a favourite's play, which is remembered as the rooms' last. */
     void acceptedPlay(Collection<PlayerId> players) {
+        acceptedPlay(players, null);
+    }
+
+    /** As {@link #acceptedPlay(Collection)}, remembering which favourite it was. */
+    void acceptedPlay(Collection<PlayerId> players, String favouriteId) {
         long number = sequence.incrementAndGet();
+        Play play = new Play(number, favouriteId);
         players.forEach(player -> {
             last.merge(player, number, Math::max);
-            lastPlay.merge(player, number, Math::max);
+            lastPlay.merge(player, play, (old, next) -> next.number() > old.number() ? next : old);
         });
+    }
+
+    /** The number of the play of the favourite, if it is the last command counted for the player. */
+    OptionalLong playNumber(PlayerId player, String favouriteId) {
+        Play play = lastPlay.get(player);
+        return play != null && favouriteId.equals(play.favouriteId()) && last.get(player) == play.number()
+            ? OptionalLong.of(play.number()) : OptionalLong.empty();
+    }
+
+    /** Whether none of the players has been commanded after the command of this number. Takes no lock. */
+    boolean nothingSince(Collection<PlayerId> players, long number) {
+        return players.stream().allMatch(player -> last.getOrDefault(player, 0L) <= number);
     }
 
     /** Whether no room of the player's group has been commanded since the service started. */
@@ -69,8 +92,8 @@ public final class CommandCounts {
      * accepted while that play was still running is seen.
      */
     BooleanSupplier unchangedSincePlay(PlayerId player) {
-        long played = members(player).orElse(Set.of()).stream().mapToLong(room -> lastPlay.getOrDefault(room, 0L))
-            .max().orElse(0L);
+        long played = members(player).orElse(Set.of()).stream()
+            .mapToLong(room -> Optional.ofNullable(lastPlay.get(room)).map(Play::number).orElse(0L)).max().orElse(0L);
         return unchangedSince(player, played == 0 ? sequence.get() : played);
     }
 

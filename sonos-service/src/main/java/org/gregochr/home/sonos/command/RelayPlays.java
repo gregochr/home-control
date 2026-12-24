@@ -134,6 +134,11 @@ public final class RelayPlays implements RelayHook {
         directory.hold(RelayKey.of(favouriteId, favourite.uri()), new RelayDirectory.Held(alias, favourite));
     }
 
+    /** Whether this run has sent this address of a favourite to any speaker. */
+    boolean gave(RelayKey key) {
+        return rooms.all().values().stream().anyMatch(room -> room.sentToRelay().contains(key));
+    }
+
     RelayRooms rooms() {
         return rooms;
     }

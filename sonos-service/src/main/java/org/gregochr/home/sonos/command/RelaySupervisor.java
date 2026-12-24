@@ -40,6 +40,7 @@ public final class RelaySupervisor {
     private final RelayFallbacks fallbacks;
     private final RelayLearning learning;
     private final RelayHandBack handBack;
+    private final RejoinRestart rejoins;
     /** Held while a tick runs, so that two never run together. */
     private final ReentrantLock ticking = new ReentrantLock();
 
@@ -54,7 +55,11 @@ public final class RelaySupervisor {
         this.parts = Objects.requireNonNull(parts, "parts");
         RelayReloads reloads = new RelayReloads(parts.queue(), parts.states(), parts.directory(), parts.plays(),
             parts.windows());
-        this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport());
+        RejoinClaim.World world = new RejoinClaim.World(parts.transport(), parts.counts(), parts.plays()::closed,
+            ticker);
+        RejoinWatch watch = new RejoinWatch(world);
+        this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport(), watch);
+        this.rejoins = new RejoinRestart(watch, world, parts.directory(), parts.plays(), reloads, judges);
         this.fallbacks = new RelayFallbacks(parts.directory(), parts.plays(), reloads, parts.counts(),
             parts.transport());
         this.learning = new RelayLearning(parts.directory(), parts.plays(), reloads, parts.counts(), parts.states(),
@@ -81,6 +86,7 @@ public final class RelaySupervisor {
             if (parts.plays().closed()) {
                 return;
             }
+            rejoins.tick();
             handBack.recover();
             fallbacks.checkConnections();
             coordinators().stream().filter(coordinator -> !parts.plays().rooms().of(coordinator).leftOver)

@@ -153,6 +153,17 @@ final class RelayRoom {
     }
 
     /**
+     * Takes over what another speaker was played, if the claim on the room still holds. A command is counted before it
+     * runs and notes its play under this monitor, so a newer play's note is never overwritten.
+     */
+    synchronized void inherit(Intent played, Given station, BooleanSupplier holds) {
+        if (holds.getAsBoolean()) {
+            played(played);
+            given = station;
+        }
+    }
+
+    /**
      * A speaker reported what it is loaded with: once it has shown what was started, anything else ends the note.
      */
     synchronized void observed(String uri) {

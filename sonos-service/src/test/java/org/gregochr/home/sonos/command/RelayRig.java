@@ -2,11 +2,14 @@ package org.gregochr.home.sonos.command;
 
 import java.net.InetAddress;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.RampWindow;
@@ -16,6 +19,7 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
@@ -53,6 +57,8 @@ final class RelayRig implements AutoCloseable {
     /** Verdicts wait here when a test holds them back. */
     final List<Runnable> judges = new CopyOnWriteArrayList<>();
     boolean judgeAtOnce = true;
+    /** Says a ramp covers any room the supervisor asks about, on top of what the queues say. */
+    volatile boolean ramp;
     /** What a new station does before the supervisor first asks it anything. */
     Consumer<FakeStation> onNewStation = station -> { };
 
@@ -79,7 +85,7 @@ final class RelayRig implements AutoCloseable {
         this.commands = new SonosCommands(new RoomLookup(rig.states), rig.sonos, rig.queues, rig.settings,
             () -> { }, new RampIntake(new RampWindow(rig.clock, Duration.ofHours(1), Duration.ofHours(4))), counts);
         this.supervisor = new RelaySupervisor(new RelaySupervisor.Parts(directory, plays, counts,
-            new QueuedReloads(rig.queues), rig.sonos, rig.states, rig.relayHook.windows), task -> {
+            withRamp(new QueuedReloads(rig.queues)), rig.sonos, rig.states, rig.relayHook.windows), task -> {
                 if (judgeAtOnce) {
                     task.run();
                 } else {
@@ -94,6 +100,20 @@ final class RelayRig implements AutoCloseable {
         if (listed) {
             rig.states.favouritesLoaded(favourites(URI));
         }
+    }
+
+    private ReloadQueue withRamp(ReloadQueue real) {
+        return new ReloadQueue() {
+            @Override
+            public Optional<CommandId> enqueue(ResourceId room, ReloadSpec spec) {
+                return real.enqueue(room, spec);
+            }
+
+            @Override
+            public boolean rampCovers(Catalogue catalogue, Collection<PlayerId> players) {
+                return ramp || real.rampCovers(catalogue, players);
+            }
+        };
     }
 
     static List<Favourite> favourites(String uri) {

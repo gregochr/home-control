@@ -275,7 +275,7 @@ public final class SonosCommands {
         List<PlayerId> players = players(entry, members);
         return queues.enqueue(SonosKinds.room(entry.key()),
             new FavouriteSpec(favourite.key().value(), favourite.id(), members, volume), clientId,
-            () -> counts.acceptedPlay(players));
+            () -> counts.acceptedPlay(players, favourite.id()));
     }
 
     /**

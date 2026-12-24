@@ -29,6 +29,10 @@ import org.gregochr.home.sonos.room.RoomStates;
  * then the send, which plays according to that read. No lock or monitor of the service is taken between the read and
  * the send ({@code ConcurrentHashMap} operations aside). A reload that finds anything changed sends nothing and ends
  * as a no-op.
+ *
+ * <p>A restart after a speaker rejoined its pair first turns the room down, if it is louder than the speaker that was
+ * playing, under the coordinator's volume-write lock and through {@link MemberWrite}; only then is the speaker read.
+ * Nothing is sent if the volume cannot be read or set.
  */
 final class ReloadRunner {
 
@@ -50,6 +54,7 @@ final class ReloadRunner {
     private final Runnable refreshFavourites;
     private final CoordinatorHold hold;
     private final ReloadSend sends;
+    private final RejoinVolume volumes;
 
     ReloadRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, Runnable refreshFavourites) {
         this.transport = transport;
@@ -58,6 +63,7 @@ final class ReloadRunner {
         this.refreshFavourites = refreshFavourites;
         this.hold = new CoordinatorHold(locks, transport);
         this.sends = new ReloadSend(hold, transport);
+        this.volumes = new RejoinVolume(locks, transport);
     }
 
     Outcome.Executed run(Run run, ReloadSpec spec) throws InterruptedException, HouseholdLocks.LockWaitException {
@@ -75,7 +81,8 @@ final class ReloadRunner {
         }
     }
 
-    private Attempt attempt(Run run, ReloadSpec spec, ReloadOnce done) {
+    private Attempt attempt(Run run, ReloadSpec spec, ReloadOnce done)
+        throws InterruptedException, HouseholdLocks.LockWaitException {
         PlayerId coordinator = spec.coordinator();
         CallResult<List<Favourite>> browse = transport.favourites(coordinator, run.callDeadline());
         if (browse instanceof CallResult.Ok<List<Favourite>> ok) {
@@ -97,7 +104,8 @@ final class ReloadRunner {
      * sent: the copy and the state's note may block, so they come before the speaker is read. Neither is taken back if
      * a later check fails (docs/STEP-11.md 3.3).
      */
-    private Attempt onSpeaker(Run run, ReloadSpec spec, Optional<Favourite> listed, ReloadOnce done) {
+    private Attempt onSpeaker(Run run, ReloadSpec spec, Optional<Favourite> listed, ReloadOnce done)
+        throws InterruptedException, HouseholdLocks.LockWaitException {
         PlayerId coordinator = spec.coordinator();
         CallResult<Topology> read = transport.readTopology(coordinator, run.callDeadline());
         if (read instanceof CallResult.Failure<Topology> failure) {
@@ -106,6 +114,14 @@ final class ReloadRunner {
         Optional<Group> group = ((CallResult.Ok<Topology>) read).value().groupOf(coordinator)
             .filter(found -> coordinator.equals(found.coordinator()));
         Optional<Favourite> favourite = ReloadGuard.favourite(spec, listed);
+        if (spec.move().rejoin() != null && group.isPresent() && favourite.isPresent()) {
+            var unmade = volumes.turnDown(run, spec.move().rejoin(),
+                states.catalogue().roomOf(spec.coordinator()), group.get());
+            if (unmade.isPresent()) {
+                return unmade.get().failure() == null ? Attempt.skipped(unmade.get().result())
+                    : Attempt.failed(unmade.get().failure());
+            }
+        }
         if (!spec.move().relayed() || group.isEmpty() || favourite.isEmpty()) {
             return onPlayback(run, spec, favourite, group, done);
         }
@@ -153,7 +169,7 @@ final class ReloadRunner {
         if (refusal.isPresent() || favourite.isEmpty() && spec.favourite().uri() != null) {
             return Optional.of(refusal.orElse(ReloadSpec.Result.SKIPPED));
         }
-        Optional<ReloadSpec.Result> ramped = spec.move().relayed()
+        Optional<ReloadSpec.Result> ramped = spec.move().relayed() || spec.move().rejoin() != null
             ? rampHolds(catalogue, group.get(), ramps) : Optional.empty();
         if (ramped.isPresent()) {
             return ramped;

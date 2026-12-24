@@ -33,8 +33,11 @@ final class RelayObserver implements DeviceListener {
     private final RelayPlays plays;
     private final RoomStates states;
     private final SonosTransport transport;
+    private final RejoinWatch rejoins;
 
-    RelayObserver(RelayDirectory directory, RelayPlays plays, RoomStates states, SonosTransport transport) {
+    RelayObserver(RelayDirectory directory, RelayPlays plays, RoomStates states, SonosTransport transport,
+                  RejoinWatch rejoins) {
+        this.rejoins = rejoins;
         this.directory = directory;
         this.plays = plays;
         this.states = states;
@@ -43,13 +46,15 @@ final class RelayObserver implements DeviceListener {
 
     @Override
     public void playerReport(PlayerId player, PlayerReport report) {
+        rejoins.report(player, report);
         RelayRoom room = plays.rooms().of(player);
         String uri = report.avTransportUri();
         if (uri != null) {
             boolean relay = RelayUris.favouriteId(uri).isPresent();
             RelayRoom.Intent intent = room.intent;
-            // A first report of an address this service gave is not a left-over one.
-            if (room.media == null && relay && (intent == null || !intent.relayed())) {
+            // A first report of an address this service gave, here or to another speaker, is not a left-over one.
+            if (room.media == null && relay && (intent == null || !intent.relayed())
+                    && RelayUris.key(uri).filter(plays::gave).isEmpty()) {
                 room.leftOver = true;
             }
             room.media = uri;
@@ -97,7 +102,8 @@ final class RelayObserver implements DeviceListener {
 
     @Override
     public void topologyChanged(Topology topology) {
-        // Rooms are read from the topology when they are needed.
+        // Rooms are read from the topology when they are needed; only a pair re-forming is noted.
+        rejoins.topology(topology);
     }
 
     @Override
@@ -107,7 +113,7 @@ final class RelayObserver implements DeviceListener {
 
     @Override
     public void statusChanged(PlayerId player) {
-        // Not about the relay.
+        rejoins.status(player);
     }
 
     @Override
