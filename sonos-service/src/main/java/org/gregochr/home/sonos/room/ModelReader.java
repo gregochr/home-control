@@ -12,7 +12,6 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Topology;
 
 /**
@@ -76,25 +75,5 @@ public final class ModelReader implements DeviceListener {
         } else {
             asked.remove(player);
         }
-    }
-
-    @Override
-    public void playerReport(PlayerId player, PlayerReport report) {
-        // Not about models.
-    }
-
-    @Override
-    public void favouritesChanged() {
-        // Not about models.
-    }
-
-    @Override
-    public void statusChanged(PlayerId player) {
-        // Not about models.
-    }
-
-    @Override
-    public void householdChanged() {
-        // Not about models.
     }
 }

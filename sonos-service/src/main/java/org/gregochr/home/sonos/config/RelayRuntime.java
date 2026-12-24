@@ -11,8 +11,6 @@ import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.time.ClockWaiter;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
-import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.relay.KnownSpeakers;
@@ -101,32 +99,7 @@ final class RelayRuntime {
      * @return the listener
      */
     DeviceListener listener() {
-        return new DeviceListener() {
-            @Override
-            public void topologyChanged(Topology topology) {
-                known.household(topology.speakers());
-            }
-
-            @Override
-            public void playerReport(PlayerId player, PlayerReport report) {
-                // Only who is in the household matters here.
-            }
-
-            @Override
-            public void favouritesChanged() {
-                // Only who is in the household matters here.
-            }
-
-            @Override
-            public void statusChanged(PlayerId player) {
-                // Only who is in the household matters here.
-            }
-
-            @Override
-            public void householdChanged() {
-                // Only who is in the household matters here.
-            }
-        };
+        return topology -> known.household(topology.speakers());
     }
 
     private Set<InetAddress> speakers() {

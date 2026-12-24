@@ -13,7 +13,6 @@ import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Topology;
 
 /**
@@ -68,21 +67,6 @@ final class LinkReactions implements DeviceListener {
                 ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
             }
         }
-    }
-
-    @Override
-    public void playerReport(PlayerId player, PlayerReport report) {
-        // Reports are for the state assembler, not for the link itself.
-    }
-
-    @Override
-    public void favouritesChanged() {
-        // Nothing to do here.
-    }
-
-    @Override
-    public void householdChanged() {
-        // Nothing to do here.
     }
 
     /** Brings the subscriptions in line with the topology; returns the anchor it chose (the one place it moves). */

@@ -14,13 +14,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.platform.core.testing.BlockingWaiter;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -33,12 +36,11 @@ class RelayAdmissionTest {
     private final Rig rig = new Rig();
     private final ManualTicker ticker = new ManualTicker();
     private final List<Socket> sockets = new ArrayList<>();
-    /** A permit for each wait begun. */
+    /** A permit for each address the relay has begun to wait for. */
     private final Semaphore looks = new Semaphore(0);
-    private final KnownSpeakers speakers = new KnownSpeakers(Set::of, looks::release, (condition, deadline) -> {
-        condition.await(1, TimeUnit.MILLISECONDS);
-        return !deadline.hasPassed();
-    });
+    /** It never polls: only a signal, or an interrupt, ends its wait. */
+    private final BlockingWaiter waiter = new BlockingWaiter();
+    private final KnownSpeakers speakers = new KnownSpeakers(Set::of, looks::release, waiter);
     private RelayServer server;
 
     @AfterEach
@@ -90,6 +92,7 @@ class RelayAdmissionTest {
         serve(speakers);
         Socket socket = request();
         awaitWait();
+        waiter.awaitWaits(1);
 
         speakers.household(List.of(InetAddress.getLoopbackAddress()));
 
@@ -101,12 +104,17 @@ class RelayAdmissionTest {
         serve(speakers);
         Socket socket = request();
         awaitWait();
+        waiter.awaitWaits(1);
         assertThat(server.room()).isEqualTo(RelayServer.CONNECTIONS_MOST - 1);
         ticker.advance(Duration.ofMillis(1_999));
+        // The ticker wakes nobody, so a household with no speakers does: a moment early, it waits again.
+        speakers.household(List.of());
+        waiter.awaitWaits(2);
         assertThat(server.connections()).isZero();
 
         try (LogCapture log = new LogCapture(RelayServer.class)) {
             ticker.advance(Duration.ofMillis(1));
+            speakers.household(List.of());
             assertClosedUnanswered(socket);
 
             assertThat(log.messages()).containsExactly(WARNING + "unknown speaker");
@@ -125,10 +133,10 @@ class RelayAdmissionTest {
             }
 
             @Override
-            public boolean soon(InetAddress address, org.gregochr.home.platform.core.time.Deadline deadline)
+            public boolean soon(InetAddress address, Deadline deadline)
                     throws InterruptedException {
                 looks.release();
-                new java.util.concurrent.CountDownLatch(1).await();
+                new CountDownLatch(1).await();
                 return false;
             }
         });
@@ -176,6 +184,7 @@ class RelayAdmissionTest {
         serve(speakers);
         Socket socket = request();
         awaitWait();
+        waiter.awaitWaits(1);
 
         try (LogCapture log = new LogCapture(RelayServer.class)) {
             server.close();

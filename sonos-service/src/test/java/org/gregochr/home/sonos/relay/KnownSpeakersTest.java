@@ -7,11 +7,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.platform.core.testing.BlockingWaiter;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.Test;
 
@@ -21,11 +24,9 @@ class KnownSpeakersTest {
     private final ManualTicker ticker = new ManualTicker();
     private final AtomicReference<Set<InetAddress>> current = new AtomicReference<>(Set.of());
     private final AtomicInteger looks = new AtomicInteger();
-    private final KnownSpeakers known = new KnownSpeakers(current::get, looks::incrementAndGet,
-        (condition, deadline) -> {
-            condition.await(1, TimeUnit.MILLISECONDS);
-            return !deadline.hasPassed();
-        });
+    /** It never polls: only a signal, or an interrupt, ends its wait. */
+    private final BlockingWaiter waiter = new BlockingWaiter();
+    private final KnownSpeakers known = new KnownSpeakers(current::get, looks::incrementAndGet, waiter);
 
     private static InetAddress address(int number) {
         return InetAddress.ofLiteral("10.0." + number / 200 + "." + (number % 200 + 1));
@@ -92,16 +93,17 @@ class KnownSpeakersTest {
     @Test
     void anAddressNamedWhileItIsWaitedForIsAdmitted() throws Exception {
         Deadline patience = Deadline.after(ticker, Duration.ofSeconds(2));
-        var waiting = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-            try {
-                return known.soon(address(1), patience);
-            } catch (InterruptedException e) {
-                throw new IllegalStateException(e);
-            }
-        });
+        FutureTask<Boolean> waiting = new FutureTask<>(() -> known.soon(address(1), patience));
+        Thread thread = Thread.ofVirtual().start(waiting);
+        try {
+            // The household is taken under the lock, so only a wait that has begun can let it in.
+            waiter.awaitWaits(1);
 
-        known.household(List.of(address(1)));
+            known.household(List.of(address(1)));
 
-        assertThat(waiting.get(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(waiting.get(TestPatience.PATIENCE.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+        } finally {
+            thread.interrupt();
+        }
     }
 }
