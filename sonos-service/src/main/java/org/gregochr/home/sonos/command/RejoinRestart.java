@@ -7,7 +7,6 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -40,7 +39,7 @@ final class RejoinRestart {
     /** How long before the stop a ramp still keeps the room alone. */
     static final Duration RAMP_BEFORE = Duration.ofSeconds(60);
     /** How long the pair must have been the same. */
-    static final Duration SETTLE = Duration.ofSeconds(3);
+    static final Duration SETTLE = Duration.ofSeconds(1);
     /** The wait between one restart that did not happen and the next. */
     static final Duration AGAIN = Duration.ofSeconds(5);
     static final int TRIES = 5;
@@ -91,18 +90,15 @@ final class RejoinRestart {
             ramped.put(player, world.ticker().getAsLong());
         }
         RelayRoom room = plays.rooms().of(player);
-        RelayRoom.Intent intent = room.intent;
         Optional<RelayKey> key = RelayUris.key(room.media);
-        if (intent == null
-                || !key.map(RelayKey::favouriteId).equals(Optional.of(intent.favouriteId()))) {
+        if (key.isEmpty()) {
             return;
         }
-        OptionalLong play = world.counts().playNumber(player, intent.favouriteId());
+        // No intent is asked for: a speaker that carried on alone was never sent a command of its own.
         Optional<RelayStation> station = room.stationGivenFor(key.get()).or(() -> directory.served(key.get()));
         Optional<Catalogue.RoomEntry> entry = reloads.roomOf(player);
-        note.sample = play.isPresent() && station.isPresent() && entry.isPresent()
-            ? new RejoinSample(intent.favouriteId(), intent.uri(), key.get(), station.get(), play.getAsLong(),
-                entry.get().key(), world.ticker().getAsLong())
+        note.sample = station.isPresent() && entry.isPresent()
+            ? new RejoinSample(key.get(), station.get(), entry.get().key(), world.ticker().getAsLong())
             : null;
     }
 
@@ -199,9 +195,15 @@ final class RejoinRestart {
         }
         claim.notBefore = world.ticker().getAsLong() + AGAIN.toNanos();
         RejoinSample sample = claim.origin().sample();
+        String uri = reloads.stationTarget(sample.key()).uri();
+        if (uri == null) {
+            claim.refuse("favourite-gone");
+            room.endWork();
+            return;
+        }
         if (!claim.counted) {
             // The new room takes over what the old speaker was played, before anything is sent.
-            room.inherit(new RelayRoom.Intent(sample.favouriteId(), sample.uri(), true, false),
+            room.inherit(new RelayRoom.Intent(sample.key().favouriteId(), uri, true, false),
                 new RelayRoom.Given(sample.key(), sample.station()), claim::holds);
         }
         Optional<RelayDirectory.Known> known = room.mayMove() ? known(sample) : Optional.empty();
@@ -224,18 +226,19 @@ final class RejoinRestart {
 
     /** The station being served for the version that was played, if it still is. */
     private Optional<RelayDirectory.Known> known(RejoinSample sample) {
-        return directory.offer(sample.favouriteId())
-            .filter(found -> RelayKey.of(sample.favouriteId(), found.favouriteUri()).equals(sample.key()));
+        String favouriteId = sample.key().favouriteId();
+        return directory.offer(favouriteId)
+            .filter(found -> RelayKey.of(favouriteId, found.favouriteUri()).equals(sample.key()));
     }
 
     private void toRelay(RejoinClaim claim, RelayDirectory.Known known) {
         RejoinSample sample = claim.origin().sample();
         long since = world.ticker().getAsLong();
-        Optional<ReloadSpec.Target> target = reloads.target(sample.favouriteId())
+        Optional<ReloadSpec.Target> target = reloads.target(sample.key().favouriteId())
             .filter(found -> found.uri().equals(known.favouriteUri()));
         boolean audio = known.station().awaitAudio(Deadline.after(world.ticker(), RelayPlays.AUDIO_WAIT));
         if (!audio) {
-            plays.noAudioInTime(sample.favouriteId(), known);
+            plays.noAudioInTime(sample.key().favouriteId(), known);
         }
         if (!claim.holds()) {
             return;
@@ -255,10 +258,6 @@ final class RejoinRestart {
 
     private void toStation(RejoinClaim claim) {
         ReloadSpec.Target target = reloads.stationTarget(claim.origin().sample().key());
-        if (target.uri() == null) {
-            claim.refuse("favourite-gone");
-            return;
-        }
         send(claim, target, new ReloadSpec.Move(null, STOPPED, STOPPED, false, claim), () -> { });
     }
 

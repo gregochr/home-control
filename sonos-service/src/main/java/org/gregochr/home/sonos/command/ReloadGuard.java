@@ -61,11 +61,12 @@ final class ReloadGuard {
     }
 
     /**
-     * A restart after a speaker rejoined its pair ignores what the room holds. One that plays or is paused is
-     * someone's doing.
+     * A restart after a speaker rejoined its pair ignores what the room holds. One that plays, is about to or is
+     * paused is someone's doing, or the speaker's own: it is left alone for good.
      */
     private static Optional<ReloadSpec.Result> restart(ReloadSpec.Move move, TransportState state) {
-        if (state == TransportState.PLAYING || state == TransportState.PAUSED) {
+        if (state == TransportState.PLAYING || state == TransportState.TRANSITIONING
+                || state == TransportState.PAUSED) {
             return Optional.of(ReloadSpec.Result.MOVED_ON);
         }
         return move.from().contains(state) ? Optional.empty() : Optional.of(ReloadSpec.Result.SKIPPED);

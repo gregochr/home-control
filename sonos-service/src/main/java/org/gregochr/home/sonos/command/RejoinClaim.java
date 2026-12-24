@@ -47,7 +47,8 @@ final class RejoinClaim implements Rejoin {
     }
 
     /** What the claim is made of, fixed when the pair re-formed. */
-    record Origin(PlayerId old, PlayerId now, RejoinSample sample, InetAddress address, int volume, long reformed) {
+    record Origin(PlayerId old, PlayerId now, RejoinSample sample, long playNumber, InetAddress address, int volume,
+                  long reformed) {
 
         @Override
         public String toString() {
@@ -84,12 +85,14 @@ final class RejoinClaim implements Rejoin {
         return origin;
     }
 
-    /** A new topology was published. */
-    void observe(Shape now) {
-        if (!now.equals(shape)) {
-            shape = now;
-            settledSince = world.ticker().getAsLong();
+    /** A new topology was published; true if it changes the pair, so that the wait for it to settle starts again. */
+    boolean observe(Shape now) {
+        if (now.equals(shape)) {
+            return false;
         }
+        shape = now;
+        settledSince = world.ticker().getAsLong();
+        return true;
     }
 
     /** Whether the pair has been the same for this long. */
@@ -119,7 +122,7 @@ final class RejoinClaim implements Rejoin {
         if (world.closed().getAsBoolean()) {
             return "shutting-down";
         }
-        if (!world.counts().nothingSince(List.of(origin.old(), origin.now()), origin.sample().playNumber())) {
+        if (!world.counts().nothingSince(List.of(origin.old(), origin.now()), origin.playNumber())) {
             return "commanded";
         }
         if (!world.transport().topology().map(topology -> Shape.of(topology, origin.now()))

@@ -4,9 +4,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.NonRoom;
@@ -40,14 +42,17 @@ final class RejoinWatch {
     }
 
     private final RejoinClaim.World world;
+    /** Asks for a look once the pair has had time to settle; it only schedules. */
+    private final Runnable settle;
     private final Map<PlayerId, Note> notes = new ConcurrentHashMap<>();
     /** By the player that is the room now. */
     private final Map<PlayerId, RejoinClaim> claims = new ConcurrentHashMap<>();
     /** Written only by the listener's thread. */
     private volatile Topology last;
 
-    RejoinWatch(RejoinClaim.World world) {
+    RejoinWatch(RejoinClaim.World world, Runnable settle) {
         this.world = world;
+        this.settle = settle;
     }
 
     Map<PlayerId, Note> notes() {
@@ -64,7 +69,11 @@ final class RejoinWatch {
             return;
         }
         last = next;
-        claims.forEach((now, claim) -> claim.observe(RejoinClaim.Shape.of(next, now)));
+        claims.forEach((now, claim) -> {
+            if (claim.observe(RejoinClaim.Shape.of(next, now))) {
+                settle.run();
+            }
+        });
         // The first topology since start-up proves nothing.
         if (previous != null) {
             previous.players().forEach(player -> hidden(previous, next, player));
@@ -86,11 +95,30 @@ final class RejoinWatch {
         RejoinClaim.Shape shape = RejoinClaim.Shape.of(next, now);
         String refusal = refusal(previous, old.id(), now, shape, note);
         if (refusal != null) {
-            LOG.info("A speaker rejoined its pair; its room is not started again reason={}", refusal);
+            refused(refusal);
             return;
         }
-        claims.put(now, new RejoinClaim(new RejoinClaim.Origin(old.id(), now, note.sample,
+        OptionalLong play = played(old.id(), now, note.sample.key().favouriteId());
+        if (play.isEmpty()) {
+            refused("commanded");
+            return;
+        }
+        claims.put(now, new RejoinClaim(new RejoinClaim.Origin(old.id(), now, note.sample, play.getAsLong(),
             old.address().getAddress(), note.volume, world.ticker().getAsLong()), world, shape));
+        settle.run();
+    }
+
+    private static void refused(String reason) {
+        LOG.info("A speaker rejoined its pair; its room is not started again reason={}", reason);
+    }
+
+    /**
+     * The number of the latest play of the favourite that is still the last command counted for one of the two: the
+     * speaker that carried on may have taken over during the music, and never been sent a command of its own.
+     */
+    private OptionalLong played(PlayerId old, PlayerId now, String favouriteId) {
+        return Stream.of(old, now).map(player -> world.counts().playNumber(player, favouriteId))
+            .flatMapToLong(OptionalLong::stream).max();
     }
 
     /** Why the change of topology is no re-forming of a pair around a speaker that was playing, or null. */

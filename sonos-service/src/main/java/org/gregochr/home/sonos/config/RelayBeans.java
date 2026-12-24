@@ -76,8 +76,8 @@ public class RelayBeans {
 
     @Bean
     RelaySupervisor relaySupervisor(RelaySupervisor.Parts parts, @Qualifier("relayExecutor") ExecutorService executor,
-            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
-        return new RelaySupervisor(parts, executor, ticker);
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler) {
+        return new RelaySupervisor(parts, executor, ticker, scheduler);
     }
 
     @Bean

@@ -86,7 +86,7 @@ final class RelayRig implements AutoCloseable {
                 } else {
                     judges.add(task);
                 }
-            }, rig.time.ticker());
+            }, rig.time.ticker(), rig.scheduler);
         rig.sonos.addListener(supervisor.listener());
         rig.relayHook.use(plays);
         if (on) {

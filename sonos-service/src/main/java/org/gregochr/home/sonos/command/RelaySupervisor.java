@@ -7,6 +7,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -50,14 +51,16 @@ public final class RelaySupervisor {
      * @param parts what it works with
      * @param judges runs every read of a speaker and wait for a station, off the tick's thread
      * @param ticker the monotonic source
+     * @param scheduler runs the one look that is due between two ticks
      */
-    public RelaySupervisor(Parts parts, Executor judges, LongSupplier ticker) {
+    public RelaySupervisor(Parts parts, Executor judges, LongSupplier ticker, Scheduler scheduler) {
         this.parts = Objects.requireNonNull(parts, "parts");
         RelayReloads reloads = new RelayReloads(parts.queue(), parts.states(), parts.directory(), parts.plays(),
             parts.windows());
         RejoinClaim.World world = new RejoinClaim.World(parts.transport(), parts.counts(), parts.plays()::closed,
             ticker);
-        RejoinWatch watch = new RejoinWatch(world);
+        RejoinWatch watch = new RejoinWatch(world,
+            () -> scheduler.schedule(() -> judges.execute(this::settled), RejoinRestart.SETTLE));
         this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport(), watch);
         this.rejoins = new RejoinRestart(watch, world, parts.directory(), parts.plays(), reloads, judges);
         this.fallbacks = new RelayFallbacks(parts.directory(), parts.plays(), reloads, parts.counts(),
@@ -95,6 +98,21 @@ public final class RelaySupervisor {
                     learning.watch(coordinator);
                 });
             learning.movePending();
+        } finally {
+            ticking.unlock();
+        }
+    }
+
+    /**
+     * A pair that re-formed has had its time to settle: looks at it now rather than at the next tick, which could be
+     * a second later. It never runs beside a tick: it waits for one under way, which waits for no speaker.
+     */
+    private void settled() {
+        ticking.lock();
+        try {
+            if (!parts.plays().closed()) {
+                rejoins.tick();
+            }
         } finally {
             ticking.unlock();
         }

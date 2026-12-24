@@ -7,6 +7,7 @@ import java.util.function.BooleanSupplier;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.sonos.config.QueuedReloads;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.room.Catalogue;
 
@@ -16,7 +17,7 @@ final class SwitchedRamps implements ReloadQueue {
     private final ReloadQueue real;
     private final BooleanSupplier ramp;
 
-    SwitchedRamps(CommandQueues<SonosSpec> queues, BooleanSupplier ramp) {
+    SwitchedRamps(CommandQueues queues, BooleanSupplier ramp) {
         this.real = new QueuedReloads(queues);
         this.ramp = ramp;
     }

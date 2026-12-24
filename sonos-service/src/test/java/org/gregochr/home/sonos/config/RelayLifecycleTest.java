@@ -45,7 +45,7 @@ class RelayLifecycleTest {
             RelayPlays plays = new RelayPlays(directory, counts, rig.time.ticker());
             RelaySupervisor supervisor = new RelaySupervisor(new RelaySupervisor.Parts(directory, plays, counts,
                 new QueuedReloads(rig.queues), rig.sonos, rig.states, rig.relayHook.windows), Runnable::run,
-                rig.time.ticker());
+                rig.time.ticker(), rig.scheduler);
             RelayRuntime runtime = new RelayRuntime(Optional.empty(), rig.settings, rig.sonos, rig.time.ticker());
             RelayLifecycle lifecycle =
                 new RelayLifecycle(runtime, directory, supervisor, rig.scheduler, Runnable::run);
@@ -80,7 +80,7 @@ class RelayLifecycleTest {
             RelayDirectory directory = new RelayDirectory(rig.time.ticker(), address -> null, Optional::empty, 1);
             RelaySupervisor supervisor = new RelaySupervisor(new RelaySupervisor.Parts(directory,
                 new RelayPlays(directory, counts, rig.time.ticker()), counts, new QueuedReloads(rig.queues),
-                rig.sonos, rig.states, rig.relayHook.windows), Runnable::run, rig.time.ticker());
+                rig.sonos, rig.states, rig.relayHook.windows), Runnable::run, rig.time.ticker(), rig.scheduler);
             RelayLifecycle lifecycle = new RelayLifecycle(
                 new RelayRuntime(Optional.empty(), rig.settings, rig.sonos, rig.time.ticker()), directory,
                 supervisor, rig.scheduler, Runnable::run);
@@ -104,7 +104,7 @@ class RelayLifecycleTest {
             RelayDirectory directory = new RelayDirectory(rig.time.ticker(), address -> null, Optional::empty, 1);
             RelaySupervisor supervisor = new RelaySupervisor(new RelaySupervisor.Parts(directory,
                 new RelayPlays(directory, counts, rig.time.ticker()), counts, new QueuedReloads(rig.queues),
-                rig.sonos, rig.states, rig.relayHook.windows), Runnable::run, rig.time.ticker());
+                rig.sonos, rig.states, rig.relayHook.windows), Runnable::run, rig.time.ticker(), rig.scheduler);
             RelayLifecycle lifecycle = new RelayLifecycle(
                 new RelayRuntime(Optional.empty(), rig.settings, rig.sonos, rig.time.ticker()), directory,
                 supervisor, rig.scheduler, Runnable::run);
