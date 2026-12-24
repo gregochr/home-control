@@ -38,6 +38,10 @@ retried, and somebody is told.
 - An `Unknown` is settled before anything is sent again. With a command id, `GET /v1/commands/{id}` is read until it has
   ended. Without one, liminal waits out the 30 s a command may run. Then it reads a fresh `GET /v1/state`. The follower's
   copy is never used to decide this.
+- **A ramp is settled when it is installed, not when it ends**, because its command stays `running` for the whole fade.
+  While waiting, with or without a command id, liminal also reads a fresh state: a `ramp` member on that resource with this
+  session's key and this post's `startAt` and target is `Done`. `running` without that member means it is still being
+  installed, so the wait goes on.
 
 - `HomeControlEvents`: one follower per service, on its own virtual thread. It resumes with `Last-Event-ID`, reconnects
   after 45 s of nothing with a wait of 1 to 30 s, replaces its state on a `snapshot`, and reports `epoch` changes. It
@@ -62,7 +66,13 @@ A session is one sleep or one wake. Ramp keys carry its identity: `sleep-<userId
   passed, it sends the end action (pause, lights off). A wake goes back to 3.4's loop, then re-posts its ramp the same way,
   or sets the target volume if the end has passed.
 
-**How a ramp may end:**
+- **Only the chosen rooms.** Before a Sonos ramp is posted again, or a room is paused or set by a fallback (after a
+  cancelled ramp or a service restart), a fresh state must show the group's `members` to be exactly the session's rooms. If
+  not, somebody has regrouped them: the session's Sonos part ends, nothing more is sent to that group, the lights carry on,
+  and the user is told by push. The check is made again at the original end, before the late pause or volume. Stop pressed by
+  a person is not a fallback and still pauses.
+
+**How a ramp may end** (the last row only after the check above):
 
 | Outcome | Sleep | Wake |
 |---|---|---|
@@ -176,6 +186,9 @@ Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
 - The pushes at 60 s, at giving up and for a missed alarm; a failed push does not stop the retries.
 - Every row of the ramp outcome table, for sleep and wake. A failed light never stops the music, and the reverse.
 - A one-off alarm snoozed rings again. Disable, delete and Stop cancel the snooze, also after a restart.
+- A ramp whose installation outlasts the 10 s wait, and one whose response is lost: settled as `Done` while it still runs.
+- A room added to, or taken from, the group mid-fade, and between the second failure and the original end: no ramp, pause
+  or volume is sent to the changed group, for sleep, wake and a new `epoch`.
 - Two sessions in one room; another client's ramp left alone.
 - A new `epoch`: a first snapshot with no rooms, a room that plays for a moment and then stops, a ramp nudged before, one
   past its end, and a cancelled session.
@@ -190,3 +203,6 @@ Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
 2026-12-23, two lenses (reliability; facts and buildability), 23 findings, 5 of them raised by both. All folded in. The
 largest changes: a wake is saved before its first call; its music start became a loop towards a goal read from fresh state;
 the four results became total, with a 404 no longer final; the ramp outcome table; and L3 and L4 redrawn so each compiles.
+
+2026-12-24, Codex on PR 169, two findings, both folded in: an `Unknown` ramp is settled by its installation, and a changed
+group is never faded or paused by a fallback.
