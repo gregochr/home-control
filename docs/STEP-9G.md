@@ -31,20 +31,23 @@ retried, and somebody is told.
   | Result | Answers |
   |---|---|
   | `Done` | 200 `succeeded`; for a ramp also 202 `running` with `Preference-Applied` |
-  | `NotApplied` | connection refused, 503 at acceptance, 409 `stale`, 429 `queue-full` or `rate-limited` |
+  | `NotApplied` | connection refused or never made (a connect timeout), 503 at acceptance, 409 `stale`, 429 `queue-full` or `rate-limited` |
   | `Refused` | 400, 404, `unplayable`, `no-playable-uri`, `fixed-volume`. It may still be temporary: just after a restart a service answers 404 for a good favourite until it has read the list |
-  | `Unknown` | everything else: a timeout, a 202 without `Preference-Applied`, `abandoned`, `device-timeout`, `device-error`, `group-changed`, `regroup-mismatch`, `api-disabled`, 500, 200 with `cancelled` or `superseded` |
+  | `Unknown` | everything else: a timeout once connected, a 202 without `Preference-Applied`, `abandoned`, `device-timeout`, `device-error`, `group-changed`, `regroup-mismatch`, `api-disabled`, 500, 200 with `cancelled` or `superseded` |
 
 - An `Unknown` is settled before anything is sent again. With a command id, `GET /v1/commands/{id}` is read until it has
-  ended. Without one, liminal waits out the 30 s a command may run. Then it reads a fresh `GET /v1/state`. The follower's
-  copy is never used to decide this.
+  ended. Without one, liminal waits out the 30 s a command may run. Then it reads a fresh `GET /v1/state`, and the command is
+  over only when that resource's `pendingCommandId` is null too, because the 30 s start when a command starts to run and it
+  may queue first. The follower's copy is never used to decide this.
+- A failure that carries `Preference-Applied` (except `abandoned`) has already ended, so there is no 30 s wait, only the fresh
+  state.
 - **A ramp is settled when it is installed, not when it ends**, because its command stays `running` for the whole fade.
   While waiting, with or without a command id, liminal also reads a fresh state: a `ramp` member on that resource with this
   session's key and this post's `startAt` and target is `Done`. `running` without that member means it is still being
   installed, so the wait goes on.
 
 - `HomeControlEvents`: one follower per service, on its own virtual thread. It resumes with `Last-Event-ID`, reconnects
-  after 45 s of nothing with a wait of 1 to 30 s, replaces its state on a `snapshot`, and reports `epoch` changes. It
+  after 45 s of nothing, the response headers included, with a wait of 1 to 30 s, replaces its state on a `snapshot`, and reports `epoch` changes. It
   holds the latest state per resource and is the only source of progress.
 - A service that is down never makes liminal's own health check fail; it shows as a banner (3.6).
 
@@ -163,12 +166,26 @@ in `dependabot.yml` and `codeql-config.yml`, `mock-server.cjs`, and the pom's re
 | L1 | liminal | `homecontrol`: clients, results, follower. The new package joins the ArchUnit layers and PIT's scope, and PIT runs on pull requests, as in home-control. Consumer pacts: both catalogues, `snapshot`, `GET /v1/state`, a favourite with `members: []` and with `members` and `volume`, its 404, 409 and 503, `unmute`, `PUT …/volume`, `PUT …/light`, and reading a command's outcome. Not used yet |
 | L2 | home-control | L1's pact files and their provider states; `docs/SETUP.md` §5 gains the firewall rule for a client in its own Docker network |
 | L3 | liminal | Sessions, sleep, wake, the snooze fixes, settings, screens, compose; and everything that uses a removed `PlaybackConfig` field is deleted with it, since it would not compile |
-| L4 | liminal | The independent leftovers of 3.8 (Test Bench, Resilience4j, `local-repo`, build and workflow entries) and the documents |
+| L4 | liminal | The independent leftovers of 3.8 (Resilience4j, `local-repo`, build and workflow entries) and the documents |
+| L5 | liminal | The standards pass over everything that is left (4.1), in as many pull requests as it needs |
 
-L1 and L3 are foundational: two review lenses each before the PR opens. home-control's merge rules apply to all four. Nothing
+L1 and L3 are foundational: two review lenses each before the PR opens. home-control's merge rules apply to all five. Nothing
 is deployed on the new database before L4 has merged, because `ddl-auto: update` would keep columns that L4 no longer fills.
 
-**Going live** (after home-control's relay is released and checked): the owner adds the firewall rules, deploys, registers,
+### 4.1 The standards pass (owner, 2026-12-24)
+Once the old code is gone, everything that is left meets home-control's bar, the old code as well as the new. Until then each
+pull request leaves the files it touches as clean as it can, and code that is about to be deleted is not polished.
+- **SonarCloud:** the owner creates the project and the `SONAR_TOKEN` secret; the build sends the analysis with coverage. As
+  soon as it reports, no pull request merges with an open issue. L5 brings the whole project to zero, frontend included, by
+  fixing and not by suppressing. liminal's rule that the failing check is ignored is then removed.
+- **Gates**, each a hard failure with no allowlist left: JaCoCo per class at 95% lines and 90% branches, 90% of changed lines,
+  Checkstyle with the metrics limits, SpotBugs with FindSecBugs, ArchUnit, dependency analysis, and PIT over all packages at
+  home-control's threshold with the survivors read. The frontend gets coverage floors that match.
+- **Existing suppressions**, exclusions and accepted findings are each fixed, or put to the owner with the reason.
+- **The rest:** `docs/NITS.md` emptied, the known-defects list in `CLAUDE.md` fixed or closed, the open Dependabot pull requests
+  dealt with, and branch protection proposed to the owner with the checks it should require.
+
+**Going live** (after L5, and after home-control's relay is released and checked): the owner adds the firewall rules, deploys, registers,
 picks favourites and rooms, and turns on alerts on each phone. The new database holds no push subscriptions, and without one
 every alert in this plan is silent: a banner says so while an alarm is enabled and no device has alerts on, and Settings
 has a "send a test alert" button. Checks, asked for first because they can be heard: a 3-minute sleep, a 3-minute wake with
@@ -197,7 +214,9 @@ Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
 ## 6. Owner decisions (2026-12-23)
 1. If the chosen favourite cannot play at wake time, liminal keeps trying it and **alerts**. It plays nothing else instead.
 2. Settings offers radio favourites only, because a playlist can end mid-wake (the plan's default, not objected to).
-3. The Test Bench is deleted (the plan's default, not objected to).
+3. The Test Bench is deleted (the plan's default, not objected to). Done on 2026-12-24, ahead of L1 (liminal PR 164).
+4. Once the old code is gone, all of home-control's standards are applied to what is left of liminal, and each pull request
+   until then cleans as thoroughly as it can (2026-12-24).
 
 ## 7. Review log
 2026-12-23, two lenses (reliability; facts and buildability), 23 findings, 5 of them raised by both. All folded in. The
@@ -206,3 +225,6 @@ the four results became total, with a 404 no longer final; the ramp outcome tabl
 
 2026-12-24, Codex on PR 169, two findings, both folded in: an `Unknown` ramp is settled by its installation, and a changed
 group is never faded or paused by a fallback.
+
+2026-12-24, two lenses on L1's code. They corrected this plan in 3.1: a command may queue before its 30 s start, a failure can be
+known to have ended, a connect timeout sent nothing, and a resumed quiet stream sends no headers until its first heartbeat.
