@@ -322,14 +322,17 @@ stopped, with their phase and target volume.
 | Call | Answer |
 |---|---|
 | `GET /api/config` | `{sonosEnabled, sonosRooms: [{key, name}], wakeFavourite, sleepFavourite: {key, name} or null, sleepMinutes, sleepCurve, hueEnabled, hueGroups: [{resource, name}]}`; `sleepMinutes` is 5 to 90, `sleepCurve` is `linear` or `logarithmic`, `resource` is `rooms/<key>` or `zones/<key>` |
-| `PUT /api/config` | The same shape, whole; names are ignored. 400 with `fields` for an unknown, unplayable or non-radio choice, or a zone with one of its rooms; 503 if a changed key cannot be checked, and nothing is saved |
+| `PUT /api/config` | The same shape, whole; names are ignored. 200 with what is now saved, as `GET` shows it. 400 with `fields` for an unknown, unplayable or non-radio choice, or a zone with one of its rooms; 503 if a changed key cannot be checked, and nothing is saved |
 | `GET /api/catalogue` | `{sonos: {available, rooms: [{key, name, volumeCap, pinned}], favourites: [{key, name, pinned}]}, hue: {available, rooms: [{resource, name, pinned}], zones: [{resource, name, pinned, rooms}]}}`; always 200, with empty lists where `available` is false. `volumeCap` may be null. A zone's `rooms` are the resources it may not be chosen with |
 | `POST /api/sleep/start` | 202; 409 if one is running, nothing is switched on, or a choice is missing |
 | `POST /api/sleep/stop`, `POST /api/alarms/{id}/stop` | 200 `{outcome}`: `STOPPING` (also when the end is not known within 3 s), `NO_SESSION`, `QUIET`, `OTHER_MUSIC`, `REGROUPED` or `COULD_NOT_STOP` |
 | `POST /api/alarms/{id}/snooze` | 200 `{alarmId, restartAt}` or 409 |
 | `DELETE /api/alarms/{id}/snooze` | 204 |
 | `GET /api/notifications/key` | 200 `{key}`, null when alerts are not set up on the server |
+| `DELETE /api/notifications/subscribe` | `{endpoint}`; 204, also when it was not subscribed. Used to turn alerts off, and at sign-out |
 | `POST /api/notifications/test` | 200 `{devices}`, how many it was delivered to; 0 is an answer, not an error |
+
+`fields` is an object from the JSON name of the field, such as `sonosRooms` or `date`, to a sentence. A push carries `{title, body}`.
 
 The other alarm calls, `/api/users`, `/api/auth/login` and `register`, the event ticket and `/api/notifications/subscribe` stay as they are.
 `GET /api/sleep/active`, `GET /api/alarms/active`, the service toggles, devices and households are removed. Another user's alarm is 404.
@@ -344,7 +347,7 @@ time and in order for each user, so no late event can hide an alarm that is ring
 | `wake:failed` | `{alarmId, reason}` |
 
 - `phase` is `STARTING`, `RUNNING`, `STOPPING` or `ENDED`. An ended session stays for the hour in which it can still be stopped, unless its stop
-  has landed: a wake's radio plays on after its fade, and there must be a Stop button for it. The screens offer Stop in every phase, and
+  has landed. `wakes` holds at most one per alarm, the newest; stopping it stops an older one too. A wake's radio plays on after its fade, and there must be a Stop button for it. The screens offer Stop in every phase, and
   Snooze only in the first two.
 - `volume`, `startAt` and `endAt` are null while not known. `targetVolume` is what the session was started with; null for a sleep.
 - Banners: `SONOS_UNREACHABLE`, `HUE_UNREACHABLE` (after 30 s, only for a service that is switched on), `ROOM_OFFLINE`, `ROOM_MISSING`,
