@@ -93,7 +93,7 @@ final class RejoinRestart {
         RelayRoom room = plays.rooms().of(player);
         RelayRoom.Intent intent = room.intent;
         Optional<RelayKey> key = RelayUris.key(room.media);
-        if (intent == null || !intent.relayed()
+        if (intent == null
                 || !key.map(RelayKey::favouriteId).equals(Optional.of(intent.favouriteId()))) {
             return;
         }
@@ -189,7 +189,7 @@ final class RejoinRestart {
 
     private void attempt(RejoinClaim claim) {
         RelayRoom room = plays.rooms().of(claim.origin().now());
-        if (claim.tries >= TRIES) {
+        if (claim.tries.get() >= TRIES) {
             LOG.warn("A room stopped by a speaker rejoining could not be started again after {} tries", TRIES);
             claim.refuse("gave-up");
             return;
@@ -277,7 +277,7 @@ final class RejoinRestart {
             }
         });
         if (queued.isPresent()) {
-            claim.tries++;
+            claim.tries.incrementAndGet();
             count(claim);
         }
     }

@@ -20,6 +20,7 @@ import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -394,6 +395,63 @@ class RejoinRestartTest {
             rig.run(10);
 
             assertThat(rig.writes()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"volume(2),true", "playing(2),false"})
+    void shutdownWhileTheSpeakerIsReadSendsNothingMore(String during, boolean audio) throws Exception {
+        try (RejoinRig rig = new RejoinRig()) {
+            rig.playsOnTheRelay();
+            rig.rig().sonos.volumeOf(FIRST, 55);
+            // With no audio from the station the restart is of the room's own address, which no gate holds back.
+            rig.station().audio = audio;
+            rig.rig().sonos.onCall(call -> {
+                if (during.equals(call)) {
+                    try {
+                        rig.relay.plays.close(Duration.ofSeconds(1));
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            });
+            rig.rejoin();
+
+            rig.run(10);
+
+            assertThat(rig.loads()).isEmpty();
+            assertThat(rig.writes()).noneMatch(call -> call.startsWith("play("));
+            if (audio) {
+                assertThat(rig.writes()).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void aRoomOverItsCapButQuieterThanTheOtherSpeakerIsStillTurnedDownToIt() throws Exception {
+        try (RejoinRig rig = new RejoinRig(TestSettings.volumes(3, 60, Map.of("office", 15)))) {
+            rig.playsOnTheRelay();
+            rig.rig().sonos.volumeOf(FIRST, 18);
+            rig.rejoin();
+
+            rig.run(5);
+
+            assertThat(rig.writes()).containsExactly("setVolume(2,15)", RELAY_LOAD, "play(2)");
+        }
+    }
+
+    @Test
+    void aRestartThatLoadsButCannotPlayOwesTheRoomNothing() throws Exception {
+        try (RejoinRig rig = new RejoinRig()) {
+            rig.playsOnTheRelay();
+            rig.rig().sonos.failAlways(Step.PLAY, FIRST, unreachable(Step.PLAY));
+            rig.rejoin();
+
+            rig.run(5);
+
+            assertThat(rig.loads()).isNotEmpty();
+            assertThat(rig.relay.plays.rooms().of(RejoinRig.id(FIRST)).owed).isNull();
+            assertThat(rig.relay.plays.rooms().of(RejoinRig.id(FIRST)).backingOff()).isFalse();
         }
     }
 

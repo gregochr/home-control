@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
@@ -67,7 +68,7 @@ final class RejoinClaim implements Rejoin {
     volatile Long ended;
     /** Whether a restart has been queued, so that it counts towards the limit. */
     volatile boolean counted;
-    volatile int tries;
+    final AtomicInteger tries = new AtomicInteger();
     /** No restart is queued before this ticker reading. */
     volatile long notBefore;
 

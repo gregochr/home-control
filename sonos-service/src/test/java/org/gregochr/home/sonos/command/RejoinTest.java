@@ -148,4 +148,39 @@ class RejoinTest {
             assertThat(rig.loads()).containsExactly(RELAY_LOAD);
         }
     }
+    @Test
+    void aTopologyReadBeforeTheLastOneIsNotTakenAsNews() throws Exception {
+        try (RejoinRig rig = new RejoinRig(); LogCapture log = new LogCapture()) {
+            rig.playsOnTheRelay();
+            var stale = rig.paired();
+            rig.publish(rig.apart());
+            rig.connectionEnds();
+            rig.publish(stale);
+
+            rig.run(70);
+
+            // No claim was made at all: a claim would have started the room, or said why not.
+            assertThat(rig.writes()).isEmpty();
+            assertThat(log.messages()).noneMatch(line -> line.startsWith("A speaker rejoined"));
+        }
+    }
+
+    @Test
+    void aPlayIsNoLongerTheLastWordOnceAnotherCommandIsAccepted() throws Exception {
+        try (RejoinRig rig = new RejoinRig()) {
+            var player = RejoinRig.id(RejoinRig.SECOND);
+            var counts = rig.relay.counts;
+            counts.acceptedPlay(java.util.List.of(player), RelayRig.ALIAS);
+
+            assertThat(counts.playNumber(player, RelayRig.ALIAS)).isPresent();
+            assertThat(counts.playNumber(player, "another")).isEmpty();
+            long play = counts.playNumber(player, RelayRig.ALIAS).getAsLong();
+            assertThat(counts.nothingSince(java.util.List.of(player), play)).isTrue();
+
+            counts.accepted(java.util.List.of(player));
+
+            assertThat(counts.playNumber(player, RelayRig.ALIAS)).isEmpty();
+            assertThat(counts.nothingSince(java.util.List.of(player), play)).isFalse();
+        }
+    }
 }
