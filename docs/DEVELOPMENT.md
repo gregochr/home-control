@@ -115,6 +115,9 @@ writes the code and runs the gates (`CLAUDE.md`, "Opus plans, Sonnet implements"
 5. **Squash-merge only when CI is green, SonarCloud shows zero open issues on the PR, and Codex has given 👍 on
    the exact head commit.** The quality gate passes some code smells; they still block. Fix every Sonar issue,
    never suppress it (owner, 2026-12-08). Re-check all three just before merging.
+   The macOS check of `release.sh` is the exception: it is not required, and GitHub often has no Mac to run it. Don't
+   wait for it. If it has not run, run it on the owner's Mac instead (`/bin/bash scripts/test/release.test.sh`), or
+   skip it when the PR changes nothing under `scripts/` or `.github/` (owner, 2026-12-24).
 
 ## Releasing
 
