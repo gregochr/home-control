@@ -175,19 +175,11 @@ class SonosExternalPactTest extends SonosApiTestBase {
         PactArrangements.refuseNextPlayAsUnplayable(sonos);
     }
 
-    @State("room lounge's speaker is offline")
-    void loungeOffline() {
-        offline(1, "lounge");
-    }
-
     @State("room bed1's speaker is offline")
     void bed1Offline() {
-        offline(2, "bed1");
-    }
-
-    @State(value = "room lounge's speaker is offline", action = StateChangeAction.TEARDOWN)
-    void loungeBackOnline() {
-        PactArrangements.online(sonos, store, 1, "lounge", true);
+        PactArrangements.apart(sonos, store);
+        PactArrangements.listed(sonos, states, PactHousehold.favourites());
+        PactArrangements.online(sonos, store, 2, "bed1", false);
     }
 
     @State(value = "room bed1's speaker is offline", action = StateChangeAction.TEARDOWN)
@@ -198,12 +190,6 @@ class SonosExternalPactTest extends SonosApiTestBase {
     @State("rooms lounge and bed1 play favourite radio_one as one group, neither muted, and the household is online")
     void favouriteInAGroup() {
         PactArrangements.favouriteInAGroup(sonos, states, store);
-    }
-
-    private void offline(int player, String key) {
-        PactArrangements.apart(sonos, store);
-        PactArrangements.listed(sonos, states, PactHousehold.favourites());
-        PactArrangements.online(sonos, store, player, key, false);
     }
 
     @State("room lounge is muted and can be unmuted")

@@ -242,6 +242,76 @@
       "comments": {
         "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
+      "description": "a play on a room whose speaker is offline",
+      "key": "31412b53",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room bed1's speaker is offline"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "members": [
+
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/rooms/bed1/favourites/radio_one"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "type": "urn:home-control:problem:device-offline"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ],
+          "Retry-After": [
+            "5"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/problem\\+json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 503
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
+      },
       "description": "a play of a favourite that cannot be played",
       "key": "83cd3119",
       "pending": false,
@@ -1351,6 +1421,7 @@
           "content": {
             "resources": {
               "rooms/lounge": {
+                "pendingCommandId": null,
                 "ramp": {
                   "commandId": "00000000-0000-4000-8000-000000000042",
                   "curve": "logarithmic",
@@ -1846,76 +1917,6 @@
       "comments": {
         "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
-      "description": "a play on a room whose speaker is offline",
-      "key": "d6a233fd",
-      "pending": false,
-      "providerStates": [
-        {
-          "name": "room lounge's speaker is offline"
-        }
-      ],
-      "request": {
-        "body": {
-          "content": {
-            "members": [
-
-            ]
-          },
-          "contentType": "application/json",
-          "encoded": false
-        },
-        "headers": {
-          "Content-Type": [
-            "application/json"
-          ],
-          "Prefer": [
-            "wait=10"
-          ],
-          "X-Client-Id": [
-            "liminal"
-          ]
-        },
-        "method": "POST",
-        "path": "/v1/rooms/lounge/favourites/radio_one"
-      },
-      "response": {
-        "body": {
-          "content": {
-            "type": "urn:home-control:problem:device-offline"
-          },
-          "contentType": "application/problem+json",
-          "encoded": false
-        },
-        "headers": {
-          "Content-Type": [
-            "application/problem+json"
-          ],
-          "Retry-After": [
-            "5"
-          ]
-        },
-        "matchingRules": {
-          "header": {
-            "Content-Type": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "application/problem\\+json.*"
-                }
-              ]
-            }
-          }
-        },
-        "status": 503
-      },
-      "transport": "http",
-      "type": "Synchronous/HTTP"
-    },
-    {
-      "comments": {
-        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
-      },
       "description": "a play of a favourite the service does not know",
       "key": "26d21eb7",
       "pending": false,
@@ -2139,6 +2140,111 @@
                 {
                   "match": "regex",
                   "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalReadsWhatAWakeDecidesOn(MockServer)"
+      },
+      "description": "a read of the state of two rooms playing a favourite as one group",
+      "key": "b2989aa7",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "rooms lounge and bed1 play favourite radio_one as one group, neither muted, and the household is online"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "resources": {
+              "household/home": {
+                "reported": {
+                  "online": true
+                }
+              },
+              "rooms/bed1": {
+                "pendingCommandId": null,
+                "reported": {
+                  "favourite": "radio_one",
+                  "members": [
+                    "bed1",
+                    "lounge"
+                  ],
+                  "muted": false,
+                  "online": true,
+                  "playback": "PLAYING",
+                  "volume": 20
+                }
+              },
+              "rooms/lounge": {
+                "pendingCommandId": null,
+                "reported": {
+                  "favourite": "radio_one",
+                  "members": [
+                    "bed1",
+                    "lounge"
+                  ],
+                  "muted": false,
+                  "online": true,
+                  "playback": "PLAYING",
+                  "volume": 20
+                }
+              }
+            },
+            "service": "sonos"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.resources['rooms/bed1'].reported.volume": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.volume": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
                 }
               ]
             }
