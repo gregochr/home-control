@@ -130,6 +130,12 @@ Follow `docs/DEVELOPMENT.md` ("How a change is made"): a feature branch, `./mvnw
 shows zero open issues on the PR, and Codex has given 👍 on the exact head commit. Review rules for Codex and
 everyone else are in `AGENTS.md`; keep its "deliberate decisions" list current when a decision is taken.
 
+**Never wait for GitHub's Mac runner** (owner, 2026-12-24): the check "Shell tests — release.sh under macOS bash 3.2"
+often sits queued or is cancelled because GitHub has no Mac free. It is not a required check. As soon as everything else
+is ready to merge and it has not run, run `/bin/bash scripts/test/release.test.sh` on the owner's Mac, on the PR's head
+commit. If it passes, merge and say so on the PR; if the PR changes nothing under `scripts/` or `.github/`, merge
+without running it. A run that started and failed is a real failure and is fixed.
+
 **Architecture decisions** are recorded in `docs/adr/` (index and template in its README): a new one gets an ADR
 in the same PR, and `AGENTS.md`'s deliberate-decisions entry links to the ADR where one exists.
 
