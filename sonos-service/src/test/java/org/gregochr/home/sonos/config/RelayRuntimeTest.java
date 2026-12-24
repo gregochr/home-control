@@ -12,10 +12,13 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.relay.Upstream;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.SonosSettings;
@@ -158,6 +161,34 @@ class RelayRuntimeTest {
         sonos.publish(Topologies.of(1, 1));
 
         assertThat(answer()).startsWith("HTTP/1.1 404");
+    }
+
+    @Test
+    void aSpeakerThatHasLeftTheHouseholdIsStillAdmitted() throws Exception {
+        start(Optional.of(network(0, true, null)), on());
+        sonos.addListener(runtime.listener());
+        sonos.publish(Topologies.of(1, 1));
+        sonos.publish(Topologies.of(2));
+
+        assertThat(answer()).startsWith("HTTP/1.1 404");
+    }
+
+    @Test
+    void anUnknownAddressHasTheHouseholdReadAgain() throws Exception {
+        start(Optional.of(network(0, true, null)), on());
+        sonos.publish(elsewhere());
+
+        assertThat(answer()).isEmpty();
+
+        assertThat(sonos.calls()).containsExactly("refresh(1,ZONE_GROUP_TOPOLOGY)");
+    }
+
+    /** A household whose one speaker is not where the test connects from. */
+    private static Topology elsewhere() {
+        Topology here = Topologies.of(1, 1);
+        Player player = here.players().get(0);
+        return new Topology(List.of(new Player(player.id(), player.roomName(), new InetSocketAddress(
+            InetAddress.ofLiteral("192.0.2.10"), 1400), 1)), here.groups(), List.of(), List.of(), 1);
     }
 
     @Test

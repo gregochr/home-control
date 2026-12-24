@@ -85,8 +85,9 @@ class RelayServerFaultTest {
             assertClosedUnanswered(connect());
             InputStream in = request("HEAD /radio/FV:2/7 HTTP/1.1").getInputStream();
             assertThat(new String(in.readNBytes(13), StandardCharsets.US_ASCII)).isEqualTo("HTTP/1.1 200 ");
-            assertThat(log.messages())
-                .containsExactly("A relay connection failed unexpectedly: IllegalStateException");
+            assertThat(log.messages()).containsExactly(
+                "A relay connection failed unexpectedly: IllegalStateException",
+                "A connection to the relay was turned away: unknown speaker");
             assertThat(log.everything().toString()).doesNotContain("sEcReT");
         }
     }
