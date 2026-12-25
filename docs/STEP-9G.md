@@ -199,7 +199,7 @@ acted, where it could have known. **Where this section and the ones before it di
   outcome is read. `overridden`, `external-change`, `replaced` or `deleted` by another ends the part. If the epoch is the same and the ramp's end has passed, the service finished it and
   nothing is sent for a light. If the epoch changed, the light must still be within the leeway of the last level seen. Until the follower has an epoch at all, the answer is "not known yet", never "changed".
 - For each target of a stop, whether its call has **landed**, and whether the stop was for the lights too. A restart sends only what has not landed. A stop pressed after a session's end never touches a light,
-  then or after a restart.
+  then or after a restart, except a lamp that an earlier stop still owes its `off`.
 - When the music last sounded and when it was lost, so that a person's pause during a gap is found.
 - The rooms left over by a handover, until they are quiet or given up. A restart goes on waiting for them.
 - **Every change is saved, not only the first.** What could not be written is tried again every 15 s, the newest state only, until it is written or liminal stops.
@@ -329,6 +329,8 @@ late and "missed".
   again. Quartz's instance id is fixed, because recovery looks for it.
 
 **`AlarmJob`** checks that the alarm exists and, for a scheduled firing only, that it is `enabled`; then calls `fire`.
+An alarm's time is kept to the minute. A scheduled firing carries the mark of what its job was built from, and rings only if the alarm still has it,
+so one that was moved does not ring at its old time. A snooze, and a firing recovered after a crash, carry no mark and ring.
 If the alarm cannot be read, it fires all the same with the user id kept in the job, because `WakeRuns` reads on until its deadline.
 A firing cancels a pending snooze of the same alarm. For one alarm, that check with its `fire`, and every snooze, stop, disable and
 delete, take turns on one lock, so nothing rings after it was stopped. No service is called under the lock.
@@ -391,7 +393,13 @@ time and in order for each user, so no late event can hide an alarm that is ring
 - `volume`, `startAt` and `endAt` are null while not known. `targetVolume` is what the session was started with; null for a sleep.
 - Banners: `SONOS_UNREACHABLE`, `HUE_UNREACHABLE` (after 30 s, only for a service that is switched on), `ROOM_OFFLINE`, `ROOM_MISSING`,
   `FAVOURITE_MISSING`, `LIGHT_MISSING` (not in the catalogue), and, while an alarm is enabled, `NOT_SET_UP` (a service that is on lacks a choice)
-  and `NO_ALERTS` (no device subscribed, or no key on the server). `name` is null where the kind names nothing.
+  and `NO_ALERTS` (no device subscribed, or no key on the server), and `STOP_FAILED` (below). `name` is null where the kind names nothing.
+- `STOP_FAILED` says that a stop did not reach a room or a light, one banner for each. Its `name` is the one in the last catalogue read, else the key. It goes
+  when a later stop lands there, when a newer session takes the room or light, or when the session leaves the list, an hour after its end; pressing Stop again
+  does not clear it by itself. After a restart a stop that had not landed is sent again if it was pressed within the hour, and the banner comes back if
+  that fails too. A room left over by a handover is not reported after a restart.
+- `endAt` of an ended session is when it really ended, or null if that is not known.
+- Every `reason` and `error` is a sentence for a person, never the engine's code. A code without a sentence reads "Something went wrong with the music."
 - They come from the followers' states and the last catalogue read, which is read again on every snapshot, when a service says it changed, and
   until a read succeeds.
 - Sending an event never blocks the engine: a browser that does not read is dropped.
@@ -507,3 +515,6 @@ both. Settled in 3.2b.
 2026-12-25, one lens on the fixes for 3.2c: most of the earlier findings fixed, 2 must-fix and 6 should-fix left or new. Folded into 3.2c: the
 level music comes back at once its fade is over, a stop on top of a left-over room, a stop while no favourites are listed, and an epoch not
 yet known.
+
+2026-12-25, two rounds on L3b's backend: 3.9 gains the `STOP_FAILED` banner and its rules, the real end of an ended session, sentences in place of
+codes, and which firings are checked against their alarm.
