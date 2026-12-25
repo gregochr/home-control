@@ -215,6 +215,8 @@ acted, where it could have known. **Where this section and the ones before it di
 - A command of another client counts as a person's only if it `succeeded`. It is looked for from 10 s before the music last sounded, because the speaker's event comes after the command's end.
 - For a sleep, a volume between the fade's target and the last level seen is the fade's own, on a new epoch too.
 - The new session's play is never skipped because of a state read within 2 s of the end of an older session's pause.
+- A resumed sleep whose play is refused as `stale` reads the state until its favourite shows, because the play it sent before the restart may still be queued. A
+  pending command is given up to 90 s for that (2026-12-25). Other music is left alone as before.
 
 **Stop.**
 - The time of the press is in memory before anything is sent, is given to the workers, and is saved after. A second press counts from its own time and is told of its own failure.

@@ -124,6 +124,19 @@ compose file: one KRaft broker on `127.0.0.1` and a read-only SSE client produci
 for experiments with partitions, consumer groups, compaction, resume and duplicates, and Kafka Streams. Not in
 `compose.yaml`, no client depends on it, and the home-control gates don't apply.
 
+## An alarm that sounds when the broadband is down
+
+*From liminal's old plan for working offline, closed 2026-12-25. The rest of that plan was for the design home-control replaced.*
+
+A wake plays an internet radio station and its alerts go through a push service, so one broadband failure at alarm time takes the music
+**and** the message about it. The speakers, the bridge and the services are on the home network and still work. Two ideas:
+- **A sound of our own.** A file served over the LAN, played when the station cannot be, at the wake's own volume and ramp. It must be visible
+  that it was used, the check must never hold a wake up, and a speaker has to play it with no internet: try that first.
+- **The lights as a signal.** A wake whose music fails while Hue answers shows it with a light state that cannot be mistaken for the usual rise.
+
+Open: which service serves the file (sonos-service already serves the relay's stream to the speakers), and whether the clock is right
+after a power cut with no broadband.
+
 ## Adaptive lighting (lowest priority)
 
 *Raised by the owner 2026-12-09, discussed and parked: "the lowest priority item on the backlog". Hue Labs once had
