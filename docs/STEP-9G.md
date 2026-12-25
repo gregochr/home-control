@@ -197,7 +197,7 @@ acted, where it could have known. **Where this section and the ones before it di
 **What is saved, so that nothing is guessed.**
 - For each ramp its command id, the service's epoch, its start and length, and the last level seen. Before a ramp is posted again, or its end is sent, after a gap, that command's
   outcome is read. `overridden`, `external-change`, `replaced` or `deleted` by another ends the part. If the epoch is the same and the ramp's end has passed, the service finished it and
-  nothing is sent for a light. If the epoch changed, the light must still be within the leeway of the last level seen.
+  nothing is sent for a light. If the epoch changed, the light must still be within the leeway of the last level seen. Until the follower has an epoch at all, the answer is "not known yet", never "changed".
 - For each target of a stop, whether its call has **landed**, and whether the stop was for the lights too. A restart sends only what has not landed. A stop pressed after a session's end never touches a light,
   then or after a restart.
 - When the music last sounded and when it was lost, so that a person's pause during a gap is found.
@@ -207,8 +207,11 @@ acted, where it could have known. **Where this section and the ones before it di
 **Music.**
 - A fade cancelled as `paused` with nobody named is not yet a loss. What sounds now decides: silence is a loss by the rules of 3.2b; sound that is not ours, a named favourite or not,
   has the 30 s of 3.2b to turn out to be ours, and then a person chose it. Nothing is played over sound, and a wake left for sound with no name is told once.
-- After a new epoch a null favourite means nothing while the catalogue lists no favourites.
-- A person's volume is kept. Music that comes back plays at the level of the *saved* fade, as the person's nudge moved it, and after the fade at the last level seen if that is below the target.
+- After a new epoch a null favourite means nothing while the catalogue lists no favourites. A stop somebody presses in that time pauses sound with no name in a room that this session sent a play to: silence is what they asked for.
+  A sleep started in that time over music already playing saves the favourite of its plan, not the missing name.
+- A person's volume is kept. Music that comes back plays at the level of the *saved* fade, as the person's nudge moved it, and that fade goes with the wake to another room. Once the
+  fade's end has passed, it plays at the level that fade was going to. A lower level counts as a person's wish only if it was seen **after** the fade's end, and only for a room below both the target and its own cap; a level last seen
+  while the fade was still rising is just how far it had got.
 - A command of another client counts as a person's only if it `succeeded`. It is looked for from 10 s before the music last sounded, because the speaker's event comes after the command's end.
 - For a sleep, a volume between the fade's target and the last level seen is the fade's own, on a new epoch too.
 - The new session's play is never skipped because of a state read within 2 s of the end of an older session's pause.
@@ -216,9 +219,9 @@ acted, where it could have known. **Where this section and the ones before it di
 **Stop.**
 - The time of the press is in memory before anything is sent, is given to the workers, and is saved after. A second press counts from its own time and is told of its own failure.
 - "Somebody has acted since" applies to a sleep's `off` alone, and only when our own ramp is no longer on the light. A wake's rising ramp is always taken off.
-- All targets are counted before the first worker starts, in the same change that records the press.
+- All targets, of all the sessions the press stops, are counted before the first worker starts, in the same change that records the press.
 - A room left over is a target like any other: the newest reason for it (stop, or left to which session) is kept in the state and used by each new look. It is waited for only while the newer session's
-  *music* is starting.
+  *music* is starting. A stop pressed on top of it, or taken up again after a restart, keeps the newer session it was left to, so a room that is still grouped with it goes on being waited for.
 
 **Between two sessions, and at the start.** The rooms and the permission to act come from one reading of the state; a wake that loses its first room goes on in those that are left. A wake whose music part is over is
 not "missed", and its lights go on. A failure of several parts is told once.
@@ -500,3 +503,7 @@ an alarm and its schedule saved together; and firings that survive a crash.
 both. Settled in 3.2b.
 
 2026-12-24, the engine after 3.2b, the same two lenses: 3 must, 21 should. One root cause, the engine guessing who had acted; settled in 3.2c.
+
+2026-12-25, one lens on the fixes for 3.2c: most of the earlier findings fixed, 2 must-fix and 6 should-fix left or new. Folded into 3.2c: the
+level music comes back at once its fade is over, a stop on top of a left-over room, a stop while no favourites are listed, and an epoch not
+yet known.
