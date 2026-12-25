@@ -98,6 +98,109 @@
       "comments": {
         "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
+      "description": "a listing of the commands lately sent to a room",
+      "key": "1035a983",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "another client's pause of room lounge is on record"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/commands",
+        "query": {
+          "resource": [
+            "rooms/lounge"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "commands": [
+              {
+                "clientId": "deck",
+                "command": "pause",
+                "commandId": "00000000-0000-4000-8000-000000000042",
+                "finishedAt": "2026-12-14T22:35:00.000Z",
+                "resource": "rooms/lounge",
+                "status": "succeeded"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commands": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.commands[*].clientId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.commands[*].commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.commands[*].finishedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
+      },
       "description": "a re-post of the sleep ramp after the service restarted",
       "key": "5d745a0",
       "pending": false,

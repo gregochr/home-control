@@ -28,6 +28,7 @@ import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.RampState;
 import org.gregochr.home.platform.core.testing.EventProbe;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,8 +39,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Verifies the pact liminal wrote for sonos-service (STEP-9, 9d; STEP-9G) from the committed {@code pacts/external}
- * folder: its favourite plays, ramps and other commands, its reads, the state and snapshot messages, and the command
- * events a ramp ends with. liminal's file is
+ * folder: its favourite plays, ramps and other commands, its reads (the command listing among them), the state and
+ * snapshot messages, and the command events a ramp ends with. liminal's file is
  * refreshed by its owner and copied here, never edited here (docs/API.md, "External consumers").
  *
  * <p>The calls are answered by the running service over MockMvc on its real queues, executor and ramp runner, against
@@ -209,6 +210,14 @@ class SonosExternalPactTest extends SonosApiTestBase {
     @State("a succeeded command is on record")
     Map<String, Object> aSucceededCommand() throws Exception {
         return PactArrangements.succeededCommand(mvc, sonos, store, LIMINAL);
+    }
+
+    /** A pause of the lounge by another client than liminal, finished, so that the listing holds it. */
+    @State("another client's pause of room lounge is on record")
+    void anotherClientPaused() throws Exception {
+        playing();
+        String id = PactArrangements.accept(mvc, "deck", post("/v1/rooms/lounge/pause"));
+        Eventually.await("the pause to succeed", () -> PactArrangements.statusOf(mvc, id).equals("succeeded"));
     }
 
     @PactVerifyProvider("a snapshot with a playing grouped room and the household")
