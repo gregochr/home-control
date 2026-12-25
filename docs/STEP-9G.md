@@ -333,7 +333,15 @@ An alarm's time is kept to the minute. A scheduled firing carries the mark of wh
 so one that was moved does not ring at its old time. A snooze, and a firing recovered after a crash, carry no mark and ring.
 If the alarm cannot be read, it fires all the same with the user id kept in the job, because `WakeRuns` reads on until its deadline.
 A firing cancels a pending snooze of the same alarm. For one alarm, that check with its `fire`, and every snooze, stop, disable and
-delete, take turns on one lock, so nothing rings after it was stopped. No service is called under the lock.
+delete, take turns on one lock. No service is called under the lock.
+
+**What was called off does not ring** (2026-12-25), even with the database slow or gone. Stopping, switching off, deleting and cancelling
+a snooze are remembered in memory with the time they were pressed. That reaches a firing that was due by then and a snooze that was set by
+then, never a later one; so each snooze's job carries the time it was set. Switching off and deleting count only once they are saved.
+- A snooze that could not be cancelled is owed, and the schedule check tries again.
+- On these paths the database, the schedule and the lock are each waited for no longer than 5 s. A firing that cannot get the lock goes on without it,
+  and one that cannot read its alarm rings. A Stop tells the engine first, and answers with the engine's outcome if the database does not.
+- Known limit: a call-off the database never took is forgotten in a restart, so that alarm or snooze can still ring after one.
 
 **An alarm and its schedule change together.** The row and the Quartz job are written in one transaction, which Spring's Quartz job store
 joins: an alarm shown as on is always scheduled. A running wake is stopped after the commit. Creating, changing or enabling a one-off
@@ -342,17 +350,21 @@ whose time is past is refused, as is a repeating alarm with no days.
 **Snooze** (9 minutes) is Quartz job `snooze-<alarmId>`, carrying its own mark. Only a wake that is live or being started can be snoozed; else
 409. The new job is committed first, then the wake is stopped: if it cannot be stored, the music plays on and the
 answer is an error. Pending already: 409. Stop, disable and delete each cancel the snooze **and** stop the wake, and a failure of one
-does not skip the other. What is pending is always read from Quartz, never from memory. Changing an alarm's time leaves a running
+does not skip the other. What is pending is read from Quartz; while that cannot be read, the screens keep what was last read. Changing an alarm's time leaves a running
 wake alone.
 
 **Alerts must arrive.** Today none can: the app never gets the public key it needs to subscribe, and its service worker shows nothing when
 a push comes. L3b serves the key; L3c adds a service worker with `push` and `notificationclick`. The push service's answer counts:
 2xx is delivered, 404 or 410 deletes that subscription, anything else is logged and is not a delivery.
 
+**Signing in.** A token outlives the database it was made for, and user ids start again from one. So a token must name a stored user by
+both id and username, or the answer is 401. A database that fails, or takes over 1 s, lets a signed token through, so that Stop still works.
+The new database is deployed with a new `JWT_SECRET`, which signs everybody out.
+
 **Settings.** `PlaybackConfig` is changed as 3.5 says. Saving checks against the catalogue only what differs from what is saved, so the sleep
 minutes can be changed while a service is down. The names shown are the catalogue's, never the caller's. A service that is switched on needs
 its choices: Sonos a room and the favourite in question, Hue a room or zone. A wake with Sonos on but no room or favourite still runs its
-lights, and pushes that there is no music.
+lights, and pushes that there is no music as it starts; not if it was stopped before that.
 
 **What L3b adds to the engine:** a wake whose music cannot be started reaches the observer, not only the push; `WakeRuns` tells whether a
 firing is pending, and stopping one, or a pending snooze, counts as `STOPPING`; `sessions()` also returns those that have ended but can still be
@@ -394,7 +406,7 @@ time and in order for each user, so no late event can hide an alarm that is ring
 - Banners: `SONOS_UNREACHABLE`, `HUE_UNREACHABLE` (after 30 s, only for a service that is switched on), `ROOM_OFFLINE`, `ROOM_MISSING`,
   `FAVOURITE_MISSING`, `LIGHT_MISSING` (not in the catalogue), and, while an alarm is enabled, `NOT_SET_UP` (a service that is on lacks a choice)
   and `NO_ALERTS` (no device subscribed, or no key on the server), and `STOP_FAILED` (below). `name` is null where the kind names nothing.
-- `STOP_FAILED` says that a stop did not reach a room or a light, one banner for each. Its `name` is the one in the last catalogue read, else the key. It goes
+- `STOP_FAILED` says that a stop did not reach a room or a light, one banner for each. Its `name` is ready for a sentence, "the Bedroom speaker" or "the Bedroom lights", from the last catalogue read, else the key. It goes
   when a later stop lands there, when a newer session takes the room or light, or when the session leaves the list, an hour after its end; pressing Stop again
   does not clear it by itself. After a restart a stop that had not landed is sent again if it was pressed within the hour, and the banner comes back if
   that fails too. A room left over by a handover is not reported after a restart.
@@ -439,7 +451,7 @@ pull request leaves the files it touches as clean as it can, and code that is ab
 - **The rest:** `docs/NITS.md` emptied, the known-defects list in `CLAUDE.md` fixed or closed, the open Dependabot pull requests
   dealt with, and branch protection proposed to the owner with the checks it should require.
 
-**Going live** (after L5, and after home-control's relay is released and checked): the owner adds the firewall rules, deploys, registers,
+**Going live** (after L5, and after home-control's relay is released and checked): the owner adds the firewall rules, sets a new `JWT_SECRET`, deploys, registers,
 picks favourites and rooms, and turns on alerts on each phone. The new database holds no push subscriptions, and without one
 every alert in this plan is silent: a banner says so while an alarm is enabled and no device has alerts on, and Settings
 has a "send a test alert" button. Checks, asked for first because they can be heard: a 3-minute sleep, a 3-minute wake with
