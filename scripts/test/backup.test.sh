@@ -39,6 +39,8 @@ url="${*: -1}"
 case "$url" in
     *:8000/int/export/full*)
         cat "$STUB_DIR/now" >> "$STUB_DIR/export.tries"
+        # A try that takes STUB_TRY_SECONDS moves the clock on.
+        echo $(($(cat "$STUB_DIR/now") + ${STUB_TRY_SECONDS:-0})) > "$STUB_DIR/now"
         if [ -f "$STUB_DIR/up-at" ] && [ "$(cat "$STUB_DIR/now")" -lt "$(cat "$STUB_DIR/up-at")" ]; then exit 7; fi
         [ -z "${STUB_EXPORT_RC:-}" ] || { echo "curl: failed" >&2; exit "$STUB_EXPORT_RC"; }
         while [ "$#" -gt 0 ]; do
@@ -153,7 +155,7 @@ new_case() {
     BASE="$CASE/backup"
     STORE="$BASE/backups"
     mkdir -p "$STUB_DIR/far" "$ROOT/secrets"
-    unset STUB_EXPORT_RC STUB_RSYNC_RC STUB_FAIL STUB_SYNC_FAIL STUB_FLOCK_NOWAIT
+    unset STUB_TRY_SECONDS STUB_EXPORT_RC STUB_RSYNC_RC STUB_FAIL STUB_SYNC_FAIL STUB_FLOCK_NOWAIT
     echo "$T0" > "$STUB_DIR/now"
     echo 2027-01-13 > "$STUB_DIR/today"   # a Wednesday
     echo "made-up config" > "$ROOT/config.yaml"
@@ -343,6 +345,13 @@ echo 1000000 > "$STUB_DIR/up-at"
 run
 assert_eq "the sleeps add up to 300 s" "300" "$(awk '{ s += $1 } END { print s }' "$STUB_DIR/sleeps")"
 
+new_case
+echo 1000000000000 > "$STUB_DIR/up-at"
+export STUB_TRY_SECONDS=7
+run
+assert_eq "with tries that take 7 s, the last one still starts at 300 s" "$((T0 + 300))" \
+    "$(tail -n 1 "$STUB_DIR/export.tries")"
+
 # --- every step that can fail --------------------------------------------------
 
 echo "-- failures"
@@ -443,8 +452,10 @@ have_days 2027-01 12
 have 2026-12-31 2026-12-30 2026-12-29 2026-12-27 2026-12-20 2026-12-13 2026-12-06 \
     2026-11-29 2026-11-22 2026-11-15 2026-11-14
 mkdir "$STORE/home-control-2026-01-02.tar.gz"
-ln -s /dev/null "$STORE/home-control-2026-01-03.tar.gz"
-others=(notes.txt home-control-2026-01-04.tar.gz.part home-control-20260104.tar.gz xhome-control-2026-01-04.tar.gz)
+echo "linked" > "$CASE/elsewhere"
+ln -s "$CASE/elsewhere" "$STORE/home-control-2026-01-03.tar.gz"
+others=(notes.txt home-control-2026-01-04.tar.gz.part home-control-20260104.tar.gz xhome-control-2026-01-04.tar.gz
+    home-control-2025-manual.tar.gz home-control-2025-01-01-kept.tar.gz)
 for name in "${others[@]}"; do
     : > "$STORE/$name"
 done
@@ -503,6 +514,8 @@ copy_case() {
 
 copy_case
 : > "$STORE/notes.txt"
+: > "$STORE/home-control-2025-manual.tar.gz"
+ln -s "$ROOT/secrets/gh-token" "$STORE/home-control-2026-05-05.tar.gz"
 run --copy
 assert_eq "copy: exit status 0" "0" "$RC"
 assert_eq "copy: the backups and nothing else arrive" "$EARLIER $TONIGHT" "$(far_listing)"
