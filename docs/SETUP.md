@@ -870,10 +870,17 @@ Rehearse this once. In this order:
    Without it Companion's API is open to the whole LAN.
 3. Unpack the archive (`mkdir restore && tar -xzf home-control-YYYY-MM-DD.tar.gz -C restore`), and import
    `home-control.companionconfig` in Companion's web UI (**Import / Export**). The import **replaces** what is there.
-4. Put `config.yaml` in `/opt/home-control/`. `release.json` and `compose.images.yaml` say which images were running.
-5. Deploy (section 9, or `scripts/release.sh --redeploy` of the version in `release.json`).
-6. Then what a backup leaves out on purpose: the Hue key, with the bridge's link button (section 4); the `gh` token
-   (section 7); the two ping addresses (section 12 and above); `backup.env` and the SSH key (above); and the units
-   (sections 12 and 13).
+4. **Before the deploy, on a new host**, what it cannot start without. A backup never holds the two secrets, so make them
+   again:
+   - the firewall rules (section 5);
+   - the folders and the Hue key (section 4): a new key with the bridge's link button, in `secrets/hue.app-key`, mode
+     0400 and owned by uid 10001;
+   - `gh` and its token, in `secrets/gh-token` (section 7).
+5. Put `config.yaml` in `/opt/home-control/`, mode 0644 (section 8). If the new host has another address, change
+   `sonos.advertise-ip` where it is set. Leave `release.json` and `compose.images.yaml` in the `restore` folder: they say
+   which images were running, and the deploy writes its own.
+6. Deploy the version `release.json` names (`scripts/release.sh --redeploy`, or section 9).
+7. Then the watch and the backup, which the deploy does not need: the two ping addresses (section 12 and above),
+   `backup.env` and the SSH key (above), and the units (sections 12 and 13).
 
 Delete the unpacked `restore` folder afterwards: the export in it holds passwords.

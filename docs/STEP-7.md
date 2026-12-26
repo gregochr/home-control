@@ -101,8 +101,9 @@ A timer runs `/opt/home-control/backup.sh` nightly at 02:30, `Persistent=true`, 
 - The export holds connection passwords, so backups are 0600 in a 0700 directory, and never enter this repo.
 - **Restore** is written in SETUP and rehearsed once in 7.3. In order: Companion at the version noted, **its
   `/etc/companion/config.yaml` with the loopback address first** (without it, Companion's API is open to the LAN), then
-  the import in its UI (it **replaces** what is there), `config.yaml`, and a deploy. Then what a backup leaves out on
-  purpose: the Hue key by the link button, the `gh` token, the ping addresses, `backup.env`, the SSH key and the units.
+  the import in its UI (it **replaces** what is there). Then what a backup leaves out on purpose and a deploy cannot
+  start without: the Hue key by the link button and the `gh` token. Then `config.yaml` and a deploy, and last the ping
+  addresses, `backup.env`, the SSH key and the units.
 
 ## 4. Getting them onto the box
 
