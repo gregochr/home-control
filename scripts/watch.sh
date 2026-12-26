@@ -44,7 +44,8 @@ compose_file="$root/compose.yaml"
 override_file="$root/compose.images.yaml"
 state_file="$state_dir/watch.state"
 
-window=3600      # how long a sample of a container's RestartCount counts
+window=3600      # an increase in a container's RestartCount counts while its later sample is this recent
+baseline_slack=600   # how much older than that the one sample before it may be (two runs)
 trip_rise=3      # restarts in the window that trip the check
 trip_hold=1800   # how long a tripped check goes on failing
 max_age=300      # how old a *_sync_ts may be
@@ -187,9 +188,15 @@ check_restarts() {
     read_containers || docker_ok=0
     for app in "${apps[@]}"; do
         now=$(now_seconds)
-        # The samples of the last hour. One from more than an hour ahead is a clock that has since been put right.
-        samples=$(awk -v app="$app" -v now="$now" -v window="$window" \
-            '$1 == "sample" && $2 == app && now - $3 <= window && $3 - now <= window' <<< "$state")
+        # The samples of the last hour, after the newest one before it (the baseline): an increase counts when its
+        # later sample is within the hour. A baseline more than two runs older than the hour is from before the watch
+        # stopped running, and is dropped. A sample from more than an hour ahead is a clock that has since been put right.
+        samples=$(awk -v app="$app" -v now="$now" -v window="$window" -v slack="$baseline_slack" '
+            $1 == "sample" && $2 == app && $3 - now <= window {
+                if (now - $3 <= window) kept = kept $0 "\n"
+                else if (now - $3 <= window + slack && $3 + 0 >= newest) { newest = $3 + 0; baseline = $0 "\n" }
+            }
+            END { printf "%s%s", baseline, kept }' <<< "$state")
         until=$(awk -v app="$app" '$1 == "trip" && $2 == app { print $3 }' <<< "$state" | tail -n 1)
         # A trip that ends further ahead than one can be set was saved while the clock was wrong.
         if [ -n "$until" ] && [ "$until" -gt $((now + trip_hold)) ]; then

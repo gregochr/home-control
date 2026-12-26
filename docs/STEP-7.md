@@ -26,15 +26,17 @@ CineLight (9h) waits for liminal to be live; 7.3 stays last, before the nit swee
 
 A systemd timer (`OnCalendar=*:0/5`, `AccuracySec=10s`) runs `/opt/home-control/watch.sh` every 5 minutes as the deploy
 user (in the `docker` group, so no sudo). If every check passes it pings; otherwise it does not, and healthchecks.io
-alerts after the grace (period 5 minutes, grace 13,
-about 18 minutes after the last good ping: with a grace of 10, two missed pings would be a race). So the box being off, the network being down and the watch itself
-being broken all alert too.
+alerts after the grace (period 5 minutes, grace 13, about 18 minutes after the last good ping: with a grace of 10, two
+missed pings would be a race). So the box being off, the network being down and the watch itself being broken all alert
+too.
 
 1. **Liveness:** each deployed app answers 200 within 5 s on loopback. The apps are those in `release.json`, so a
    redeploy from before `admin-app` does not fail for ever.
 2. **Restarts:** a container's `RestartCount` rose by 3 or more in the last hour. Samples (time, container id, count) are
-   kept in a state file and those older than an hour dropped. The rise is the **sum of the increases between consecutive
-   samples**: `docker compose restart` puts the count back to 0 under the same id, so a lower count means a start from 0.
+   kept in a state file: those of the last hour, and the newest one before it as a **baseline**, so that a restart seen
+   just inside the hour is still counted. A baseline more than 600 s older than the hour (two runs) is dropped, so that
+   restarts from when the watch was not running are not charged to this hour. The rise is the **sum of the increases
+   between consecutive samples** whose later one is within the hour: `docker compose restart` puts the count back to 0 under the same id, so a lower count means a start from 0.
    A new container id starts afresh, so a deploy is not a crash. **Once tripped it goes on failing for 30 minutes**, or
    the window could move on before the grace runs out and nothing would be sent. An unreadable state file is replaced,
    and says so.
