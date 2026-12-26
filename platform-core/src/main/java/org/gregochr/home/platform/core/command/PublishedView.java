@@ -14,6 +14,9 @@ final class PublishedView {
 
     private final AtomicReference<QueueView> view = new AtomicReference<>(QueueView.EMPTY);
 
+    /** What was published when the queue was abandoned; empty until then. Written before the sentinel. */
+    private volatile QueueView dropped = QueueView.EMPTY;
+
     /**
      * Publishes the queue's contents unless the queue was abandoned.
      *
@@ -37,7 +40,16 @@ final class PublishedView {
      * @return the view that was published, which the caller settles
      */
     QueueView abandon() {
-        return view.getAndSet(QueueView.ABANDONED);
+        return view.getAndUpdate(seen -> {
+            // A retry assigns again, so what stays is the view the sentinel replaced.
+            dropped = seen;
+            return QueueView.ABANDONED;
+        });
+    }
+
+    /** What the queue showed when it was abandoned, or an empty view. */
+    QueueView dropped() {
+        return dropped;
     }
 
     boolean abandoned() {

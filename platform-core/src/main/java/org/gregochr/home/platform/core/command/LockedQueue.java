@@ -204,6 +204,14 @@ abstract class LockedQueue {
         return view.read().status(commandId);
     }
 
+    /**
+     * What this queue showed of a command when it was abandoned. Its outcome is recorded after that, so a reader that
+     * finds none yet still knows the command. Lock-free.
+     */
+    final Optional<CommandStatus> droppedStatus(CommandId commandId) {
+        return view.dropped().status(commandId);
+    }
+
     /** Finds the acceptance sequence of a command that is queued or running here, without the lock. */
     final Optional<Long> sequenceOf(CommandId commandId) {
         return view.read().sequenceOf(commandId);

@@ -56,7 +56,8 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued, List<Queued
     /**
      * Finds a command that is queued or running in this view. The view is published after the outcome of a command
      * that leaves the queue has been recorded, so a command that is not found is already final (look in the outcome
-     * store next), and one that is found may have just finished.
+     * store next), and one that is found may have just finished (so look there even then). The one exception is an
+     * abandoned queue, which reads as empty before its commands are recorded (see {@link PublishedView#dropped}).
      */
     Optional<CommandStatus> status(CommandId commandId) {
         if (running != null && !running.internal() && running.command().id().equals(commandId)) {
