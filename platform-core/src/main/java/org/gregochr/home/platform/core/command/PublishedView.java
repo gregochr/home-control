@@ -14,7 +14,10 @@ final class PublishedView {
 
     private final AtomicReference<QueueView> view = new AtomicReference<>(QueueView.EMPTY);
 
-    /** What was published when the queue was abandoned; empty until then. Written before the sentinel. */
+    /**
+     * What was published when the queue was abandoned; empty until then. Written before the sentinel. A command in it
+     * counts only until its outcome is recorded ({@link QueueView#over}).
+     */
     private volatile QueueView dropped = QueueView.EMPTY;
 
     /**

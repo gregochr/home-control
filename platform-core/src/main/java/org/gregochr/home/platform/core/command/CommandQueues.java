@@ -369,7 +369,9 @@ public final class CommandQueues {
         return outcomes.find(id)
             .filter(recorded -> current.isEmpty() || survivorReadable(recorded))
             .or(() -> current)
-            .or(() -> dropped(id));
+            .or(() -> dropped(id))
+            // Recorded since the look above: the dropped view lets a command go only once it is.
+            .or(() -> outcomes.find(id));
     }
 
     /**
@@ -450,7 +452,7 @@ public final class CommandQueues {
         return allQueues().stream().flatMap(queue -> queue.live(id).stream()).findFirst();
     }
 
-    /** What an abandoned queue last showed of a command, for the moment before the shutdown fallback records it. */
+    /** What an abandoned queue last showed of a command, for as long as the shutdown fallback has not recorded it. */
     private Optional<CommandStatus> dropped(CommandId id) {
         return allQueues().stream().flatMap(queue -> queue.droppedStatus(id).stream()).findFirst();
     }

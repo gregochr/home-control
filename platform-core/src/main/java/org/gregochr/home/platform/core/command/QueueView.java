@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.stream.Stream;
@@ -67,6 +68,17 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued, List<Queued
             return Optional.of(ramp.status());
         }
         return find(commandId).map(QueuedCommand::queuedStatus);
+    }
+
+    /**
+     * Whether this view holds the command and whoever claimed it is over with recording its outcome. Such an entry of
+     * an abandoned queue's last view says nothing any more: the outcome history does, until it lets the outcome go.
+     */
+    boolean over(CommandId commandId) {
+        return Stream.concat(queued.stream(),
+                Stream.of(running == null ? null : running.command(), ramp == null ? null : ramp.command())
+                    .filter(Objects::nonNull))
+            .anyMatch(command -> command.id().equals(commandId) && command.settlement().isOver());
     }
 
     /** Finds the acceptance sequence of a command that is queued or running in this view. */

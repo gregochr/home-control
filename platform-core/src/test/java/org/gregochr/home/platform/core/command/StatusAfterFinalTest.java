@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -8,8 +9,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.junit.jupiter.api.Test;
 
@@ -31,6 +36,12 @@ class StatusAfterFinalTest {
         h.projection.onRead(() -> readings.add(
             new Reading(h.queues.outcomes().find(id).isPresent(), h.queues.status(id))));
         return readings;
+    }
+
+    private ResourceQueue abandon(String room) {
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room(room)).orElseThrow();
+        queue.settleWithoutLock();
+        return queue;
     }
 
     private static List<CommandStatus.Phase> afterRecording(List<Reading> readings) {
@@ -159,5 +170,102 @@ class StatusAfterFinalTest {
         assertThat(waiting.get()).as("the wait knew the command, and the settle woke it").isCompleted();
         assertThat(waiting.get().join().outcome()).isInstanceOf(Outcome.DroppedStale.class);
         assertThat(h.queues.status(id).orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
+    }
+
+    @Test
+    void anOutcomeOfAnAbandonedQueueThatIsEvictedReadsAsUnknown() {
+        CommandId id = h.enqueue("lounge", TestSpecs.on());
+        abandon("lounge");
+        for (int i = 0; i < OutcomeStore.CAPACITY; i++) {
+            h.enqueue("kitchen", TestSpecs.on());
+            h.runNext("kitchen");
+        }
+
+        assertThat(h.queues.status(id)).isEmpty();
+    }
+
+    @Test
+    void anOutcomeOfAnAbandonedQueueThatExpiresStaysUnknown() {
+        CommandId id = h.enqueue("lounge", TestSpecs.on());
+        ResourceQueue queue = abandon("lounge");
+        h.clock.advance(OutcomeStore.TTL);
+
+        assertThat(h.queues.status(id)).isEmpty();
+        assertThat(h.queues.outcomes().await(id, Duration.ofSeconds(1))).isCompletedExceptionally();
+
+        // A second abandonment and settle find nothing to bring back.
+        queue.settleWithoutLock();
+
+        assertThat(h.queues.status(id)).isEmpty();
+    }
+
+    @Test
+    void aCommandThatAStalledHolderHasStillToRecordStaysKnown() {
+        CommandId id = h.enqueue("lounge", TestSpecs.on());
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+        // As a lock holder that has claimed the settle and not yet recorded: the fallback must leave it to that one.
+        assertThat(queue.pendingCommands().getFirst().settlement().claim()).isTrue();
+
+        queue.settleWithoutLock();
+
+        assertThat(h.queues.status(id).orElseThrow().phase()).isEqualTo(CommandStatus.Phase.QUEUED);
+    }
+
+    @Test
+    void oneOutcomeThatCannotBeRecordedReadsAsUnknownAndCostsNoOtherItsOwn() {
+        AtomicBoolean boom = new AtomicBoolean();
+        CommandId broken = h.enqueue("lounge", new ExplodingSpec(boom));
+        CommandId other = h.enqueue("lounge", TestSpecs.light("colour"));
+        boom.set(true);
+
+        abandon("lounge");
+
+        assertThat(h.queues.status(broken)).isEmpty();
+        assertThat(h.queues.status(other).orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
+        assertThat(h.state("lounge").pendingCommandId()).isNull();
+    }
+
+    @Test
+    void anOutcomeRecordedBetweenTheLookInTheStoreAndTheDroppedViewIsStillFound() throws Exception {
+        CommandId id = h.enqueue("lounge", TestSpecs.on());
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+        CountDownLatch inStore = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        AtomicReference<Thread> reader = new AtomicReference<>();
+        AtomicReference<Optional<CommandStatus>> seen = new AtomicReference<>();
+        // The store reads the ticker on its way to the map, so the reader can be parked inside its first look.
+        h.clock.tickWith(() -> {
+            if (Thread.currentThread() == reader.get() && inStore.getCount() > 0) {
+                inStore.countDown();
+                awaitQuietly(goOn);
+            }
+            return 0;
+        });
+        // The fallback's steps by hand, to stop between them: abandoned now, recorded while the reader is under way.
+        QueuedCommand command = queue.pendingCommands().getFirst();
+        queue.view.abandon();
+        reader.set(Thread.ofPlatform().unstarted(() -> seen.set(h.queues.status(id))));
+        reader.get().start();
+        assertThat(inStore.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+
+        // Listing the queues takes this monitor, so the reader stops there, between the store and the dropped view.
+        synchronized (h.queues) {
+            goOn.countDown();
+            Eventually.await("the reader to wait for the queue list",
+                () -> reader.get().getState() == Thread.State.BLOCKED);
+            h.queues.outcomes().record(command, new Outcome.DroppedStale(), null, h.clock.instant());
+            command.settlement().over();
+        }
+        assertThat(reader.get().join(PATIENCE)).isTrue();
+
+        assertThat(seen.get().orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

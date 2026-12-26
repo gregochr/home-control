@@ -211,11 +211,13 @@ abstract class LockedQueue {
     }
 
     /**
-     * What this queue showed of a command when it was abandoned. Its outcome is recorded after that, so a reader that
-     * finds none yet still knows the command. Lock-free.
+     * What this queue showed of a command when it was abandoned, while its outcome is still to be recorded, so that a
+     * reader that finds none yet still knows the command. Once it is recorded this is empty for good: look in the
+     * outcome history again after an empty answer. Lock-free.
      */
     final Optional<CommandStatus> droppedStatus(CommandId commandId) {
-        return view.dropped().status(commandId);
+        QueueView dropped = view.dropped();
+        return dropped.over(commandId) ? Optional.empty() : dropped.status(commandId);
     }
 
     /** Finds the acceptance sequence of a command that is queued or running here, without the lock. */
