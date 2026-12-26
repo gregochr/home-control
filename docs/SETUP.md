@@ -816,6 +816,9 @@ The journal ends `backup: tonight's backup is in place`, and `ls -l /var/lib/hom
 archive. Within 5 minutes the watch pings the backup's check, unless a place is already set off the box and nothing has
 been copied to it yet.
 
+A backup waits up to 60 s for a running deploy and then fails. It also fails, and says to deploy again, when
+`release.json` and `compose.images.yaml` do not name the same images, as after a deploy that was killed half way.
+
 A failed run changes nothing that was there, and is retried twice, 15 minutes apart. After three failures within 3 hours
 `systemctl start` is refused until `sudo systemctl reset-failed home-control-backup@$USER.service`. The journal says which
 step failed, never what was in a file. An export that fails its check (after a Companion upgrade, say) leaves no new

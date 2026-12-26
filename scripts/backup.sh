@@ -9,6 +9,10 @@
 # renamed into place, then the time goes in the last-backup marker, and only then are old backups deleted: 14 nights
 # and 8 Sundays are kept, and only files of the exact name above are ever touched.
 #
+# The three files are copied while holding scripts/deploy.sh's lock, $root/deploy.lock, and the images in release.json
+# must then be those in compose.images.yaml: a deploy replaces the override first and release.json only when it has
+# succeeded, so a backup in between, or after a deploy that was killed there, would hold half of each.
+#
 # With --copy it copies the backups off the box with rsync over SSH, to the place named by the one line
 # COPY_TO=[user@]host:path of /opt/home-control/backup.env (read as data, never sourced). It does nothing once the
 # latest backup has gone, never deletes anything on the far side, and writes the last-copy marker only when rsync said
@@ -20,8 +24,8 @@
 # content, no address and no host name is ever logged: the messages of curl, jq, tar and rsync are dropped.
 #
 # How long a run can wait, inside the units' TimeoutStartSec=10min (600 s):
-#   backup: Companion up to 300 s (a try starts no later than that) plus that try's 60 s, the adapter 10 s, and the
-#           lock on the store up to 120 s: 490 s.
+#   backup: Companion up to 300 s (a try starts no later than that) plus that try's 60 s, the adapter 10 s, the
+#           deploy lock up to 60 s, and the lock on the store up to 120 s: 550 s.
 #   copy:   rsync is stopped after 480 s (it does not wait for the lock).
 # A failed backup is retried twice, 15 minutes apart: see the unit's start limit.
 #
@@ -44,10 +48,12 @@ backup_mark="$base/last-backup"
 copy_mark="$base/last-copy"
 copied_of="$base/last-copy.of"
 env_file="$root/backup.env"
+deploy_lock="$root/deploy.lock"
 
 companion_wait=300   # how long to wait for Companion to answer
 companion_poll=15
 store_wait=120       # how long a backup waits for a copy to finish with the store
+deploy_wait=60       # how long a backup waits for a deploy to finish
 copy_limit=480       # how long rsync may take in all
 keep_nights=14
 keep_sundays=8
@@ -240,6 +246,42 @@ prune() {
     done <<< "$(backups | sort -r)"
 }
 
+# copy_inputs DIR: copies the three files with no deploy running. The lock is held for the copies and nothing else: a
+# deploy does not wait for it but refuses at once, so it is never held during the download, the checks, tar or a wait.
+# It is opened for reading only (the unit cannot write there) and is never made or removed. deploy.sh makes it before
+# it writes anything and nothing removes it, so with no lock file no deploy has ever run; one that appears during the
+# copies means that one started.
+copy_inputs() {
+    local dir="$1" file locked=0
+    if [ -e "$deploy_lock" ]; then
+        [ -r "$deploy_lock" ] || fail "cannot open deploy.lock"
+        exec 7<"$deploy_lock"
+        flock -w "$deploy_wait" -s 7 || fail "a deploy is still running after ${deploy_wait} s"
+        locked=1
+    fi
+    for file in "${inputs[@]}"; do
+        cp "$root/$file" "$dir/$file" || fail "cannot copy $file"
+    done
+    if [ "$locked" -eq 1 ]; then
+        exec 7<&-
+    elif [ -e "$deploy_lock" ]; then
+        fail "a deploy started while the files were being copied"
+    fi
+}
+
+# check_release DIR: the copies are of one completed release: release.json's images and the override's, as
+# scripts/deploy.sh writes both from one list (also after a rollback and a deploy of only some modules).
+check_release() {
+    local dir="$1" recorded running
+    recorded=$(jq -r '.current.images | to_entries[] | "\(.key)=\(.value)"' "$dir/release.json" 2>/dev/null \
+        | LC_ALL=C sort) || recorded=""
+    [ -n "$recorded" ] || fail "release.json names no images"
+    running=$(awk '/^  [a-z-]+:$/ { module = substr($1, 1, length($1) - 1) }
+        /^    image: / { print module "=" $2 }' "$dir/compose.images.yaml" | LC_ALL=C sort)
+    [ "$running" = "$recorded" ] \
+        || fail "release.json and compose.images.yaml are not of one completed release: deploy again"
+}
+
 run_backup() {
     local file archive name day now
     mkdir -p "$store" || fail "cannot make the backup directory"
@@ -257,9 +299,8 @@ run_backup() {
     mkdir "$work/files"
     download "$work/files/home-control.companionconfig"
     check_export "$work/files/home-control.companionconfig"
-    for file in "${inputs[@]}"; do
-        cp "$root/$file" "$work/files/$file" || fail "cannot copy $file"
-    done
+    copy_inputs "$work/files"
+    check_release "$work/files"
     printf '%s\n' "$companion_version" > "$work/files/companion-version.txt" || fail "cannot note the version"
     archive="$work/archive.tar.gz"
     tar -czf "$archive" -C "$work/files" -- home-control.companionconfig "${inputs[@]}" companion-version.txt 2>/dev/null \

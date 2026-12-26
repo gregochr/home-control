@@ -36,8 +36,14 @@ cat > "$BIN/curl" <<'STUB'
 #!/bin/bash
 printf '%s\n' "$*" >> "$STUB_DIR/curl.args"
 url="${*: -1}"
+# probe WHAT: whether a deploy could take its lock now.
+probe() {
+    [ -e "$STUB_LOCK" ] || return 0
+    if "$STUB_FLOCK" -n -x "$STUB_LOCK" true; then echo "$1 free"; else echo "$1 held"; fi >> "$STUB_DIR/probes"
+}
 case "$url" in
     *:8000/int/export/full*)
+        probe export
         cat "$STUB_DIR/now" >> "$STUB_DIR/export.tries"
         # A try that takes STUB_TRY_SECONDS moves the clock on.
         echo $(($(cat "$STUB_DIR/now") + ${STUB_TRY_SECONDS:-0})) > "$STUB_DIR/now"
@@ -104,11 +110,13 @@ fi
 cp "${files[@]}" "$STUB_DIR/far/"
 STUB
 
-# flock: the real one, its arguments logged. STUB_FLOCK_NOWAIT turns the store's wait into none.
+# flock: the real one, its arguments logged. STUB_FLOCK_NOWAIT turns the waits into none. A wait for the deploy lock
+# makes the file "waiting", for a test's deploy to see.
 REAL_FLOCK=$(command -v flock)
 cat > "$BIN/flock" <<STUB
 #!/bin/bash
 printf '%s\n' "\$*" >> "\$STUB_DIR/flock.args"
+[[ "\$*" != *" -s 7" ]] || : > "\$STUB_DIR/waiting"
 if [ -n "\${STUB_FLOCK_NOWAIT:-}" ] && [ "\$1" = -w ]; then shift 2; set -- -n "\$@"; fi
 exec "$REAL_FLOCK" "\$@"
 STUB
@@ -119,6 +127,15 @@ for tool in tar cp mv rm; do
     real=$(command -v "$tool")
     cat > "$BIN/$tool" <<STUB
 #!/bin/bash
+# The copies of the three files and the archive note whether a deploy could take its lock. STUB_LOCK_APPEARS makes the
+# lock during a copy, as a deploy starting then would.
+if [ "$tool" = cp ] && [[ "\${1:-}" == "\$HC_ROOT/"* ]] && [ -n "\${STUB_LOCK_APPEARS:-}" ]; then : > "\$STUB_LOCK"; fi
+if { [ "$tool" = cp ] && [[ "\${1:-}" == "\$HC_ROOT/"* ]]; } || { [ "$tool" = tar ] && [ "\${1:-}" = -czf ]; }; then
+    if [ -e "\$STUB_LOCK" ]; then
+        if "\$STUB_FLOCK" -n -x "\$STUB_LOCK" true; then state=free; else state=held; fi
+        echo "$tool \$state" >> "\$STUB_DIR/probes"
+    fi
+fi
 if [[ "\${STUB_FAIL:-}" == "$tool:"* ]]; then
     for arg in "\$@"; do
         case "\$arg" in
@@ -132,6 +149,19 @@ done
 chmod +x "$BIN"/*
 
 # --- harness ----------------------------------------------------------------
+
+export STUB_FLOCK="$REAL_FLOCK"
+# deploy.sh's own writer of the override, so that the check is tried on the form it really writes.
+eval "$(sed -n '/^write_override() {/,/^}/p' "$HERE/../deploy.sh")"
+# image MODULE DIGIT: a made-up image line, "module=reference".
+image() { printf '%s=registry.example.test/%s@sha256:%s' "$1" "$1" "$(printf '%064d' "$2")"; }
+# override LINE...: compose.images.yaml holds them. release LINE...: release.json does.
+override() { override_file="$ROOT/compose.images.yaml" write_override "$(printf '%s\n' "$@")"; }
+release() {
+    printf '%s\n' "$@" | jq -R -s '{current: {version: "v1.0.0",
+        images: ([split("\n")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add)}, previous: null}' \
+        > "$ROOT/release.json"
+}
 
 # An export with names that are not the example house's.
 export_json() {
@@ -155,12 +185,13 @@ new_case() {
     BASE="$CASE/backup"
     STORE="$BASE/backups"
     mkdir -p "$STUB_DIR/far" "$ROOT/secrets"
-    unset STUB_TRY_SECONDS STUB_EXPORT_RC STUB_RSYNC_RC STUB_FAIL STUB_SYNC_FAIL STUB_FLOCK_NOWAIT
+    unset STUB_LOCK_APPEARS STUB_TRY_SECONDS STUB_EXPORT_RC STUB_RSYNC_RC STUB_FAIL STUB_SYNC_FAIL STUB_FLOCK_NOWAIT
     echo "$T0" > "$STUB_DIR/now"
     echo 2027-01-13 > "$STUB_DIR/today"   # a Wednesday
     echo "made-up config" > "$ROOT/config.yaml"
-    echo '{"current":{}}' > "$ROOT/release.json"
-    echo "made-up images" > "$ROOT/compose.images.yaml"
+    export STUB_LOCK="$ROOT/deploy.lock" HC_ROOT="$ROOT"
+    override "$(image hue-service 1)" "$(image deck-adapter 1)"
+    release "$(image hue-service 1)" "$(image deck-adapter 1)"
     echo "$SECRET" > "$ROOT/secrets/hue.app-key"
     echo "$SECRET" > "$ROOT/secrets/gh-token"
     give_export "$(export_json)"
@@ -169,7 +200,7 @@ new_case() {
 
 # run [--copy]: OUT, RC. No canary may be in the output.
 run() {
-    rm -f "${STUB_DIR:?}/curl.args" "${STUB_DIR:?}/export.tries" "${STUB_DIR:?}/sleeps" \
+    rm -f "${STUB_DIR:?}/probes" "${STUB_DIR:?}/curl.args" "${STUB_DIR:?}/export.tries" "${STUB_DIR:?}/sleeps" \
         "${STUB_DIR:?}/rsync.args" "${STUB_DIR:?}/flock.args" "${STUB_DIR:?}/timeout.args"
     OUT=$(PATH="$BIN:$PATH" HC_ROOT="$ROOT" HC_BACKUP_DIR="$BASE" "$BASH" "$SCRIPT" "$@" 2>&1)
     RC=$?
@@ -428,6 +459,127 @@ run
 release_lock
 untouched "the store held by a copy for too long"
 assert_contains "the store held: says so" "$OUT" "still being copied after 120 s"
+
+# --- a deploy at the same time --------------------------------------------------
+
+echo "-- a deploy at the same time"
+new_case
+earlier
+: > "$ROOT/deploy.lock"
+run
+assert_eq "no deploy running: a backup" "0" "$RC"
+assert_eq "the deploy lock is waited for 60 s, shared" "-n 8 -w 60 -s 7 -w 120 9" \
+    "$(tr '\n' ' ' < "$STUB_DIR/flock.args" | sed 's/ $//')"
+assert_eq "the lock is held for the three copies, and free for the download and the archive" \
+    "export free cp held cp held cp held tar free" "$(tr '\n' ' ' < "$STUB_DIR/probes" | sed 's/ $//')"
+
+new_case
+earlier
+hold_lock "$ROOT/deploy.lock"
+export STUB_FLOCK_NOWAIT=1
+run
+release_lock
+untouched "a deploy holding the lock throughout"
+assert_contains "a deploy holding the lock: says so" "$OUT" "a deploy is still running after 60 s"
+
+# A deploy that is half way: the new override, the old release.json. It finishes once the backup waits for its lock.
+new_case
+(
+    exec 9>"$ROOT/deploy.lock"
+    "$REAL_FLOCK" 9
+    override "$(image hue-service 2)" "$(image deck-adapter 2)"
+    : > "$STUB_DIR/deploying"
+    n=0
+    while [ ! -e "$STUB_DIR/waiting" ] && [ "$n" -lt 100 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    release "$(image hue-service 2)" "$(image deck-adapter 2)"
+) &
+deploy_pid=$!
+n=0
+while [ ! -e "$STUB_DIR/deploying" ] && [ "$n" -lt 100 ]; do
+    sleep 0.1
+    n=$((n + 1))
+done
+run
+wait "$deploy_pid"
+assert_eq "a deploy that finishes while the backup waits: exit status 0" "0" "$RC"
+for file in release.json compose.images.yaml; do
+    assert_eq "it is archived whole: $file is the new one" "$(cat "$ROOT/$file")" \
+        "$(tar -xzOf "$STORE/$TONIGHT" "$file" 2>/dev/null)"
+done
+
+# the lock file: missing, appearing, read-only, unreadable
+new_case
+run
+assert_eq "no lock file: a backup" "0" "$RC"
+assert_file_missing "no lock file: none is made" "$ROOT/deploy.lock"
+assert_eq "no lock file: nothing is waited for on it" "-n 8 -w 120 9" \
+    "$(tr '\n' ' ' < "$STUB_DIR/flock.args" | sed 's/ $//')"
+new_case
+earlier
+export STUB_LOCK_APPEARS=1
+run
+untouched "a deploy that starts during the copies, the first ever"
+assert_contains "a first deploy starting: says so" "$OUT" "a deploy started while the files were being copied"
+new_case
+echo "kept" > "$ROOT/deploy.lock"
+chmod 0400 "$ROOT/deploy.lock"
+run
+assert_eq "a read-only lock file: a backup" "0" "$RC"
+assert_eq "a read-only lock file: it is as it was" "kept" "$(cat "$ROOT/deploy.lock")"
+new_case
+echo "kept" > "$ROOT/deploy.lock"
+run
+assert_eq "the lock file is never written" "kept" "$(cat "$ROOT/deploy.lock")"
+new_case
+earlier
+: > "$ROOT/deploy.lock"
+chmod 0000 "$ROOT/deploy.lock"
+run
+if [ "$(id -u)" -ne 0 ]; then
+    untouched "a lock file that cannot be read"
+    assert_contains "a lock file that cannot be read: says so" "$OUT" "cannot open deploy.lock"
+else
+    ok "a lock file that cannot be read (skipped as root)"
+fi
+
+# release.json and the override must be of one release
+# mixed DESCRIPTION: the last run failed for it.
+mixed() {
+    untouched "$1"
+    assert_contains "$1: says why" "$OUT" "not of one completed release"
+}
+new_case
+earlier
+override "$(image hue-service 2)" "$(image deck-adapter 1)"
+run
+mixed "a deploy killed with one image changed"
+new_case
+earlier
+override "$(image hue-service 1)" "$(image deck-adapter 1)" "$(image admin-app 1)"
+run
+mixed "a deploy killed after adding a module"
+new_case
+earlier
+override "$(image hue-service 1)"
+run
+mixed "an override without a module of the release"
+for content in '{"current":{}}' '{"current":{"images":{}}}' 'not json'; do
+    new_case
+    earlier
+    echo "$content" > "$ROOT/release.json"
+    run
+    untouched "a release.json of '$content'"
+    assert_contains "a release.json of '$content': says so" "$OUT" "release.json names no images"
+done
+# as deploy.sh leaves them after a deploy of some modules, or a rollback: in another order, at different versions
+new_case
+override "$(image sonos-service 3)" "$(image deck-adapter 1)" "$(image hue-service 2)"
+release "$(image hue-service 2)" "$(image sonos-service 3)" "$(image deck-adapter 1)"
+run
+assert_eq "modules at different versions, in another order: a backup" "0" "$RC"
 
 # --- keeping ------------------------------------------------------------------
 

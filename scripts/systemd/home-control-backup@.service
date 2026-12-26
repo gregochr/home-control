@@ -15,7 +15,7 @@ StartLimitBurst=3
 Type=oneshot
 User=%i
 ExecStart=/opt/home-control/backup.sh
-# The script's own waits add up to 490 s (see its header).
+# The script's own waits add up to 550 s (see its header).
 TimeoutStartSec=10min
 Restart=on-failure
 RestartSec=15min

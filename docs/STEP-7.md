@@ -78,6 +78,8 @@ A timer runs `/opt/home-control/backup.sh` nightly at 02:30, `Persistent=true`, 
   holds only the example house's. If the adapter does not answer, the fixed names (`deck_*`, `*_link`, `*_sync_ts`) must
   do. `/int/export/full` is Companion's own and undocumented, so an upgrade may break it: then there is no new marker,
   and the watch alerts.
+- **One release:** the three files are copied while holding `deploy.sh`'s lock (waited for up to 60 s, held for the
+  copies only), and `release.json`'s images must be those in `compose.images.yaml`, or the run fails.
 - **Written whole or not at all:** built in a temporary directory on the same disk, renamed into place, then the
   marker. A failure leaves every earlier backup and the old marker alone. The next run removes what a killed one left.
 - **Tried again:** it waits up to 5 minutes for Companion (a catch-up run may start before it at boot), and a failed run
