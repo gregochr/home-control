@@ -283,6 +283,10 @@ run
 assert_eq "no version: still a backup" "0" "$RC"
 assert_eq "no version: noted as unknown" "unknown" "$(tar -xzOf "$STORE/$TONIGHT" companion-version.txt)"
 assert_contains "no version: says so" "$OUT" "does not say which Companion"
+new_case
+give_export "$(jq -c '.companionBuild = "not a version; rm"' <<< "$good")"
+run
+assert_eq "an odd version is not copied" "unknown" "$(tar -xzOf "$STORE/$TONIGHT" companion-version.txt)"
 
 # the adapter's names
 new_case

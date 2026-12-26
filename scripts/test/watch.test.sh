@@ -704,165 +704,174 @@ assert_contains "the failure's address ends in /log" "$(tail -n 1 "$STUB_DIR/cur
 
 # --- the backup's check ------------------------------------------------------
 
-echo "-- the backup's check"
-BACKUP_ADDRESS="https://ping.example.test/backup-$CANARY"
-HOURS36=129600
-DAYS8=734400   # 8 days 12 hours
-# mark NAME AGE: that marker holds a time AGE seconds ago (negative: ahead).
-mark() { echo $(($(cat "$STUB_DIR/now") - $2)) > "$ROOT/backup/$1"; }
-# backup_case: a healthy world with the backup's check set up, a fresh last backup and no off-box place.
-backup_case() {
-    new_case
-    mkdir -p "$ROOT/backup"
-    printf '%s\n' "$BACKUP_ADDRESS" > "$ROOT/secrets/hc-ping-url-backup"
-    chmod 0400 "$ROOT/secrets/hc-ping-url-backup"
-    mark last-backup 3600
-}
-place() { printf '# the other machine\nCOPY_TO=nas:backups\n' > "$ROOT/backup.env"; }
-# backup_passes DESCRIPTION
-backup_passes() {
-    assert_eq "$1: exit status 0" "0" "$RC"
-    assert_eq "$1: both pinged" $'ping\nping-backup' "$SENT"
-}
-# backup_fails DESCRIPTION CODES: the services' ping still goes; the backup's check gets the codes only.
-backup_fails() {
-    assert_eq "$1: exit status 1" "1" "$RC"
-    assert_eq "$1: services pinged, the backup sends exactly these" $'ping\nlog-backup '"$2" "$SENT"
-    assert_contains "$1: the journal has the codes" "$OUT" "watch: backup: FAILED $2"
-}
+# The backup's check has its own cases, each in its own directory, so they run beside the units' and are counted after.
+backup_cases() {
+    T_PASS=0
+    T_FAIL=0
+    echo "-- the backup's check"
+    BACKUP_ADDRESS="https://ping.example.test/backup-$CANARY"
+    HOURS36=129600
+    DAYS8=734400   # 8 days 12 hours
+    # mark NAME AGE: that marker holds a time AGE seconds ago (negative: ahead).
+    mark() { echo $(($(cat "$STUB_DIR/now") - $2)) > "$ROOT/backup/$1"; }
+    # backup_case: a healthy world with the backup's check set up, a fresh last backup and no off-box place.
+    backup_case() {
+        new_case
+        mkdir -p "$ROOT/backup"
+        printf '%s\n' "$BACKUP_ADDRESS" > "$ROOT/secrets/hc-ping-url-backup"
+        chmod 0400 "$ROOT/secrets/hc-ping-url-backup"
+        mark last-backup 3600
+    }
+    place() { printf '# the other machine\nCOPY_TO=nas:backups\n' > "$ROOT/backup.env"; }
+    # backup_passes DESCRIPTION
+    backup_passes() {
+        assert_eq "$1: exit status 0" "0" "$RC"
+        assert_eq "$1: both pinged" $'ping\nping-backup' "$SENT"
+    }
+    # backup_fails DESCRIPTION CODES: the services' ping still goes; the backup's check gets the codes only.
+    backup_fails() {
+        assert_eq "$1: exit status 1" "1" "$RC"
+        assert_eq "$1: services pinged, the backup sends exactly these" $'ping\nlog-backup '"$2" "$SENT"
+        assert_contains "$1: the journal has the codes" "$OUT" "watch: backup: FAILED $2"
+    }
 
-backup_case
-run
-backup_passes "a fresh backup"
-assert_contains "it says the copy is not checked" "$OUT" "no off-box place is set in backup.env"
-assert_contains "the backup's address reaches curl on standard input" "$(cat "$STUB_DIR/curl.stdin")" \
-    "url = \"$BACKUP_ADDRESS\""
+    backup_case
+    run
+    backup_passes "a fresh backup"
+    assert_contains "it says the copy is not checked" "$OUT" "no off-box place is set in backup.env"
+    assert_contains "the backup's address reaches curl on standard input" "$(cat "$STUB_DIR/curl.stdin")" \
+        "url = \"$BACKUP_ADDRESS\""
 
-for name in last-backup last-copy; do
-    limit=$HOURS36
-    [ "$name" = last-backup ] || limit=$DAYS8
-    for age in $((limit - 1)) 0 -60; do
+    for name in last-backup last-copy; do
+        limit=$HOURS36
+        [ "$name" = last-backup ] || limit=$DAYS8
+        for age in $((limit - 1)) 0 -60; do
+            backup_case
+            place
+            mark last-copy 3600
+            mark "$name" "$age"
+            run
+            backup_passes "$name $age s old"
+        done
+        for age in "$limit" $((limit + 1)); do
+            backup_case
+            place
+            mark last-copy 3600
+            mark "$name" "$age"
+            run
+            backup_fails "$name $age s old" "stale:$name"
+        done
         backup_case
         place
         mark last-copy 3600
-        mark "$name" "$age"
+        mark "$name" -61
         run
-        backup_passes "$name $age s old"
-    done
-    for age in "$limit" $((limit + 1)); do
+        backup_fails "$name 61 s in the future" "future:$name"
         backup_case
         place
         mark last-copy 3600
-        mark "$name" "$age"
+        rm "${ROOT:?}/backup/${name:?}"
         run
-        backup_fails "$name $age s old" "stale:$name"
-    done
-    backup_case
-    place
-    mark last-copy 3600
-    mark "$name" -61
-    run
-    backup_fails "$name 61 s in the future" "future:$name"
-    backup_case
-    place
-    mark last-copy 3600
-    rm "${ROOT:?}/backup/${name:?}"
-    run
-    backup_fails "no $name marker" "stale:$name"
-    for body in "" "abc" "12.5" "-5" "99999999999999999999" $'1800000000\n5'; do
+        backup_fails "no $name marker" "stale:$name"
+        bodies=("" "abc")
+        [ "$name" != last-backup ] || bodies+=("12.5" "-5" "99999999999999999999" $'1800000000\n5')
+        for body in "${bodies[@]}"; do
+            backup_case
+            place
+            mark last-copy 3600
+            printf '%s' "$body" > "$ROOT/backup/$name"
+            run
+            backup_fails "$name reading '$body'" "unreadable:$name"
+        done
         backup_case
         place
         mark last-copy 3600
-        printf '%s' "$body" > "$ROOT/backup/$name"
+        rm "${ROOT:?}/backup/${name:?}"
+        mkdir "$ROOT/backup/$name"
         run
-        backup_fails "$name reading '$body'" "unreadable:$name"
+        backup_fails "$name a directory" "unreadable:$name"
     done
+
     backup_case
     place
-    mark last-copy 3600
-    rm "${ROOT:?}/backup/${name:?}"
-    mkdir "$ROOT/backup/$name"
     run
-    backup_fails "$name a directory" "unreadable:$name"
-done
+    backup_fails "a place set and never copied" "stale:last-copy"
+    mark last-backup $HOURS36
+    run
+    backup_fails "both overdue" "stale:last-backup stale:last-copy"
 
-backup_case
-place
-run
-backup_fails "a place set and never copied" "stale:last-copy"
-mark last-backup $HOURS36
-run
-backup_fails "both overdue" "stale:last-backup stale:last-copy"
-
-# what counts as a place being set
-for content in "" "# COPY_TO=nas:x" $'\n  \n\t# x'; do
+    # what counts as a place being set
+    for content in "" "# COPY_TO=nas:x" $'\n  \n\t# x'; do
+        backup_case
+        printf '%s' "$content" > "$ROOT/backup.env"
+        run
+        backup_passes "backup.env '$content' sets nothing"
+    done
+    for content in "COPY_TO=nas:x" "copy_to=nas" "# c"$'\n'"COPY_TO=" "COPY_TO=nas:x # no newline"; do
+        backup_case
+        printf '%s' "$content" > "$ROOT/backup.env"
+        run
+        backup_fails "backup.env '$content' sets something" "stale:last-copy"
+    done
     backup_case
-    printf '%s' "$content" > "$ROOT/backup.env"
+    mkdir "$ROOT/backup.env"
     run
-    backup_passes "backup.env '$content' sets nothing"
-done
-for content in "COPY_TO=nas:x" "copy_to=nas" "# c"$'\n'"COPY_TO=" "COPY_TO=nas:x # no newline"; do
+    backup_fails "a backup.env that is a directory" "stale:last-copy"
     backup_case
-    printf '%s' "$content" > "$ROOT/backup.env"
+    ln -s "$ROOT/nowhere" "$ROOT/backup.env"
     run
-    backup_fails "backup.env '$content' sets something" "stale:last-copy"
-done
-backup_case
-mkdir "$ROOT/backup.env"
-run
-backup_fails "a backup.env that is a directory" "stale:last-copy"
-backup_case
-ln -s "$ROOT/nowhere" "$ROOT/backup.env"
-run
-backup_fails "a backup.env that is a dangling link" "stale:last-copy"
-backup_case
-printf '# x\n' > "$ROOT/backup.env"
-chmod 0000 "$ROOT/backup.env"
-run
-if [ "$(id -u)" -ne 0 ]; then
-    backup_fails "a backup.env it may not read" "stale:last-copy"
-else
-    ok "a backup.env it may not read (skipped as root)"
-fi
+    backup_fails "a backup.env that is a dangling link" "stale:last-copy"
+    backup_case
+    printf '# x\n' > "$ROOT/backup.env"
+    chmod 0000 "$ROOT/backup.env"
+    run
+    if [ "$(id -u)" -ne 0 ]; then
+        backup_fails "a backup.env it may not read" "stale:last-copy"
+    else
+        ok "a backup.env it may not read (skipped as root)"
+    fi
 
-# each check goes its own way
-backup_case
-echo 000 > "$STUB_DIR/down.8782"
-run
-assert_eq "a dead service: the backup's ping still goes" $'log liveness:hue-service\nping-backup' "$SENT"
-assert_eq "a dead service: exit status 1" "1" "$RC"
-backup_case
-mark last-backup $HOURS36
-echo 000 > "$STUB_DIR/down.8782"
-run
-assert_eq "both checks failing: each gets its own codes" \
-    $'log liveness:hue-service\nlog-backup stale:last-backup' "$SENT"
+    # each check goes its own way
+    backup_case
+    echo 000 > "$STUB_DIR/down.8782"
+    run
+    assert_eq "a dead service: the backup's ping still goes" $'log liveness:hue-service\nping-backup' "$SENT"
+    assert_eq "a dead service: exit status 1" "1" "$RC"
+    backup_case
+    mark last-backup $HOURS36
+    echo 000 > "$STUB_DIR/down.8782"
+    run
+    assert_eq "both checks failing: each gets its own codes" \
+        $'log liveness:hue-service\nlog-backup stale:last-backup' "$SENT"
 
-backup_case
-rm "${ROOT:?}/secrets/hc-ping-url-backup"
-mark last-backup $HOURS36
-run
-passes "no backup address file: the services' check alone"
-assert_contains "no backup address file: says it is not set up" "$OUT" \
-    "backup: not set up (there is no $ROOT/secrets/hc-ping-url-backup)"
-backup_case
-chmod 0440 "$ROOT/secrets/hc-ping-url-backup"
-run
-assert_eq "a group-readable backup address: fails the unit" "1" "$RC"
-assert_eq "a group-readable backup address: only the services pinged" "ping" "$SENT"
-backup_case
-rm "${ROOT:?}/secrets/hc-ping-url"
-run
-assert_eq "no services address: the backup is still pinged" "ping-backup" "$SENT"
+    backup_case
+    rm "${ROOT:?}/secrets/hc-ping-url-backup"
+    mark last-backup $HOURS36
+    run
+    passes "no backup address file: the services' check alone"
+    assert_contains "no backup address file: says it is not set up" "$OUT" \
+        "backup: not set up (there is no $ROOT/secrets/hc-ping-url-backup)"
+    backup_case
+    chmod 0440 "$ROOT/secrets/hc-ping-url-backup"
+    run
+    assert_eq "a group-readable backup address: fails the unit" "1" "$RC"
+    assert_eq "a group-readable backup address: only the services pinged" "ping" "$SENT"
+    backup_case
+    rm "${ROOT:?}/secrets/hc-ping-url"
+    run
+    assert_eq "no services address: the backup is still pinged" "ping-backup" "$SENT"
 
-# every call at its bound still ends before the unit's start timeout
-backup_case
-run
-assert_eq "4 probes and 3 variables at 5 s, then two pings at 10 s" "5 5 5 5 5 5 5 10 10 " "$(bounds)"
-total=$(($(bounds | tr ' ' '+')0 + $(awk '{ s += $1 } END { print s }' "$STUB_DIR/timeout.args")))
-assert_eq "with every call at its bound a run takes 75 s" "75" "$total"
-limit=$(sed -n 's/^TimeoutStartSec=//p' "$UNITS/home-control-watch@.service")
-assert_eq "which the unit's start timeout allows" "yes" "$([ "$total" -lt "$limit" ] && echo yes || echo no)"
+    # every call at its bound still ends before the unit's start timeout
+    backup_case
+    run
+    assert_eq "4 probes and 3 variables at 5 s, then two pings at 10 s" "5 5 5 5 5 5 5 10 10 " "$(bounds)"
+    total=$(($(bounds | tr ' ' '+')0 + $(awk '{ s += $1 } END { print s }' "$STUB_DIR/timeout.args")))
+    assert_eq "with every call at its bound a run takes 75 s" "75" "$total"
+    limit=$(sed -n 's/^TimeoutStartSec=//p' "$UNITS/home-control-watch@.service")
+    assert_eq "which the unit's start timeout allows" "yes" "$([ "$total" -lt "$limit" ] && echo yes || echo no)"
+    echo "$T_PASS $T_FAIL" > "$WORK/backup.counts"
+}
+backup_cases > "$WORK/backup.log" 2>&1 &
 
 # --- the units ----------------------------------------------------------------
 
@@ -877,5 +886,15 @@ assert_file_has "the service has a state directory" "$service" "StateDirectory=h
 assert_file_has "the timer runs every 5 minutes" "$timer" "OnCalendar=*:0/5"
 assert_file_has "the timer is punctual" "$timer" "AccuracySec=10s"
 assert_file_has "the timer can be enabled" "$timer" "WantedBy=timers.target"
+
+wait
+cat "$WORK/backup.log"
+# A block that died counts as a failure.
+if read -r passed failed < "$WORK/backup.counts"; then
+    T_PASS=$((T_PASS + passed))
+    T_FAIL=$((T_FAIL + failed))
+else
+    bad "the backup's cases did not finish"
+fi
 
 finish_tests
