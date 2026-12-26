@@ -167,10 +167,18 @@ final class RelayRig implements AutoCloseable {
         settle();
     }
 
-    /** Waits for every queued command, a reload included, to be final. */
+    /**
+     * Waits for every queued command, a reload included, to be final, and for every command accepted while one of
+     * those ran (a pause a test sends from inside a speaker call). A marker is only behind what was accepted before
+     * it, so one pass is not enough: a command accepted during the reload is behind the first pass's marker on its
+     * queue, and can still be running when that marker is final. The second pass's markers are behind it. A command
+     * sent from inside such a command would need a third pass.
+     */
     void settle() throws Exception {
-        for (Catalogue.RoomEntry room : rig.states.catalogue().rooms()) {
-            rig.await(rig.queues.enqueue(room.resource(), new Marker(), "marker"));
+        for (int pass = 0; pass < 2; pass++) {
+            for (Catalogue.RoomEntry room : rig.states.catalogue().rooms()) {
+                rig.await(rig.queues.enqueue(room.resource(), new Marker(), "marker"));
+            }
         }
     }
 
