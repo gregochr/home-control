@@ -1088,7 +1088,8 @@ clamped value) is fixed at enqueue.
 
 | Command | PR | Family | `dependsOn` | Reads at run time | Stale after | `covers` | Combines |
 |---|---|---|---|---|---|---|---|
-| `play`, `pause` | 4c | — | `grouping` | no | 5 s | — | no |
+| `play` | 4c | — | `grouping` | no | 5 s | — | no |
+| `pause` | 4c | — | `grouping` | no | 30 s (ADR-0039; was 5 s) | — | no |
 | `playpause` | 4c | — | `grouping` | yes (the device) | 5 s | — | never (pairs never cancel) |
 | `next`, `previous` | 4c | — | `grouping` | no | 5 s | — | no |
 | `volume-up`, `volume-down` | 4c | — | `volume` | no | 5 s | — | an adjacent step **in the same direction** merges: steps add |

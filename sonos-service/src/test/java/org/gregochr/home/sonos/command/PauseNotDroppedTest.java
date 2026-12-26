@@ -2,22 +2,23 @@ package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.gregochr.home.sonos.testing.Outcomes.problem;
+import static org.gregochr.home.sonos.command.PauseSteps.FIVE;
+import static org.gregochr.home.sonos.command.PauseSteps.NANO;
+import static org.gregochr.home.sonos.command.PauseSteps.THIRTY;
+import static org.gregochr.home.sonos.command.PauseSteps.busy;
+import static org.gregochr.home.sonos.command.PauseSteps.key;
+import static org.gregochr.home.sonos.command.PauseSteps.outcome;
+import static org.gregochr.home.sonos.command.PauseSteps.send;
+import static org.gregochr.home.sonos.command.PauseSteps.transport;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.command.CommandId;
-import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.command.TransportSpec.Action;
-import org.gregochr.home.sonos.device.CallResult;
-import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.Bodies;
@@ -28,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A pause may wait 30 s, not 5 s, and one that has waited more than 5 s gives way to a later play, play-or-pause,
@@ -36,46 +36,6 @@ import org.junit.jupiter.params.provider.ValueSource;
  * parking the one ahead of it (or itself, once taken), and locks are held from another thread until the test lets go.
  */
 class PauseNotDroppedTest {
-
-    private static final Duration FIVE = Duration.ofSeconds(5);
-    private static final Duration THIRTY = Duration.ofSeconds(30);
-    private static final Duration NANO = Duration.ofNanos(1);
-
-    private static String key(SonosRig rig, int player) {
-        return rig.room(player).path().substring("rooms/".length());
-    }
-
-    private static CommandId send(SonosRig rig, int player, Action action) {
-        return rig.commands.transport(key(rig, player), action, SonosRig.CLIENT);
-    }
-
-    /** Holds the room's queue with a volume set, which is never stale, until released. */
-    private static CheckedExecutor.Parked busy(SonosRig rig, int player) throws InterruptedException {
-        CheckedExecutor.Parked parked = rig.checks.parkNextOn(rig.room(player).path());
-        rig.queues.enqueue(rig.room(player), new SetVolumeSpec(10, 60), SonosRig.CLIENT);
-        parked.awaitEntered();
-        return parked;
-    }
-
-    /** The command's own outcome, once final. An await alone would follow a superseded one to the later command. */
-    private static Outcome outcome(SonosRig rig, CommandId id) throws Exception {
-        rig.await(id);
-        // An await can answer before the queue has published that the command left it, so wait for that too.
-        return own(rig, id);
-    }
-
-    /** The command's own outcome as soon as it has one, whether or not the command it names has finished. */
-    private static Outcome own(SonosRig rig, CommandId id) {
-        Eventually.await("the command to be final",
-            () -> rig.queues.status(id).orElseThrow().phase() == CommandStatus.Phase.FINAL);
-        return rig.outcomeOf(id);
-    }
-
-    private static List<String> transport(SonosRig rig) {
-        return rig.sonos.calls().stream().filter(call -> call.startsWith("play(") || call.startsWith("pause(")
-            || call.startsWith("next(") || call.startsWith("previous(") || call.startsWith("transportInfo("))
-            .toList();
-    }
 
     @ParameterizedTest
     @CsvSource({"0, true", "1, false"})
@@ -279,74 +239,6 @@ class PauseNotDroppedTest {
         }
     }
 
-    /**
-     * The pause has waited 10 s and waits for the coordinator's lock, which another thread holds throughout. A play
-     * accepted now, behind it in its own queue or on a member's, ends the pause without the lock being freed. The play
-     * then has only its own 5 s for that lock, so a pause that sat out its wait would cost the play too.
-     */
-    @ParameterizedTest
-    @ValueSource(ints = {1, 2})
-    void aPauseWaitingForALockLeavesWhenALaterPlayArrives(int later) throws Exception {
-        try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            CheckedExecutor.Parked taken = rig.checks.parkNextOn(rig.room(1).path());
-            CommandId pause = send(rig, 1, Action.PAUSE);
-            taken.awaitEntered();
-            rig.clock.advance(Duration.ofSeconds(10));
-            CommandId play;
-            try (HeldLock lock = new HeldLock(rig.locks,
-                    (locks, deadline, body) -> locks.underCoordinator(RelayScript.player(1), deadline, body))) {
-                taken.release();
-                Eventually.await("the pause to wait for the lock",
-                    () -> rig.locks.probe().coordinatorQueueLength(RelayScript.player(1)) == 1);
-                play = send(rig, later, Action.PLAY);
-
-                assertThat(own(rig, pause)).isEqualTo(new Outcome.Superseded(play));
-                assertThat(transport(rig)).isEmpty();
-            }
-            assertThat(outcome(rig, play)).isEqualTo(new Outcome.Succeeded(false, null));
-            assertThat(transport(rig)).containsExactly("play(1)");
-        }
-    }
-
-    @Test
-    void aPauseWaitsForALockPastTheRelativeLimitAndIsThenSent() throws Exception {
-        try (SonosRig rig = SonosRig.of(1)) {
-            CheckedExecutor.Parked taken = rig.checks.parkNextOn(rig.room(1).path());
-            CommandId pause = send(rig, 1, Action.PAUSE);
-            taken.awaitEntered();
-            rig.clock.advance(Duration.ofSeconds(10));
-            AtomicInteger waits = new AtomicInteger();
-            try (HeldLock lock = new HeldLock(rig.locks,
-                    (locks, deadline, body) -> locks.underCoordinator(RelayScript.player(1), deadline, body))) {
-                rig.locks.onWait(nanos -> waits.incrementAndGet());
-                taken.release();
-                // Each piece waits for T and then C: a third wait is the second piece, begun as the first ran out.
-                Eventually.await("a second piece of the wait", () -> waits.get() >= 3);
-            }
-
-            assertThat(outcome(rig, pause)).isEqualTo(new Outcome.Succeeded(false, null));
-            assertThat(transport(rig)).containsExactly("pause(1)");
-        }
-    }
-
-    /** The first piece runs to a second past the relative limit, counted from acceptance; T is its first wait. */
-    @ParameterizedTest
-    @CsvSource({"0, 6", "2, 4", "10, 1"})
-    void theFirstPieceOfALockWaitReachesASecondPastTheRelativeLimit(long waited, long piece) throws Exception {
-        try (SonosRig rig = SonosRig.of(1)) {
-            CheckedExecutor.Parked taken = rig.checks.parkNextOn(rig.room(1).path());
-            CommandId pause = send(rig, 1, Action.PAUSE);
-            taken.awaitEntered();
-            rig.clock.advance(Duration.ofSeconds(waited));
-            List<Long> waits = new CopyOnWriteArrayList<>();
-            rig.locks.onWait(waits::add);
-            taken.release();
-
-            assertThat(outcome(rig, pause)).isEqualTo(new Outcome.Succeeded(false, null));
-            assertThat(waits).first().isEqualTo(Duration.ofSeconds(piece).toNanos());
-        }
-    }
-
     /** With no household to read the group from, the pause's own room still counts. */
     @Test
     void aPauseWhoseHouseholdWasLostWhileItWaitedStillGivesWayInItsOwnRoom() throws Exception {
@@ -360,73 +252,5 @@ class PauseNotDroppedTest {
 
             assertThat(outcome(rig, pause)).isEqualTo(new Outcome.Superseded(play));
         }
-    }
-
-    @Test
-    void theWaitForALockEndsThirtySecondsAfterThePauseWasAccepted() throws Exception {
-        try (SonosRig rig = SonosRig.of(1)) {
-            CheckedExecutor.Parked taken = rig.checks.parkNextOn(rig.room(1).path());
-            CommandId pause = send(rig, 1, Action.PAUSE);
-            taken.awaitEntered();
-            rig.clock.advance(Duration.ofSeconds(10));
-            try (HeldLock lock = new HeldLock(rig.locks,
-                    (locks, deadline, body) -> locks.underCoordinator(RelayScript.player(1), deadline, body))) {
-                taken.release();
-                Eventually.await("the pause to wait for the lock",
-                    () -> rig.locks.probe().coordinatorQueueLength(RelayScript.player(1)) == 1);
-                rig.clock.advance(Duration.ofSeconds(20));
-
-                assertThat(problem(own(rig, pause)).extensions()).containsEntry("reason", "lock-wait");
-                assertThat(transport(rig)).isEmpty();
-            }
-        }
-    }
-
-    /** The pause is refused by the old coordinator; by the time it tries the new one, a play has been accepted. */
-    @Test
-    void theRetryAfterARefusalGivesWayTooAndSendsNoSecondPause() throws Exception {
-        try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            refusedAndMoved(rig);
-            AtomicReference<CommandId> play = new AtomicReference<>();
-            rig.sonos.onCall(call -> {
-                if ("pause(1)".equals(call)) {
-                    rig.clock.advance(FIVE.plus(NANO));
-                    play.set(send(rig, 1, Action.PLAY));
-                }
-            });
-
-            CommandId pause = send(rig, 2, Action.PAUSE);
-
-            assertThat(outcome(rig, pause)).isEqualTo(new Outcome.Superseded(play.get()));
-            assertThat(transport(rig)).doesNotContain("pause(2)");
-        }
-    }
-
-    /** A lock wait that runs out after something was sent ends the command: the pause is not sent from the start. */
-    @Test
-    void aRetryThatCannotGetItsLockFailsWithoutSendingAgain() throws Exception {
-        try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            refusedAndMoved(rig);
-            rig.sonos.onCall(call -> {
-                if ("pause(1)".equals(call)) {
-                    rig.clock.advance(THIRTY.minusMillis(1));
-                }
-            });
-            try (HeldLock lock = new HeldLock(rig.locks,
-                    (locks, deadline, body) -> locks.underCoordinator(RelayScript.player(2), deadline, body))) {
-                CommandId pause = send(rig, 2, Action.PAUSE);
-
-                assertThat(problem(own(rig, pause)).extensions()).containsEntry("reason", "lock-wait");
-                assertThat(transport(rig)).containsExactly("pause(1)");
-            }
-        }
-    }
-
-    private static void refusedAndMoved(SonosRig rig) {
-        rig.sonos.failNext(Step.PAUSE, 1, new CallResult.Refused<>(Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800,
-            Step.PAUSE));
-        Topology moved = Topologies.grouped(2, 2, 1);
-        rig.sonos.readsAnswer(new CallResult.Ok<>(moved));
-        rig.sonos.readsAnswer(new CallResult.Ok<>(moved));
     }
 }

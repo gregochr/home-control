@@ -18,12 +18,20 @@ import org.gregochr.home.sonos.device.SonosTransport;
  * late pause could run while the play pressed after it was dropped as stale, leaving silence.
  *
  * <p>The later wish may be queued behind this pause, or behind whatever holds the lock this pause waits for, so a
- * pause does not sit out its whole lock wait in one piece: it looks again every {@link #LOOK_AGAIN}.
+ * pause does not sit out its whole lock wait in one piece: it first looks again just past the relative limit, then
+ * every {@link #LOOK_AGAIN}.
  */
 final class LatePause {
 
-    /** How long one piece of a lock wait lasts, once the pause has waited as long as a relative command may. */
+    /** How long one piece of a lock wait lasts, once the pause has waited longer than a relative command may. */
     static final Duration LOOK_AGAIN = Duration.ofSeconds(1);
+
+    /**
+     * How far past {@link SonosSpec#RELATIVE_LIMIT} the first piece ends: one tick of the ticker, so that the pause
+     * has then waited more than the limit. It must be no more, so that a play pressed just after the pause is not
+     * itself stale by the time the pause gives way to it.
+     */
+    private static final Duration JUST_PAST = Duration.ofNanos(1);
 
     /** One try at the whole command, waiting for locks no later than the run's lock deadline. */
     @FunctionalInterface
@@ -62,7 +70,7 @@ final class LatePause {
                 return instead.get();
             }
             Duration first = SonosSpec.RELATIVE_LIMIT.minus(run.waited());
-            Duration piece = first.isNegative() ? LOOK_AGAIN : first.plus(LOOK_AGAIN);
+            Duration piece = first.isNegative() ? LOOK_AGAIN : first.plus(JUST_PAST);
             try {
                 return attempt.run(run.lockingBy(whole.atMost(piece), group -> instead(run, group.members())));
             } catch (HouseholdLocks.LockWaitException e) {

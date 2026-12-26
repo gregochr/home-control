@@ -50,13 +50,13 @@ record Run(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry 
     static Run of(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry room,
                   Duration relativeLockWait) {
         Deadline limit = context.runDeadline();
-        if (command.spec() instanceof TransportSpec transport && transport.action() == TransportSpec.Action.PAUSE) {
-            limit = limit.earlier(Deadline.at(context.ticker(),
-                command.enqueuedTick() + Ticker.nanos(SonosSpec.PAUSE_LIMIT)));
-        } else if (command.spec().staleAfter().isPresent()) {
-            limit = limit.atMost(relativeLockWait);
+        Run run = new Run(command, context, room, limit);
+        if (run.isPause()) {
+            return new Run(command, context, room, limit.earlier(Deadline.at(context.ticker(),
+                command.enqueuedTick() + Ticker.nanos(SonosSpec.PAUSE_LIMIT))));
         }
-        return new Run(command, context, room, limit);
+        return command.spec().staleAfter().isPresent()
+            ? new Run(command, context, room, limit.atMost(relativeLockWait)) : run;
     }
 
     /**
@@ -72,13 +72,26 @@ record Run(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry 
         return Duration.ofNanos(context.ticker().getAsLong() - command.enqueuedTick());
     }
 
-    /** The deadline of the next device call. */
+    /**
+     * The deadline of the next device call: {@link #CALL_LIMIT} from now, and no later than the command's own
+     * deadline. A pause's calls have the whole limit whatever is left of that deadline: a pause may get its lock at
+     * the very end of its 30 s, and the send must still have its time.
+     */
     Deadline callDeadline() {
-        return context.runDeadline().atMost(CALL_LIMIT);
+        return isPause() ? Deadline.after(context.ticker(), CALL_LIMIT) : context.runDeadline().atMost(CALL_LIMIT);
     }
 
-    /** The deadline of a lock taken after a device call has been made. */
+    /**
+     * The deadline of a lock taken after a device call has been made: the command's own, or for a pause that is
+     * nearly there, {@link #CALL_LIMIT} from now, so that the retry after a refusal is not starved.
+     */
     Deadline commandDeadline() {
-        return context.runDeadline();
+        Deadline own = context.runDeadline();
+        return isPause() && own.remaining().compareTo(CALL_LIMIT) < 0
+            ? Deadline.after(context.ticker(), CALL_LIMIT) : own;
+    }
+
+    private boolean isPause() {
+        return command.spec() instanceof TransportSpec transport && transport.action() == TransportSpec.Action.PAUSE;
     }
 }

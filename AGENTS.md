@@ -534,8 +534,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   (approved by the owner 2026-12-26, [ADR-0039](docs/adr/0039-a-pause-may-wait-and-a-later-play-wins.md)): having
   waited over 5 s, it sends nothing and ends `superseded` into the newest `play`, `playpause`, favourite or stream
   accepted after it for a room of its group, even if that one later fails or is dropped. `playpause` keeps 5 s. It
-  waits for locks in 1 s pieces past 5 s, so it loses its place in a lock's queue on purpose. A superseded pause has
-  still cancelled a ramp at acceptance. The command names the outcome from the executor, so `Outcome.Superseded` is
+  waits for locks in 1 s pieces past 5 s (the first ends one tick past 5 s), so it loses its place in a lock's queue
+  on purpose. A superseded pause has still cancelled its room's ramp at acceptance, and an older ramp on another room
+  that covers it when it started to run. A pause's device calls have their full 5 s even past `max-run`. It does not
+  promise that "pause, then play" never ends paused: a pause that waited 5 s or less, or is already sent, can leave
+  the play stale. The command names the outcome from the executor, so `Outcome.Superseded` is
   `Executed`; only the Sonos pause returns it.
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.

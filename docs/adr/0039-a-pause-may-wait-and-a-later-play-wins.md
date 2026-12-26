@@ -25,8 +25,11 @@ and the play dropped: silence, against the last thing asked for.
   it was sent to and the `members` it names.
 - Each room's newest such command is remembered, by the household-wide acceptance sequence, at the moment it is
   accepted (`CommandCounts`; `CommandQueues.enqueueTelling` hands the service the accepted command).
-- Past 5 s the pause waits for its locks in 1 s pieces and looks between them, so that a later play does not sit
-  behind it until the play is stale itself.
+- The pause's first lock wait ends one tick past 5 s from its acceptance, and after that it waits in 1 s pieces,
+  looking between them, so that a later play does not sit behind it until the play is stale itself. A first piece
+  any longer would drop a play pressed just after the pause, and then supersede the pause into it.
+- Each of a pause's device calls has its full 5 s from when it is made, even past the run's `max-run` (a liveness
+  signal only), and its retry's lock wait has at least 5 s. No platform limit changes.
 - Every other command keeps its limits, `playpause` included.
 
 ## Options considered
@@ -47,9 +50,15 @@ and the play dropped: silence, against the last thing asked for.
 - Having left a lock's queue between pieces, a pause can be overtaken there by other waiters. Under unbroken
   contention it could reach its 30 s without the lock and fail `lock-wait`.
 - A later play that fails or is dropped still wins: the music plays on.
+- "Pause, then play" can still end in silence: a pause that has waited 5 s or less is sent as before, and one
+  already sent is not taken back. If its call, or its retry, holds the play past 5 s, the play is dropped. What holds
+  is only that a pause which has waited more than 5 s is never sent once a later play for its group has been
+  accepted before the send.
 - A play that names `members` counts for the pause's group if it takes any of its rooms, even if it leaves others
   behind, and those keep playing.
-- A superseded pause has already cancelled a ramp on its room, as a pause does when accepted.
+- A superseded pause has already cancelled a ramp on its room, as a pause does when accepted. It has also
+  cancelled an older ramp on another room that covers this one, which it does when it starts to run, before it asks
+  whether a later play has overtaken it.
 - A `playpause` pressed after a waiting pause also wins, though the person may have meant "pause": the deck shows
   what is playing, so the press is a toggle of that.
 

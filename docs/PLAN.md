@@ -278,15 +278,21 @@ not new conventions.
   - A Sonos `pause` goes stale after **30 s**, counted from when it was accepted, and its waits for locks before its
     first device call may use what is left of those 30 s. It is not for ever, so that a speaker back after minutes
     does not fall silent for an old press.
+  - Each of a pause's device calls has its full 5 s from when it is made, even past the run's `max-run`, and the
+    lock wait of its retry after a refusal has at least 5 s. So a pause that got its lock at the end of its wait is
+    not cut short.
   - A pause that has waited **more than 5 s** does not run if a `play`, `playpause`, favourite or stream accepted
     after it is for its group: the later wish wins. It ends `superseded` with `intoCommandId` naming the newest
-    such command, and nothing is sent. So "pause, then play" at a stuck speaker never ends in silence because the
-    pause ran and the play was dropped. It holds even if the later command then fails or goes stale.
+    such command, and nothing is sent. It holds even if the later command then fails or goes stale.
+  - What this gives: a pause that has waited more than 5 s is never sent once a later play for its group has been
+    accepted before the send. What it does not give: a pause that has waited 5 s or less is sent as before, and one
+    already sent cannot be taken back. If its device call, or its retry after a refusal, then holds a later play past
+    that play's 5 s, the play is dropped and the music stays paused.
   - "For its group" means that the command's own room, or one of its `members`, is in the pause's group as it is
     when the pause would be sent (the link's topology, or the direct read on a retry). The question is asked with no
     wait left before the send.
-  - So that a later play need not wait behind it, a pause that has waited 5 s waits for its locks in pieces of 1 s
-    and looks again between them. Between pieces it holds no lock, and it rejoins the lock's queue at the back.
+  - So that a later play need not wait behind it, a pause's first wait for a lock ends just past 5 s from its
+    acceptance, and it then waits in pieces of 1 s, looking again between them. Between pieces it holds no lock, and it rejoins the lock's queue at the back.
   - `playpause` is unchanged: it reads the speaker when it runs, so a late one could start music again.
 
 - **Supersession is per family, not per resource.** A family is the part of a resource's state that commands
