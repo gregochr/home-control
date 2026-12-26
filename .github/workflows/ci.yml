@@ -395,6 +395,22 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci-openapi-diff.sh "$BASE_REF"
 
+      # The units' syntax and references. systemd-analyze wants the scripts they run to exist, so stand-ins go where
+      # the host has them. It only warns about an unknown or misspelt setting, so any output naming them fails too.
+      - name: systemd-analyze verify
+        if: env.DOCS_ONLY != 'true'
+        run: |
+          set -euo pipefail
+          sudo install -D -m 0755 /dev/null /opt/home-control/watch.sh
+          status=0
+          output=$(systemd-analyze verify --man=no scripts/systemd/*.service scripts/systemd/*.timer 2>&1) || status=$?
+          printf '%s\n' "$output"
+          [ "$status" -eq 0 ]
+          if grep -q 'home-control' <<< "$output"; then
+            echo "::error::systemd-analyze complained about a home-control unit"
+            exit 1
+          fi
+
       - name: Shell script tests
         if: env.DOCS_ONLY != 'true'
         run: bash scripts/test/run-all.sh

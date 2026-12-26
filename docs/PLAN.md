@@ -1394,7 +1394,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 - **Host layout** (`/opt/home-control`): `compose.yaml` and `deploy.sh` (copied from the tag being deployed),
   `config.yaml`, `compose.images.yaml` and `release.json` (both written by `deploy.sh`), `secrets/hue.app-key`
   (0400, uid 10001), `secrets/gh-token` (0400, the deploy user), and `deploy.lock` while a deploy runs. Step 7 adds
-  `watch.sh`, `backup.sh`, `backup.env` and the two ping addresses in `secrets/`.
+  `watch.sh` with its units under `systemd/`, `backup.sh`, `backup.env` and the two ping addresses in `secrets/`.
 - **Deploy** (owner, 2026-12-05): **no self-hosted runner is registered to this repo.** It is public, and a fork PR
   can bring its own workflow targeting any runner the repo has, which here would mean Docker (root) on a box shared
   with production services. v1 deploys with `scripts/deploy.sh vX.Y.Z`, run by the owner over Tailscale SSH:
