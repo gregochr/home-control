@@ -222,8 +222,8 @@ lowercase UUID.
 | `running` | Being carried out now. |
 | `succeeded` | The device did what was asked. A clamped volume still succeeds; `reported` shows the truth. |
 | `failed` | It failed; the outcome carries a `problem`. |
-| `dropped_stale` | The command was dropped without being applied: a relative command (transport, volume up or down, mute/toggle, favourite, stream, Hue brightness up or down) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
-| `superseded` | A later command of the same family for the same resource replaced it before it ran. `intoCommandId` names the later one. |
+| `dropped_stale` | The command was dropped without being applied: a relative command (play, `playpause`, next, previous, volume up or down, mute/toggle, favourite, stream, Hue brightness up or down) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a Sonos `pause` that did not start within 30 seconds; a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
+| `superseded` | A later command of the same family for the same resource replaced it before it ran. Also a Sonos `pause` that waited over 5 seconds and was followed by a `play`, `playpause`, favourite or stream for its group (see `POST /v1/rooms/{room}/pause`). `intoCommandId` names the later one. |
 | `merged` | It was folded into an adjacent command (volume steps merge into one, and so do Hue brightness steps the same way). `intoCommandId` names the survivor. |
 | `cancelled` | A long-running command (a ramp) was stopped before its end. `cancelReason` says why, and `byCommandId` names the command that did it, where one did. Being cancelled is an answer, not a failure of the request. |
 | `abandoned` | It was running when the service shut down, so it may or may not have been applied. |
@@ -651,6 +651,22 @@ Pauses, on the room's group coordinator. No body.
 curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/pause
 ```
 
+A pause waits longer than the other transport commands, so that it is not lost behind a slow speaker: it is
+`dropped_stale` only if it has not started within **30 seconds** of being accepted, and it may wait for the household's
+locks for what is left of those 30 seconds.
+
+A pause that has waited **more than 5 seconds** gives way to a later wish. If a `play`, `playpause`, favourite or
+stream was accepted after it, for its own room or any room of its group (as the group is when the pause would be sent;
+a play's `members` count), nothing is sent and the pause ends `superseded`, with `intoCommandId` naming the newest such
+command. That is so even if the newer command then fails or is dropped: the music is left as it was.
+
+What this means for a client:
+
+- A pause may still be `queued` or `running` when `Prefer: wait` runs out, so expect the 202 and follow the command.
+- A pause that waited can succeed up to 30 seconds after the press.
+- While it waits, other commands for the **same room** queue behind it, and the relative ones among them are dropped
+  after their 5 seconds as before.
+
 ### POST /v1/rooms/{room}/playpause
 
 Pauses if the group is playing, otherwise plays. The service asks the coordinator when the command runs, and counts
@@ -972,7 +988,8 @@ A failed Sonos command's problem is one of these: `conflict` (the speaker cannot
 `unplayable`, `fixed-volume`, `no-playable-uri`, `group-changed` when the group was regrouped while the command
 waited, or `regroup-mismatch` with `failedStep: regroup` when the speakers did not end up grouped as asked in time), `unknown-resource` (the room or favourite is gone), `device-offline` (the speaker cannot be reached, or the
 group has no coordinator that can be: `reason` `connect-refused`, `no-route`, `reset` or `no-coordinator`),
-`api-disabled`, `device-timeout` (including a relative command that waited over 5 seconds for the household's locks:
+`api-disabled`, `device-timeout` (including a relative command that waited over 5 seconds for the household's locks,
+or a pause still waiting for them 30 seconds after it was accepted:
 `failedStep: lock`, `reason: lock-wait`; a play's problem also has `room`, and `favourite` for a favourite) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
 
 ## hue-service

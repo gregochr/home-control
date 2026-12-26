@@ -121,12 +121,14 @@ public class SonosBeans {
      * @param locks the household's locks
      * @param favourites the favourites cache, asked to read again when a favourite is found gone
      * @param ramps the ramp limits
+     * @param relay what a play asks of the relay
+     * @param counts the accepted commands of each room
      * @return the executor
      */
     @Bean
     CommandExecutor commandExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-            FavouritesCache favourites, SonosRampSettings ramps, RelayPlays relay) {
-        return new SonosExecutor(transport, states, locks, favourites::requestOnMiss, ramps, relay);
+            FavouritesCache favourites, SonosRampSettings ramps, RelayPlays relay, CommandCounts counts) {
+        return new SonosExecutor(transport, states, locks, favourites::requestOnMiss, ramps, relay, counts);
     }
 
     /**

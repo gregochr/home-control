@@ -42,7 +42,11 @@ final class HeldLock implements AutoCloseable {
             try {
                 take.under(locks, deadline(), () -> {
                     held.countDown();
-                    return release.await(TestPatience.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+                    // A test closes this when it is done. The hold must outlast one that waits for its subject to
+                    // give up after a real 5 s for this lock, which it observes for the patience plus those 5 s,
+                    // so it lasts longer than that however the patience is set.
+                    return release.await(TestPatience.PATIENCE.plus(TestPatience.SOCKET).toSeconds(),
+                        TimeUnit.SECONDS);
                 });
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

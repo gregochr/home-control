@@ -61,7 +61,8 @@ public final class SonosExecutor implements CommandExecutor {
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
                          Runnable refreshFavourites, Waiter waiter, Timing timing, SonosRampSettings ramp) {
-        this(transport, states, locks, refreshFavourites, waiter, timing, ramp, RelayHook.NONE);
+        this(transport, states, locks, refreshFavourites, waiter, timing, ramp, RelayHook.NONE,
+            new CommandCounts(transport));
     }
 
     /**
@@ -73,10 +74,11 @@ public final class SonosExecutor implements CommandExecutor {
      * @param refreshFavourites asks the favourites cache for one coalesced read
      * @param ramp the ramp limits
      * @param relay what a play asks of the relay
+     * @param counts the accepted commands of each room, the same ones the enqueue path writes
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                         Runnable refreshFavourites, SonosRampSettings ramp, RelayHook relay) {
-        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT, ramp, relay);
+                         Runnable refreshFavourites, SonosRampSettings ramp, RelayHook relay, CommandCounts counts) {
+        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT, ramp, relay, counts);
     }
 
     /**
@@ -90,13 +92,14 @@ public final class SonosExecutor implements CommandExecutor {
      * @param timing the waits and limits
      * @param ramp the ramp limits
      * @param relay what a play asks of the relay
+     * @param counts the accepted commands of each room, the same ones the enqueue path writes
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
                          Runnable refreshFavourites, Waiter waiter, Timing timing, SonosRampSettings ramp,
-                         RelayHook relay) {
+                         RelayHook relay, CommandCounts counts) {
         this.relativeLockWait = timing.relativeLockWait();
         this.states = states;
-        RampRunners ramps = new RampRunners(transport, states, locks, ramp);
+        RampRunners ramps = new RampRunners(transport, states, locks, ramp, counts);
         this.runners = new CommandRunners(transport, states, locks, ramps, new TopologyRunners(transport, states,
             locks, refreshFavourites, waiter, timing.verifyCap(), ramps.ramps(), relay), refreshFavourites);
     }

@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -149,6 +150,24 @@ public final class CommandQueues {
      * @return the new command's ID
      */
     public CommandId enqueue(ResourceId resource, CommandSpec spec, String clientId, Runnable accepted) {
+        Objects.requireNonNull(accepted, "accepted");
+        return enqueueTelling(resource, spec, clientId, command -> accepted.run());
+    }
+
+    /**
+     * As {@link #enqueue(ResourceId, CommandSpec, String, Runnable)}, but {@code accepted} is given the accepted
+     * command, with its identity and its household-wide acceptance sequence, for a service that must later tell
+     * which of two commands was accepted first. It is run at the same moment and under the same rules. A command
+     * folded into an earlier one is told as it arrived.
+     *
+     * @param resource the resource the command acts on
+     * @param spec the command
+     * @param clientId the caller's ID, or null if unknown
+     * @param accepted told the accepted command
+     * @return the new command's ID
+     */
+    public CommandId enqueueTelling(ResourceId resource, CommandSpec spec, String clientId,
+            Consumer<QueuedCommand> accepted) {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(accepted, "accepted");
         if (!accepting) {

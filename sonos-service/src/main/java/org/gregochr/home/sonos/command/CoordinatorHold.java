@@ -33,6 +33,9 @@ import org.gregochr.home.sonos.device.Topology;
  * the speaker's state first (a blocking call), so the group is checked again after that read, and then the pause or
  * play is the next thing that happens. A command that adds a wait between a check and the send breaks the rule.
  *
+ * <p>A pause that has waited longer than a relative command may is judged by {@link LatePause} among the final checks,
+ * against the group just read: if a later wish for music covers that group, nothing is sent.
+ *
  * <p>When the room has moved to another coordinator the call is made on the new one, up to {@code hops} coordinators,
  * and a room that keeps moving ends the command {@code group-changed}; a room that has left the topology, or whose
  * group has no coordinator that can be reached, ends it {@code gone} or {@code no-coordinator}, as every command does.
@@ -65,15 +68,15 @@ final class CoordinatorHold {
      * What a send came to.
      *
      * @param value what the speaker answered, or null if nothing was sent
-     * @param failure why nothing was sent (the room is gone, has no coordinator, kept moving, or could not be read), or
-     *     null
+     * @param failure why nothing was sent (the room is gone, has no coordinator, kept moving, could not be read, or a
+     *     pause was overtaken by a later wish), or null
      * @param sentTo the coordinator the run held when it ended, which is the one a call was sent to if one was (a hold
      *     that followed the room is not on the coordinator it started with), or null when no coordinator was held
      * @param <R> what the call returns
      */
-    record Result<R>(R value, Outcome.Failed failure, PlayerId sentTo) {
+    record Result<R>(R value, Outcome.Executed failure, PlayerId sentTo) {
 
-        Result(R value, Outcome.Failed failure) {
+        Result(R value, Outcome.Executed failure) {
             this(value, failure, null);
         }
     }
@@ -122,17 +125,17 @@ final class CoordinatorHold {
     @FunctionalInterface
     private interface OnCoordinator<R> {
 
-        Step<R> run(PlayerId coordinator);
+        Step<R> run(Group group);
     }
 
     /** One re-check: what was sent, or why nothing was, or the coordinator to try instead. */
-    private record Step<R>(R value, Outcome.Failed failure, PlayerId moved) {
+    private record Step<R>(R value, Outcome.Executed failure, PlayerId moved) {
 
         static <R> Step<R> sent(R value) {
             return new Step<>(value, null, null);
         }
 
-        static <R> Step<R> failed(Outcome.Failed failure) {
+        static <R> Step<R> failed(Outcome.Executed failure) {
             return new Step<>(null, failure, null);
         }
 
@@ -170,7 +173,7 @@ final class CoordinatorHold {
                                        TransportSpec.Action action, AtomicBoolean paused)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         return hold(run, first, source, deadline,
-            coordinator -> sendTransport(run, action, source, coordinator, paused));
+            group -> sendTransport(run, action, source, group, paused));
     }
 
     /**
@@ -190,7 +193,8 @@ final class CoordinatorHold {
     Result<CallResult<FavouritePlay>> play(Run run, PlayerId first, Source source, Deadline deadline, PlaySpec spec,
                                            PlayMark mark) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        return hold(run, first, source, deadline, coordinator -> Step.sent(sendPlay(run, spec, coordinator, mark)));
+        return hold(run, first, source, deadline,
+            group -> Step.sent(sendPlay(run, spec, group.coordinator(), mark)));
     }
 
     /**
@@ -312,7 +316,7 @@ final class CoordinatorHold {
             return Step.failed(unusable.get());
         }
         PlayerId current = group.get().coordinator();
-        return current.equals(held) ? body.run(held) : Step.movedTo(current);
+        return current.equals(held) ? body.run(group.get()) : Step.movedTo(current);
     }
 
     /** The room's coordinator as a fresh read has it, if that is not the one that refused a play. */
@@ -336,14 +340,22 @@ final class CoordinatorHold {
     }
 
     private Step<CallResult<Void>> sendTransport(Run run, TransportSpec.Action action, Source source,
-                                                 PlayerId coordinator, AtomicBoolean paused) {
+                                                 Group group, AtomicBoolean paused) {
+        PlayerId coordinator = group.coordinator();
         return switch (action) {
             case PLAY -> Step.sent(transport.play(coordinator, run.callDeadline()));
-            case PAUSE -> Step.sent(transport.pause(coordinator, run.callDeadline()));
+            case PAUSE -> pauseUnlessOvertaken(run, group);
             case NEXT -> Step.sent(transport.next(coordinator, run.callDeadline()));
             case PREVIOUS -> Step.sent(transport.previous(coordinator, run.callDeadline()));
             case PLAYPAUSE -> playOrPause(run, source, coordinator, paused);
         };
+    }
+
+    /** The final check of a pause, which waits for nothing: overtaken by a later wish, it sends nothing. */
+    private Step<CallResult<Void>> pauseUnlessOvertaken(Run run, Group group) {
+        Optional<Outcome.Executed> instead = run.givesWay().apply(group);
+        return instead.isPresent() ? Step.failed(instead.get())
+            : Step.sent(transport.pause(group.coordinator(), run.callDeadline()));
     }
 
     /**
@@ -357,7 +369,8 @@ final class CoordinatorHold {
         if (!(state instanceof CallResult.Ok<?> ok)) {
             return Step.sent(state.flatMap(read -> new CallResult.Ok<>(null)));
         }
-        return judge(run, source, coordinator, held -> {
+        return judge(run, source, coordinator, current -> {
+            PlayerId held = current.coordinator();
             paused.set(DeviceOutcomes.isPlaying(ok.value()));
             return Step.sent(paused.get() ? transport.pause(held, run.callDeadline())
                 : transport.play(held, run.callDeadline()));
