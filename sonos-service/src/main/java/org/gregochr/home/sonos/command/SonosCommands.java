@@ -312,6 +312,31 @@ public final class SonosCommands {
     }
 
     /**
+     * Queues playing a music service's item on the room, optionally on a set of rooms at a volume.
+     *
+     * @param room the room key
+     * @param body {@code {"item": {...}}} or {@code {"link": "..."}}, with {@code title}, {@code members} and
+     *     {@code volume} optional
+     * @param clientId the caller
+     * @return the command's id
+     */
+    public CommandId item(String room, JsonNode body, String clientId) {
+        Topology topology = household();
+        Catalogue.RoomEntry entry = rooms.find(room);
+        Validation.item(body);
+        List<String> members = members(entry, body);
+        Integer volume = Validation.optionalVolume(body);
+        // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
+        available(entry, topology, members == null);
+        List<PlayerId> players = players(entry, members);
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), Validation.itemSpec(body, members, volume), clientId,
+            command -> {
+                counts.accepted(players);
+                counts.wished(command, players);
+            });
+    }
+
+    /**
      * What counts a command against its rooms. The queue runs it when it accepts the command, before the command can
      * run, so that a reload decided earlier sends nothing, and a command the queue refuses ends no claim on a room.
      */

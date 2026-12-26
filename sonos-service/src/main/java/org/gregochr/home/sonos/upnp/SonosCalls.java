@@ -181,9 +181,48 @@ public final class SonosCalls implements RelayCalls {
             new SoapArg("EnqueuedURIMetaData", metadata), new SoapArg("DesiredFirstTrackNumberEnqueued", "0"),
             new SoapArg("EnqueueAsNext", "1"));
         return call(coordinator, Action.ADD_URI_TO_QUEUE, args, deadline, out -> {
-            Optional<Integer> track = trackNumber(required(out, "FirstTrackNumberEnqueued"));
+            Optional<Integer> track = positive(required(out, "FirstTrackNumberEnqueued"));
             return track.orElseThrow(() -> new XmlRejectedException(Rejection.UNEXPECTED_STRUCTURE));
         });
+    }
+
+    /**
+     * Appends a music service's item at the end of the queue ({@code AddURIToQueue}, not as next). An answer that
+     * says no track was added is no use.
+     *
+     * @param coordinator the player whose queue it is
+     * @param uri what to append
+     * @param metadata its metadata
+     * @param deadline when the call must be over
+     * @return the number of the first track added
+     */
+    CallResult<Integer> addItemToQueue(PlayerId coordinator, String uri, String metadata, Deadline deadline) {
+        List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("EnqueuedURI", uri),
+            new SoapArg("EnqueuedURIMetaData", metadata), new SoapArg("DesiredFirstTrackNumberEnqueued", "0"),
+            new SoapArg("EnqueueAsNext", "0"));
+        return call(coordinator, Action.ADD_ITEM_TO_QUEUE, args, deadline, out -> {
+            Optional<Integer> added = positive(required(out, "NumTracksAdded"));
+            Optional<Integer> first = positive(required(out, "FirstTrackNumberEnqueued"));
+            return added.flatMap(count -> first)
+                .orElseThrow(() -> new XmlRejectedException(Rejection.UNEXPECTED_STRUCTURE));
+        });
+    }
+
+    /**
+     * Removes tracks from the queue ({@code RemoveTrackRangeFromQueue}). The {@code UpdateID} of 0, which is taken
+     * to mean whatever the queue is now, is SoCo's and still to be confirmed by probe 12.0.
+     *
+     * @param coordinator the player whose queue it is
+     * @param first the first track to remove, from 1
+     * @param count how many
+     * @param deadline when the call must be over
+     * @return nothing, or why it failed
+     */
+    CallResult<Void> removeTracks(PlayerId coordinator, int first, int count, Deadline deadline) {
+        List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("UpdateID", "0"),
+            new SoapArg("StartingIndex", Integer.toString(first)),
+            new SoapArg("NumberOfTracks", Integer.toString(count)));
+        return call(coordinator, Action.REMOVE_TRACK_RANGE, args, deadline, out -> null);
     }
 
     /**
@@ -364,10 +403,10 @@ public final class SonosCalls implements RelayCalls {
         }
     }
 
-    private static Optional<Integer> trackNumber(String text) {
+    private static Optional<Integer> positive(String text) {
         try {
-            int track = Integer.parseInt(text.strip());
-            return track >= 1 ? Optional.of(track) : Optional.empty();
+            int number = Integer.parseInt(text.strip());
+            return number >= 1 ? Optional.of(number) : Optional.empty();
         } catch (NumberFormatException e) {
             // Not a number: the answer is no use.
             return Optional.empty();

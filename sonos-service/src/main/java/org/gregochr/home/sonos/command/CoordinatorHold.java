@@ -14,12 +14,11 @@ import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
-import org.gregochr.home.sonos.device.Topology;
 
 /**
  * The one place a call aimed at a group's coordinator is made: play, pause, next, previous, the play-or-pause read, a
- * favourite or a stream, a reload's load, and a ramp's pause at its end (an ArchUnit rule keeps every other class from
- * making them).
+ * favourite, a stream or an item, a reload's load, and a ramp's pause at its end (an ArchUnit rule keeps every other
+ * class from making them).
  * It takes the coordinator's lock C, and then, with C held and after the last lock wait, reads the room's group again
  * and makes the call only if the room is still in the group of the coordinator the lock was taken for.
  *
@@ -109,7 +108,7 @@ final class CoordinatorHold {
         }
     }
 
-    /** What marks a played favourite or stream in the state, called with C held after a play that started. */
+    /** What marks a played favourite or stream in the state (an item marks none yet), with C held, once started. */
     interface PlayMark {
 
         void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
@@ -144,10 +143,6 @@ final class CoordinatorHold {
         }
     }
 
-    /** What the group read came to. */
-    private record Look(Optional<Group> group, Outcome.Failed failure) {
-    }
-
     private final HouseholdLocks locks;
     private final SonosTransport transport;
 
@@ -177,8 +172,8 @@ final class CoordinatorHold {
     }
 
     /**
-     * A play of a favourite or a stream on the room's coordinator. The marker of what was played is recorded with C
-     * still held, so plays that share a coordinator leave their markers in the order of their calls.
+     * A play of a favourite, a stream or an item on the room's coordinator. The marker of what was played is recorded
+     * with C still held, so plays that share a coordinator leave their markers in the order of their calls.
      *
      * @param run the command
      * @param first the coordinator read before the wait
@@ -302,11 +297,11 @@ final class CoordinatorHold {
      * other than the one it selected (a direct run never falls back to the cache, which a refusal proved stale).
      */
     private <R> Step<R> judge(Run run, Source source, PlayerId held, OnCoordinator<R> body) {
-        Look look = source == Source.CACHE ? new Look(cached(run), null) : direct(run);
-        if (look.failure() != null) {
-            return Step.failed(look.failure());
-        }
-        return judge(look.group(), held, body);
+        CallResult<Optional<Group>> read = source == Source.CACHE ? new CallResult.Ok<>(cached(run)) : readGroup(run);
+        return switch (read) {
+            case CallResult.Ok<Optional<Group>> ok -> judge(ok.value(), held, body);
+            case CallResult.Failure<Optional<Group>> failure -> Step.failed(DeviceOutcomes.failed(failure));
+        };
     }
 
     /** The group as just read: a way to send on {@code held}, or the coordinator to go to, or why there is none. */
@@ -321,9 +316,8 @@ final class CoordinatorHold {
 
     /** The room's coordinator as a fresh read has it, if that is not the one that refused a play. */
     Optional<PlayerId> movedCoordinator(Run run, PlayerId old) {
-        CallResult<Topology> read = transport.readTopology(run.room().player(), run.callDeadline());
-        return read instanceof CallResult.Ok<Topology> ok
-            ? ok.value().groupOf(run.room().player()).map(Group::coordinator).filter(current -> !current.equals(old))
+        return readGroup(run) instanceof CallResult.Ok<Optional<Group>> ok
+            ? ok.value().map(Group::coordinator).filter(current -> !current.equals(old))
             : Optional.empty();
     }
 
@@ -331,12 +325,10 @@ final class CoordinatorHold {
         return transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
     }
 
-    private Look direct(Run run) {
-        CallResult<Topology> read = transport.readTopology(run.room().player(), run.callDeadline());
-        return switch (read) {
-            case CallResult.Ok<Topology> ok -> new Look(ok.value().groupOf(run.room().player()), null);
-            case CallResult.Failure<Topology> failure -> new Look(Optional.empty(), DeviceOutcomes.failed(failure));
-        };
+    /** The room's group as a direct read of the household has it. */
+    private CallResult<Optional<Group>> readGroup(Run run) {
+        return transport.readTopology(run.room().player(), run.callDeadline())
+            .map(topology -> topology.groupOf(run.room().player()));
     }
 
     private Step<CallResult<Void>> sendTransport(Run run, TransportSpec.Action action, Source source,
@@ -394,6 +386,9 @@ final class CoordinatorHold {
             case StreamSpec stream -> noted(mark, coordinator, spec,
                 transport.playStream(coordinator, stream.stream(), run::callDeadline)
                     .map(started -> FavouritePlay.played(stream.stream().uri())));
+            case ItemSpec item -> noted(mark, coordinator, spec,
+                transport.playItem(coordinator, item.target(), run::addDeadline, run::callDeadline)
+                    .map(started -> FavouritePlay.played(item.uri())));
         };
     }
 

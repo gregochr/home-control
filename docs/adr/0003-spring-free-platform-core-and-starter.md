@@ -11,6 +11,8 @@ key derivation, hashed ids, pin checks, test waiters) and 5.0 (SSE parser, body 
 
 Amended 2026-12-10 (H5 decision D3, first half, built in H6c.1): see "Amendment" below.
 
+Amended 2026-12-26 (step 12.1a): the music item moved into `platform-core`; see the last amendment.
+
 ## Context
 
 Every device service must look the same to clients (ADR-0004): the same queues, outcomes, state store, event
@@ -110,3 +112,11 @@ They now reach those through `core.command.CommandLedger`, one interface of six 
   that a link thread can change without T. Every volume writer now does its check, write and record under W of the room it writes.
 - What stays: `SonosCommands` and `HueCommands` keep `CommandQueues` for `enqueue`, and `DeviceReports` keeps its lazy
   queues, because it is called before the queues exist, at startup.
+
+## Amendment, 2026-12-26: the music item is the platform's
+
+`core.media` holds the item of a music service (`MusicItem`: provider, type, id, its id patterns and its
+`<provider>:<type>:<id>` text) and the share-link reader (`ShareLink`). Three modules use them: sonos-service now,
+the music service and deck-adapter next (`docs/STEP-12.md`). This widens the "no device-domain types" rule above only
+for this: an item names no device, and copies of its rules would drift and fail Sonar's duplication gate. How an item
+becomes a speaker's address and DIDL stays in sonos-service; `platform-core` knows nothing of Sonos.

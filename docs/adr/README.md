@@ -98,6 +98,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0037](0037-radio-relay-in-sonos-service.md) | sonos-service relays radio to hide cut connections | Accepted | 2026-12-22 |
 | [0038](0038-restart-after-a-speaker-rejoins.md) | A room stopped by a speaker rejoining its pair is started again | Proposed (on hold) | 2026-12-24 |
 | [0039](0039-a-pause-may-wait-and-a-later-play-wins.md) | A pause may wait 30 s, and a later play wins | Accepted | 2026-12-26 |
+| [0040](0040-an-item-is-provider-type-and-id.md) | An item is a provider, a type and an id, apart from what plays it | Accepted | 2026-12-26 |
 
 ## Adding an ADR
 

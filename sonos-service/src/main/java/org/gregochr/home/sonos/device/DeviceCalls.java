@@ -164,6 +164,20 @@ public interface DeviceCalls {
     CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines);
 
     /**
+     * Plays a music service's item on a coordinator, replacing its queue: adds the item at the end of the queue, loads
+     * the queue, seeks to the first track added, plays, and then removes the tracks that were there before. A failure
+     * to remove them is logged and is not a failure of the play.
+     *
+     * @param coordinator the group's coordinator
+     * @param target the item
+     * @param addDeadlines gives the adding its deadline, which may be later than another call's ({@link
+     *     ItemTarget#ADD_LIMIT})
+     * @param deadlines gives each other device call its own deadline, just before the call
+     * @return nothing, or why a call failed
+     */
+    CallResult<Void> playItem(PlayerId coordinator, ItemTarget target, Deadlines addDeadlines, Deadlines deadlines);
+
+    /**
      * As {@link #playFavourite}, but gives the speaker the relay address if the favourite still has the URI its station
      * was learned from and is played directly; otherwise it is played as usual.
      *

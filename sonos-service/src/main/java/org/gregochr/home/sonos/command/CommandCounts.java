@@ -22,7 +22,7 @@ import org.gregochr.home.sonos.device.SonosTransport;
  * room of the group has been commanded since, or the group is not made of the same rooms. Reading takes no lock.
  *
  * <p>It also remembers, per room, the newest accepted command that wished for music (a play, a play-or-pause, a
- * favourite or a stream), so that a pause which has waited can tell that it is the older wish.
+ * favourite, a stream or an item), so that a pause which has waited can tell that it is the older wish.
  */
 public final class CommandCounts {
 

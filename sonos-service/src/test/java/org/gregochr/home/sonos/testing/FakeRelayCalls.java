@@ -13,6 +13,7 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.RelaySource;
@@ -34,6 +35,7 @@ abstract class FakeRelayCalls implements SonosTransport {
     }
 
     private final List<String> loaded = new CopyOnWriteArrayList<>();
+    private final List<ItemPlay> items = new CopyOnWriteArrayList<>();
 
     /** The favourites this household lists. */
     abstract CallResult<List<Favourite>> favouritesRead();
@@ -193,5 +195,22 @@ abstract class FakeRelayCalls implements SonosTransport {
             "playing(" + FakeSonos.number(coordinator) + ")", () -> new CallResult.Ok<>(new Playing(
                 transports.getOrDefault(coordinator, TransportState.STOPPED), media.get(coordinator),
                 tracks.get(coordinator))));
+    }
+
+    @Override
+    public CallResult<Void> playItem(PlayerId coordinator, ItemTarget target, Deadlines addDeadlines,
+                                     Deadlines deadlines) {
+        Deadline add = addDeadlines.next();
+        Deadline other = deadlines.next();
+        return run(Step.PLAY, coordinator, other,
+            "playItem(" + FakeSonos.number(coordinator) + "," + target.item().type().label() + ")", () -> {
+                items.add(new ItemPlay(target, add, other));
+                return new CallResult.Ok<>(null);
+            });
+    }
+
+    /** The items played so far, each with the deadlines of its adding and of another call. */
+    public List<ItemPlay> items() {
+        return List.copyOf(items);
     }
 }

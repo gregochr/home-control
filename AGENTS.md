@@ -371,7 +371,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
     lock held, first checks the group and the stops without waiting (a group changed while it waited for C cancels
     `external-change`, with no commit), then takes the commit point, then checks them again; past the commit point
     a regroup ends the ramp as done with no pause. **The rule is structural** (round 3b): every call aimed at a
-    coordinator (play, pause, next, previous, the play-or-pause read, a favourite or a stream, and a ramp's end pause)
+    coordinator (play, pause, next, previous, the play-or-pause read, a favourite, a stream or an item, and a ramp's
+    end pause)
     is made only by `CoordinatorHold`, and every group member's volume write (a ramp step and end, a group volume, a
     play's volume steps) only by `MemberWrite`, and an ArchUnit rule (`SonosArchitectureTest`) keeps every other class
     in `command` from calling them; `VolumeRunner` alone may call `setVolume`, because it writes its own room's player
@@ -532,14 +533,23 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0006](docs/adr/0006-sonos-household-lock-layer.md)
 - A Sonos `pause` may wait 30 s from acceptance, in its queue and for its locks, and gives way to a later wish
   (approved by the owner 2026-12-26, [ADR-0039](docs/adr/0039-a-pause-may-wait-and-a-later-play-wins.md)): having
-  waited over 5 s, it sends nothing and ends `superseded` into the newest `play`, `playpause`, favourite or stream
-  accepted after it for a room of its group, even if that one later fails or is dropped. `playpause` keeps 5 s. It
+  waited over 5 s, it sends nothing and ends `superseded` into the newest `play`, `playpause`, favourite, stream or
+  item accepted after it for a room of its group, even if that one later fails or is dropped. `playpause` keeps 5 s. It
   waits for locks in 1 s pieces past 5 s (the first ends one tick past 5 s), so it loses its place in a lock's queue
   on purpose. A superseded pause has still cancelled its room's ramp at acceptance, and an older ramp on another room
   that covers it when it started to run. A pause's device calls have their full 5 s even past `max-run`. It does not
   promise that "pause, then play" never ends paused: a pause that waited 5 s or less, or is already sent, can leave
   the play stale. The command names the outcome from the executor, so `Outcome.Superseded` is
   `Executed`; only the Sonos pause returns it.
+- A music service's item (`POST /v1/rooms/{room}/item`) is a provider, a type and an id, kept apart from what plays
+  it (owner, 2026-12-26, [ADR-0040](docs/adr/0040-an-item-is-provider-type-and-id.md), `docs/STEP-12.md`); the item,
+  its id patterns and the share-link reader are in `platform-core` (`core.media`, ADR-0003). It
+  **replaces** the queue (a favourite still appends), adding at the end and removing the earlier tracks only after
+  `Play`; a failed removal is logged and the command succeeds. The table of addresses and DIDL comes from SoCo and is
+  not proven on this hardware until probe 12.0. The add alone may take 15 s (deadline and client both), is never
+  repeated, and a timeout of it does not count against the speaker's health. `RemoveTrackRangeFromQueue` is sent with
+  `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. The
+  item is not in state yet (12.1b).
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
 - A Sonos transport or play call refused with any fault (800, or 701 from a member) is retried once, after a
@@ -591,7 +601,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   speaker when it runs, not `desired`, and **never combines** with another toggle (as `playpause`): the planner
   cancels before the stale check, so a stale first press plus a second press made because nothing happened would
   otherwise flip zero times. `mute` and `unmute` are desired state (family `mute`, never stale) and cover earlier
-  mute commands. **A play never unmutes**, as in the Sonos app: a favourite or stream play with or without `volume`
+  mute commands. **A play never unmutes**, as in the Sonos app: a favourite, stream or item play with or without `volume`
   leaves mute alone (step 9's ramps decide for themselves); the owner can reverse this. Settling is cleared **per
   family** (`clearSettling(resource, families)`), so a group-volume, a failed play volume step or a regroup keeps a
   settling `mute`. The 60 s probe also calls `GetMute`, so a lost mute NOTIFY is repaired within a minute.

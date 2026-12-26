@@ -222,8 +222,8 @@ lowercase UUID.
 | `running` | Being carried out now. |
 | `succeeded` | The device did what was asked. A clamped volume still succeeds; `reported` shows the truth. |
 | `failed` | It failed; the outcome carries a `problem`. |
-| `dropped_stale` | The command was dropped without being applied: a relative command (play, `playpause`, next, previous, volume up or down, mute/toggle, favourite, stream, Hue brightness up or down) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a Sonos `pause` that did not start within 30 seconds; a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
-| `superseded` | A later command of the same family for the same resource replaced it before it ran. Also a Sonos `pause` that waited over 5 seconds and was followed by a `play`, `playpause`, favourite or stream for its group (see `POST /v1/rooms/{room}/pause`). `intoCommandId` names the later one. |
+| `dropped_stale` | The command was dropped without being applied: a relative command (play, `playpause`, next, previous, volume up or down, mute/toggle, favourite, stream, item, Hue brightness up or down) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a Sonos `pause` that did not start within 30 seconds; a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
+| `superseded` | A later command of the same family for the same resource replaced it before it ran. Also a Sonos `pause` that waited over 5 seconds and was followed by a `play`, `playpause`, favourite, stream or item for its group (see `POST /v1/rooms/{room}/pause`). `intoCommandId` names the later one. |
 | `merged` | It was folded into an adjacent command (volume steps merge into one, and so do Hue brightness steps the same way). `intoCommandId` names the survivor. |
 | `cancelled` | A long-running command (a ramp) was stopped before its end. `cancelReason` says why, and `byCommandId` names the command that did it, where one did. Being cancelled is an answer, not a failure of the request. |
 | `abandoned` | It was running when the service shut down, so it may or may not have been applied. |
@@ -255,7 +255,7 @@ The body of an outcome (the same shape in `GET /v1/commands/{id}`, in each item 
 | Field | Meaning |
 |---|---|
 | `commandId` | The command's id. |
-| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream`, `reload` (Sonos; queued by the service itself); `on`, `off`, `toggle`, `brightness-up`, `brightness-down`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
+| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream`, `item`, `reload` (Sonos; queued by the service itself); `on`, `off`, `toggle`, `brightness-up`, `brightness-down`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
 | `status` | One of the statuses above. |
 | `intoCommandId` | For `superseded` and `merged`. |
 | `cancelReason` | For `cancelled`: why, from the list above. Present exactly when `status` is `cancelled`. |
@@ -400,7 +400,7 @@ server itself, and on the server's LAN address from elsewhere. The resources are
 
 A **room** is one visible speaker (or stereo pair), keyed from its name: `lounge`, `bed1`, `guest_room`. A **group**
 is rooms playing together; one of them is the group's **coordinator**, and transport commands (play, pause, next,
-favourites, streams) act on it whichever room you name. Volume and mute commands act on the room you name.
+favourites, streams, items) act on it whichever room you name. Volume and mute commands act on the room you name.
 
 ### Rooms: reported state
 
@@ -655,8 +655,8 @@ A pause waits longer than the other transport commands, so that it is not lost b
 `dropped_stale` only if it has not started within **30 seconds** of being accepted, and it may wait for the household's
 locks for what is left of those 30 seconds.
 
-A pause that has waited **more than 5 seconds** gives way to a later wish. If a `play`, `playpause`, favourite or
-stream was accepted after it, for its own room or any room of its group (as the group is when the pause would be sent;
+A pause that has waited **more than 5 seconds** gives way to a later wish. If a `play`, `playpause`, favourite,
+stream or item was accepted after it, for its own room or any room of its group (as the group is when the pause would be sent;
 a play's `members` count), nothing is sent and the pause ends `superseded`, with `intoCommandId` naming the newest such
 command. That is so even if the newer command then fails or is dropped: the music is left as it was.
 
@@ -827,7 +827,7 @@ idempotent, so it can be repeated safely, and it is never stale. It covers an ea
 `mute/toggle` of the room that is still waiting in the queue (that one ends `superseded`). While it is queued,
 running or settling, `desired.mute` is `{"muted": true}`; `reported.muted` is the truth.
 
-A play never unmutes: a muted room stays muted when a favourite or stream play starts, as in the Sonos app. Send
+A play never unmutes: a muted room stays muted when a favourite, stream or item play starts, as in the Sonos app. Send
 `unmute` first if you need sound. The service asks the speaker and does not check first whether it can be muted: a
 speaker that refuses fails the command with `failedStep: set-mute`.
 
@@ -955,9 +955,59 @@ curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
   http://127.0.0.1:8781/v1/rooms/lounge/stream
 ```
 
+### POST /v1/rooms/{room}/item
+
+Plays a music service's playlist, album or track on the room's group, **replacing its queue**. The music service
+account is the one added in the Sonos app; the service holds no password or token. It works over the speakers'
+unofficial local interface, so a speaker update can break it. Body (required):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `item` | object | `{"provider", "type", "id"}`. Give this or `link`, not both. |
+| `link` | string, at most 2,048 characters | A share link instead of `item`. |
+| `title` | string, optional | What the speaker is given as the title. Cleaned as a stream's is and cut to 200 characters; it must not be blank after that. It is not in state. |
+| `members` | array of room keys, optional | As for favourites. |
+| `volume` | integer 0 to 100, optional | As for favourites. |
+
+`provider` is `apple-music`. `type` is `playlist`, `album` or `track`. `id` is 1 to 20 digits for an album or a track,
+and `pl.` followed by 1 to 64 letters, digits or dashes for a playlist.
+
+A `link` is an `https://music.apple.com` link with no user information or port:
+`/<country>/playlist/<name>/<id>`, `/<country>/album/<name>/<id>` (with `?i=<song id>` it is that track) or
+`/<country>/song/<name>/<id>`. The country and the name are not used, other query parameters are allowed, and a
+repeated `i` is refused. **The service never fetches a link**: nothing goes to Apple. A playlist of your own has a link
+only once it is shared.
+
+A bad body is 400 `invalid-request`, with `reason` `unknown-provider`, `unknown-type`, `invalid-id` or
+`unsupported-link` where it applies. Nothing you sent is repeated in the problem.
+
+The item is added at the end of the queue, the queue is loaded and played from the first added track, and then the
+tracks that were there before are removed. So:
+
+- The service being unable to add it (`conflict`, `reason: unplayable`, `failedStep: add-to-queue`) changes nothing:
+  what was playing plays on.
+- A later failure, with its `failedStep`, leaves the old tracks in the queue.
+- If only the removing fails, the command still **succeeds**, as the music plays; the next item play clears what is
+  left.
+- The play mode (shuffle, repeat) is left alone.
+
+Adding a long playlist can take a while: that one call may take 15 seconds, and the whole command 30. An add that runs
+out of time ends `device-timeout` at `add-to-queue` and is **not** repeated, as it may have been applied. While it
+runs, other commands for the group wait, and relative ones may go `dropped_stale`.
+
+A relative command: dropped as `dropped_stale` if it does not start within 5 seconds. Not safe to retry blindly. The
+command's outcome does not name the item; a failed one's problem has `room` and `item`. State does not yet say which
+item a room is loaded with.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
+  -d '{"item":{"provider":"apple-music","type":"playlist","id":"pl.0123456789abcdef0123456789abcdef"},"title":"Dinner","members":["bed1"],"volume":15}' \
+  http://127.0.0.1:8781/v1/rooms/lounge/item
+```
+
 ### Playing on a set of rooms
 
-`favourites/{alias}` and `stream` can set up the whole listening arrangement in **one command**, so a caller such as
+`favourites/{alias}`, `stream` and `item` can set up the whole listening arrangement in **one command**, so a caller such as
 liminal does not have to group and set volumes itself.
 
 - **`members` absent or null**: keep the current grouping. The play goes **into whatever group the room is already
@@ -990,7 +1040,7 @@ waited, or `regroup-mismatch` with `failedStep: regroup` when the speakers did n
 group has no coordinator that can be: `reason` `connect-refused`, `no-route`, `reset` or `no-coordinator`),
 `api-disabled`, `device-timeout` (including a relative command that waited over 5 seconds for the household's locks,
 or a pause still waiting for them 30 seconds after it was accepted:
-`failedStep: lock`, `reason: lock-wait`; a play's problem also has `room`, and `favourite` for a favourite) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
+`failedStep: lock`, `reason: lock-wait`; a play's problem also has `room`, and `favourite` for a favourite or `item`, as `<provider>:<type>:<id>`, for an item) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
 
 ## hue-service
 
@@ -1420,7 +1470,7 @@ rejected what was sent) or `conflict` (`no-snapshot`; for a brightness step `no-
    the order you sent them. The last to run wins.** Two callers regrouping different rooms at once may therefore
    see the later regroup undo the earlier. If order matters, send one `members` play, or wait for one outcome
    (`Prefer: wait`) before sending the next.
-5. **A stream or favourite play without `members` plays into the room's current group.** Send `"members": []` to
+5. **A favourite, stream or item play without `members` plays into the room's current group.** Send `"members": []` to
    play on that room alone, or a list to set the group.
 6. **Two Sonos behaviours that catch people out.** When the coordinator of a group is the room that **leaves**
    (`ungroup`, or a `members` play that does not list it), Sonos hands playback to another member: the old group

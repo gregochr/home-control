@@ -47,6 +47,9 @@ final class PlayRelay {
                         states.playedFavourite(coordinator, favourite.alias(), result.uri());
                     case StreamSpec stream ->
                         states.playedStream(coordinator, stream.stream().title(), result.uri());
+                    case ItemSpec _ -> {
+                        // State names no item yet (docs/STEP-12.md, 12.1b); the relay below still lets go of the room.
+                    }
                 }
                 relay.played(coordinator, played, result, offer);
             }

@@ -259,6 +259,22 @@ public class SonosCommandController {
     }
 
     /**
+     * Plays a music service's item (a playlist, album or track), replacing the queue, optionally on a set of rooms at
+     * a volume.
+     *
+     * @param room the room's key
+     * @param body {@code {"item": {"provider", "type", "id"}}} or {@code {"link": "..."}}, with {@code title},
+     *     {@code members} and {@code volume} optional
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/item")
+    public Object item(@PathVariable String room, @RequestBody(required = false) JsonNode body,
+            HttpServletRequest request) {
+        return answer(request, commands.item(room, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
      * Ramps the room's volume along a curve, optionally pausing the room at the end. With {@code Prefer: wait} the
      * answer comes when the ramp has started, never when it ends.
      *

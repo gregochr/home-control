@@ -13,9 +13,9 @@ import org.gregochr.home.sonos.device.SonosTransport;
 
 /**
  * The rules of a pause that has waited. A pause may wait up to {@link SonosSpec#PAUSE_LIMIT}; once it has waited more
- * than {@link SonosSpec#RELATIVE_LIMIT}, a play, play-or-pause, favourite or stream accepted after it for a room of its
- * group is the later wish: the pause sends nothing and ends {@code superseded}, naming that command. Without this a
- * late pause could run while the play pressed after it was dropped as stale, leaving silence.
+ * than {@link SonosSpec#RELATIVE_LIMIT}, a play, play-or-pause, favourite, stream or item accepted after it for a
+ * room of its group is the later wish: the pause sends nothing and ends {@code superseded}, naming that command.
+ * Without this a late pause could run while the play pressed after it was dropped as stale, leaving silence.
  *
  * <p>The later wish may be queued behind this pause, or behind whatever holds the lock this pause waits for, so a
  * pause does not sit out its whole lock wait in one piece: it first looks again just past the relative limit, then

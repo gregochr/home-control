@@ -62,6 +62,9 @@ public enum Step {
     /** {@code Seek} to a track of the queue. */
     SEEK,
 
+    /** {@code RemoveTrackRangeFromQueue}. */
+    REMOVE_TRACKS,
+
     /** {@code GetHouseholdID}. */
     HOUSEHOLD_ID,
 

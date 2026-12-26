@@ -32,8 +32,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * A pause may wait 30 s, not 5 s, and one that has waited more than 5 s gives way to a later play, play-or-pause,
- * favourite or stream for its group. Time is manual: the rig's ticker follows its clock, a command is made to wait by
- * parking the one ahead of it (or itself, once taken), and locks are held from another thread until the test lets go.
+ * favourite, stream or item for its group. Time is manual: the rig's ticker follows its clock, a command is made to
+ * wait by parking the one ahead of it (or itself, once taken), and locks are held from another thread until the test
+ * lets go.
  */
 class PauseNotDroppedTest {
 
@@ -119,9 +120,9 @@ class PauseNotDroppedTest {
 
     @ParameterizedTest
     @CsvSource({
-        "play, 1, 1", "playpause, 1, 1", "favourite, 1, 1", "stream, 1, 1",
-        "play, 1, 2", "playpause, 1, 2", "favourite, 1, 2", "stream, 1, 2",
-        "play, 2, 1", "favourite, 2, 1", "stream, 2, 2"})
+        "play, 1, 1", "playpause, 1, 1", "favourite, 1, 1", "stream, 1, 1", "item, 1, 1",
+        "play, 1, 2", "playpause, 1, 2", "favourite, 1, 2", "stream, 1, 2", "item, 1, 2",
+        "play, 2, 1", "favourite, 2, 1", "stream, 2, 2", "item, 2, 1"})
     void everyKindOfLaterPlayCountsFromAnyRoomOfTheGroup(String kind, int paused, int later) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.grouped(1, 2), false)) {
             SonosRig rig = relay.rig;
@@ -142,6 +143,9 @@ class PauseNotDroppedTest {
             case "play" -> relay.commands.transport(room, Action.PLAY, "test");
             case "playpause" -> relay.commands.transport(room, Action.PLAYPAUSE, "test");
             case "favourite" -> relay.commands.favourite(room, RelayRig.ALIAS, null, "test");
+            case "item" -> relay.commands.item(room,
+                Bodies.json("{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"1\"}}"),
+                "test");
             default -> relay.commands.stream(room,
                 Bodies.json("{\"url\":\"http://stream.example.com/a.mp3\",\"title\":\"A\"}"), "test");
         };

@@ -12,17 +12,14 @@ import org.gregochr.home.sonos.device.DeviceStatusProvider;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
-import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Step;
-import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.upnp.SonosCalls;
@@ -34,9 +31,8 @@ import org.gregochr.home.sonos.upnp.SonosCalls;
  * never runs a listener's work. A call that finds a player's address no longer answering triggers a background
  * topology read.
  */
-public final class LinkedTransport implements SonosTransport, DeviceStatusProvider {
+public final class LinkedTransport extends LinkedPlays implements DeviceStatusProvider {
 
-    private final SonosCalls calls;
     private final PlayerHealth health;
     private final TopologyCache cache;
     private final ListenerHub hub;
@@ -49,7 +45,7 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     LinkedTransport(SonosCalls calls, PlayerHealth health, TopologyCache cache, ListenerHub hub,
                     Consumer<LinkKey> refresh, Runnable topologyTrigger, Supplier<Optional<PlayerId>> anchor,
                     Supplier<HouseholdStatus> household, Supplier<DeviceStatus> status) {
-        this.calls = calls;
+        super(calls);
         this.health = health;
         this.cache = cache;
         this.hub = hub;
@@ -140,22 +136,6 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     }
 
     @Override
-    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
-        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, deadlines));
-    }
-
-    @Override
-    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
-        return tracked(coordinator, calls.playStream(coordinator, stream, deadlines));
-    }
-
-    @Override
-    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
-                                                   Deadlines deadlines) {
-        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, relay, deadlines));
-    }
-
-    @Override
     public CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
                                  Deadlines deadlines) {
         return tracked(coordinator, calls.load(coordinator, favourite, relayUri, play, deadlines));
@@ -237,7 +217,8 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
         hub.add(listener);
     }
 
-    private <T> CallResult<T> tracked(PlayerId player, CallResult<T> result) {
+    @Override
+    <T> CallResult<T> tracked(PlayerId player, CallResult<T> result) {
         health.record(player, result);
         if (result instanceof CallResult.Unreachable<T> unreachable && unreachable.step() != Step.READ_TOPOLOGY) {
             topologyTrigger.run();

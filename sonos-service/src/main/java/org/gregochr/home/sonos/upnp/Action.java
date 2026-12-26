@@ -1,5 +1,9 @@
 package org.gregochr.home.sonos.upnp;
 
+import java.time.Duration;
+import java.util.Optional;
+
+import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.Step;
 
 /**
@@ -65,6 +69,12 @@ public enum Action {
     /** {@code AddURIToQueue}: never retried, because it would add twice. */
     ADD_URI_TO_QUEUE(Service.AV_TRANSPORT, "AddURIToQueue", Step.ADD_TO_QUEUE, false),
 
+    /** {@code AddURIToQueue} of a music service's item, which may take long; never retried. */
+    ADD_ITEM_TO_QUEUE(Service.AV_TRANSPORT, "AddURIToQueue", Step.ADD_TO_QUEUE, false, ItemTarget.ADD_LIMIT),
+
+    /** {@code RemoveTrackRangeFromQueue}: never retried, because it would remove more. */
+    REMOVE_TRACK_RANGE(Service.AV_TRANSPORT, "RemoveTrackRangeFromQueue", Step.REMOVE_TRACKS, false),
+
     /** {@code Seek} to an absolute track number. */
     SEEK(Service.AV_TRANSPORT, "Seek", Step.SEEK, true),
 
@@ -75,12 +85,27 @@ public enum Action {
     private final String soapName;
     private final Step step;
     private final boolean idempotent;
+    private final Duration limit;
 
     Action(Service service, String soapName, Step step, boolean idempotent) {
+        this(service, soapName, step, idempotent, null);
+    }
+
+    Action(Service service, String soapName, Step step, boolean idempotent, Duration limit) {
         this.service = service;
         this.soapName = soapName;
         this.step = step;
         this.idempotent = idempotent;
+        this.limit = limit;
+    }
+
+    /**
+     * The limit of one call of this action, where it differs from the client's own.
+     *
+     * @return the limit, or empty for the client's
+     */
+    public Optional<Duration> limit() {
+        return Optional.ofNullable(limit);
     }
 
     /**

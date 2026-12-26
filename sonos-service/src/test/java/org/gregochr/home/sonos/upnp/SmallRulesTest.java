@@ -151,11 +151,11 @@ class SmallRulesTest {
     }
 
     @Test
-    void onlyNextPreviousAndAddToQueueAreNotIdempotent() {
+    void onlyNextPreviousAndTheQueueChangesAreNotIdempotent() {
         List<Action> notIdempotent = java.util.Arrays.stream(Action.values()).filter(a -> !a.idempotent()).toList();
 
         assertThat(notIdempotent).containsExactlyInAnyOrder(Action.NEXT, Action.PREVIOUS,
-            Action.ADD_URI_TO_QUEUE);
+            Action.ADD_URI_TO_QUEUE, Action.ADD_ITEM_TO_QUEUE, Action.REMOVE_TRACK_RANGE);
     }
 
     @Test

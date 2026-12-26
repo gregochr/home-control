@@ -8,10 +8,11 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
 import org.gregochr.home.platform.core.text.DeviceText;
+import org.gregochr.home.sonos.device.AppleMusic;
 import org.gregochr.home.sonos.device.StreamTarget;
 
 /**
- * Writes the DIDL-Lite metadata that goes with a stream URI, with an XML writer. The text is escaped once here; the
+ * Writes the DIDL-Lite metadata that goes with a URI, with an XML writer. The text is escaped once here; the
  * result becomes one SOAP argument, which the envelope writer escapes again, once per layer (PLAN 5.6).
  */
 public final class DidlWriter {
@@ -42,6 +43,29 @@ public final class DidlWriter {
     }
 
     /**
+     * Writes the metadata of a music service's item: one {@code item} with the table's id and class, parent
+     * {@code -1}, its title and the service's descriptor, and no {@code res}. An item even for a container.
+     *
+     * @param entry how the item is queued
+     * @param title the title, possibly empty
+     * @return the DIDL-Lite document, not yet escaped for a SOAP argument
+     */
+    static String item(AppleMusic.Entry entry, String title) {
+        StringWriter out = new StringWriter();
+        document(out, writer -> {
+            writer.writeStartElement("item");
+            writer.writeAttribute("id", entry.itemId());
+            writer.writeAttribute("parentID", "-1");
+            writer.writeAttribute("restricted", "true");
+            element(writer, "dc", DC_NS, "title", DeviceText.sanitize(title, DidlParser.TEXT_LENGTH));
+            element(writer, "upnp", UPNP_NS, "class", entry.upnpClass());
+            descriptor(writer, entry.descriptor());
+            writer.writeEndElement();
+        });
+        return out.toString();
+    }
+
+    /**
      * Writes the metadata that goes with a relay address: as a stream's, with the favourite's title and art, so the
      * speaker and the app show the station as before.
      *
@@ -66,14 +90,14 @@ public final class DidlWriter {
         write(stream.title(), null, stream.uri(), out);
     }
 
+    /** The content of a document's root element. */
+    @FunctionalInterface
+    private interface Content {
+        void write(XMLStreamWriter writer) throws XMLStreamException;
+    }
+
     private static void write(String title, String artUri, String uri, Writer out) {
-        try {
-            XMLStreamWriter writer = XMLOutputFactory.newDefaultFactory().createXMLStreamWriter(out);
-            writer.writeStartElement("DIDL-Lite");
-            writer.writeDefaultNamespace(DIDL_NS);
-            writer.writeNamespace("dc", DC_NS);
-            writer.writeNamespace("upnp", UPNP_NS);
-            writer.writeNamespace("r", RINCON_NS);
+        document(out, writer -> {
             writer.writeStartElement("item");
             writer.writeAttribute("id", "R:0/0/0");
             writer.writeAttribute("parentID", "R:0/0");
@@ -87,18 +111,34 @@ public final class DidlWriter {
             writer.writeAttribute("protocolInfo", protocolInfo(uri));
             writer.writeCharacters(uri);
             writer.writeEndElement();
-            writer.writeStartElement("desc");
-            writer.writeAttribute("id", "cdudn");
-            writer.writeAttribute("nameSpace", RINCON_NS);
-            writer.writeCharacters("SA_RINCON65031_");
+            descriptor(writer, "SA_RINCON65031_");
             writer.writeEndElement();
-            writer.writeEndElement();
+        });
+    }
+
+    private static void document(Writer out, Content content) {
+        try {
+            XMLStreamWriter writer = XMLOutputFactory.newDefaultFactory().createXMLStreamWriter(out);
+            writer.writeStartElement("DIDL-Lite");
+            writer.writeDefaultNamespace(DIDL_NS);
+            writer.writeNamespace("dc", DC_NS);
+            writer.writeNamespace("upnp", UPNP_NS);
+            writer.writeNamespace("r", RINCON_NS);
+            content.write(writer);
             writer.writeEndElement();
             writer.flush();
         } catch (XMLStreamException e) {
             // Writing to a StringWriter cannot fail on I/O; a failure here is a bug in the caller.
             throw new IllegalStateException("The DIDL could not be written", e);
         }
+    }
+
+    private static void descriptor(XMLStreamWriter writer, String text) throws XMLStreamException {
+        writer.writeStartElement("desc");
+        writer.writeAttribute("id", "cdudn");
+        writer.writeAttribute("nameSpace", RINCON_NS);
+        writer.writeCharacters(text);
+        writer.writeEndElement();
     }
 
     private static void element(XMLStreamWriter writer, String prefix, String namespace, String name, String text)

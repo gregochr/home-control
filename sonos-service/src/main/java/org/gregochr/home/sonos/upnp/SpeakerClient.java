@@ -22,7 +22,8 @@ import org.gregochr.home.sonos.device.Step;
  * Sends requests to one speaker's UPnP port, over one JDK {@link HttpClient} (HTTP/1.1) and the platform's
  * {@link DeadlineExchange}, and turns what comes back into a {@link CallResult} (STEP-4, "SOAP").
  *
- * <p>Each call is bounded by the earlier of its own limit and the command's deadline, and the limit covers the body.
+ * <p>Each call is bounded by the earlier of its own limit (the client's, unless the {@link Action} has one of its
+ * own) and the command's deadline, and the limit covers the body.
  * Both are on the monotonic ticker, so a step of the wall clock changes neither. A stale pooled connection (a reset
  * before any response bytes) is retried once, at once, on a new connection, but only for an idempotent action, and
  * the retry is bounded by the same deadline: it gets only the time that is left. For {@code Next} and
@@ -72,7 +73,8 @@ public final class SpeakerClient implements AutoCloseable {
                 .header("Content-Type", "text/xml; charset=\"utf-8\"")
                 .header("SOAPACTION", action.soapActionHeader())
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)),
-            action.step(), action.idempotent(), deadline, (status, text) -> readSoap(status, text, action));
+            action.step(), action.idempotent(), action.limit().orElse(callTimeout), deadline,
+            (status, text) -> readSoap(status, text, action));
     }
 
     /**
@@ -85,8 +87,9 @@ public final class SpeakerClient implements AutoCloseable {
      * @return the body of a 200 answer, or why the call failed
      */
     public CallResult<String> get(InetSocketAddress target, String path, Step step, Deadline deadline) {
-        return send(() -> request(target, path).GET(), step, true, deadline, (status, text) -> status == HTTP_OK
-            ? new CallResult.Ok<>(text) : new CallResult.BadAnswer<>(step, BadReason.HTTP_STATUS));
+        return send(() -> request(target, path).GET(), step, true, callTimeout, deadline,
+            (status, text) -> status == HTTP_OK
+                ? new CallResult.Ok<>(text) : new CallResult.BadAnswer<>(step, BadReason.HTTP_STATUS));
     }
 
     @Override
@@ -117,9 +120,9 @@ public final class SpeakerClient implements AutoCloseable {
         }
     }
 
-    private <T> CallResult<T> send(Supplier<HttpRequest.Builder> request, Step step,
-                                   boolean idempotent, Deadline deadline, ExchangeResults.Reader<T> reader) {
-        Deadline own = Deadline.after(ticker, callTimeout);
+    private <T> CallResult<T> send(Supplier<HttpRequest.Builder> request, Step step, boolean idempotent,
+                                   Duration ownLimit, Deadline deadline, ExchangeResults.Reader<T> reader) {
+        Deadline own = Deadline.after(ticker, ownLimit);
         if (!deadline.isOn(ticker)) {
             throw new IllegalArgumentException("Deadlines on different tickers cannot be compared");
         }

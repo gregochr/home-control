@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.room.SonosProblems;
 import org.gregochr.home.sonos.room.SonosSettings;
@@ -108,6 +109,28 @@ public final class Validation {
     }
 
     /**
+     * Reads and checks a play-an-item body: its {@code item} or {@code link}, and its {@code title}.
+     *
+     * @param body the parsed body
+     * @return the item to play
+     */
+    public static ItemTarget item(JsonNode body) {
+        return ItemRequests.target(body);
+    }
+
+    /**
+     * The command of a play-an-item body, once its members and volume have been read.
+     *
+     * @param body the parsed body
+     * @param members the rooms to group with, or null
+     * @param volume the volume to set first, or null
+     * @return the command
+     */
+    static PlaySpec itemSpec(JsonNode body, List<String> members, Integer volume) {
+        return new ItemSpec(item(body), members, volume);
+    }
+
+    /**
      * Names a room key in an error without repeating one that is not a valid key.
      *
      * @param key a member key from a body
@@ -132,7 +155,7 @@ public final class Validation {
         return field.stringValue();
     }
 
-    private static JsonNode field(JsonNode body, String name) {
+    static JsonNode field(JsonNode body, String name) {
         if (body == null || body.isNull() || body.isMissingNode()) {
             return null;
         }

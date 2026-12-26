@@ -11,11 +11,12 @@ import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
- * Playing a favourite or a stream on a room, optionally on a set of rooms at a volume (docs/PLAN.md section 5.4a).
+ * Playing a favourite, a stream or a music service's item on a room, optionally on a set of rooms at a volume
+ * (docs/PLAN.md section 5.4a).
  * It has no family, so nothing supersedes it and it supersedes nothing; it acts through the grouping, and through
  * the volume when a volume is given; it goes stale after 5 s like any relative command.
  */
-public sealed interface PlaySpec extends SonosSpec permits FavouriteSpec, StreamSpec {
+public sealed interface PlaySpec extends SonosSpec permits FavouriteSpec, StreamSpec, ItemSpec {
 
     /**
      * The room keys the group should be, besides this room; null to keep the current grouping.
