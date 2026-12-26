@@ -85,6 +85,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   services followed by moving liminal and CineLight onto them (step 9). Build order: 4, the hardening phase H (after
   4d), 5, 6, 8, 9, then 7 and the nit sweep 7a last. Step 5b is built alongside H (owner, 2026-12-09), to keep
   delivery moving.
+- **Brought forward (owner, 2026-12-26):** music sources, Apple Music first (`docs/STEP-12.md`), before liminal goes live and
+  before CineLight (9h).
 
 ## Engineering standards (the goldenhour bar, from day one)
 Build it properly: the codebase starts clean, so every gate is a hard failure from the first commit, with no
