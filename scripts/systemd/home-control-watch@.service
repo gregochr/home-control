@@ -1,0 +1,39 @@
+# The watch (docs/STEP-7.md section 2). A template, so that the deploy user's name is not in the repository: the
+# instance name is the user, as in home-control-watch@<deploy user>.service. Installed by the owner (docs/SETUP.md).
+# A oneshot unit, so two runs never overlap.
+
+[Unit]
+Description=home-control watch of the services, the deck's data and the box, for %i
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The user is in the docker group, so no sudo.
+User=%i
+ExecStart=/opt/home-control/watch.sh
+TimeoutStartSec=90
+# /var/lib/home-control-watch, the only place it writes: watch.sh reads it from STATE_DIRECTORY.
+StateDirectory=home-control-watch
+UMask=0077
+
+# The script reads files and talks to sockets (docker's, the loopback apps, Companion, healthchecks.io).
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+# Read-only, not hidden: the docker client reads the user's ~/.docker.
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

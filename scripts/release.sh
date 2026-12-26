@@ -14,8 +14,10 @@
 #   3. watches the Image workflow's four Publish jobs for the tag (the tag's run URL is printed first);
 #   4. creates the GitHub Release, its notes built from the changelog.d entries added since the previous tag;
 #   5. checks that ghcr.io/gregochr/home-control-<module>:vX.Y.Z is public, with an anonymous query to GHCR (curl);
-#   6. over ssh, fetches compose.yaml, deploy.sh and config.example.yaml of that tag into /opt/home-control and runs
-#      ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json and probes ports 8781-8784.
+#   6. over ssh, fetches compose.yaml, deploy.sh and config.example.yaml of that tag into /opt/home-control, and
+#      watch.sh and its two systemd units (into systemd/) when the tag has them (decided here, from the tag, file by
+#      file), and runs ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json, probes ports
+#      8781-8784 and says when an installed unit differs from the fetched one or the watch's ping address is missing.
 # The exit status of deploy.sh is this script's exit status for the deploy. It never runs sudo, never deletes or
 # moves a tag, and puts no secret on a command line or into the ssh payload.
 #
@@ -50,6 +52,9 @@ poll_interval="${HC_POLL_INTERVAL:-5}"
 run_wait_tries="${HC_RUN_WAIT_TRIES:-36}"
 workflow="image.yml"
 registry="ghcr.io/gregochr"
+# Copied to the host only when the tag has them (docs/STEP-7.md section 4). The host's script accepts these and no
+# others: add a file in both places.
+optional_files="scripts/watch.sh scripts/systemd/home-control-watch@.service scripts/systemd/home-control-watch@.timer"
 all_modules="sonos-service hue-service deck-adapter admin-app"
 
 no_deploy=0
@@ -374,10 +379,17 @@ version="$1"
 shift
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 92 "bad version argument"
 drop_admin_app=0
-if [ "${1:-}" = "--drop-admin-app" ]; then
-    drop_admin_app=1
+# The files the tag has besides the three it always has, each by its path in the repository.
+extras=()
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --drop-admin-app) drop_admin_app=1 ;;
+        --file=scripts/watch.sh|--file=scripts/systemd/home-control-watch@.service|--file=scripts/systemd/home-control-watch@.timer)
+            extras+=("${1#--file=}") ;;
+        *) fail 92 "bad option argument" ;;
+    esac
     shift
-fi
+done
 for module in "$@"; do
     [[ "$module" =~ ^[a-z][a-z-]*$ ]] || fail 92 "bad module argument"
 done
@@ -399,7 +411,13 @@ tmp=$(mktemp -d "$PWD/.release.XXXXXX") || fail 94 "could not make a temporary d
 for file in compose.yaml:compose.yaml deploy.sh:scripts/deploy.sh config.example.yaml:config.example.yaml; do
     curl -fsSL -o "$tmp/${file%%:*}" "$base/${file#*:}" </dev/null || fail 91 "could not fetch ${file#*:} of $version: nothing was replaced"
 done
+for path in ${extras[@]+"${extras[@]}"}; do
+    curl -fsSL -o "$tmp/${path##*/}" "$base/$path" </dev/null || fail 91 "could not fetch $path of $version: nothing was replaced"
+done
 chmod 0755 "$tmp/deploy.sh" || fail 94 "could not make the fetched deploy.sh executable: nothing was replaced"
+if [ -f "$tmp/watch.sh" ]; then
+    chmod 0755 "$tmp/watch.sh" || fail 94 "could not make the fetched watch.sh executable: nothing was replaced"
+fi
 if [ "$drop_admin_app" -eq 1 ]; then
     # The tag is from before admin-app: its compose.yaml and deploy.sh know no such service, so the container is
     # stopped and removed here, against the files that are still the current ones, and admin-app leaves release.json.
@@ -420,9 +438,38 @@ for file in compose.yaml deploy.sh; do
         cp -p "$file" "$file.previous" || fail 94 "could not keep $file as $file.previous: nothing was replaced, deploy.sh was not run"
     fi
 done
-mv -f "$tmp/compose.yaml" compose.yaml || fail 94 "could not replace compose.yaml: nothing was replaced, deploy.sh was not run"
-mv -f "$tmp/deploy.sh" deploy.sh || fail 94 "could not replace deploy.sh: compose.yaml IS the new one, deploy.sh is the old one and was not run. Put compose.yaml back: cd $root && mv compose.yaml.previous compose.yaml"
-mv -f "$tmp/config.example.yaml" config.example.yaml || fail 94 "could not replace config.example.yaml: compose.yaml and deploy.sh ARE the new ones, deploy.sh was not run. Run it yourself, or put the old files back: cd $root && mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh"
+# scripts/watch.sh is kept as watch.sh, scripts/systemd/<unit> as systemd/<unit>.
+for path in ${extras[@]+"${extras[@]}"}; do
+    file="${path#scripts/}"
+    if [[ "$file" == */* ]]; then
+        mkdir -p "${file%/*}" || fail 94 "could not make ${file%/*}: nothing was replaced, deploy.sh was not run"
+    fi
+    if [ -f "$file" ]; then
+        cp -p "$file" "$file.previous" || fail 94 "could not keep $file as $file.previous: nothing was replaced, deploy.sh was not run"
+    fi
+done
+# They go first: a failure among them leaves compose.yaml and deploy.sh as they were.
+moved=""
+for path in ${extras[@]+"${extras[@]}"}; do
+    file="${path#scripts/}"
+    if ! mv -f "$tmp/${path##*/}" "$file"; then
+        if [ -z "$moved" ]; then
+            fail 94 "could not replace $file: nothing was replaced, deploy.sh was not run"
+        fi
+        fail 94 "could not replace $file: already the new ones: $moved. compose.yaml and deploy.sh are the old ones, deploy.sh was not run"
+    fi
+    moved="$moved${moved:+ }$file"
+done
+also=""
+[ -z "$moved" ] || also=" Also already the new ones: $moved."
+if ! mv -f "$tmp/compose.yaml" compose.yaml; then
+    if [ -z "$moved" ]; then
+        fail 94 "could not replace compose.yaml: nothing was replaced, deploy.sh was not run"
+    fi
+    fail 94 "could not replace compose.yaml: compose.yaml and deploy.sh are the old ones, deploy.sh was not run.$also"
+fi
+mv -f "$tmp/deploy.sh" deploy.sh || fail 94 "could not replace deploy.sh: compose.yaml IS the new one, deploy.sh is the old one and was not run. Put compose.yaml back: cd $root && mv compose.yaml.previous compose.yaml$also"
+mv -f "$tmp/config.example.yaml" config.example.yaml || fail 94 "could not replace config.example.yaml: compose.yaml and deploy.sh ARE the new ones, deploy.sh was not run. Run it yourself, or put the old files back: cd $root && mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh$also"
 if [ "$#" -gt 0 ]; then
     HC_MODULES="$*"
     export HC_MODULES
@@ -444,6 +491,22 @@ if [ -r "$root/release.json" ] && jq -e . "$root/release.json" >/dev/null 2>&1; 
     jq -r '.current | "deployed release: \(.version)", ((.versions // {}) | to_entries[] | "  \(.key): \(.value)")' "$root/release.json"
 else
     echo "release.json: not readable"
+fi
+# The watch (docs/STEP-7.md): its units are installed by the owner, once, so say when one is missing or is not the
+# release's copy, and when there is no address to ping. None of this changes the exit status.
+if [ -f "$root/watch.sh" ]; then
+    units="${HC_SYSTEMD_DIR:-/etc/systemd/system}"
+    for unit in home-control-watch@.service home-control-watch@.timer; do
+        [ -f "$root/systemd/$unit" ] || continue
+        if [ ! -f "$units/$unit" ]; then
+            echo "watch: the unit $unit is not installed (docs/SETUP.md, 'The watch')"
+        elif ! cmp -s "$root/systemd/$unit" "$units/$unit"; then
+            echo "watch: the installed unit $unit differs from the release's: install it again (docs/SETUP.md, 'The watch')"
+        fi
+    done
+    if [ ! -e "$root/secrets/hc-ping-url" ]; then
+        echo "watch: the ping address is not set up ($root/secrets/hc-ping-url is missing; docs/SETUP.md, 'The watch')"
+    fi
 fi
 status=0
 modules="$*"
@@ -474,9 +537,16 @@ deploy_over_ssh() {
     stage="deploy"
     [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "internal error: '$tag' is not a version tag"
     log "deploying $tag on $host (output below is the host's)"
-    local drop_args=()
-    [ "$drop_admin_app" -eq 0 ] || drop_args=(--drop-admin-app)
-    remote_deploy_script | ssh "$host" bash -s -- "$tag" ${drop_args[@]+"${drop_args[@]}"} ${module_args[@]+"${module_args[@]}"} || rc=$?
+    local option_args=() path
+    [ "$drop_admin_app" -eq 0 ] || option_args=(--drop-admin-app)
+    # Which of the optional files the tag has is decided here, from the tag: on the host a failed download cannot be
+    # told from a file that never existed.
+    for path in $optional_files; do
+        if git cat-file -e "refs/tags/$tag:$path" 2>/dev/null; then
+            option_args+=("--file=$path")
+        fi
+    done
+    remote_deploy_script | ssh "$host" bash -s -- "$tag" ${option_args[@]+"${option_args[@]}"} ${module_args[@]+"${module_args[@]}"} || rc=$?
     case "$rc" in
         0) ;;
         255) printf 'release: ERROR: ssh itself failed (exit 255): is Tailscale up, and does %s resolve? Try: ssh %s true\n' "$host" "$host" >&2 ;;

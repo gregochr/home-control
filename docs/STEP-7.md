@@ -26,14 +26,17 @@ CineLight (9h) waits for liminal to be live; 7.3 stays last, before the nit swee
 
 A systemd timer (`OnCalendar=*:0/5`, `AccuracySec=10s`) runs `/opt/home-control/watch.sh` every 5 minutes as the deploy
 user (in the `docker` group, so no sudo). If every check passes it pings; otherwise it does not, and healthchecks.io
-alerts after the grace (period 5 minutes, grace 10). So the box being off, the network being down and the watch itself
-being broken all alert too.
+alerts after the grace (period 5 minutes, grace 13, about 18 minutes after the last good ping: with a grace of 10, two
+missed pings would be a race). So the box being off, the network being down and the watch itself being broken all alert
+too.
 
 1. **Liveness:** each deployed app answers 200 within 5 s on loopback. The apps are those in `release.json`, so a
    redeploy from before `admin-app` does not fail for ever.
 2. **Restarts:** a container's `RestartCount` rose by 3 or more in the last hour. Samples (time, container id, count) are
-   kept in a state file and those older than an hour dropped. The rise is the **sum of the increases between consecutive
-   samples**: `docker compose restart` puts the count back to 0 under the same id, so a lower count means a start from 0.
+   kept in a state file: those of the last hour, and the newest one before it as a **baseline**, so that a restart seen
+   just inside the hour is still counted. A baseline more than 600 s older than the hour (two runs) is dropped, so that
+   restarts from when the watch was not running are not charged to this hour. The rise is the **sum of the increases
+   between consecutive samples** whose later one is within the hour: `docker compose restart` puts the count back to 0 under the same id, so a lower count means a start from 0.
    A new container id starts afresh, so a deploy is not a crash. **Once tripped it goes on failing for 30 minutes**, or
    the window could move on before the grace runs out and nothing would be sent. An unreadable state file is replaced,
    and says so.
@@ -56,6 +59,8 @@ from a fixed list: never a value, room, address or response body. The journal ge
 - **A ping address is a secret:** `/opt/home-control/secrets/hc-ping-url` (and `hc-ping-url-backup`), 0400, read into a
   variable and given to `curl` on standard input (`-q -f -K -`), never on a command line, in the journal or in an error.
   A badly formed or group-readable file fails the unit. An address the site refuses is logged as `ping-refused`.
+  Only status 200 with the body `OK` counts as arrived: healthchecks.io answers 200 to an address it does not know
+  (`OK (not found)`) and to a ping it ignores (`OK (rate limited)`).
 - A good deploy may miss one or two pings, which the grace covers. One that fails and rolls back can take longer and
   alert, which is right. There is no "pause" to forget.
 - Runs cannot overlap: a oneshot unit with `TimeoutStartSec=90` and every call bounded.
@@ -128,10 +133,10 @@ alert arriving when a service is stopped, and a restore. Nothing audible runs wi
 
 ## 7. What the owner does
 
-1. Create two checks on healthchecks.io, the services' and the backup's (both period 5 minutes, grace 10), and put each
+1. Create two checks on healthchecks.io, the services' and the backup's (both period 5 minutes, grace 13), and put each
    ping address in its secret file. A new check never alerts before its first ping, so see that both turn green.
 2. Say where the off-box copy goes. The default is the Mac that already takes the other project's backups.
-3. Install the units (sudo commands in SETUP), then stop one service for 20 minutes to see the alert.
+3. Install the units (sudo commands in SETUP), then stop one service for 25 minutes to see the alert.
 
 ## 8. Left out
 

@@ -235,6 +235,7 @@ new_case() {
     export STUB_DIR="$CASE" STUB_LOG="$CASE/stub.log"
     export STUB_ORIGIN="$CASE/origin.git"
     ORIGIN="$STUB_ORIGIN"
+    export HC_SYSTEMD_DIR="$CASE/etc-systemd"
     CLONE="$CASE/work"
     SEQ=0
     unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_TOKEN_PRIVATE STUB_TOKEN_FAILS STUB_TOKEN_CODE STUB_TOKEN_BODY STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC STUB_DOCKER_RC HC_MODULES HC_DEPLOY_HOST
@@ -976,6 +977,181 @@ assert_contains "an unparseable token answer says so" "$OUT" "was not JSON"
 new_case v0.3.7
 STUB_TOKEN_BODY=notoken run_rel "2\n"
 assert_contains "a token answer without a token says so" "$OUT" "gave no token"
+
+# --- the watch's files (docs/STEP-7.md section 4) ---------------------------
+
+echo "-- the watch's files"
+UNIT_SERVICE="home-control-watch@.service"
+UNIT_TIMER="home-control-watch@.timer"
+
+# watch_case FILE...: v0.3.8 is a tag holding those files, given by their path in the repository.
+watch_case() {
+    new_case v0.3.7
+    local path
+    for path in "$@"; do
+        mkdir -p "$CLONE/$(dirname "$path")"
+        echo "repository copy of $path" > "$CLONE/$path"
+    done
+    echo "tagged" >> "$CLONE/file.txt"
+    git -C "$CLONE" add -A
+    git -C "$CLONE" commit -q -m "tag with $*"
+    git -C "$CLONE" tag -a v0.3.8 -m v0.3.8
+    git -C "$CLONE" push -q origin main --tags
+}
+
+# old_watch_files: what an earlier release left on the host.
+old_watch_files() {
+    mkdir -p "$REMOTE_ROOT/systemd"
+    echo "old watch" > "$REMOTE_ROOT/watch.sh"
+    echo "old service" > "$REMOTE_ROOT/systemd/$UNIT_SERVICE"
+    echo "old timer" > "$REMOTE_ROOT/systemd/$UNIT_TIMER"
+}
+
+ALL_WATCH=(scripts/watch.sh "scripts/systemd/$UNIT_SERVICE" "scripts/systemd/$UNIT_TIMER")
+file_of() { cat "$REMOTE_ROOT/$1" 2>/dev/null || echo missing; }
+
+# neither: an old tag redeploys and leaves the installed files as they are
+watch_case
+old_watch_files
+run_rel "" --redeploy v0.3.8
+assert_eq "a tag with none of the files: exit status 0" "0" "$RC"
+assert_not_contains "a tag with none of the files: no file is asked for" "$(cat "$STUB_LOG")" "--file="
+assert_eq "a tag with none of the files: only the three are fetched" "3" "$(log_count 'raw.githubusercontent.com')"
+assert_eq "a tag with none of the files: watch.sh is left" "old watch" "$(file_of watch.sh)"
+assert_eq "a tag with none of the files: the unit is left" "old timer" "$(file_of "systemd/$UNIT_TIMER")"
+assert_eq "a tag with none of the files: no .previous" "missing" "$(file_of watch.sh.previous)"
+
+# one
+watch_case scripts/watch.sh
+run_rel "" --redeploy v0.3.8
+assert_eq "a tag with watch.sh only: exit status 0" "0" "$RC"
+assert_contains "a tag with watch.sh only: it alone is asked for" "$(cat "$STUB_LOG")" "v0.3.8 --file=scripts/watch.sh"
+assert_not_contains "a tag with watch.sh only: no unit is asked for" "$(cat "$STUB_LOG")" "--file=scripts/systemd"
+assert_eq "a tag with watch.sh only: it is on the host" "new watch.sh of v0.3.8" "$(file_of watch.sh)"
+assert_eq "a tag with watch.sh only: it is executable" "755" "$(stat -c %a "$REMOTE_ROOT/watch.sh" 2>/dev/null || stat -f %Lp "$REMOTE_ROOT/watch.sh")"
+assert_eq "a tag with watch.sh only: no unit appears" "missing" "$(file_of "systemd/$UNIT_SERVICE")"
+assert_contains "a tag with watch.sh only: fetched from the tag" "$(cat "$STUB_LOG")" "/v0.3.8/scripts/watch.sh"
+
+# the lot
+watch_case "${ALL_WATCH[@]}"
+old_watch_files
+run_rel "" --redeploy v0.3.8
+assert_eq "a tag with all the files: exit status 0" "0" "$RC"
+assert_eq "all: watch.sh is the new one" "new watch.sh of v0.3.8" "$(file_of watch.sh)"
+assert_eq "all: the service unit is the new one" "new $UNIT_SERVICE of v0.3.8" "$(file_of "systemd/$UNIT_SERVICE")"
+assert_eq "all: the timer is the new one" "new $UNIT_TIMER of v0.3.8" "$(file_of "systemd/$UNIT_TIMER")"
+assert_eq "all: watch.sh.previous" "old watch" "$(file_of watch.sh.previous)"
+assert_eq "all: the service's .previous" "old service" "$(file_of "systemd/$UNIT_SERVICE.previous")"
+assert_eq "all: the timer's .previous" "old timer" "$(file_of "systemd/$UNIT_TIMER.previous")"
+assert_eq "all: compose.yaml is replaced too" "new compose.yaml of v0.3.8" "$(file_of compose.yaml)"
+assert_not_contains "all: the payload has no sudo" "$(cat "$CASE"/ssh-stdin.*)" "sudo"
+
+watch_case "${ALL_WATCH[@]}"
+run_rel "" --redeploy v0.3.8
+assert_eq "a first install needs no earlier files: exit status 0" "0" "$RC"
+assert_eq "a first install: the timer is there" "new $UNIT_TIMER of v0.3.8" "$(file_of "systemd/$UNIT_TIMER")"
+assert_eq "a first install: no .previous" "missing" "$(file_of watch.sh.previous)"
+
+# a new release, not a redeploy, decides the same way
+new_case v0.3.7
+mkdir -p "$CLONE/scripts"
+echo "repository copy" > "$CLONE/scripts/watch.sh"
+git -C "$CLONE" add -A
+git -C "$CLONE" commit -q -m watch
+git -C "$CLONE" push -q origin main
+run_rel "2\n"
+assert_contains "a new release asks for the files of its tag" "$(cat "$STUB_LOG")" "v0.4.0 --file=scripts/watch.sh"
+
+# the tag decides, not the working tree
+watch_case
+mkdir -p "$CLONE/scripts"
+echo "only here" > "$CLONE/scripts/watch.sh"
+run_rel "" --redeploy v0.3.8
+assert_not_contains "a file that is only in the working tree is not asked for" "$(cat "$STUB_LOG")" "--file="
+
+# the download is all or nothing
+for n in 4 5 6; do
+    watch_case "${ALL_WATCH[@]}"
+    old_watch_files
+    STUB_FETCH_FAIL_N=$n run_rel "" --redeploy v0.3.8
+    assert_eq "a failed fetch of file $n gives 91" "91" "$RC"
+    assert_eq "a failed fetch of file $n: compose.yaml is the old one" "old compose" "$(file_of compose.yaml)"
+    assert_eq "a failed fetch of file $n: watch.sh is the old one" "old watch" "$(file_of watch.sh)"
+    assert_eq "a failed fetch of file $n: the timer is the old one" "old timer" "$(file_of "systemd/$UNIT_TIMER")"
+done
+
+# watch_failure COMMAND:FILE DESCRIPTION: that step fails; deploy.sh must not run
+watch_failure() {
+    watch_case "${ALL_WATCH[@]}"
+    old_watch_files
+    STUB_FAIL_CMD="$1" run_rel "" --redeploy v0.3.8
+    assert_eq "$2: exit status 94" "94" "$RC"
+    assert_contains "$2: it was the injected failure" "$OUT" "injected failure"
+    assert_not_contains "$2: deploy.sh was not run" "$OUT" "stub deploy.sh"
+}
+watch_failure "chmod:watch.sh" "a failed chmod of watch.sh"
+assert_contains "a failed chmod of watch.sh: deploy.sh is the old one" "$(file_of deploy.sh)" "echo old deploy"
+assert_contains "a failed chmod of watch.sh: says nothing was replaced" "$OUT" "nothing was replaced"
+assert_eq "a failed chmod of watch.sh: compose.yaml is the old one" "old compose" "$(file_of compose.yaml)"
+watch_failure "cp:watch.sh" "a failed backup of watch.sh"
+assert_contains "a failed backup of watch.sh: deploy.sh is the old one" "$(file_of deploy.sh)" "echo old deploy"
+assert_contains "a failed backup of watch.sh: says nothing was replaced" "$OUT" "nothing was replaced"
+assert_eq "a failed backup of watch.sh: the unit is the old one" "old service" "$(file_of "systemd/$UNIT_SERVICE")"
+watch_failure "mv:watch.sh" "a failed move of watch.sh"
+assert_contains "a failed move of watch.sh: deploy.sh is the old one" "$(file_of deploy.sh)" "echo old deploy"
+assert_contains "a failed move of watch.sh says so" "$OUT" "could not replace watch.sh: nothing was replaced"
+assert_eq "a failed move of watch.sh: watch.sh is the old one" "old watch" "$(file_of watch.sh)"
+assert_eq "a failed move of watch.sh: compose.yaml is the old one" "old compose" "$(file_of compose.yaml)"
+watch_failure "mv:$UNIT_SERVICE" "a failed move of the service unit"
+assert_contains "a failed move of the service unit: deploy.sh is the old one" "$(file_of deploy.sh)" "echo old deploy"
+assert_contains "a failed move of the service unit names what is new" "$OUT" "could not replace systemd/$UNIT_SERVICE: already the new ones: watch.sh. compose.yaml and deploy.sh are the old ones"
+assert_eq "a failed move of the service unit: watch.sh is new" "new watch.sh of v0.3.8" "$(file_of watch.sh)"
+assert_eq "a failed move of the service unit: the unit is old" "old service" "$(file_of "systemd/$UNIT_SERVICE")"
+assert_eq "a failed move of the service unit: compose.yaml is old" "old compose" "$(file_of compose.yaml)"
+watch_failure "mv:$UNIT_TIMER" "a failed move of the timer"
+assert_contains "a failed move of the timer: deploy.sh is the old one" "$(file_of deploy.sh)" "echo old deploy"
+assert_contains "a failed move of the timer names what is new" "$OUT" "already the new ones: watch.sh systemd/$UNIT_SERVICE."
+assert_eq "a failed move of the timer: compose.yaml is old" "old compose" "$(file_of compose.yaml)"
+watch_failure "mv:compose.yaml" "a failed compose.yaml move after the watch's files"
+assert_contains "a failed compose.yaml move after the watch's files: deploy.sh is the old one" "$(file_of deploy.sh)" "echo old deploy"
+assert_not_contains "it does not claim nothing was replaced" "$OUT" "nothing was replaced"
+assert_contains "it names what is new" "$OUT" "Also already the new ones: watch.sh systemd/$UNIT_SERVICE systemd/$UNIT_TIMER."
+assert_eq "watch.sh was moved before compose.yaml" "new watch.sh of v0.3.8" "$(file_of watch.sh)"
+watch_failure "mv:deploy.sh" "a failed deploy.sh move after the watch's files"
+assert_contains "a failed deploy.sh move names the watch's files" "$OUT" "Also already the new ones: watch.sh"
+watch_failure "mv:config.example.yaml" "a failed config.example.yaml move after the watch's files"
+assert_contains "a failed config.example.yaml move names the watch's files" "$OUT" "Also already the new ones: watch.sh"
+
+# what the host says about the installed units and the address
+NOT_SET="the ping address is not set up"
+watch_case "${ALL_WATCH[@]}"
+run_rel "" --redeploy v0.3.8
+assert_eq "nothing installed: still exit status 0" "0" "$RC"
+assert_contains "nothing installed: the service is named" "$OUT" "the unit $UNIT_SERVICE is not installed"
+assert_contains "nothing installed: the timer is named" "$OUT" "the unit $UNIT_TIMER is not installed"
+assert_contains "nothing installed: no address" "$OUT" "$NOT_SET"
+
+watch_case "${ALL_WATCH[@]}"
+mkdir -p "$HC_SYSTEMD_DIR"
+echo "new $UNIT_SERVICE of v0.3.8" > "$HC_SYSTEMD_DIR/$UNIT_SERVICE"
+echo "something older" > "$HC_SYSTEMD_DIR/$UNIT_TIMER"
+: > "$REMOTE_ROOT/secrets/hc-ping-url"
+run_rel "" --redeploy v0.3.8
+assert_contains "a differing unit is named" "$OUT" "the installed unit $UNIT_TIMER differs from the release's"
+assert_not_contains "a matching unit is not named" "$OUT" "$UNIT_SERVICE differs"
+assert_not_contains "a matching unit is installed" "$OUT" "is not installed"
+assert_not_contains "an address that is there is not mentioned" "$OUT" "$NOT_SET"
+assert_eq "the installed unit is never written" "something older" "$(cat "$HC_SYSTEMD_DIR/$UNIT_TIMER")"
+
+new_case v0.3.7
+run_rel "" --redeploy v0.3.7
+assert_not_contains "a host that never had the watch hears nothing of it" "$OUT" "watch:"
+
+# the host accepts only the files it knows
+run_rel "" --redeploy v0.3.7
+OUT=$(HC_ROOT="$REMOTE_ROOT" PATH="$BIN:$PATH" "$BASH" -s -- v0.3.7 "--file=scripts/../../etc/x" < "$CASE/ssh-stdin.1" 2>&1)
+RC=$?
+assert_eq "an unknown file argument is refused with 92" "92" "$RC"
 
 # --- help -------------------------------------------------------------------
 

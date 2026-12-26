@@ -661,3 +661,95 @@ cat /sys/class/thermal/thermal_zone*/temp /sys/devices/platform/applesmc.768/fan
 
 Anything in the 50s to low 70s at idle is healthy. To undo it, run `sudo apt remove mbpfan` and reboot. Skip this
 section on any host that is not a Mac.
+
+## 12. The watch (alerts)
+
+`watch.sh` runs every 5 minutes and pings [healthchecks.io](https://healthchecks.io) only when everything is well
+(`docs/STEP-7.md` section 2): each app in `release.json` answers, no container has restarted 3 or more times in the last
+hour, and `deck_sync_ts`, `sonos_sync_ts` and `hue_sync_ts` in Companion are fresh. When the pings stop, healthchecks.io
+alerts, so a box that is off or a broken network alerts too. `release.sh` puts `watch.sh` and the two units (in
+`/opt/home-control/systemd/`) on the box, so deploy a release that has them first. The user is the deploy user, which is
+in the `docker` group (section 9); commands that say `$USER` are run while logged in as that user.
+
+### The check
+
+On healthchecks.io (the owner): create a check with **period 5 minutes** and **grace time 13 minutes**. Alerts go to the
+account's e-mail address; add the phone app or another channel there if you want one. The check's ping address is a
+secret: anybody who has it can keep the check green. A new check never alerts before its first ping.
+
+### The address file
+
+Type or paste it at a silent prompt, so that it reaches neither a command line nor the shell history (the parentheses
+keep the `umask` and the variable to a subshell):
+
+```bash
+(umask 077 && read -rs -p "ping address: " u && printf '%s\n' "$u" > /opt/home-control/secrets/hc-ping-url)
+```
+
+```bash
+chmod 0400 /opt/home-control/secrets/hc-ping-url
+```
+
+To change it, remove the file first (`rm -f /opt/home-control/secrets/hc-ping-url`), since it is read-only. The file
+must be readable by its owner only, and hold one `https` address; otherwise the watch fails and says so. While it does
+not exist the watch sends nothing and says it is not set up.
+
+### The units
+
+The units are templates, so the user's name is in the instance's name and the files are never edited. The owner installs
+them, once, with `sudo`:
+
+```bash
+sudo cp /opt/home-control/systemd/home-control-watch@.service /opt/home-control/systemd/home-control-watch@.timer /etc/systemd/system/
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now home-control-watch@$USER.timer
+```
+
+When `release.sh` says that an installed unit differs from the release's, run both commands again, then
+`sudo systemctl restart home-control-watch@$USER.timer`. A new `watch.sh` needs nothing: the next run uses it.
+
+### See that it turns green
+
+Run it once, without waiting for the timer:
+
+```bash
+sudo systemctl start home-control-watch@$USER.service; sudo journalctl -u home-control-watch@$USER.service -n 20 --no-pager
+```
+
+The journal reads `watch: services: every check passed`, and the check on healthchecks.io turns green. If it does not,
+the line says why. The same codes are in the check's log on healthchecks.io:
+
+| In the journal | Meaning |
+|---|---|
+| `liveness:<app>` | the app does not answer 200 on its loopback port |
+| `restarts:<app>` | 3 or more restarts in an hour (stays until 30 minutes after they have left that hour: up to about 90 minutes) |
+| `no-container:<app>`, `docker-unreadable` | the watch cannot see a container; is the user in the `docker` group? |
+| `stale:`, `future:`, `unreadable:<variable>` | a `*_sync_ts` variable is over 300 s old, over 60 s ahead, or not a number |
+| `release-unreadable`, `unknown-app` | `release.json` is missing or odd |
+| `state-unwritable` | `/var/lib/home-control-watch` cannot be written |
+| `not set up` | there is no address file |
+| `ping-refused` | healthchecks.io does not take the address: is it the right one? |
+| `ping-failed` | it could not be reached, or it answered that the ping did not count (rate limited, say) |
+
+Check that the timer is waiting:
+
+```bash
+systemctl list-timers 'home-control-watch@*'
+```
+
+### Test the alert
+
+Stop the least important app and leave it for 25 minutes:
+
+```bash
+cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml stop admin-app
+```
+
+The next run logs `liveness:admin-app` and sends no ping. About 18 minutes after the last good ping (period and grace)
+healthchecks.io sends the alert. Then start it again, and see the check go green and the "up" message arrive:
+
+```bash
+cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml start admin-app
+```
