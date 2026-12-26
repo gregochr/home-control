@@ -1615,7 +1615,8 @@ is picked up when the later PR merges main in:
    proposed layout in its README for the owner to confirm in 5d; the real export stays in the private backup (9).
    Detail in `docs/STEP-6.md`.
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you). Built after 8 and
-   9, so the smoke tests cover them too.
+   9, so the smoke tests cover them too. Planned in `docs/STEP-7.md` (2026-12-26): the alerts (7.1) and backups (7.2)
+   need nothing from 9h, so they are built while CineLight waits; the smoke tests (7.3) stay last.
    7a. **Nit sweep**, the last step before v1 is tagged: every open item in `docs/NITS.md` is fixed, or closed with
    a written reason (owner, 2026-12-07). Nits never block a merge before then; must-fix and should-fix findings
    always do.
