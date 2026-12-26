@@ -241,8 +241,8 @@ class PauseLockWaitTest {
                     (locks, deadline, body) -> locks.underCoordinator(RelayScript.player(2), deadline, body))) {
                 CommandId pause = send(rig, 2, Action.PAUSE);
 
-                // The retry's lock wait is 5 s of real time, so this waits longer than mutation testing's patience.
-                Eventually.await("the retry's lock wait to run out", TestPatience.SOCKET,
+                // The retry's lock wait is a real 5 s, so that is added to the patience.
+                Eventually.await("the retry's lock wait to run out", TestPatience.PATIENCE.plus(FIVE),
                     () -> rig.queues.status(pause).orElseThrow().phase() == CommandStatus.Phase.FINAL);
 
                 assertThat(problem(rig.outcomeOf(pause)).extensions()).containsEntry("reason", "lock-wait");
