@@ -1,0 +1,59 @@
+# ADR-0039: A pause may wait 30 s, and a later play wins
+
+## Status
+
+Accepted, 2026-12-26, by the owner (30 seconds). The rule that a later play wins was asked for with it, on the
+condition that its mechanism stay small.
+
+## Context
+
+Transport commands are relative: each was `dropped_stale` if it had not started within 5 s, so that a recovered
+speaker does not replay a burst of old presses, and each waited at most 5 s for its locks. A pause pressed while a
+slow load and Play was running was therefore dropped, and the music played on (shown in PR #193). Losing a pause is
+worse than losing a skip: the listener asked for quiet.
+
+A longer wait alone brings a new failure. At a stuck speaker, a pause and then a play could end with the pause run
+and the play dropped: silence, against the last thing asked for.
+
+## Decision
+
+- A Sonos pause goes stale 30 s after it was accepted, and may wait for its locks, before its first device call, for
+  what is left of that. Not for ever: a speaker back after minutes must not fall silent for an old press.
+- A pause that has waited over 5 s sends nothing if a play, play-or-pause, favourite or stream accepted after it is
+  for a room of its group. It ends `superseded`, naming the newest such command. No new outcome or field.
+- The group is read when the pause would be sent, with nothing left to wait for. A later command counts for the room
+  it was sent to and the `members` it names.
+- Each room's newest such command is remembered, by the household-wide acceptance sequence, at the moment it is
+  accepted (`CommandCounts`; `CommandQueues.enqueueTelling` hands the service the accepted command).
+- Past 5 s the pause waits for its locks in 1 s pieces and looks between them, so that a later play does not sit
+  behind it until the play is stale itself.
+- Every other command keeps its limits, `playpause` included.
+
+## Options considered
+
+- **Leave it at 5 s.** Simple, and the pause stays lost.
+- **30 s with no rule for a later play.** The silence above.
+- **Let the later play supersede the queued pause** (give transport a family). The planner works within one queue,
+  so it would miss a play on a member room, and it would supersede at once, not only a pause that has waited.
+- **Interrupt the waiting pause when a play arrives.** Prompt, but an interrupt can land in a device call.
+- **The chosen one:** the pause decides for itself, at the last moment, and looks now and then while it waits.
+
+## Consequences
+
+- A pause survives a slow speaker for up to 30 s, and can take effect that long after the press.
+- While it waits, its own room's queue is held: relative commands behind it are dropped after 5 s, as behind any
+  slow command. Other queues wait no longer for it than before, but for the one call it now makes, since whoever
+  holds the lock it waits for already holds the topology lock.
+- Having left a lock's queue between pieces, a pause can be overtaken there by other waiters. Under unbroken
+  contention it could reach its 30 s without the lock and fail `lock-wait`.
+- A later play that fails or is dropped still wins: the music plays on.
+- A play that names `members` counts for the pause's group if it takes any of its rooms, even if it leaves others
+  behind, and those keep playing.
+- A superseded pause has already cancelled a ramp on its room, as a pause does when accepted.
+- A `playpause` pressed after a waiting pause also wins, though the person may have meant "pause": the deck shows
+  what is playing, so the press is a toggle of that.
+
+## Related
+
+[PLAN 3.3](../PLAN.md), [API](../API.md), [ADR-0005](0005-async-commands-per-resource-queues.md),
+[ADR-0006](0006-sonos-household-lock-layer.md).

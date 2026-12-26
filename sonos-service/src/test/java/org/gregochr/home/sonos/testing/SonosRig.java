@@ -7,6 +7,7 @@ import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.sonos.command.CommandCounts;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
@@ -33,6 +34,8 @@ public final class SonosRig extends RigCommands implements AutoCloseable {
     public final HouseholdLocks locks = new HouseholdLocks();
     /** The relay a play asks, none until a test gives one, and the windows of its reloads. */
     public final SwitchedRelayHook relayHook;
+    /** The accepted commands of each room, shared by the enqueue path and the executor. */
+    public final CommandCounts counts = new CommandCounts(sonos);
     public final RoomStates states;
     public final SonosExecutor executor;
     public final CommandQueues queues;
@@ -72,7 +75,7 @@ public final class SonosRig extends RigCommands implements AutoCloseable {
         wiring.remember(deps);
         this.queues = new CommandQueues(deps);
         wiring.bind(queues);
-        this.commands = wiring.commands(states, sonos, queues, settings, clock);
+        this.commands = wiring.commands(states, sonos, queues, settings, clock, counts);
         sonos.addListener(states);
         if (working) {
             queues.start();

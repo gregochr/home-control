@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -50,7 +51,7 @@ final class ResourceQueue extends LockedQueue {
         this.settler = new Settler(deps, outcomes, id);
         this.lane = new RampLane(deps, config, settler, id, links, this::newPoint);
         this.tracker = new DesiredTracker(deps.projection(), deps.scheduler(), config.settleTimeout(),
-            new SettleExpiry(id, lock, this::expire)::expired);
+            settleExpiry(this::expire)::expired);
     }
 
     /** The ramp command a re-post is the same as, if one is installed or waiting here. */
@@ -123,15 +124,21 @@ final class ResourceQueue extends LockedQueue {
         lane.abandon();
     }
 
+    /** As {@link #enqueue(QueuedCommand, Consumer)}, for a caller with no use for the accepted command. */
+    CommandId enqueue(QueuedCommand command, Runnable accepted) {
+        return enqueue(command, numbered -> accepted.run());
+    }
+
     /**
      * Plans and commits a command. Everything that can fail runs before anything is changed, so a rejection or a
      * failing hook leaves the queue as it was. Its sequence and tick are taken in the inserting critical section.
      *
-     * @param accepted run once, under the lock, when nothing can reject the command any more and before it is in the
-     *     queue; not run for a re-post. If it throws, the command is not accepted and the queue is as it was
+     * @param accepted given the numbered command once, under the lock, when nothing can reject the command any more
+     *     and before it is in the queue; not run for a re-post. If it throws, the command is not accepted and the queue
+     *     is as it was
      * @return the command's ID, or the ID of the ramp it re-posts
      */
-    CommandId enqueue(QueuedCommand command, Runnable accepted) {
+    CommandId enqueue(QueuedCommand command, Consumer<QueuedCommand> accepted) {
         lock.lock();
         try {
             if (closed) {
@@ -146,7 +153,7 @@ final class ResourceQueue extends LockedQueue {
             if (closed) {
                 throw Problems.shuttingDown();
             }
-            accepted.run();
+            accepted.accept(numbered);
             queued = new ArrayList<>(plan.queue());
             plan.settled().forEach(settled ->
                 settle(settled.command(), lane.unstarted(settled.command(), settled.outcome())));

@@ -52,7 +52,7 @@ public sealed interface Outcome {
     }
 
     /** What an executor may return. */
-    sealed interface Executed extends Outcome permits Succeeded, Failed, DroppedStale, Ongoing {
+    sealed interface Executed extends Outcome permits Succeeded, Failed, DroppedStale, Superseded, Ongoing {
     }
 
     /**
@@ -156,11 +156,13 @@ public sealed interface Outcome {
     }
 
     /**
-     * A later command of the same family replaced the command before it ran.
+     * A later command replaced the command before it ran: one of the same family on the same resource, as the queues
+     * judge it, or (when an executor returns it) one that the service knows stands for a later wish, found before
+     * anything was sent to the device.
      *
      * @param into the later command
      */
-    record Superseded(CommandId into) implements Outcome {
+    record Superseded(CommandId into) implements Executed {
 
         /**
          * Checks the survivor.

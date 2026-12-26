@@ -527,9 +527,16 @@ Where a decision has an architecture decision record, the entry links to it (`do
   temperature, gradient or xy colour, never two, because CLIP v2 treats them as rival modes.
 - sonos-service (STEP-4): the topology lock is a fair `ReentrantReadWriteLock`, so a reader that arrives after a
   queued writer waits for it (bounded by call deadlines; a relative command waits at most 5 s for the locks it
-  takes before its first device call, then fails `lock-wait`). That is the price of keeping every volume write and
+  takes before its first device call, then fails `lock-wait`; a pause may use what is left of its 30 s, below). That is the price of keeping every volume write and
   transport sequence under the read lock; don't let a nudge skip the topology lock to avoid it.
   [ADR-0006](docs/adr/0006-sonos-household-lock-layer.md)
+- A Sonos `pause` may wait 30 s from acceptance, in its queue and for its locks, and gives way to a later wish
+  (approved by the owner 2026-12-26, [ADR-0039](docs/adr/0039-a-pause-may-wait-and-a-later-play-wins.md)): having
+  waited over 5 s, it sends nothing and ends `superseded` into the newest `play`, `playpause`, favourite or stream
+  accepted after it for a room of its group, even if that one later fails or is dropped. `playpause` keeps 5 s. It
+  waits for locks in 1 s pieces past 5 s, so it loses its place in a lock's queue on purpose. A superseded pause has
+  still cancelled a ramp at acceptance. The command names the outcome from the executor, so `Outcome.Superseded` is
+  `Executed`; only the Sonos pause returns it.
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
 - A Sonos transport or play call refused with any fault (800, or 701 from a member) is retried once, after a

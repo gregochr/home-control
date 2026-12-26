@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
+import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -56,6 +57,11 @@ abstract class LockedQueue {
 
     /** True if anything is queued or running. Holds the lock. */
     abstract boolean busy();
+
+    /** What the scheduler calls when a settling value's time is up: {@code expireLocked} with the lock held. */
+    final SettleExpiry settleExpiry(BiConsumer<CommandFamily, DesiredTracker.Entry> expireLocked) {
+        return new SettleExpiry(id, lock, expireLocked);
+    }
 
     ResourceId id() {
         return id;

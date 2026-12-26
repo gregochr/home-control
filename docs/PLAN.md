@@ -158,7 +158,8 @@ not new conventions.
   command's real status at that moment: `queued`, or a final one when enqueue already settled it (a toggle pair that
   cancels out is `succeeded` with `noop`).
 - Outcomes: `succeeded`, `failed` (with a problem), `dropped_stale`, `superseded` (a later command of the same
-  family for the same resource replaced it before it ran; see 3.3), `merged` (folded into another, e.g. volume steps)
+  family for the same resource replaced it before it ran, or a later play replaced a Sonos pause that had waited; see
+  3.3), `merged` (folded into another, e.g. volume steps)
   and `abandoned` (it was running when the
   service shut down and may have been applied, so it is not `dropped_stale`; 3.3). `superseded` and `merged`
   carry `intoCommandId`. Step 9 adds `cancelled` for ramps, with `cancelReason` (`replaced`, `deleted`,
@@ -207,7 +208,8 @@ not new conventions.
   waits for the readers already in. So a volume nudge arriving while a `group` waits behind a play waits for the rest
   of the play and the regroup. That wait is bounded by the calls' deadlines, and a relative command (one that goes
   stale) waits at most 5 s for the locks it takes **before its first device call**, then fails `device-timeout` with
-  `reason: lock-wait`; waits after a device call (a retry's lock) use the command's deadline. Every lock wait is
+  `reason: lock-wait` (a pause may use what is left of its 30 s, below); waits after a device call (a retry's lock)
+  use the command's deadline. Every lock wait is
   timed, and never barges (no untimed `tryLock()`). Topology commands queued on different rooms run in the order they
   reach the write lock, not the order they were enqueued: the last to run wins (3.7).
 - **Per-coordinator lock.** Rooms in one group share a coordinator, and several commands are multi-call sequences
@@ -260,7 +262,9 @@ not new conventions.
 
   | Class | Commands | Rule |
   |---|---|---|
-  | Relative | transport (play, pause, next, previous), volume up/down, Hue brightness up/down, mute toggle, favourite, stream | `dropped_stale`
+  | Pause | Sonos pause | `dropped_stale` if not started within 30 s; after 5 s it gives way to a later play of its
+  group (below) |
+  | Relative | transport (play, next, previous), volume up/down, Hue brightness up/down, mute toggle, favourite, stream | `dropped_stale`
   if not started within 5 s, so a recovered speaker doesn't replay a burst |
   | Desired state | on, off, light, scene recall, snapshot restore, set volume, mute, unmute, group, ungroup, all-off |
   never stale; `superseded` only by a later command of the **same family** for the same resource |
@@ -268,6 +272,22 @@ not new conventions.
   | Read from the device | `playpause`, `mute/toggle` | `playpause` calls `GetTransportInfo` on the coordinator under
   the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses. `mute/toggle` calls
   `GetMute` on the room's own player (no household lock) and sets the opposite |
+
+- **A pause is not lost behind a slow speaker** (approved by the owner 2026-12-26,
+  [ADR-0039](adr/0039-a-pause-may-wait-and-a-later-play-wins.md)). Every other limit is as it was.
+  - A Sonos `pause` goes stale after **30 s**, counted from when it was accepted, and its waits for locks before its
+    first device call may use what is left of those 30 s. It is not for ever, so that a speaker back after minutes
+    does not fall silent for an old press.
+  - A pause that has waited **more than 5 s** does not run if a `play`, `playpause`, favourite or stream accepted
+    after it is for its group: the later wish wins. It ends `superseded` with `intoCommandId` naming the newest
+    such command, and nothing is sent. So "pause, then play" at a stuck speaker never ends in silence because the
+    pause ran and the play was dropped. It holds even if the later command then fails or goes stale.
+  - "For its group" means that the command's own room, or one of its `members`, is in the pause's group as it is
+    when the pause would be sent (the link's topology, or the direct read on a retry). The question is asked with no
+    wait left before the send.
+  - So that a later play need not wait behind it, a pause that has waited 5 s waits for its locks in pieces of 1 s
+    and looks again between them. Between pieces it holds no lock, and it rejoins the lock's queue at the back.
+  - `playpause` is unchanged: it reads the speaker when it runs, so a late one could start music again.
 
 - **Supersession is per family, not per resource.** A family is the part of a resource's state that commands
   replace wholesale:

@@ -20,6 +20,13 @@ public sealed interface SonosSpec extends CommandSpec
     /** How long a relative command may wait before it is dropped as stale, and for the locks it takes first. */
     Duration RELATIVE_LIMIT = Duration.ofSeconds(5);
 
+    /**
+     * How long a pause may wait, counted from when it was accepted, before it is dropped as stale, and for the locks
+     * it takes before its first device call. Longer than {@link #RELATIVE_LIMIT}, so that a pause is not lost behind
+     * a slow speaker; not for ever, so that a speaker back after minutes does not fall silent for an old press.
+     */
+    Duration PAUSE_LIMIT = Duration.ofSeconds(30);
+
     @Override
     default Optional<CommandFamily> family() {
         return Optional.empty();

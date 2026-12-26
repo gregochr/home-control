@@ -93,7 +93,14 @@ public final class SonosCommands {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         available(entry, topology, true);
-        return queues.enqueue(SonosKinds.room(entry.key()), new TransportSpec(action), clientId, counted(entry));
+        boolean wish = action == TransportSpec.Action.PLAY || action == TransportSpec.Action.PLAYPAUSE;
+        List<PlayerId> players = List.of(entry.player());
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), new TransportSpec(action), clientId, command -> {
+            counts.accepted(players);
+            if (wish) {
+                counts.wished(command, players);
+            }
+        });
     }
 
     /**
@@ -273,9 +280,11 @@ public final class SonosCommands {
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
         List<PlayerId> players = players(entry, members);
-        return queues.enqueue(SonosKinds.room(entry.key()),
-            new FavouriteSpec(favourite.key().value(), favourite.id(), members, volume), clientId,
-            () -> counts.acceptedPlay(players));
+        return queues.enqueueTelling(SonosKinds.room(entry.key()),
+            new FavouriteSpec(favourite.key().value(), favourite.id(), members, volume), clientId, command -> {
+                counts.acceptedPlay(players);
+                counts.wished(command, players);
+            });
     }
 
     /**
@@ -295,8 +304,11 @@ public final class SonosCommands {
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
         List<PlayerId> players = players(entry, members);
-        return queues.enqueue(SonosKinds.room(entry.key()),
-            new StreamSpec(Validation.stream(body), members, volume), clientId, () -> counts.accepted(players));
+        return queues.enqueueTelling(SonosKinds.room(entry.key()),
+            new StreamSpec(Validation.stream(body), members, volume), clientId, command -> {
+                counts.accepted(players);
+                counts.wished(command, players);
+            });
     }
 
     /**

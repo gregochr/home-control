@@ -124,6 +124,13 @@ compose file: one KRaft broker on `127.0.0.1` and a read-only SSE client produci
 for experiments with partitions, consumer groups, compaction, resume and duplicates, and Kafka Streams. Not in
 `compose.yaml`, no client depends on it, and the home-control gates don't apply.
 
+## Alerts for every app
+
+*Raised by the owner 2026-12-26; not now.* Each app the owner runs gets alerts as home control has from step 7:
+liminal first, soon after its go-live, then CineLight, goldenhour and the rest. Each needs a healthchecks.io check of
+its own, as `docs/STEP-7.md` section 2 says of the backup: a check that is already red hides the next failure that
+shares it.
+
 ## An alarm that sounds when the broadband is down
 
 *From liminal's old plan for working offline, closed 2026-12-25. The rest of that plan was for the design home-control replaced.*
