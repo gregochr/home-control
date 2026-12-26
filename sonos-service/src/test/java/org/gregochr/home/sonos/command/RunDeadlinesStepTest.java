@@ -18,7 +18,9 @@ import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -172,5 +174,70 @@ class RunDeadlinesStepTest {
         Run run = Run.of(command, context, room, Duration.ofMillis(750));
 
         assertThat(run.lockDeadline().remaining()).isEqualTo(Duration.ofMillis(750));
+    }
+
+    private Run acceptedRunOf(SonosSpec spec, Duration waited, Duration commandTime) {
+        QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, clock.instant(),
+            "test", 1L, clock.ticker().getAsLong());
+        clock.advance(waited);
+        ExecutionContext context = ExecutionContext.of(null, null, resource, clock, clock.ticker(), commandTime);
+        return Run.of(command, context, room);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 4, 29})
+    void aPauseWaitsForLocksForWhatIsLeftOfThirtySecondsSinceItWasAccepted(long waited) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PAUSE), Duration.ofSeconds(waited), Duration.ofSeconds(30));
+
+        assertThat(run.lockDeadline().remaining()).isEqualTo(Duration.ofSeconds(30 - waited));
+        assertThat(run.waited()).isEqualTo(Duration.ofSeconds(waited));
+        assertPassesAt(run.lockDeadline(), clock, Duration.ofSeconds(30 - waited));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 4})
+    void everyOtherRelativeCommandStillHasFiveSecondsFromItsStart(long waited) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PLAY), Duration.ofSeconds(waited), Duration.ofSeconds(30));
+
+        assertThat(run.lockDeadline().remaining()).isEqualTo(Duration.ofSeconds(5));
+    }
+
+    /** Run at once, then 0 or 29 s pass before the call: the send has its whole limit either way. */
+    @ParameterizedTest
+    @ValueSource(longs = {0, 29, 31})
+    void aPausesDeviceCallHasTheWholeLimitWhateverIsLeftOfTheCommand(long later) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PAUSE), Duration.ZERO, Duration.ofSeconds(30));
+
+        clock.advance(Duration.ofSeconds(later));
+
+        assertThat(run.callDeadline().remaining()).isEqualTo(CALL_LIMIT);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 30", "25, 5", "29, 5", "31, 5"})
+    void aPausesLaterLockWaitHasAtLeastTheCallLimit(long later, long remaining) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PAUSE), Duration.ZERO, Duration.ofSeconds(30));
+
+        clock.advance(Duration.ofSeconds(later));
+
+        assertThat(run.commandDeadline().remaining()).isEqualTo(Duration.ofSeconds(remaining));
+    }
+
+    @Test
+    void anyOtherCommandsCallStillEndsWithTheCommand() {
+        Run run = acceptedRunOf(new TransportSpec(Action.PLAY), Duration.ZERO, Duration.ofSeconds(30));
+
+        clock.advance(Duration.ofSeconds(29));
+
+        assertThat(run.callDeadline().remaining()).isEqualTo(Duration.ofSeconds(1));
+        assertThat(run.commandDeadline().remaining()).isEqualTo(Duration.ofSeconds(1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {8})
+    void aPausesWaitNeverOutlastsTheCommandsOwnDeadline(long commandSeconds) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PAUSE), Duration.ZERO, Duration.ofSeconds(commandSeconds));
+
+        assertThat(run.lockDeadline().tick()).isEqualTo(run.context().runDeadline().tick());
     }
 }

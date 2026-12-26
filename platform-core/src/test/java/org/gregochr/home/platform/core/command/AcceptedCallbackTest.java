@@ -101,7 +101,7 @@ class AcceptedCallbackTest {
         // The path a re-post takes when its ramp arrived after it was first looked for.
         CommandId raced = rig.h.queues.queueFor(room(LOUNGE)).orElseThrow().enqueue(new QueuedCommand(spec,
             new CommandId(rig.h.deps.ids().get()), room(LOUNGE), rig.h.clock.instant(), "test"),
-            () -> posts.add("raced"));
+            numbered -> posts.add("raced"));
 
         assertThat(again).isEqualTo(first);
         assertThat(raced).isEqualTo(first);

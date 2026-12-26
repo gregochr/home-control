@@ -72,7 +72,7 @@ class SonosBeansFavouritesTest {
             var executor = beans.commandExecutor(rig.sonos, rig.states, rig.locks, cache,
                 SonosRampSettings.DEFAULT, new RelayPlays(
                     new RelayDirectory(clock.ticker(), address -> null, Optional::empty, 1),
-                    new CommandCounts(rig.sonos), clock.ticker()));
+                    rig.counts, clock.ticker()), rig.counts);
             FavouriteSpec spec = new FavouriteSpec("fav_a", "FV:2/1", null, null);
 
             ExecutorRuns.run(rig, executor, 1, spec);

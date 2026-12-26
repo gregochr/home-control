@@ -26,9 +26,11 @@ final class TransportRunner {
     private final HouseholdLocks locks;
     private final SonosRamps ramps;
     private final CoordinatorHold hold;
+    private final LatePause latePause;
 
-    TransportRunner(SonosTransport transport, HouseholdLocks locks, SonosRamps ramps) {
+    TransportRunner(SonosTransport transport, HouseholdLocks locks, SonosRamps ramps, CommandCounts counts) {
         this.ramps = ramps;
+        this.latePause = new LatePause(counts, transport);
         this.hold = new CoordinatorHold(locks, transport);
         this.transport = transport;
         this.locks = locks;
@@ -42,6 +44,9 @@ final class TransportRunner {
         HouseholdLocks.LockWaitException {
         if (spec.onRamp(SonosKinds.VOLUME) instanceof RampEffect.Cancel cancel) {
             ramps.cancelCovering(run.context().ledger(), run.room().resource(), run, cancel.reason());
+        }
+        if (spec.action() == TransportSpec.Action.PAUSE) {
+            return latePause.waiting(run, attempt -> run(attempt, spec));
         }
         if (spec.action() != TransportSpec.Action.PLAYPAUSE) {
             return run(run, spec);
@@ -96,8 +101,14 @@ final class TransportRunner {
         if (current.isEmpty() || current.get().equals(oldCoordinator)) {
             return outcome(refusal);
         }
-        CoordinatorHold.Result<CallResult<Void>> retry = hold.transport(run, current.get(),
-            CoordinatorHold.Source.DIRECT, run.commandDeadline(), spec.action(), paused);
+        CoordinatorHold.Result<CallResult<Void>> retry;
+        try {
+            retry = hold.transport(run, current.get(), CoordinatorHold.Source.DIRECT, run.commandDeadline(),
+                spec.action(), paused);
+        } catch (HouseholdLocks.LockWaitException e) {
+            // Something has been sent already, so this ends the command: it must not be tried again from the start.
+            return DeviceOutcomes.lockWait();
+        }
         return retry.failure() != null ? retry.failure() : outcome(retry.value());
     }
 

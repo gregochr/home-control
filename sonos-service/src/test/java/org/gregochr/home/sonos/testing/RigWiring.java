@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.command.RampWindow;
+import org.gregochr.home.sonos.command.CommandCounts;
 import org.gregochr.home.sonos.command.RampIntake;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.room.RoomLookup;
@@ -40,9 +41,9 @@ final class RigWiring {
 
     /** The command enqueue path of a rig, over its states and queues, with the ramp window the service defaults to. */
     SonosCommands commands(RoomStates states, FakeSonos sonos, CommandQueues bound, SonosSettings settings,
-                           Clock clock) {
+                           Clock clock, CommandCounts counts) {
         return new SonosCommands(new RoomLookup(states), sonos, bound, settings, refresh(),
-            new RampIntake(new RampWindow(clock, Duration.ofHours(1), Duration.ofHours(4))));
+            new RampIntake(new RampWindow(clock, Duration.ofHours(1), Duration.ofHours(4))), counts);
     }
 
     /** Keeps what the queues were built from, which a ramp runner is built from too. */

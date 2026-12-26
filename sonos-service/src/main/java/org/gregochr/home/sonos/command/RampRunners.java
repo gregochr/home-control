@@ -17,8 +17,13 @@ final class RampRunners {
     private final VolumeRampRunner points;
 
     RampRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks, SonosRampSettings settings) {
+        this(transport, states, locks, settings, new CommandCounts(transport));
+    }
+
+    RampRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks, SonosRampSettings settings,
+                CommandCounts counts) {
         this.ramps = new SonosRamps(states);
-        this.transports = new TransportRunner(transport, locks, ramps);
+        this.transports = new TransportRunner(transport, locks, ramps, counts);
         this.starter = new SonosRampStarter(transport, states, settings.maxActive());
         this.points = new VolumeRampRunner(transport, states, locks, settings);
     }

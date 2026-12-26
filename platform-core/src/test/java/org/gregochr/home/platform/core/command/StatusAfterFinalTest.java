@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -94,6 +95,36 @@ class StatusAfterFinalTest {
 
         assertThat(afterRecording(readings)).isNotEmpty().containsOnly(CommandStatus.Phase.FINAL);
         assertThat(readings.getLast().status().orElseThrow().outcome()).isEqualTo(new Outcome.Superseded(into));
+    }
+
+    @Test
+    void anExecutorsSupersededOutcomeWinsOverTheRunningViewOnceItsSurvivorCanBeRead() {
+        CommandId id = h.enqueue("lounge", TestSpecs.on());
+        CommandId into = h.enqueue("kitchen", TestSpecs.on());
+        // Waits behind, in another family, so publishing after the result still reads the reported state.
+        h.enqueue("lounge", FakeCommandSpec.named("group").family(TestSpecs.GROUPING).build());
+        h.behaviour = (command, context) -> new Outcome.Superseded(into);
+        List<Reading> readings = watch(id);
+
+        h.runNext("lounge");
+
+        assertThat(afterRecording(readings)).isNotEmpty().containsOnly(CommandStatus.Phase.FINAL);
+        assertThat(readings.getLast().status().orElseThrow().outcome()).isEqualTo(new Outcome.Superseded(into));
+    }
+
+    @Test
+    void anExecutorsSupersededOutcomeWaitsForASurvivorThatCannotBeReadYet() {
+        CommandId id = h.enqueue("lounge", TestSpecs.on());
+        h.enqueue("lounge", FakeCommandSpec.named("group").family(TestSpecs.GROUPING).build());
+        // A service is told of a command before the queues publish it, so its executor can name it this early.
+        CommandId unpublished = new CommandId(new UUID(1, 1));
+        h.behaviour = (command, context) -> new Outcome.Superseded(unpublished);
+        List<Reading> readings = watch(id);
+
+        h.runNext("lounge");
+
+        assertThat(afterRecording(readings)).isNotEmpty().containsOnly(CommandStatus.Phase.RUNNING);
+        assertThat(h.queues.status(id).orElseThrow().outcome()).isEqualTo(new Outcome.Superseded(unpublished));
     }
 
     @Test
