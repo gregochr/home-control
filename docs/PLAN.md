@@ -292,7 +292,8 @@ not new conventions.
     when the pause would be sent (the link's topology, or the direct read on a retry). The question is asked with no
     wait left before the send.
   - So that a later play need not wait behind it, a pause's first wait for a lock ends just past 5 s from its
-    acceptance, and it then waits in pieces of 1 s, looking again between them. Between pieces it holds no lock, and it rejoins the lock's queue at the back.
+    acceptance, and it then waits in pieces of 1 s, looking again between them. Between pieces it holds no lock, and
+    it rejoins the lock's queue at the back.
   - `playpause` is unchanged: it reads the speaker when it runs, so a late one could start music again.
 
 - **Supersession is per family, not per resource.** A family is the part of a resource's state that commands

@@ -17,8 +17,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.command.TransportSpec.Action;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Refusal;
@@ -239,7 +241,11 @@ class PauseLockWaitTest {
                     (locks, deadline, body) -> locks.underCoordinator(RelayScript.player(2), deadline, body))) {
                 CommandId pause = send(rig, 2, Action.PAUSE);
 
-                assertThat(problem(own(rig, pause)).extensions()).containsEntry("reason", "lock-wait");
+                // The retry's lock wait is 5 s of real time, so this waits longer than mutation testing's patience.
+                Eventually.await("the retry's lock wait to run out", TestPatience.SOCKET,
+                    () -> rig.queues.status(pause).orElseThrow().phase() == CommandStatus.Phase.FINAL);
+
+                assertThat(problem(rig.outcomeOf(pause)).extensions()).containsEntry("reason", "lock-wait");
                 assertThat(transport(rig)).containsExactly("pause(1)");
             }
         }
