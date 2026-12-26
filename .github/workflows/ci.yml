@@ -405,9 +405,10 @@ jobs:
           sudo install -D -m 0755 /dev/null /opt/home-control/watch.sh
           verify() {
             local output
-            output=$(systemd-analyze verify --man=no "$1"/*.service "$1"/*.timer 2>&1) || { printf '%s\n' "$output"; return 1; }
+            local status=0
+            output=$(systemd-analyze verify --man=no "$1"/*.service "$1"/*.timer 2>&1) || status=$?
             printf '%s\n' "$output"
-            ! grep -q 'home-control' <<< "$output"
+            [ "$status" -eq 0 ] && ! grep -q 'home-control' <<< "$output"
           }
           broken=$(mktemp -d)
           cp scripts/systemd/* "$broken/"
