@@ -397,19 +397,26 @@ jobs:
 
       # The units' syntax and references. systemd-analyze wants the scripts they run to exist, so stand-ins go where
       # the host has them. It only warns about an unknown or misspelt setting, so any output naming them fails too.
+      # A copy with a misspelt setting must fail first, so that a verify which looked at nothing cannot pass.
       - name: systemd-analyze verify
         if: env.DOCS_ONLY != 'true'
         run: |
           set -euo pipefail
           sudo install -D -m 0755 /dev/null /opt/home-control/watch.sh
-          status=0
-          output=$(systemd-analyze verify --man=no scripts/systemd/*.service scripts/systemd/*.timer 2>&1) || status=$?
-          printf '%s\n' "$output"
-          [ "$status" -eq 0 ]
-          if grep -q 'home-control' <<< "$output"; then
-            echo "::error::systemd-analyze complained about a home-control unit"
+          verify() {
+            local output
+            output=$(systemd-analyze verify --man=no "$1"/*.service "$1"/*.timer 2>&1) || { printf '%s\n' "$output"; return 1; }
+            printf '%s\n' "$output"
+            ! grep -q 'home-control' <<< "$output"
+          }
+          broken=$(mktemp -d)
+          cp scripts/systemd/* "$broken/"
+          echo 'NoSuchSetting=yes' >> "$broken/home-control-watch@.service"
+          if verify "$broken"; then
+            echo "::error::systemd-analyze passed a misspelt setting: this step checks nothing"
             exit 1
           fi
+          verify scripts/systemd
 
       - name: Shell script tests
         if: env.DOCS_ONLY != 'true'
