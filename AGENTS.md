@@ -718,6 +718,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The backup (STEP-7 [section 3](docs/STEP-7.md#3-the-backup-72)): the far side is never pruned (no `--delete`); a
   missing marker counts as too old; any setting line in `backup.env`, even a wrong one, counts as a place being set; a
   backup never contains `secrets/`.
+- `release.sh` restarts itself once, from the checkout, when the fast-forward (or a different copy) leaves other text
+  there than it is running; `--redeploy` does not move the checkout and refuses instead when origin/main's `release.sh`
+  differs (owner's v0.5.0 deploy missed files without it). Don't turn either into a warning.
 - Release notes come from `changelog.d/` through the GitHub Release that `scripts/release.sh` creates (the entries
   added since the previous tag, grouped by category). There is no `CHANGELOG.md`, and none should be created.
 - admin-app (STEP-8, step 8) is a client, not a device service, and a **GET-only web app with no JavaScript**: pages

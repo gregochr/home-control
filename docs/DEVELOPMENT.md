@@ -131,7 +131,11 @@ no docker). It works the version out from the git tags and asks one question:
 Before asking it brings the checkout to origin/main: from another branch it runs `git switch main`, and a main that is
 only behind is fast-forwarded (each is reported). It refuses a tree with changes to tracked files (it never stashes,
 resets or discards), and a main that is ahead of or has diverged from origin (unpushed commits must not be released).
-Untracked files are ignored with a warning. The version is the highest final tag `vMAJOR.MINOR.PATCH` (prereleases
+If the checkout's `scripts/release.sh` is then not the text that is running (the fast-forward replaced it, or it was
+started from another copy), it starts the checkout's one in its place, once, with the same arguments and environment,
+and says so; this happens before the question, any tag or anything sent. (Bash keeps running the old file's text after
+git replaces it: that is how v0.5.0 was deployed without the watch and backup files.) A `release.sh` from before this
+rule cannot do it, so pull once by hand in such a checkout. Untracked files are ignored with a warning. The version is the highest final tag `vMAJOR.MINOR.PATCH` (prereleases
 are ignored; no tag means 0.0.0). Then it:
 
 1. checks the Image workflow succeeded for origin/main's commit (waits if it is running, refuses if it failed);
@@ -166,6 +170,8 @@ the script prints the two `mv` commands that put them back.
 
 Options: `VERSION` (skip the question), `--no-deploy` (stop after step 5), `--yes` (never wait for a private package)
 and `--help`. **`--redeploy vX.Y.Z`** finishes a release that stopped part way, from whatever point it stopped. It
+does not move the checkout, so after fetching it refuses, having done nothing else, when origin/main's `release.sh`
+differs from the one running; `git switch main && git pull --ff-only origin main`, then run it again. It
 needs the tag to exist: on origin, or only locally on a commit of origin/main, in which case it pushes it. Then it
 repeats steps 3 to 6, each skipped or satisfied if already done (a Release that exists is left alone). Add
 `--no-deploy` to resume only steps 3 to 5 and stop before the deploy. Every failure message names this one command. `HC_MODULES` is passed to `deploy.sh` only if set, and then only those packages are
