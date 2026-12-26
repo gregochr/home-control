@@ -42,6 +42,17 @@ class CommandCountsWishTest {
     }
 
     @Test
+    void aNewerWishWrittenAfterAnOlderOneReplacesIt() {
+        QueuedCommand older = play(3);
+        QueuedCommand newer = play(5);
+
+        counts.wished(older, List.of(FakeIds.player(1)));
+        counts.wished(newer, List.of(FakeIds.player(1)));
+
+        assertThat(counts.wishAfter(List.of(FakeIds.player(1)), 2)).contains(newer.id());
+    }
+
+    @Test
     void onlyAWishAcceptedAfterTheCommandAskingCounts() {
         QueuedCommand wish = play(5);
         counts.wished(wish, List.of(FakeIds.player(1)));

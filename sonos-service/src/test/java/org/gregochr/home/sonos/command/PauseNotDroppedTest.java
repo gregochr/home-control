@@ -6,6 +6,7 @@ import static org.gregochr.home.sonos.testing.Outcomes.problem;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -325,6 +326,39 @@ class PauseNotDroppedTest {
 
             assertThat(outcome(rig, pause)).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(transport(rig)).containsExactly("pause(1)");
+        }
+    }
+
+    /** The first piece runs to a second past the relative limit, counted from acceptance; T is its first wait. */
+    @ParameterizedTest
+    @CsvSource({"0, 6", "2, 4", "10, 1"})
+    void theFirstPieceOfALockWaitReachesASecondPastTheRelativeLimit(long waited, long piece) throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            CheckedExecutor.Parked taken = rig.checks.parkNextOn(rig.room(1).path());
+            CommandId pause = send(rig, 1, Action.PAUSE);
+            taken.awaitEntered();
+            rig.clock.advance(Duration.ofSeconds(waited));
+            List<Long> waits = new CopyOnWriteArrayList<>();
+            rig.locks.onWait(waits::add);
+            taken.release();
+
+            assertThat(outcome(rig, pause)).isEqualTo(new Outcome.Succeeded(false, null));
+            assertThat(waits).first().isEqualTo(Duration.ofSeconds(piece).toNanos());
+        }
+    }
+
+    /** With no household to read the group from, the pause's own room still counts. */
+    @Test
+    void aPauseWhoseHouseholdWasLostWhileItWaitedStillGivesWayInItsOwnRoom() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            CheckedExecutor.Parked ahead = busy(rig, 1);
+            CommandId pause = send(rig, 1, Action.PAUSE);
+            rig.clock.advance(FIVE.plus(NANO));
+            CommandId play = send(rig, 1, Action.PLAY);
+            rig.sonos.setTopology(null);
+            ahead.release();
+
+            assertThat(outcome(rig, pause)).isEqualTo(new Outcome.Superseded(play));
         }
     }
 

@@ -124,11 +124,6 @@ final class ResourceQueue extends LockedQueue {
         lane.abandon();
     }
 
-    /** As {@link #enqueue(QueuedCommand, Consumer)}, for a caller with no use for the accepted command. */
-    CommandId enqueue(QueuedCommand command, Runnable accepted) {
-        return enqueue(command, numbered -> accepted.run());
-    }
-
     /**
      * Plans and commits a command. Everything that can fail runs before anything is changed, so a rejection or a
      * failing hook leaves the queue as it was. Its sequence and tick are taken in the inserting critical section.
