@@ -59,7 +59,8 @@ class PauseNotDroppedTest {
     /** The command's own outcome, once final. An await alone would follow a superseded one to the later command. */
     private static Outcome outcome(SonosRig rig, CommandId id) throws Exception {
         rig.await(id);
-        return rig.outcomeOf(id);
+        // An await can answer before the queue has published that the command left it, so wait for that too.
+        return own(rig, id);
     }
 
     /** The command's own outcome as soon as it has one, whether or not the command it names has finished. */
