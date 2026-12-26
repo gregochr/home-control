@@ -98,6 +98,20 @@ class StatusAfterFinalTest {
     }
 
     @Test
+    void aCommandSweptAwayForOneThatHasAlreadyFinishedIsFinalAtOnce() {
+        CommandId swept = h.enqueue("kitchen", TestSpecs.on());
+        CommandId into = h.enqueue("lounge", TestSpecs.on());
+        h.runNext("lounge");
+        h.enqueue("kitchen", TestSpecs.light("colour"));
+        List<Reading> readings = watch(swept);
+
+        h.queues.supersedeQueued(QueueHarness.room("kitchen"), CommandFamily.of(TestSpecs.LIGHTING), into);
+
+        assertThat(afterRecording(readings)).isNotEmpty().containsOnly(CommandStatus.Phase.FINAL);
+        assertThat(readings.getLast().status().orElseThrow().outcome()).isEqualTo(new Outcome.Superseded(into));
+    }
+
+    @Test
     void anExecutorsSupersededOutcomeWinsOverTheRunningViewOnceItsSurvivorCanBeRead() {
         CommandId id = h.enqueue("lounge", TestSpecs.on());
         CommandId into = h.enqueue("kitchen", TestSpecs.on());
