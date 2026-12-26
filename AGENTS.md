@@ -705,6 +705,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   - The template is built from Companion's source (tag `v5.1.3`) and import-tested on the hardware in 5d, never
     exported from a running Companion. `variables.txt` and the template's variables are checked against
     `config.example.yaml` by `CompanionFilesTest`.
+- The backup (STEP-7 [section 3](docs/STEP-7.md#3-the-backup-72)): the far side is never pruned (no `--delete`); a
+  missing marker counts as too old; any setting line in `backup.env`, even a wrong one, counts as a place being set; a
+  backup never contains `secrets/`.
 - Release notes come from `changelog.d/` through the GitHub Release that `scripts/release.sh` creates (the entries
   added since the previous tag, grouped by category). There is no `CHANGELOG.md`, and none should be created.
 - admin-app (STEP-8, step 8) is a client, not a device service, and a **GET-only web app with no JavaScript**: pages

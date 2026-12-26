@@ -16,8 +16,8 @@
 #   5. checks that ghcr.io/gregochr/home-control-<module>:vX.Y.Z is public, with an anonymous query to GHCR (curl);
 #   6. over ssh, fetches compose.yaml, deploy.sh and config.example.yaml of that tag into /opt/home-control, and
 #      watch.sh, backup.sh and their systemd units (into systemd/) when the tag has them (decided here, from the tag,
-#      file by file), and runs ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json, probes ports
-#      8781-8784 and says when an installed unit differs from the fetched one or a ping address is missing.
+#      file by file), and runs ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json, probes
+#      ports 8781-8784 and says when an installed unit differs from the fetched one or a ping address is missing.
 # The exit status of deploy.sh is this script's exit status for the deploy. It never runs sudo, never deletes or
 # moves a tag, and puts no secret on a command line or into the ssh payload.
 #

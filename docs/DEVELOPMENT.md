@@ -150,15 +150,16 @@ are ignored; no tag means 0.0.0). Then it:
    end, so a deploy that is already running never sees a mixed set of files. It fetches `compose.yaml`, `deploy.sh`
    and `config.example.yaml` of the tag, and `watch.sh`, `backup.sh` and their units (into `systemd/`) when the tag has
    them, decided on the Mac from the tag, file by file (`docs/STEP-7.md` section 4). All are fetched, or none are
-   replaced; these files are moved first. It keeps the files it replaces as `*.previous`, and runs `./deploy.sh vX.Y.Z` (never touching `config.yaml`).
+   replaced; these files are moved first. It keeps the files it replaces as `*.previous`, and runs `./deploy.sh vX.Y.Z`
+   (never touching `config.yaml`).
    `deploy.sh` is told the lock is inherited (`HC_DEPLOY_LOCK_FD=9`) and verifies that it is: fd 9 is the lock file,
    somebody holds the lock, and that descriptor is the holder; otherwise it refuses. Run directly, it takes the lock
    itself as before. The script's exit status is `deploy.sh`'s own, or 90 (the host's setup is missing), 91 (a fetch
    failed, nothing replaced), 93 (another deploy holds the lock, nothing touched), 94 (a preparation step such as the
    backup, `chmod` or a move failed: the message says which files changed, and `deploy.sh` was not run) or 255 (ssh
    itself). It then prints `release.json`, says when a unit is not installed or differs from the fetched one or a
-   ping address is missing (`docs/SETUP.md` sections 12 and 13; it never runs `sudo`), probes ports 8781 to 8784 and sends
-   a macOS notification.
+   ping address is missing (`docs/SETUP.md` sections 12 and 13; it never runs `sudo`), probes ports 8781 to 8784 and
+   sends a macOS notification.
 
 If `deploy.sh` rolls back, the rollback ran with the new `compose.yaml`; the old files are the `*.previous` ones, and
 the script prints the two `mv` commands that put them back.
