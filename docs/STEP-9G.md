@@ -397,13 +397,14 @@ time and in order for each user, so no late event can hide an alarm that is ring
 
 | Event | Data |
 |---|---|
-| `state` | `{sleep: Session or null, wakes: [Session with alarmId], snoozes: [{alarmId, restartAt}], banners: [{kind, name}]}`, where Session is `{phase, volume, targetVolume, startAt, endAt}` |
+| `state` | `{sleep: Session or null, wakes: [Session with alarmId], snoozes: [{alarmId, restartAt}], banners: [{kind, name}], alarms}`, where Session is `{phase, volume, targetVolume, startAt, endAt}` |
 | `sleep:failed` | `{reason}`; the lights may still be fading |
 | `wake:failed` | `{alarmId, reason}` |
 
 - `phase` is `STARTING`, `RUNNING`, `STOPPING` or `ENDED`. An ended session stays for the hour in which it can still be stopped, unless its stop
   has landed. `wakes` holds at most one per alarm, the newest; stopping it stops an older one too. A wake's radio plays on after its fade, and there must be a Stop button for it. The screens offer Stop in every phase, and
   Snooze only in the first two.
+- `alarms` is an opaque mark that changes whenever the user's alarms do; a screen that shows them reads the list again (2026-12-25). Null until they have been read.
 - `volume`, `startAt` and `endAt` are null while not known. `targetVolume` is what the session was started with; null for a sleep.
 - Banners: `SONOS_UNREACHABLE`, `HUE_UNREACHABLE` (after 30 s, only for a service that is switched on), `ROOM_OFFLINE`, `ROOM_MISSING`,
   `FAVOURITE_MISSING`, `LIGHT_MISSING` (not in the catalogue), and, while an alarm is enabled, `NOT_SET_UP` (a service that is on lacks a choice)
