@@ -74,7 +74,7 @@ final class RelayRig implements AutoCloseable {
             stations.add(station);
             return station;
         }, () -> Optional.of(InetAddress.getLoopbackAddress()), 8791);
-        this.counts = new CommandCounts(rig.sonos);
+        this.counts = rig.counts;
         this.plays = new RelayPlays(directory, counts, rig.time.ticker());
         this.commands = new SonosCommands(new RoomLookup(rig.states), rig.sonos, rig.queues, rig.settings,
             () -> { }, new RampIntake(new RampWindow(rig.clock, Duration.ofHours(1), Duration.ofHours(4))), counts);

@@ -1,13 +1,17 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -16,6 +20,9 @@ import org.gregochr.home.sonos.device.SonosTransport;
  * When each room was last given a transport, play, ramp or grouping command (docs/STEP-11.md 3.1): every accepted
  * command takes the next number. A reload takes a stamp of its group when it is decided on, and sends nothing if a
  * room of the group has been commanded since, or the group is not made of the same rooms. Reading takes no lock.
+ *
+ * <p>It also remembers, per room, the newest accepted command that wished for music (a play, a play-or-pause, a
+ * favourite or a stream), so that a pause which has waited can tell that it is the older wish.
  */
 public final class CommandCounts {
 
@@ -23,6 +30,12 @@ public final class CommandCounts {
     private final AtomicLong sequence = new AtomicLong();
     private final Map<PlayerId, Long> last = new ConcurrentHashMap<>();
     private final Map<PlayerId, Long> lastPlay = new ConcurrentHashMap<>();
+
+    private final Map<PlayerId, Wish> wishes = new ConcurrentHashMap<>();
+
+    /** An accepted command that wished for music. */
+    private record Wish(long sequence, CommandId id) {
+    }
 
     /**
      * Creates the counts.
@@ -46,6 +59,20 @@ public final class CommandCounts {
             last.merge(player, number, Math::max);
             lastPlay.merge(player, number, Math::max);
         });
+    }
+
+    /** Remembers an accepted command that wished for music in the rooms it names. */
+    void wished(QueuedCommand command, Collection<PlayerId> players) {
+        Wish wish = new Wish(command.sequence(), command.id());
+        players.forEach(player -> wishes.merge(player, wish,
+            (held, offered) -> offered.sequence() > held.sequence() ? offered : held));
+    }
+
+    /** The newest wish for music in any of the rooms that was accepted after the command of this sequence. */
+    Optional<CommandId> wishAfter(Collection<PlayerId> players, long sequence) {
+        return players.stream().map(wishes::get).filter(Objects::nonNull)
+            .filter(wish -> wish.sequence() > sequence)
+            .max(Comparator.comparingLong(Wish::sequence)).map(Wish::id);
     }
 
     /** Whether no room of the player's group has been commanded since the service started. */

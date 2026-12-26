@@ -173,4 +173,38 @@ class RunDeadlinesStepTest {
 
         assertThat(run.lockDeadline().remaining()).isEqualTo(Duration.ofMillis(750));
     }
+
+    private Run acceptedRunOf(SonosSpec spec, Duration waited, Duration commandTime) {
+        QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, clock.instant(),
+            "test", 1L, clock.ticker().getAsLong());
+        clock.advance(waited);
+        ExecutionContext context = ExecutionContext.of(null, null, resource, clock, clock.ticker(), commandTime);
+        return Run.of(command, context, room);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 4, 29})
+    void aPauseWaitsForLocksForWhatIsLeftOfThirtySecondsSinceItWasAccepted(long waited) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PAUSE), Duration.ofSeconds(waited), Duration.ofSeconds(30));
+
+        assertThat(run.lockDeadline().remaining()).isEqualTo(Duration.ofSeconds(30 - waited));
+        assertThat(run.waited()).isEqualTo(Duration.ofSeconds(waited));
+        assertPassesAt(run.lockDeadline(), clock, Duration.ofSeconds(30 - waited));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 4})
+    void everyOtherRelativeCommandStillHasFiveSecondsFromItsStart(long waited) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PLAY), Duration.ofSeconds(waited), Duration.ofSeconds(30));
+
+        assertThat(run.lockDeadline().remaining()).isEqualTo(Duration.ofSeconds(5));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {8})
+    void aPausesWaitNeverOutlastsTheCommandsOwnDeadline(long commandSeconds) {
+        Run run = acceptedRunOf(new TransportSpec(Action.PAUSE), Duration.ZERO, Duration.ofSeconds(commandSeconds));
+
+        assertThat(run.lockDeadline().tick()).isEqualTo(run.commandDeadline().tick());
+    }
 }

@@ -66,7 +66,8 @@ public final class SwitchedRelayHook implements RelayHook {
             ? new SonosRampSettings(maxRamps, SonosRampSettings.DEFAULT.markLifeNanos(),
                 SonosRampSettings.DEFAULT.stops()) : SonosRampSettings.DEFAULT;
         return new SonosExecutor(rig.sonos, rig.states, rig.locks, wiring.refresh(), wakingWaiter(clock),
-            new SonosExecutor.Timing(relativeLockWait, Duration.ofSeconds(2)), ramp, rig.relayHook);
+            new SonosExecutor.Timing(relativeLockWait, Duration.ofSeconds(2)), ramp, rig.relayHook,
+            rig.counts);
     }
 
     /**

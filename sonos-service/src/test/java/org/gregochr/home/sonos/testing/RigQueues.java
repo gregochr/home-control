@@ -66,7 +66,7 @@ final class RigQueues {
     static Outcome.Executed run(SonosRig rig, CommandExecutor executor, ResourceId resource, CommandSpec spec,
             Instant enqueuedAt, Duration runTime) throws InterruptedException {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
-            SonosRig.CLIENT);
+            SonosRig.CLIENT, 0L, rig.time.ticker().getAsLong());
         return executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock, rig.time.ticker(),
             runTime, rig.queues.ledger()));
     }
@@ -75,7 +75,8 @@ final class RigQueues {
     static Outcome.Executed runEnqueued(SonosRig rig, int number, CommandSpec spec) throws InterruptedException {
         ResourceId resource = rig.room(number);
         CommandId id = rig.queues.enqueue(resource, spec, SonosRig.CLIENT);
-        QueuedCommand command = new QueuedCommand(spec, id, resource, rig.clock.instant(), SonosRig.CLIENT);
+        QueuedCommand command = new QueuedCommand(spec, id, resource, rig.clock.instant(), SonosRig.CLIENT, 0L,
+            rig.time.ticker().getAsLong());
         return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock,
             rig.time.ticker(), Duration.ofSeconds(30), rig.queues.ledger()));
     }

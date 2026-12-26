@@ -11,7 +11,8 @@ import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
  * Play, pause, play-or-pause, next and previous, all on the room's coordinator. They are relative (a recovered
- * speaker must not replay a burst), depend on the room's grouping, and never combine: a pair of {@code playpause}
+ * speaker must not replay a burst; a pause may wait
+ * longer, {@link SonosSpec#PAUSE_LIMIT}), depend on the room's grouping, and never combine: a pair of {@code playpause}
  * presses does not cancel, because where it ends depends on what the speaker was doing.
  *
  * @param action which transport action
@@ -74,6 +75,6 @@ public record TransportSpec(Action action) implements SonosSpec {
 
     @Override
     public Optional<Duration> staleAfter() {
-        return Optional.of(RELATIVE_LIMIT);
+        return Optional.of(action == Action.PAUSE ? PAUSE_LIMIT : RELATIVE_LIMIT);
     }
 }

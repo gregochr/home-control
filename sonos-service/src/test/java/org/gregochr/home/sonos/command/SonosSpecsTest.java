@@ -23,13 +23,15 @@ class SonosSpecsTest {
 
     @ParameterizedTest
     @EnumSource(Action.class)
-    void aTransportCommandDependsOnGroupingAndGoesStaleAfterFiveSeconds(Action action) {
+    void aTransportCommandDependsOnGroupingAndGoesStaleAfterFiveSecondsButAPauseAfterThirty(Action action) {
         TransportSpec spec = new TransportSpec(action);
 
         assertThat(spec.name()).isEqualTo(action.label());
         assertThat(spec.family()).isEmpty();
         assertThat(spec.dependsOn()).containsExactly(SonosKinds.GROUPING);
-        assertThat(spec.staleAfter()).contains(SonosSpec.RELATIVE_LIMIT);
+        assertThat(spec.staleAfter())
+            .contains(action == Action.PAUSE ? SonosSpec.PAUSE_LIMIT : SonosSpec.RELATIVE_LIMIT);
+        assertThat(SonosSpec.PAUSE_LIMIT).hasSeconds(30);
         assertThat(spec.readsAtRunTime()).isEqualTo(action == Action.PLAYPAUSE);
         assertThat(spec.covers(new TransportSpec(action))).isFalse();
         assertThat(spec.combineWith(new TransportSpec(action))).isEmpty();
