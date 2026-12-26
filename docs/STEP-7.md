@@ -26,7 +26,8 @@ CineLight (9h) waits for liminal to be live; 7.3 stays last, before the nit swee
 
 A systemd timer (`OnCalendar=*:0/5`, `AccuracySec=10s`) runs `/opt/home-control/watch.sh` every 5 minutes as the deploy
 user (in the `docker` group, so no sudo). If every check passes it pings; otherwise it does not, and healthchecks.io
-alerts after the grace (period 5 minutes, grace 10). So the box being off, the network being down and the watch itself
+alerts after the grace (period 5 minutes, grace 13,
+about 18 minutes after the last good ping: with a grace of 10, two missed pings would be a race). So the box being off, the network being down and the watch itself
 being broken all alert too.
 
 1. **Liveness:** each deployed app answers 200 within 5 s on loopback. The apps are those in `release.json`, so a
@@ -56,6 +57,8 @@ from a fixed list: never a value, room, address or response body. The journal ge
 - **A ping address is a secret:** `/opt/home-control/secrets/hc-ping-url` (and `hc-ping-url-backup`), 0400, read into a
   variable and given to `curl` on standard input (`-q -f -K -`), never on a command line, in the journal or in an error.
   A badly formed or group-readable file fails the unit. An address the site refuses is logged as `ping-refused`.
+  Only status 200 with the body `OK` counts as arrived: healthchecks.io answers 200 to an address it does not know
+  (`OK (not found)`) and to a ping it ignores (`OK (rate limited)`).
 - A good deploy may miss one or two pings, which the grace covers. One that fails and rolls back can take longer and
   alert, which is right. There is no "pause" to forget.
 - Runs cannot overlap: a oneshot unit with `TimeoutStartSec=90` and every call bounded.
@@ -128,10 +131,10 @@ alert arriving when a service is stopped, and a restore. Nothing audible runs wi
 
 ## 7. What the owner does
 
-1. Create two checks on healthchecks.io, the services' and the backup's (both period 5 minutes, grace 10), and put each
+1. Create two checks on healthchecks.io, the services' and the backup's (both period 5 minutes, grace 13), and put each
    ping address in its secret file. A new check never alerts before its first ping, so see that both turn green.
 2. Say where the off-box copy goes. The default is the Mac that already takes the other project's backups.
-3. Install the units (sudo commands in SETUP), then stop one service for 20 minutes to see the alert.
+3. Install the units (sudo commands in SETUP), then stop one service for 25 minutes to see the alert.
 
 ## 8. Left out
 

@@ -14,12 +14,15 @@
 # The ping address is a secret: it is read from a file that only its owner can read into a variable, and given to curl
 # on standard input. It is never on a command line, in the output or in an error. With no address file the check is
 # "not set up": nothing is sent, and the output says so. A badly formed, unreadable or group- or world-readable file
-# fails the run.
+# fails the run. Only status 200 with the body OK is a ping that arrived: healthchecks.io answers 200 "OK (not found)"
+# to an address it does not know and 200 "OK (rate limited)" to one it ignores
+# (https://healthchecks.io/docs/http_api/). The body is never logged.
 #
 # Reason codes, the only thing ever sent besides the ping (module and variable names are from the lists here):
 #   release-unreadable  unknown-app  liveness:<app>  restarts:<app>  no-container:<app>  docker-unreadable
 #   state-unwritable  stale:<variable>  future:<variable>  unreadable:<variable>
-# Of the sending itself the output says ping-refused (the site refused the address) or ping-failed.
+# Of the sending itself the output says ping-refused (the site does not take the address: not found, or any 3xx or 4xx)
+# or ping-failed (it was not reached, or its answer says the ping did not count).
 #
 # Exit status: 0 when every check passed and was pinged, or when nothing is set up to be sent; 1 otherwise.
 #
@@ -100,23 +103,45 @@ check_liveness() {
 
 # --- restarts ---------------------------------------------------------------
 
+# The most each of the two docker calls may take, so that a slow docker cannot run the unit past its start timeout
+# before the reasons are sent: with every other call at its bound a run takes about 65 s.
 compose_args=()
-docker_dead=0
+containers=""
+# One line for each container: service|oneoff|id|RestartCount|created.
+container_format='{{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.oneoff"}}|{{.Id}}|{{.RestartCount}}|{{.Created}}'
+container_line='^[^|]*\|[^|]*\|[A-Za-z0-9]+\|[0-9]{1,9}\|[0-9TZ:.+-]+$'
 
-# container_of APP: sets `container` and `restarts`. 0 when read, 1 when the app has no container, 2 when docker could
-# not say. Every call is bounded, and after one failure docker is not asked again, so a hung daemon cannot run the
-# unit past its start timeout before the reasons are sent.
+# read_containers: sets `containers` to every container of the project, with one `compose ps` and one `inspect` for
+# all the apps. 1 when docker could not say.
+read_containers() {
+    local ids line
+    local -a list=()
+    containers=""
+    ids=$(timeout "$docker_patience" docker compose "${compose_args[@]}" ps -a -q 2>/dev/null) || return 1
+    [ -n "$ids" ] || return 0
+    while IFS= read -r line; do
+        [[ "$line" =~ ^[A-Za-z0-9]+$ ]] || return 1
+        list+=("$line")
+    done <<< "$ids"
+    containers=$(timeout "$docker_patience" docker inspect -f "$container_format" "${list[@]}" 2>/dev/null) || return 1
+    while IFS= read -r line; do
+        [[ "$line" =~ $container_line ]] || return 1
+    done <<< "$containers"
+}
+
+# container_of APP: sets `container` and `restarts`. 1 when the app has no container. In the middle of a recreate an
+# app can have two: the one created last counts, as it is the one that stays (equal times: the higher id). A container
+# left by `compose run` never counts.
 container_of() {
-    local ids
-    container=""
-    restarts=""
-    [ "$docker_dead" -eq 0 ] || return 2
-    ids=$(timeout "$docker_patience" docker compose "${compose_args[@]}" ps -a -q "$1" 2>/dev/null) || { docker_dead=1; return 2; }
-    container=${ids%%$'\n'*}
-    [ -n "$container" ] || return 1
-    restarts=$(timeout "$docker_patience" docker inspect -f '{{.RestartCount}}' "$container" 2>/dev/null) || { docker_dead=1; return 2; }
-    [[ "$container" =~ ^[A-Za-z0-9]+$ && "$restarts" =~ ^[0-9]{1,9}$ ]] || { docker_dead=1; return 2; }
-    return 0
+    local found
+    found=$(awk -F'|' -v app="$1" '
+        $1 == app && $2 != "True" && (id == "" || $5 "" > created || ($5 "" == created && $3 "" > id)) {
+            id = $3 ""; count = $4; created = $5 ""
+        }
+        END { if (id != "") print id, count }' <<< "$containers")
+    [ -n "$found" ] || return 1
+    container=${found% *}
+    restarts=${found#* }
 }
 
 # The state file holds "sample <app> <time> <container id> <RestartCount>" and "trip <app> <until>" lines. A file that
@@ -152,31 +177,34 @@ write_state() {
 }
 
 check_restarts() {
-    local app now read_rc samples last until rise new_state=""
+    local app now docker_ok=1 samples last until rise new_state=""
     [ "${#apps[@]}" -gt 0 ] || return 0
     compose_args=(--project-directory "$root" -f "$compose_file")
     if [ -f "$override_file" ]; then
         compose_args+=(-f "$override_file")
     fi
     read_state
+    read_containers || docker_ok=0
     for app in "${apps[@]}"; do
         now=$(now_seconds)
         # The samples of the last hour. One from more than an hour ahead is a clock that has since been put right.
         samples=$(awk -v app="$app" -v now="$now" -v window="$window" \
             '$1 == "sample" && $2 == app && now - $3 <= window && $3 - now <= window' <<< "$state")
         until=$(awk -v app="$app" '$1 == "trip" && $2 == app { print $3 }' <<< "$state" | tail -n 1)
-        read_rc=0
-        container_of "$app" || read_rc=$?
-        case "$read_rc" in
-            0)
+        # A trip that ends further ahead than one can be set was saved while the clock was wrong.
+        if [ -n "$until" ] && [ "$until" -gt $((now + trip_hold)) ]; then
+            until=""
+        fi
+        if [ "$docker_ok" -eq 1 ]; then
+            if container_of "$app"; then
                 # A new container starts afresh, so that a deploy is not a crash.
                 last=$(awk 'END { print $4 }' <<< "$samples")
                 [ -z "$last" ] || [ "$last" = "$container" ] || samples=""
                 samples="${samples}${samples:+$'\n'}sample $app $now $container $restarts"
-                ;;
-            1) add_code "no-container:$app" ;;
-            *) ;;
-        esac
+            else
+                add_code "no-container:$app"
+            fi
+        fi
         # The sum of the increases between consecutive samples. A lower count is a count that started again from 0
         # (docker compose restart does that under the same id).
         rise=$(awk 'NF { if (seen) sum += ($5 >= prev ? $5 - prev : $5); prev = $5; seen = 1 } END { print sum + 0 }' <<< "$samples")
@@ -189,7 +217,7 @@ check_restarts() {
         fi
         [ -z "$samples" ] || new_state="${new_state}${samples}"$'\n'
     done
-    [ "$docker_dead" -eq 0 ] || add_code docker-unreadable
+    [ "$docker_ok" -eq 1 ] || add_code docker-unreadable
     write_state "$new_state"
 }
 
@@ -216,18 +244,36 @@ check_freshness() {
 # --- sending ----------------------------------------------------------------
 
 # send ADDRESS [BODY]: the address goes to curl on standard input, so it is in no argument list, and curl's own
-# messages are dropped, so it is in no log. Returns curl's exit status.
+# messages are dropped, so it is in no log. Prints "ok", "ping-refused" or "ping-failed ...": never the site's answer.
 send() {
-    local address="$1" data=()
+    local address="$1" data=() answer status body rc=0
     [ "$#" -lt 2 ] || data=(--data-raw "$2")
-    printf 'url = "%s"\n' "$address" \
-        | curl -q -f -K - -s --max-time 10 -o /dev/null ${data[@]+"${data[@]}"} >/dev/null 2>&1
+    answer=$(printf 'url = "%s"\n' "$address" \
+        | curl -q -f -K - -s --max-time 10 -w '\n%{http_code}' ${data[@]+"${data[@]}"} 2>/dev/null) || rc=$?
+    status=${answer##*$'\n'}
+    body=${answer%$'\n'*}
+    body=${body%$'\n'}
+    # 22 is curl -f's "the site answered 400 or more", which the status below sorts out.
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 22 ]; then
+        echo "ping-failed (curl exit $rc)"
+        return 0
+    fi
+    case "$status" in
+        200)
+            case "$body" in
+                OK) echo ok ;;
+                "OK (not found)") echo ping-refused ;;
+                *) echo "ping-failed (the answer does not say the ping counted)" ;;
+            esac ;;
+        [34][0-9][0-9]) echo ping-refused ;;
+        *) echo "ping-failed (HTTP $status)" ;;
+    esac
 }
 
 # report NAME ADDRESS-FILE CODES: says how the check NAME went and tells its healthchecks.io check. 0 only when it
 # passed and was pinged, or when it is not set up.
 report() {
-    local name="$1" file="$2" failed="$3" address mode rc=0 dir="${2%/*}"
+    local name="$1" file="$2" failed="$3" address mode outcome dir="${2%/*}"
     if [ -n "$failed" ]; then
         log "$name: FAILED $failed"
     else
@@ -253,16 +299,12 @@ report() {
         return 1
     fi
     if [ -n "$failed" ]; then
-        send "$address/log" "$failed" || rc=$?
+        outcome=$(send "$address/log" "$failed")
     else
-        send "$address" || rc=$?
+        outcome=$(send "$address")
     fi
-    case "$rc" in
-        0) ;;
-        22) log "$name: ping-refused" ;;
-        *) log "$name: ping-failed (curl exit $rc)" ;;
-    esac
-    [ -z "$failed" ] && [ "$rc" -eq 0 ]
+    [ "$outcome" = ok ] || log "$name: $outcome"
+    [ -z "$failed" ] && [ "$outcome" = ok ]
 }
 
 # --- the run ----------------------------------------------------------------

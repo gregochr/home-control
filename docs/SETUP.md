@@ -673,7 +673,7 @@ in the `docker` group (section 9); commands that say `$USER` are run while logge
 
 ### The check
 
-On healthchecks.io (the owner): create a check with **period 5 minutes** and **grace time 10 minutes**. Alerts go to the
+On healthchecks.io (the owner): create a check with **period 5 minutes** and **grace time 13 minutes**. Alerts go to the
 account's e-mail address; add the phone app or another channel there if you want one. The check's ping address is a
 secret: anybody who has it can keep the check green. A new check never alerts before its first ping.
 
@@ -724,14 +724,14 @@ the line says why. The same codes are in the check's log on healthchecks.io:
 | In the journal | Meaning |
 |---|---|
 | `liveness:<app>` | the app does not answer 200 on its loopback port |
-| `restarts:<app>` | 3 or more restarts in an hour (stays for 30 minutes) |
+| `restarts:<app>` | 3 or more restarts in an hour (stays until 30 minutes after they have left that hour: up to about 90 minutes) |
 | `no-container:<app>`, `docker-unreadable` | the watch cannot see a container; is the user in the `docker` group? |
 | `stale:`, `future:`, `unreadable:<variable>` | a `*_sync_ts` variable is over 300 s old, over 60 s ahead, or not a number |
 | `release-unreadable`, `unknown-app` | `release.json` is missing or odd |
 | `state-unwritable` | `/var/lib/home-control-watch` cannot be written |
 | `not set up` | there is no address file |
-| `ping-refused` | healthchecks.io refused the address: is it the right one? |
-| `ping-failed` | it could not be reached |
+| `ping-refused` | healthchecks.io does not take the address: is it the right one? |
+| `ping-failed` | it could not be reached, or it answered that the ping did not count (rate limited, say) |
 
 Check that the timer is waiting:
 
@@ -741,13 +741,13 @@ systemctl list-timers 'home-control-watch@*'
 
 ### Test the alert
 
-Stop the least important app and leave it for 20 minutes:
+Stop the least important app and leave it for 25 minutes:
 
 ```bash
 cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml stop admin-app
 ```
 
-The next run logs `liveness:admin-app` and sends no ping. About 15 minutes after the last good ping (period and grace)
+The next run logs `liveness:admin-app` and sends no ping. About 18 minutes after the last good ping (period and grace)
 healthchecks.io sends the alert. Then start it again, and see the check go green and the "up" message arrive:
 
 ```bash

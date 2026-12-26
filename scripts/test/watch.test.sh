@@ -22,8 +22,10 @@ BIN="$WORK/bin"
 mkdir -p "$BIN"
 
 # curl: every argument list goes to curl.args. With -K - (a send) standard input goes to curl.stdin and "ping", or
-# "log <body>", to sent; STUB_PING_RC is its exit status, and a failing one complains on stderr with the address, as
-# nothing should ever pass that on. Otherwise a liveness probe (the status in down.<port>, else 200) or a Companion
+# "log <body>", to sent. It answers as healthchecks.io does: status STUB_HTTP_STATUS (200) with body STUB_HTTP_BODY
+# ("OK"), written as curl's -w asks, and under -f a 400 or more has no body and exits 22. STUB_PING_RC is a curl error
+# instead (status 000). A send that does not arrive complains on stderr with the address, as nothing should ever pass
+# that on. Otherwise a liveness probe (the status in down.<port>, else 200) or a Companion
 # variable (var.<name>; absent is a 404).
 cat > "$BIN/curl" <<'STUB'
 #!/bin/bash
@@ -43,11 +45,19 @@ case "$all" in
             *'/log"') echo "log $body" >> "$STUB_DIR/sent" ;;
             *) echo "ping" >> "$STUB_DIR/sent" ;;
         esac
+        status="${STUB_HTTP_STATUS:-200}"
+        answer="${STUB_HTTP_BODY-OK}"
+        rc=0
         if [ "${STUB_PING_RC:-0}" -ne 0 ]; then
-            echo "curl: failed for $config" >&2
-            echo "$config"
-            exit "$STUB_PING_RC"
+            status=000 answer="" rc="$STUB_PING_RC"
+        elif [ "$status" -ge 400 ] && [[ "$all" == *" -f "* ]]; then
+            answer="" rc=22
         fi
+        [ "$rc" -eq 0 ] || echo "curl: failed for $config" >&2
+        # %b so that a test can give a body with a newline.
+        printf '%b' "$answer"
+        [[ "$all" != *'\n%{http_code}'* ]] || printf '\n%s' "$status"
+        exit "$rc"
         ;;
     *:8000/api/custom-variable/*)
         name="${url#*custom-variable/}"
@@ -70,15 +80,26 @@ esac
 exit 0
 STUB
 
-# docker: `compose ... ps -a -q APP` prints id.APP (nothing when there is none), `inspect ... ID` prints count.ID.
+# docker: each file in containers/ is one line "service|oneoff|id|RestartCount|created". `compose ... ps -a -q` lists
+# their ids; `inspect -f FORMAT ID...` prints their lines, and fails for an id it does not have, as docker does.
+# STUB_DOCKER_FAIL=all fails every call, =inspect only the second.
 cat > "$BIN/docker" <<'STUB'
 #!/bin/bash
 printf '%s\n' "$*" >> "$STUB_DIR/docker.args"
-[ -z "${STUB_DOCKER_FAIL:-}" ] || exit 1
-last="${*: -1}"
+[ "${STUB_DOCKER_FAIL:-}" != all ] || exit 1
 case "$1" in
-    compose) cat "$STUB_DIR/id.$last" 2>/dev/null || true ;;
-    inspect) cat "$STUB_DIR/count.$last" 2>/dev/null || exit 1 ;;
+    compose)
+        for file in "$STUB_DIR"/containers/*; do
+            [ ! -e "$file" ] || echo "${file##*/}"
+        done ;;
+    inspect)
+        [ "${STUB_DOCKER_FAIL:-}" != inspect ] || exit 1
+        shift 3
+        rc=0
+        for id in "$@"; do
+            cat "$STUB_DIR/containers/$id" 2>/dev/null || rc=1
+        done
+        exit "$rc" ;;
 esac
 STUB
 
@@ -104,8 +125,8 @@ new_case() {
     CASE=$(mktemp -d "$WORK/case.XXXXXX")
     export STUB_DIR="$CASE/stub"
     ROOT="$CASE/root"
-    mkdir -p "$STUB_DIR" "$ROOT/secrets" "$ROOT/state"
-    unset STUB_PING_RC STUB_DOCKER_FAIL
+    mkdir -p "$STUB_DIR/containers" "$ROOT/secrets" "$ROOT/state"
+    unset STUB_PING_RC STUB_DOCKER_FAIL STUB_HTTP_STATUS STUB_HTTP_BODY
     printf 'services:\n' > "$ROOT/compose.yaml"
     release "${APPS[@]}"
     local app
@@ -126,10 +147,19 @@ release() {
     jq -n --argjson i "$images" '{current: {version: "v1.0.0", images: $i}}' > "$ROOT/release.json"
 }
 
-# container APP ID COUNT
+# container APP ID COUNT [CREATED] [ONEOFF]: one container; also_container adds one beside the app's others.
+also_container() {
+    printf '%s|%s|%s|%s|%s\n' "$1" "${5:-False}" "$2" "$3" "${4:-2026-12-01T00:00:00.5Z}" > "$STUB_DIR/containers/$2"
+}
+no_container() {
+    local file
+    for file in "$STUB_DIR"/containers/*; do
+        [ ! -e "$file" ] || ! grep -q "^$1|" "$file" || rm "$file"
+    done
+}
 container() {
-    printf '%s\n' "$2" > "$STUB_DIR/id.$1"
-    printf '%s\n' "$3" > "$STUB_DIR/count.$2"
+    no_container "$1"
+    also_container "$@"
 }
 
 # at SECONDS: the clock reads T0 + SECONDS, and the three variables are 10 s old.
@@ -183,18 +213,32 @@ passes "a healthy box"
 assert_contains "it says every check passed" "$OUT" "watch: services: every check passed"
 assert_eq "the address reaches curl on standard input" "url = \"$ADDRESS\"" "$(cat "$STUB_DIR/curl.stdin")"
 assert_contains "the send reads no curlrc and takes its config from stdin" "$(cat "$STUB_DIR/curl.args")" "-q -f -K -"
-assert_eq "every curl call is bounded" "0" "$(grep -cv -- '--max-time' "$STUB_DIR/curl.args")"
-assert_eq "the liveness probes are bounded at 5 s" "4" "$(grep -c -- '--max-time 5 .*actuator' "$STUB_DIR/curl.args")"
-assert_eq "every docker call goes through timeout" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')" \
-    "$(grep -c '^10 docker ' "$STUB_DIR/timeout.args")"
-assert_contains "containers are found through the compose project" "$(cat "$STUB_DIR/docker.args")" \
-    "compose --project-directory $ROOT -f $ROOT/compose.yaml ps -a -q hue-service"
+# bounds: the --max-time of each curl call, in order, "none" for a call without one.
+bounds() {
+    awk '{ b = "none"; for (i = 1; i < NF; i++) if ($i == "--max-time") b = $(i + 1); printf "%s ", b }' "$STUB_DIR/curl.args"
+}
+assert_eq "4 probes and 3 variables at 5 s, the ping at 10 s" "5 5 5 5 5 5 5 10 " "$(bounds)"
+assert_eq "each docker call is bounded at 10 s" "10 docker 10 docker " \
+    "$(awk '{ printf "%s %s ", $1, $2 }' "$STUB_DIR/timeout.args")"
+assert_eq "docker is called twice for four apps" "2" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')"
+assert_eq "one ps for the whole compose project" \
+    "compose --project-directory $ROOT -f $ROOT/compose.yaml ps -a -q" "$(sed -n 1p "$STUB_DIR/docker.args")"
+assert_contains "one inspect of all of them, by service label, id, count and time" "$(sed -n 2p "$STUB_DIR/docker.args")" \
+    'inspect -f {{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.oneoff"}}|{{.Id}}|{{.RestartCount}}|{{.Created}} idadmin iddeck idhue idsonos'
+echo 000 > "$STUB_DIR/down.8782"
+run
+assert_eq "the /log post is bounded at 10 s too" "5 5 5 5 5 5 5 10 " "$(bounds)"
+
+new_case
+release hue-service
+run
+assert_eq "docker is called twice for one app" "2" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')"
 
 new_case
 printf 'services:\n' > "$ROOT/compose.images.yaml"
 run
 assert_contains "the override file is used when there is one" "$(cat "$STUB_DIR/docker.args")" \
-    "-f $ROOT/compose.yaml -f $ROOT/compose.images.yaml ps -a -q hue-service"
+    "-f $ROOT/compose.yaml -f $ROOT/compose.images.yaml ps -a -q"
 
 new_case
 rm "$ROOT/secrets/hc-ping-url"
@@ -229,7 +273,7 @@ fails "a 2xx that is not 200" "liveness:hue-service"
 new_case
 release sonos-service hue-service deck-adapter
 echo 000 > "$STUB_DIR/down.8784"
-rm "$STUB_DIR/id.admin-app"
+no_container admin-app
 run
 passes "a release without admin-app does not check it"
 
@@ -372,20 +416,94 @@ passes "until its 30 minutes are over"
 new_case
 step 0 0
 at 300
-STUB_DOCKER_FAIL=1 run
+STUB_DOCKER_FAIL=all run
 fails "docker not answering" "docker-unreadable"
 assert_eq "docker is not asked again after a failure" "1" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')"
 step 600 3
 fails "a run docker missed keeps the history" "restarts:hue-service"
+at 900
+STUB_DOCKER_FAIL=all run
+fails "a trip is held when docker cannot say" "restarts:hue-service docker-unreadable"
 
 new_case
-rm "$STUB_DIR/count.idhue"
-run
-fails "a container that cannot be inspected" "docker-unreadable"
+STUB_DOCKER_FAIL=inspect run
+fails "an inspect that fails" "docker-unreadable"
 new_case
-rm "$STUB_DIR/id.deck-adapter"
+also_container hue-service idodd "x"
+run
+fails "an inspect line that does not read" "docker-unreadable"
+new_case
+no_container deck-adapter
 run
 fails "a deployed app with no container" "no-container:deck-adapter"
+new_case
+rm "$STUB_DIR/containers"/*
+run
+fails "no container at all" \
+    "no-container:admin-app no-container:deck-adapter no-container:hue-service no-container:sonos-service"
+assert_eq "and nothing to inspect" "1" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')"
+
+# each app's sample is its own, and a container of a service that is not deployed is nobody's
+new_case
+container sonos-service idsonos 1
+container hue-service idhue 2
+container deck-adapter iddeck 3
+container admin-app idadmin 4
+also_container hue-service-old idzzz 9 2027-01-01T00:00:00Z
+run
+for pair in sonos-service:idsonos:1 hue-service:idhue:2 deck-adapter:iddeck:3 admin-app:idadmin:4; do
+    IFS=: read -r app id count <<< "$pair"
+    assert_eq "$app's sample is its own container's" "sample $app $T0 $id $count" \
+        "$(grep "^sample $app " "$ROOT/state/watch.state")"
+done
+
+# two containers of one app: the one created last, whatever their ids; equal times, the higher id; never a `compose run`
+new_case
+container hue-service idzzz 1 2026-12-01T10:00:00Z
+also_container hue-service idaaa 2 2026-12-01T11:00:00Z
+also_container hue-service idrun 7 2026-12-01T12:00:00Z True
+run
+assert_eq "the container created last counts" "sample hue-service $T0 idaaa 2" \
+    "$(grep '^sample hue-service ' "$ROOT/state/watch.state")"
+new_case
+container hue-service idaaa 1 2026-12-01T10:00:00Z
+also_container hue-service idzzz 2 2026-12-01T10:00:00Z
+run
+assert_eq "created at the same time: the higher id" "sample hue-service $T0 idzzz 2" \
+    "$(grep '^sample hue-service ' "$ROOT/state/watch.state")"
+
+# --- a clock that was wrong ---------------------------------------------------
+
+new_case
+year=31536000
+step $year 0
+step $((year + 300)) 3
+fails "tripped while the clock was a year ahead" "restarts:hue-service"
+step 0 3
+passes "the clock put right: the trip and the samples from ahead are gone"
+
+new_case
+printf 'trip hue-service %s\n' $((T0 + 1800)) > "$ROOT/state/watch.state"
+run
+fails "a saved trip that ends as far ahead as one can" "restarts:hue-service"
+new_case
+printf 'trip hue-service %s\n' $((T0 + 1801)) > "$ROOT/state/watch.state"
+run
+passes "a saved trip that ends further ahead than that is ignored"
+
+# future_samples SECONDS: two samples three restarts apart, that far ahead of the clock.
+future_samples() {
+    printf 'sample hue-service %s idhue 0\nsample hue-service %s idhue 3\n' $((T0 + $1)) $((T0 + $1)) \
+        > "$ROOT/state/watch.state"
+    container hue-service idhue 3
+    run
+}
+new_case
+future_samples 3600
+fails "samples an hour ahead still count" "restarts:hue-service"
+new_case
+future_samples 3601
+passes "samples more than an hour ahead are dropped"
 
 new_case
 printf 'sample hue-service %s idhue 0\nrubbish\n' "$T0" > "$ROOT/state/watch.state"
@@ -490,23 +608,58 @@ fi
 # --- sending -----------------------------------------------------------------
 
 echo "-- sending"
+# answered OUTCOME DESCRIPTION: with the stub's answer set by the STUB_ variables in the environment, a ping and a /log
+# post each say OUTCOME, exit 1 and never show the site's body.
+answered() {
+    local outcome="$1" description="$2" kind
+    for kind in ping log; do
+        new_case_keeping_answer
+        [ "$kind" = ping ] || age hue_sync_ts 400
+        run
+        assert_eq "$description ($kind): exit status 1" "1" "$RC"
+        assert_contains "$description ($kind): $outcome" "$OUT" "watch: services: $outcome"
+        [ -z "${STUB_HTTP_BODY:-}" ] || assert_not_contains "$description ($kind): the body is not logged" "$OUT" "$STUB_HTTP_BODY"
+        assert_eq "$description ($kind): sent once" "$kind" "$(cut -d' ' -f1 <<< "$SENT")"
+    done
+}
+new_case_keeping_answer() {
+    local s="${STUB_HTTP_STATUS-}" b="${STUB_HTTP_BODY-unset}" r="${STUB_PING_RC-}"
+    new_case
+    [ -z "$s" ] || export STUB_HTTP_STATUS="$s"
+    [ "$b" = unset ] || export STUB_HTTP_BODY="$b"
+    [ -z "$r" ] || export STUB_PING_RC="$r"
+}
+# with STATUS BODY OUTCOME DESCRIPTION
+with() {
+    export STUB_HTTP_STATUS="$1" STUB_HTTP_BODY="$2"
+    answered "$3" "$4"
+    unset STUB_HTTP_STATUS STUB_HTTP_BODY
+}
+with 200 "OK (not found)" "ping-refused" "an address the site does not know"
+with 200 "OK (rate limited)" "ping-failed" "a ping the site ignored"
+with 200 "OKAY" "ping-failed" "a 200 with another body"
+with 200 "" "ping-failed" "a 200 with no body"
+with 200 "<html>$CANARY</html>" "ping-failed" "a 200 page that holds the address"
+with 201 "OK" "ping-failed" "another 2xx"
+with 301 "OK" "ping-refused" "a redirect"
+with 404 "not found" "ping-refused" "a 404"
+with 429 "too many" "ping-refused" "another 4xx"
+with 500 "oops" "ping-failed" "a 500"
+with 503 "oops" "ping-failed" "a 503"
+export STUB_PING_RC=6
+answered "ping-failed (curl exit 6)" "a curl error"
+export STUB_PING_RC=28
+answered "ping-failed (curl exit 28)" "a send that times out"
+unset STUB_PING_RC
+
 new_case
-STUB_PING_RC=22 run
-assert_eq "a refused ping: exit status 1" "1" "$RC"
-assert_contains "a refused ping is named" "$OUT" "services: ping-refused"
-new_case
-STUB_PING_RC=6 run
-assert_eq "an unsent ping: exit status 1" "1" "$RC"
-assert_contains "an unsent ping is named" "$OUT" "services: ping-failed (curl exit 6)"
+STUB_HTTP_BODY='OK\n' run
+passes "a body of OK with a newline"
 new_case
 age hue_sync_ts 400
-STUB_PING_RC=22 run
-fails "a refused /log post" "stale:hue_sync_ts"
-assert_contains "a refused /log post is named" "$OUT" "services: ping-refused"
-new_case
-age hue_sync_ts 400
-STUB_PING_RC=7 run
-assert_contains "an unsent /log post is named" "$OUT" "services: ping-failed (curl exit 7)"
+run
+fails "a /log post that arrives" "stale:hue_sync_ts"
+assert_not_contains "and says nothing of the sending" "$OUT" "ping-"
 assert_contains "the failure's address ends in /log" "$(tail -n 1 "$STUB_DIR/curl.stdin")" "$CANARY/log\""
 
 # --- the units ----------------------------------------------------------------
