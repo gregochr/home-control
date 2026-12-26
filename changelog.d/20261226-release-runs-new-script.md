@@ -1,0 +1,3 @@
+### Fixed — release.sh no longer runs its old text after updating the checkout
+
+When `scripts/release.sh` fast-forwarded a checkout, bash carried on with the old script's text, so files that only the new one copies to the box were left out without a word. It now starts the new one in its place, once, with the same arguments, before asking or tagging anything. `--redeploy`, which does not move the checkout, refuses and says what to run when origin/main's script differs. `docs/SETUP.md` also warns about healthchecks.io's default period and grace, and says which machine each off-box backup step runs on.
