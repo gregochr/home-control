@@ -1,0 +1,12 @@
+# Runs home-control-backup@<deploy user>.service nightly (docs/STEP-7.md section 3). Persistent: a night the box was
+# off for is caught up at boot. Installed and enabled by the owner (docs/SETUP.md).
+
+[Unit]
+Description=home-control backup every night, for %i
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

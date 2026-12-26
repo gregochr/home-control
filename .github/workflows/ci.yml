@@ -403,6 +403,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo install -D -m 0755 /dev/null /opt/home-control/watch.sh
+          sudo install -D -m 0755 /dev/null /opt/home-control/backup.sh
           verify() {
             local output
             local status=0

@@ -22,7 +22,7 @@ BIN="$WORK/bin"
 mkdir -p "$BIN"
 
 # curl: every argument list goes to curl.args. With -K - (a send) standard input goes to curl.stdin and "ping", or
-# "log <body>", to sent. It answers as healthchecks.io does: status STUB_HTTP_STATUS (200) with body STUB_HTTP_BODY
+# "log <body>", to sent ("ping-backup" and "log-backup <body>" for the backup's address). It answers as healthchecks.io does: status STUB_HTTP_STATUS (200) with body STUB_HTTP_BODY
 # ("OK"), written as curl's -w asks, and under -f a 400 or more has no body and exits 22. STUB_PING_RC is a curl error
 # instead (status 000). A send that does not arrive complains on stderr with the address, as nothing should ever pass
 # that on. Otherwise a liveness probe (the status in down.<port>, else 200) or a Companion
@@ -41,9 +41,11 @@ case "$all" in
             [ "$1" != --data-raw ] || body="$2"
             shift
         done
+        which=""
+        [[ "$config" != */backup-* ]] || which="-backup"
         case "$config" in
-            *'/log"') echo "log $body" >> "$STUB_DIR/sent" ;;
-            *) echo "ping" >> "$STUB_DIR/sent" ;;
+            *'/log"') echo "log$which $body" >> "$STUB_DIR/sent" ;;
+            *) echo "ping$which" >> "$STUB_DIR/sent" ;;
         esac
         status="${STUB_HTTP_STATUS:-200}"
         answer="${STUB_HTTP_BODY-OK}"
@@ -181,7 +183,8 @@ age() { var "$1" $(($(cat "$STUB_DIR/now") - $2)); }
 # file the script writes, whatever happened.
 run() {
     rm -f "$STUB_DIR/sent" "$STUB_DIR/curl.args" "$STUB_DIR/docker.args" "$STUB_DIR/timeout.args"
-    OUT=$(PATH="$BIN:$PATH" HC_ROOT="$ROOT" HC_STATE_DIR="$ROOT/state" "$BASH" "$SCRIPT" 2>&1)
+    OUT=$(PATH="$BIN:$PATH" HC_ROOT="$ROOT" HC_STATE_DIR="$ROOT/state" HC_BACKUP_DIR="$ROOT/backup" \
+        "$BASH" "$SCRIPT" 2>&1)
     RC=$?
     SENT=$(cat "$STUB_DIR/sent" 2>/dev/null || true)
     if [ -n "${HC_TEST_VERBOSE:-}" ]; then printf '%s\n' "$OUT" | sed 's/^/    | /'; fi
@@ -696,8 +699,179 @@ new_case
 age hue_sync_ts 400
 run
 fails "a /log post that arrives" "stale:hue_sync_ts"
-assert_not_contains "and says nothing of the sending" "$OUT" "ping-"
+assert_not_contains "and says nothing of the sending" "$OUT" "watch: services: ping-"
 assert_contains "the failure's address ends in /log" "$(tail -n 1 "$STUB_DIR/curl.stdin")" "$CANARY/log\""
+
+# --- the backup's check ------------------------------------------------------
+
+# The backup's check has its own cases, each in its own directory, so they run beside the units' and are counted after.
+backup_cases() {
+    T_PASS=0
+    T_FAIL=0
+    echo "-- the backup's check"
+    BACKUP_ADDRESS="https://ping.example.test/backup-$CANARY"
+    HOURS36=129600
+    DAYS8=734400   # 8 days 12 hours
+    # mark NAME AGE: that marker holds a time AGE seconds ago (negative: ahead).
+    mark() { echo $(($(cat "$STUB_DIR/now") - $2)) > "$ROOT/backup/$1"; }
+    # backup_case: a healthy world with the backup's check set up, a fresh last backup and no off-box place.
+    backup_case() {
+        new_case
+        mkdir -p "$ROOT/backup"
+        printf '%s\n' "$BACKUP_ADDRESS" > "$ROOT/secrets/hc-ping-url-backup"
+        chmod 0400 "$ROOT/secrets/hc-ping-url-backup"
+        mark last-backup 3600
+    }
+    place() { printf '# the other machine\nCOPY_TO=nas:backups\n' > "$ROOT/backup.env"; }
+    # backup_passes DESCRIPTION
+    backup_passes() {
+        assert_eq "$1: exit status 0" "0" "$RC"
+        assert_eq "$1: both pinged" $'ping\nping-backup' "$SENT"
+    }
+    # backup_fails DESCRIPTION CODES: the services' ping still goes; the backup's check gets the codes only.
+    backup_fails() {
+        assert_eq "$1: exit status 1" "1" "$RC"
+        assert_eq "$1: services pinged, the backup sends exactly these" $'ping\nlog-backup '"$2" "$SENT"
+        assert_contains "$1: the journal has the codes" "$OUT" "watch: backup: FAILED $2"
+    }
+
+    backup_case
+    run
+    backup_passes "a fresh backup"
+    assert_contains "it says the copy is not checked" "$OUT" "no off-box place is set in backup.env"
+    assert_contains "the backup's address reaches curl on standard input" "$(cat "$STUB_DIR/curl.stdin")" \
+        "url = \"$BACKUP_ADDRESS\""
+
+    for name in last-backup last-copy; do
+        limit=$HOURS36
+        [ "$name" = last-backup ] || limit=$DAYS8
+        for age in $((limit - 1)) 0 -60; do
+            backup_case
+            place
+            mark last-copy 3600
+            mark "$name" "$age"
+            run
+            backup_passes "$name $age s old"
+        done
+        for age in "$limit" $((limit + 1)); do
+            backup_case
+            place
+            mark last-copy 3600
+            mark "$name" "$age"
+            run
+            backup_fails "$name $age s old" "stale:$name"
+        done
+        backup_case
+        place
+        mark last-copy 3600
+        mark "$name" -61
+        run
+        backup_fails "$name 61 s in the future" "future:$name"
+        backup_case
+        place
+        mark last-copy 3600
+        rm "${ROOT:?}/backup/${name:?}"
+        run
+        backup_fails "no $name marker" "stale:$name"
+        bodies=("" "abc")
+        [ "$name" != last-backup ] || bodies+=("12.5" "-5" "99999999999999999999" $'1800000000\n5')
+        for body in "${bodies[@]}"; do
+            backup_case
+            place
+            mark last-copy 3600
+            printf '%s' "$body" > "$ROOT/backup/$name"
+            run
+            backup_fails "$name reading '$body'" "unreadable:$name"
+        done
+        backup_case
+        place
+        mark last-copy 3600
+        rm "${ROOT:?}/backup/${name:?}"
+        mkdir "$ROOT/backup/$name"
+        run
+        backup_fails "$name a directory" "unreadable:$name"
+    done
+
+    backup_case
+    place
+    run
+    backup_fails "a place set and never copied" "stale:last-copy"
+    mark last-backup $HOURS36
+    run
+    backup_fails "both overdue" "stale:last-backup stale:last-copy"
+
+    # what counts as a place being set
+    for content in "" "# COPY_TO=nas:x" $'\n  \n\t# x'; do
+        backup_case
+        printf '%s' "$content" > "$ROOT/backup.env"
+        run
+        backup_passes "backup.env '$content' sets nothing"
+    done
+    for content in "COPY_TO=nas:x" "copy_to=nas" "# c"$'\n'"COPY_TO=" "COPY_TO=nas:x # no newline"; do
+        backup_case
+        printf '%s' "$content" > "$ROOT/backup.env"
+        run
+        backup_fails "backup.env '$content' sets something" "stale:last-copy"
+    done
+    backup_case
+    mkdir "$ROOT/backup.env"
+    run
+    backup_fails "a backup.env that is a directory" "stale:last-copy"
+    backup_case
+    ln -s "$ROOT/nowhere" "$ROOT/backup.env"
+    run
+    backup_fails "a backup.env that is a dangling link" "stale:last-copy"
+    backup_case
+    printf '# x\n' > "$ROOT/backup.env"
+    chmod 0000 "$ROOT/backup.env"
+    run
+    if [ "$(id -u)" -ne 0 ]; then
+        backup_fails "a backup.env it may not read" "stale:last-copy"
+    else
+        ok "a backup.env it may not read (skipped as root)"
+    fi
+
+    # each check goes its own way
+    backup_case
+    echo 000 > "$STUB_DIR/down.8782"
+    run
+    assert_eq "a dead service: the backup's ping still goes" $'log liveness:hue-service\nping-backup' "$SENT"
+    assert_eq "a dead service: exit status 1" "1" "$RC"
+    backup_case
+    mark last-backup $HOURS36
+    echo 000 > "$STUB_DIR/down.8782"
+    run
+    assert_eq "both checks failing: each gets its own codes" \
+        $'log liveness:hue-service\nlog-backup stale:last-backup' "$SENT"
+
+    backup_case
+    rm "${ROOT:?}/secrets/hc-ping-url-backup"
+    mark last-backup $HOURS36
+    run
+    passes "no backup address file: the services' check alone"
+    assert_contains "no backup address file: says it is not set up" "$OUT" \
+        "backup: not set up (there is no $ROOT/secrets/hc-ping-url-backup)"
+    backup_case
+    chmod 0440 "$ROOT/secrets/hc-ping-url-backup"
+    run
+    assert_eq "a group-readable backup address: fails the unit" "1" "$RC"
+    assert_eq "a group-readable backup address: only the services pinged" "ping" "$SENT"
+    backup_case
+    rm "${ROOT:?}/secrets/hc-ping-url"
+    run
+    assert_eq "no services address: the backup is still pinged" "ping-backup" "$SENT"
+
+    # every call at its bound still ends before the unit's start timeout
+    backup_case
+    run
+    assert_eq "4 probes and 3 variables at 5 s, then two pings at 10 s" "5 5 5 5 5 5 5 10 10 " "$(bounds)"
+    total=$(($(bounds | tr ' ' '+')0 + $(awk '{ s += $1 } END { print s }' "$STUB_DIR/timeout.args")))
+    assert_eq "with every call at its bound a run takes 75 s" "75" "$total"
+    limit=$(sed -n 's/^TimeoutStartSec=//p' "$UNITS/home-control-watch@.service")
+    assert_eq "which the unit's start timeout allows" "yes" "$([ "$total" -lt "$limit" ] && echo yes || echo no)"
+    echo "$T_PASS $T_FAIL" > "$WORK/backup.counts"
+}
+backup_cases > "$WORK/backup.log" 2>&1 &
 
 # --- the units ----------------------------------------------------------------
 
@@ -712,5 +886,15 @@ assert_file_has "the service has a state directory" "$service" "StateDirectory=h
 assert_file_has "the timer runs every 5 minutes" "$timer" "OnCalendar=*:0/5"
 assert_file_has "the timer is punctual" "$timer" "AccuracySec=10s"
 assert_file_has "the timer can be enabled" "$timer" "WantedBy=timers.target"
+
+wait
+cat "$WORK/backup.log"
+# A block that died counts as a failure.
+if read -r passed failed < "$WORK/backup.counts"; then
+    T_PASS=$((T_PASS + passed))
+    T_FAIL=$((T_FAIL + failed))
+else
+    bad "the backup's cases did not finish"
+fi
 
 finish_tests

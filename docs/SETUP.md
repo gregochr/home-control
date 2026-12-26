@@ -753,3 +753,134 @@ healthchecks.io sends the alert. Then start it again, and see the check go green
 ```bash
 cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml start admin-app
 ```
+
+## 13. Backups
+
+`backup.sh` runs nightly at 02:30 (`docs/STEP-7.md` section 3). It saves Companion's own full export, `config.yaml`,
+`release.json`, `compose.images.yaml` and a note of Companion's version in one `home-control-YYYY-MM-DD.tar.gz`. It
+never takes anything from `secrets/`. A second timer copies the archives off the box every 4 hours. `release.sh` puts
+`backup.sh` and its four units (in `/opt/home-control/systemd/`) on the box, so deploy a release that has them first.
+Commands that say `$USER` are run while logged in as the deploy user.
+
+Where things are, all in `/var/lib/home-control-backup` (mode 0700, the deploy user's; the backup's unit makes it):
+
+| Path | What |
+|---|---|
+| `backups/` | the archives, 0600. The newest 14 and the newest 8 Sunday ones are kept |
+| `last-backup` | when the last good backup was made (epoch seconds); the watch reads it |
+| `last-copy` | when the last complete copy off the box finished; the watch reads it |
+| `last-copy.of` | which backup that copy was made of |
+
+**The export holds connection passwords**, so the archives are secrets: never put one in this repository, and keep the
+folder on the other machine private.
+
+### The check
+
+The backup has a check of its own, so that an overdue backup cannot hide a dead service. On healthchecks.io (the owner):
+a second check with **period 5 minutes** and **grace time 13 minutes**. The watch (section 12) pings it while the last
+good backup is under 36 hours old and, with a place set off the box, the last copy there under 8 days 12 hours. Put its
+address in its own file, as in section 12:
+
+```bash
+(umask 077 && read -rs -p "ping address: " u && printf '%s\n' "$u" > /opt/home-control/secrets/hc-ping-url-backup)
+```
+
+```bash
+chmod 0400 /opt/home-control/secrets/hc-ping-url-backup
+```
+
+A new check never alerts before its first ping, so see that it turns green (below).
+
+### The units
+
+The owner installs them, once, with `sudo`:
+
+```bash
+sudo cp /opt/home-control/systemd/home-control-backup@.service /opt/home-control/systemd/home-control-backup@.timer /opt/home-control/systemd/home-control-backup-copy@.service /opt/home-control/systemd/home-control-backup-copy@.timer /etc/systemd/system/
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now home-control-backup@$USER.timer home-control-backup-copy@$USER.timer
+```
+
+When `release.sh` says an installed unit differs, run both commands again, then `sudo systemctl restart` for the two
+timers. A new `backup.sh` needs nothing.
+
+### A first run
+
+```bash
+sudo systemctl start home-control-backup@$USER.service; sudo journalctl -u home-control-backup@$USER.service -n 20 --no-pager
+```
+
+The journal ends `backup: tonight's backup is in place`, and `ls -l /var/lib/home-control-backup/backups` shows the
+archive. Within 5 minutes the watch pings the backup's check, unless a place is already set off the box and nothing has
+been copied to it yet.
+
+A backup waits up to 60 s for a running deploy and then fails. It also fails, and says to deploy again, when
+`release.json` and `compose.images.yaml` do not name the same images, as after a deploy that was killed half way.
+
+A failed run changes nothing that was there, and is retried twice, 15 minutes apart. After three failures within 3 hours
+`systemctl start` is refused until `sudo systemctl reset-failed home-control-backup@$USER.service`. The journal says which
+step failed, never what was in a file. An export that fails its check (after a Companion upgrade, say) leaves no new
+marker, so the check alerts when the last good backup is 36 hours old.
+
+### Off the box
+
+The copy goes by `rsync` over SSH, from the deploy user, to the machine that will keep it (a Mac that is often asleep is
+fine). A unit cannot answer a prompt, so the key and the known host are set up first. Replace `<user>`, `<host>` and the
+folder with your own; none of them goes into this repository.
+
+1. On the other machine: turn on SSH (on a Mac, **System Settings, General, Sharing, Remote Login**) and make the folder,
+   private: `mkdir -m 700 ~/home-control-backups`.
+2. On the box, as the deploy user, if there is no key yet (no passphrase, since nobody is there to type it):
+   ```bash
+   ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+   ```
+3. Add the box's `~/.ssh/id_ed25519.pub` to `~/.ssh/authorized_keys` on the other machine.
+4. On the box, connect once by hand, **compare the fingerprint** with the one the other machine shows
+   (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there), and answer `yes`, so that the host is known:
+   ```bash
+   ssh <user>@<host> true
+   ```
+   Then check that it needs no password:
+   ```bash
+   ssh -o BatchMode=yes -o StrictHostKeyChecking=yes <user>@<host> true && echo ready
+   ```
+5. Name the place in `/opt/home-control/backup.env`: one line, no quotes, no spaces, and nothing else but blank lines and
+   `#` comments. It is read as data, never run. A path that does not start with `/` is below the user's home there.
+   ```text
+   COPY_TO=<user>@<host>:home-control-backups
+   ```
+6. Copy once and look:
+   ```bash
+   sudo systemctl start home-control-backup-copy@$USER.service; sudo journalctl -u home-control-backup-copy@$USER.service -n 20 --no-pager
+   ```
+   The journal ends `backup copy: N backup(s) are off the box`.
+
+With no `backup.env`, or one with only comments, nothing is copied and the watch does not check the copy; both journals
+say so. Nothing is ever deleted on the other machine, so the archives add up there: they are small, and you may delete
+old ones by hand.
+
+### Restore
+
+Rehearse this once. In this order:
+
+1. Install Companion at the version in the archive's `companion-version.txt` (section 1).
+2. **Before anything is imported**, bind Companion to the loopback address in `/etc/companion/config.yaml` (section 6).
+   Without it Companion's API is open to the whole LAN.
+3. Unpack the archive (`mkdir restore && tar -xzf home-control-YYYY-MM-DD.tar.gz -C restore`), and import
+   `home-control.companionconfig` in Companion's web UI (**Import / Export**). The import **replaces** what is there.
+4. **Before the deploy, on a new host**, what it cannot start without. A backup never holds the two secrets, so make them
+   again:
+   - the firewall rules (section 5);
+   - the folders and the Hue key (section 4): a new key with the bridge's link button, in `secrets/hue.app-key`, mode
+     0400 and owned by uid 10001;
+   - `gh` and its token, in `secrets/gh-token` (section 7).
+5. Put `config.yaml` in `/opt/home-control/`, mode 0644 (section 8). If the new host has another address, change
+   `sonos.advertise-ip` where it is set. Leave `release.json` and `compose.images.yaml` in the `restore` folder: they say
+   which images were running, and the deploy writes its own.
+6. Deploy the version `release.json` names (`scripts/release.sh --redeploy`, or section 9).
+7. Then the watch and the backup, which the deploy does not need: the two ping addresses (section 12 and above),
+   `backup.env` and the SSH key (above), and the units (sections 12 and 13).
+
+Delete the unpacked `restore` folder afterwards: the export in it holds passwords.

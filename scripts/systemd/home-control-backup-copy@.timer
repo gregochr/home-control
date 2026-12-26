@@ -1,0 +1,12 @@
+# Runs home-control-backup-copy@<deploy user>.service every 4 hours, because the other machine is often asleep at night
+# (docs/STEP-7.md section 3). A run with nothing new to copy does nothing. Installed and enabled by the owner
+# (docs/SETUP.md).
+
+[Unit]
+Description=home-control backup copy every 4 hours, for %i
+
+[Timer]
+OnCalendar=*-*-* 03/4:00:00
+
+[Install]
+WantedBy=timers.target

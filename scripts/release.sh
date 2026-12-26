@@ -15,9 +15,9 @@
 #   4. creates the GitHub Release, its notes built from the changelog.d entries added since the previous tag;
 #   5. checks that ghcr.io/gregochr/home-control-<module>:vX.Y.Z is public, with an anonymous query to GHCR (curl);
 #   6. over ssh, fetches compose.yaml, deploy.sh and config.example.yaml of that tag into /opt/home-control, and
-#      watch.sh and its two systemd units (into systemd/) when the tag has them (decided here, from the tag, file by
-#      file), and runs ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json, probes ports
-#      8781-8784 and says when an installed unit differs from the fetched one or the watch's ping address is missing.
+#      watch.sh, backup.sh and their systemd units (into systemd/) when the tag has them (decided here, from the tag,
+#      file by file), and runs ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json, probes
+#      ports 8781-8784 and says when an installed unit differs from the fetched one or a ping address is missing.
 # The exit status of deploy.sh is this script's exit status for the deploy. It never runs sudo, never deletes or
 # moves a tag, and puts no secret on a command line or into the ssh payload.
 #
@@ -54,7 +54,9 @@ workflow="image.yml"
 registry="ghcr.io/gregochr"
 # Copied to the host only when the tag has them (docs/STEP-7.md section 4). The host's script accepts these and no
 # others: add a file in both places.
-optional_files="scripts/watch.sh scripts/systemd/home-control-watch@.service scripts/systemd/home-control-watch@.timer"
+optional_files="scripts/watch.sh scripts/systemd/home-control-watch@.service scripts/systemd/home-control-watch@.timer
+scripts/backup.sh scripts/systemd/home-control-backup@.service scripts/systemd/home-control-backup@.timer
+scripts/systemd/home-control-backup-copy@.service scripts/systemd/home-control-backup-copy@.timer"
 all_modules="sonos-service hue-service deck-adapter admin-app"
 
 no_deploy=0
@@ -384,7 +386,9 @@ extras=()
 while [[ "${1:-}" == --* ]]; do
     case "$1" in
         --drop-admin-app) drop_admin_app=1 ;;
-        --file=scripts/watch.sh|--file=scripts/systemd/home-control-watch@.service|--file=scripts/systemd/home-control-watch@.timer)
+        --file=scripts/watch.sh|--file=scripts/systemd/home-control-watch@.service|--file=scripts/systemd/home-control-watch@.timer|\
+        --file=scripts/backup.sh|--file=scripts/systemd/home-control-backup@.service|--file=scripts/systemd/home-control-backup@.timer|\
+        --file=scripts/systemd/home-control-backup-copy@.service|--file=scripts/systemd/home-control-backup-copy@.timer)
             extras+=("${1#--file=}") ;;
         *) fail 92 "bad option argument" ;;
     esac
@@ -415,9 +419,11 @@ for path in ${extras[@]+"${extras[@]}"}; do
     curl -fsSL -o "$tmp/${path##*/}" "$base/$path" </dev/null || fail 91 "could not fetch $path of $version: nothing was replaced"
 done
 chmod 0755 "$tmp/deploy.sh" || fail 94 "could not make the fetched deploy.sh executable: nothing was replaced"
-if [ -f "$tmp/watch.sh" ]; then
-    chmod 0755 "$tmp/watch.sh" || fail 94 "could not make the fetched watch.sh executable: nothing was replaced"
-fi
+for file in watch.sh backup.sh; do
+    if [ -f "$tmp/$file" ]; then
+        chmod 0755 "$tmp/$file" || fail 94 "could not make the fetched $file executable: nothing was replaced"
+    fi
+done
 if [ "$drop_admin_app" -eq 1 ]; then
     # The tag is from before admin-app: its compose.yaml and deploy.sh know no such service, so the container is
     # stopped and removed here, against the files that are still the current ones, and admin-app leaves release.json.
@@ -438,7 +444,7 @@ for file in compose.yaml deploy.sh; do
         cp -p "$file" "$file.previous" || fail 94 "could not keep $file as $file.previous: nothing was replaced, deploy.sh was not run"
     fi
 done
-# scripts/watch.sh is kept as watch.sh, scripts/systemd/<unit> as systemd/<unit>.
+# scripts/watch.sh is kept as watch.sh (backup.sh likewise), scripts/systemd/<unit> as systemd/<unit>.
 for path in ${extras[@]+"${extras[@]}"}; do
     file="${path#scripts/}"
     if [[ "$file" == */* ]]; then
@@ -492,21 +498,36 @@ if [ -r "$root/release.json" ] && jq -e . "$root/release.json" >/dev/null 2>&1; 
 else
     echo "release.json: not readable"
 fi
-# The watch (docs/STEP-7.md): its units are installed by the owner, once, so say when one is missing or is not the
-# release's copy, and when there is no address to ping. None of this changes the exit status.
-if [ -f "$root/watch.sh" ]; then
-    units="${HC_SYSTEMD_DIR:-/etc/systemd/system}"
-    for unit in home-control-watch@.service home-control-watch@.timer; do
+# The watch and the backup (docs/STEP-7.md): their units are installed by the owner, once, so say when one is missing or
+# is not the release's copy, and when there is no address to ping. None of this changes the exit status.
+units="${HC_SYSTEMD_DIR:-/etc/systemd/system}"
+# installed PREFIX SECTION UNIT...: what to say about each unit of the release.
+installed() {
+    local prefix="$1" section="$2" unit
+    shift 2
+    for unit in "$@"; do
         [ -f "$root/systemd/$unit" ] || continue
         if [ ! -f "$units/$unit" ]; then
-            echo "watch: the unit $unit is not installed (docs/SETUP.md, 'The watch')"
+            echo "$prefix: the unit $unit is not installed (docs/SETUP.md, '$section')"
         elif ! cmp -s "$root/systemd/$unit" "$units/$unit"; then
-            echo "watch: the installed unit $unit differs from the release's: install it again (docs/SETUP.md, 'The watch')"
+            echo "$prefix: the installed unit $unit differs from the release's: install it again (docs/SETUP.md, '$section')"
         fi
     done
-    if [ ! -e "$root/secrets/hc-ping-url" ]; then
-        echo "watch: the ping address is not set up ($root/secrets/hc-ping-url is missing; docs/SETUP.md, 'The watch')"
+}
+# address PREFIX SECTION FILE: says when the ping address file is missing.
+address() {
+    if [ ! -e "$root/secrets/$3" ]; then
+        echo "$1: the ping address is not set up ($root/secrets/$3 is missing; docs/SETUP.md, '$2')"
     fi
+}
+if [ -f "$root/watch.sh" ]; then
+    installed watch "The watch" home-control-watch@.service home-control-watch@.timer
+    address watch "The watch" hc-ping-url
+fi
+if [ -f "$root/backup.sh" ]; then
+    installed backup "Backups" home-control-backup@.service home-control-backup@.timer \
+        home-control-backup-copy@.service home-control-backup-copy@.timer
+    address backup "Backups" hc-ping-url-backup
 fi
 status=0
 modules="$*"

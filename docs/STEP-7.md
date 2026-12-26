@@ -20,7 +20,8 @@ CineLight (9h) waits for liminal to be live; 7.3 stays last, before the nit swee
   needs neither root nor a copy of Companion's live database, and what it saves is what the UI imports.
 - `curl`, `jq`, `rsync` and `python3` are installed; `age`, `restic` and `sqlite3` are not.
 - Another project on the box already runs a nightly backup by a systemd timer, as the deploy user, with an off-box
-  `rsync`. This follows the same shape. That project once had 132 nights of a job that failed and told nobody, hence 2.4.
+  `rsync`. This follows the same shape. That project once had 132 nights of a job that failed and told nobody, hence
+  2.4.
 
 ## 2. The watch (7.1)
 
@@ -32,22 +33,22 @@ too.
 
 1. **Liveness:** each deployed app answers 200 within 5 s on loopback. The apps are those in `release.json`, so a
    redeploy from before `admin-app` does not fail for ever.
-2. **Restarts:** a container's `RestartCount` rose by 3 or more in the last hour. Samples (time, container id, count) are
-   kept in a state file: those of the last hour, and the newest one before it as a **baseline**, so that a restart seen
-   just inside the hour is still counted. A baseline more than 600 s older than the hour (two runs) is dropped, so that
-   restarts from when the watch was not running are not charged to this hour. The rise is the **sum of the increases
-   between consecutive samples** whose later one is within the hour: `docker compose restart` puts the count back to 0 under the same id, so a lower count means a start from 0.
-   A new container id starts afresh, so a deploy is not a crash. **Once tripped it goes on failing for 30 minutes**, or
-   the window could move on before the grace runs out and nothing would be sent. An unreadable state file is replaced,
-   and says so.
-3. **Freshness:** `deck_sync_ts`, `sonos_sync_ts` and `hue_sync_ts` are each a whole number, no more than 300 s old and no
-   more than 60 s in the future. A device that is off does not alert, because its stream is still fresh.
+2. **Restarts:** a container's `RestartCount` rose by 3 or more in the last hour. Samples (time, container id, count)
+   are kept in a state file: those of the last hour, and the newest one before it as a **baseline**, so that a restart
+   seen just inside the hour is still counted. A baseline more than 600 s older than the hour (two runs) is dropped, so
+   that restarts from when the watch was not running are not charged to this hour. The rise is the **sum of the
+   increases between consecutive samples** whose later one is within the hour: `docker compose restart` puts the count
+   back to 0 under the same id, so a lower count means a start from 0. A new container id starts afresh, so a deploy is
+   not a crash. **Once tripped it goes on failing for 30 minutes**, or the window could move on before the grace runs
+   out and nothing would be sent. An unreadable state file is replaced, and says so.
+3. **Freshness:** `deck_sync_ts`, `sonos_sync_ts` and `hue_sync_ts` are each a whole number, no more than 300 s old and
+   no more than 60 s in the future. A device that is off does not alert, because its stream is still fresh.
 
 **The backup has a check of its own** (from 7.2), because healthchecks.io sends only when a check changes state: sharing
 one, a backup that is overdue would hide a service that dies later. The watch pings the second check while the last good
-backup is under 36 hours old and the last off-box copy under 8 days 12 hours (the other machine may be asleep or away,
-and the half day keeps the alert out of the night). A missing marker counts as too old. The backup job never judges
-itself: it only writes markers.
+backup is under 36 hours old and, when a place off the box is set (section 3), the last copy there under 8 days 12 hours
+(the other machine may be asleep or away, and the half day keeps the alert out of the night). A missing marker counts as
+too old. The backup job never judges itself: it only writes markers.
 
 Each check has its own address file. One that does not exist means "not set up": that check is skipped, the journal says
 so, and `release.sh` prints it. So installing 7.2 before its timer sends no false alert.
@@ -73,39 +74,48 @@ A timer runs `/opt/home-control/backup.sh` nightly at 02:30, `Persistent=true`, 
 - **What:** Companion's full export, `config.yaml`, `release.json`, `compose.images.yaml` and a note of Companion's
   version, in one dated `tar.gz`. **Never `secrets/`:** the files are named one by one, so nothing is swept in.
 - **Checked before it counts:** the export unzips, parses, has `type` `full`, at least one page and one connection, and
-  the variables the deck uses. Those names come from the adapter's own `GET /v1/variables`; `companion/variables.txt` holds
-  only the example house's. If the adapter does not answer, the fixed names (`deck_*`, `*_link`, `*_sync_ts`) must do.
-  `/int/export/full` is Companion's own and undocumented, so an upgrade may break it: then there is no new marker, and
-  the watch alerts.
+  the variables the deck uses. Those names come from the adapter's own `GET /v1/variables`; `companion/variables.txt`
+  holds only the example house's. If the adapter does not answer, the fixed names (`deck_*`, `*_link`, `*_sync_ts`) must
+  do. `/int/export/full` is Companion's own and undocumented, so an upgrade may break it: then there is no new marker,
+  and the watch alerts.
+- **One release:** the three files are copied while holding `deploy.sh`'s lock (waited for up to 60 s, held for the
+  copies only), and `release.json`'s images must be those in `compose.images.yaml`, or the run fails.
 - **Written whole or not at all:** built in a temporary directory on the same disk, renamed into place, then the
   marker. A failure leaves every earlier backup and the old marker alone. The next run removes what a killed one left.
 - **Tried again:** it waits up to 5 minutes for Companion (a catch-up run may start before it at boot), and a failed run
   is retried twice, 15 minutes apart (`Restart=on-failure` with a start limit).
 - **Kept:** 14 nights and 8 Sundays. Only files matching the script's own name pattern are ever deleted, and none until
   tonight's is in place.
-- **Off the box:** `backup.sh --copy`, on a timer of its own every 4 hours through the day, because the other machine is
-  often asleep at 02:30. It does nothing once today's copy has gone. `rsync` over SSH goes to the place named in
-  `/opt/home-control/backup.env` (not in the repo: it names a machine). With no place set there is no off-box check,
-  and the journal says so.
-- **Bounded:** `TimeoutStartSec=10min` on both units (a oneshot has no limit by default), `rsync --timeout`, and SSH with
-  `BatchMode=yes` and `ConnectTimeout`. SETUP covers the key and the known host, since a unit cannot answer a prompt.
+- **Where:** `/var/lib/home-control-backup`, the units' `StateDirectory` (0700): the archives in `backups/`, the markers
+  `last-backup` and `last-copy` (each a time) beside it, and `last-copy.of`, which backup the last copy was made of.
+- **Off the box:** `backup.sh --copy`, on a timer of its own at 03:00 and every 4 hours after, because the other machine
+  is often asleep at 02:30. It does nothing once the latest backup has gone, so a run before 02:30 does not use up the
+  day. `rsync` over SSH goes to the place named in `/opt/home-control/backup.env` (not in the repo: it names a machine).
+  **The far side is never pruned** and `--delete` is never passed.
+- **A place being set:** `backup.env` holds one `COPY_TO=[user@]host:path` line, read as data, besides blank lines and
+  comments. The watch reads the file itself: any other line, or a file it cannot read, counts as a place being set, so a
+  wrong one fails the copy and its age alerts. With no place set there is no off-box check, and the journal says so.
+- **Bounded:** `TimeoutStartSec=10min` on both units (a oneshot has no limit by default), `rsync --timeout`, and SSH
+  with `BatchMode=yes` and `ConnectTimeout`. SETUP covers the key and the known host, since a unit cannot answer a
+  prompt.
 - The export holds connection passwords, so backups are 0600 in a 0700 directory, and never enter this repo.
 - **Restore** is written in SETUP and rehearsed once in 7.3. In order: Companion at the version noted, **its
-  `/etc/companion/config.yaml` with the loopback address first** (without it, Companion's API is open to the LAN), then the
-  import in its UI (it **replaces** what is there), `config.yaml`, and a deploy. Then what a backup leaves out on
-  purpose: the Hue key by the link button, the `gh` token, the ping addresses, `backup.env`, the SSH key and the units.
+  `/etc/companion/config.yaml` with the loopback address first** (without it, Companion's API is open to the LAN), then
+  the import in its UI (it **replaces** what is there). Then what a backup leaves out on purpose and a deploy cannot
+  start without: the Hue key by the link button and the `gh` token. Then `config.yaml` and a deploy, and last the ping
+  addresses, `backup.env`, the SSH key and the units.
 
 ## 4. Getting them onto the box
 
 - `release.sh` copies `watch.sh` and `backup.sh` with `deploy.sh`. **Which files a tag has is decided on the Mac, from
-  the tag** (`git cat-file -e`, as `admin-app` is), file by file: a tag from before one of them must still redeploy, and on
-  the host a failed download cannot be told from a file that never existed.
+  the tag** (`git cat-file -e`, as `admin-app` is), file by file: a tag from before one of them must still redeploy, and
+  on the host a failed download cannot be told from a file that never existed.
 - Only the download is all or nothing. The files are then moved one at a time, so the new ones go **before**
-  `compose.yaml` and `deploy.sh`, each keeps a `.previous`, and each has its own message for a failed move. A redeploy of a
-  tag from before these files leaves the installed ones as they are.
-- **The units are templates** (`home-control-watch@.service` with `User=%i`), so the deploy user's name is not in the repo
-  and the installed files are never edited. They live in `scripts/systemd/`. The owner installs them once with sudo, from
-  SETUP, and `release.sh` says when an installed one differs from the release's: it never runs sudo.
+  `compose.yaml` and `deploy.sh`, each keeps a `.previous`, and each has its own message for a failed move. A redeploy
+  of a tag from before these files leaves the installed ones as they are.
+- **The units are templates** (`home-control-watch@.service` with `User=%i`), so the deploy user's name is not in the
+  repo and the installed files are never edited. They live in `scripts/systemd/`. The owner installs them once with
+  sudo, from SETUP, and `release.sh` says when an installed one differs from the release's: it never runs sudo.
 
 ## 5. Tests
 
