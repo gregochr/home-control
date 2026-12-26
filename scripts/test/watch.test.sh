@@ -360,15 +360,52 @@ step 0 4
 step 300 4
 passes "a high count that does not rise"
 
+# Three restarts seen in the last hour: the first was counted from a sample that is by then over an hour old.
 new_case
 step 0 0
-step 3600 3
-fails "a sample exactly an hour old still counts" "restarts:hue-service"
-new_case
-step 0 0
+step 301 1
+step 1801 2
+passes "two restarts so far"
 step 3601 3
-passes "a sample over an hour old does not count"
-assert_file_lacks "and it is dropped from the state" "$ROOT/state/watch.state" "sample hue-service $T0 "
+fails "the restart after a sample that has just left the hour still counts" "restarts:hue-service"
+
+# samples "SECONDS-AGO COUNT [ID]"...: the saved samples; then a run in which the container reads 3.
+samples() {
+    local one ago count id
+    : > "$ROOT/state/watch.state"
+    for one in "$@"; do
+        read -r ago count id <<< "$one"
+        echo "sample hue-service $((T0 - ago)) ${id:-idhue} $count" >> "$ROOT/state/watch.state"
+    done
+    container hue-service idhue 3
+    run
+}
+
+new_case
+samples "3900 0" "3600 3"
+fails "an increase whose later sample is exactly an hour old counts" "restarts:hue-service"
+new_case
+samples "3900 0" "3601 3"
+passes "an increase whose later sample is over an hour old does not"
+new_case
+samples "4200 0"
+fails "a baseline 600 s older than the hour counts" "restarts:hue-service"
+new_case
+samples "4201 0"
+passes "a baseline 601 s older than the hour does not"
+assert_file_lacks "and it is dropped from the state" "$ROOT/state/watch.state" " $((T0 - 4201)) "
+new_case
+samples "3700 0 idold"
+passes "a baseline from another container is not counted from"
+assert_file_lacks "and it is dropped" "$ROOT/state/watch.state" "idold"
+new_case
+samples "3700 5"
+fails "a count put back to 0 since the baseline counts from 0" "restarts:hue-service"
+new_case
+samples "4100 0" "4000 1" "3700 3" "300 3"
+passes "only the newest sample before the hour is the baseline"
+assert_eq "and only it is kept" "$((T0 - 3700)) $((T0 - 300)) $T0 " \
+    "$(awk '$1 == "sample" && $2 == "hue-service" { printf "%s ", $3 }' "$ROOT/state/watch.state")"
 
 new_case
 step 0 0
@@ -400,12 +437,12 @@ step 2400 2
 step 3300 3
 fails "restarts spread over 55 minutes" "restarts:hue-service"
 step 3900 3
-fails "still failing after the first restart left the window" "restarts:hue-service"
-step 4500 3
-fails "still failing 20 minutes on" "restarts:hue-service"
-step 5099 3
-fails "still failing just under 30 minutes on" "restarts:hue-service"
-step 5100 3
+fails "still three while the first sample is the baseline" "restarts:hue-service"
+step 4501 3
+fails "still failing when only one restart is left in the hour" "restarts:hue-service"
+step 5699 3
+fails "still failing just under 30 minutes after it last saw the rise" "restarts:hue-service"
+step 5700 3
 passes "30 minutes after it last saw the rise"
 
 new_case
