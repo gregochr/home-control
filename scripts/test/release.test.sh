@@ -1153,6 +1153,121 @@ OUT=$(HC_ROOT="$REMOTE_ROOT" PATH="$BIN:$PATH" "$BASH" -s -- v0.3.7 "--file=scri
 RC=$?
 assert_eq "an unknown file argument is refused with 92" "92" "$RC"
 
+# --- the backup's files (docs/STEP-7.md sections 3 and 4) -------------------
+
+echo "-- the backup's files"
+BACKUP_UNITS=(home-control-backup@.service home-control-backup@.timer home-control-backup-copy@.service
+    home-control-backup-copy@.timer)
+ALL_BACKUP=(scripts/backup.sh)
+for unit in "${BACKUP_UNITS[@]}"; do ALL_BACKUP+=("scripts/systemd/$unit"); done
+
+# old_backup_files: what an earlier release left on the host.
+old_backup_files() {
+    local unit
+    mkdir -p "$REMOTE_ROOT/systemd"
+    echo "old backup" > "$REMOTE_ROOT/backup.sh"
+    for unit in "${BACKUP_UNITS[@]}"; do echo "old $unit" > "$REMOTE_ROOT/systemd/$unit"; done
+}
+
+# a tag from before the backup (7.1's): the backup's files are left alone
+watch_case "${ALL_WATCH[@]}"
+old_backup_files
+run_rel "" --redeploy v0.3.8
+assert_eq "a tag with the watch only: exit status 0" "0" "$RC"
+assert_not_contains "a tag with the watch only: the backup is not asked for" "$(cat "$STUB_LOG")" "--file=scripts/backup.sh"
+assert_eq "a tag with the watch only: backup.sh is left" "old backup" "$(file_of backup.sh)"
+
+# the backup's files alone
+watch_case "${ALL_BACKUP[@]}"
+run_rel "" --redeploy v0.3.8
+assert_eq "a tag with the backup only: exit status 0" "0" "$RC"
+assert_not_contains "a tag with the backup only: the watch is not asked for" "$(cat "$STUB_LOG")" "--file=scripts/watch.sh"
+assert_eq "a tag with the backup only: backup.sh is there" "new backup.sh of v0.3.8" "$(file_of backup.sh)"
+
+# the lot
+watch_case "${ALL_WATCH[@]}" "${ALL_BACKUP[@]}"
+old_watch_files
+old_backup_files
+run_rel "" --redeploy v0.3.8
+assert_eq "watch and backup: exit status 0" "0" "$RC"
+assert_eq "watch and backup: eleven files are fetched" "11" "$(log_count 'raw.githubusercontent.com')"
+assert_eq "both: backup.sh is the new one" "new backup.sh of v0.3.8" "$(file_of backup.sh)"
+assert_eq "both: backup.sh is executable" "755" "$(stat -c %a "$REMOTE_ROOT/backup.sh" 2>/dev/null || stat -f %Lp "$REMOTE_ROOT/backup.sh")"
+assert_eq "both: backup.sh.previous" "old backup" "$(file_of backup.sh.previous)"
+for unit in "${BACKUP_UNITS[@]}"; do
+    assert_eq "both: $unit is the new one" "new $unit of v0.3.8" "$(file_of "systemd/$unit")"
+    assert_eq "both: $unit.previous" "old $unit" "$(file_of "systemd/$unit.previous")"
+done
+
+# the download is all or nothing: the first and the last of the backup's files
+for n in 7 11; do
+    watch_case "${ALL_WATCH[@]}" "${ALL_BACKUP[@]}"
+    old_backup_files
+    STUB_FETCH_FAIL_N=$n run_rel "" --redeploy v0.3.8
+    assert_eq "a failed fetch of file $n gives 91" "91" "$RC"
+    assert_eq "a failed fetch of file $n: backup.sh is the old one" "old backup" "$(file_of backup.sh)"
+    assert_eq "a failed fetch of file $n: compose.yaml is the old one" "old compose" "$(file_of compose.yaml)"
+done
+
+# backup_failure COMMAND:FILE DESCRIPTION: that step fails; deploy.sh must not run
+backup_failure() {
+    watch_case "${ALL_WATCH[@]}" "${ALL_BACKUP[@]}"
+    old_watch_files
+    old_backup_files
+    STUB_FAIL_CMD="$1" run_rel "" --redeploy v0.3.8
+    assert_eq "$2: exit status 94" "94" "$RC"
+    assert_contains "$2: it was the injected failure" "$OUT" "injected failure"
+    assert_not_contains "$2: deploy.sh was not run" "$OUT" "stub deploy.sh"
+    assert_eq "$2: compose.yaml is the old one" "old compose" "$(file_of compose.yaml)"
+}
+backup_failure "chmod:backup.sh" "a failed chmod of backup.sh"
+assert_contains "a failed chmod of backup.sh: says nothing was replaced" "$OUT" "nothing was replaced"
+assert_eq "a failed chmod of backup.sh: watch.sh is the old one" "old watch" "$(file_of watch.sh)"
+backup_failure "cp:backup.sh" "a failed backup of backup.sh"
+assert_contains "a failed backup of backup.sh: says nothing was replaced" "$OUT" "nothing was replaced"
+backup_failure "mv:backup.sh" "a failed move of backup.sh"
+assert_contains "a failed move of backup.sh names what is new" "$OUT" \
+    "could not replace backup.sh: already the new ones: watch.sh systemd/$UNIT_SERVICE systemd/$UNIT_TIMER."
+assert_eq "a failed move of backup.sh: backup.sh is the old one" "old backup" "$(file_of backup.sh)"
+before="watch.sh systemd/$UNIT_SERVICE systemd/$UNIT_TIMER backup.sh"
+for unit in "${BACKUP_UNITS[@]}"; do
+    backup_failure "mv:$unit" "a failed move of $unit"
+    assert_contains "a failed move of $unit names what is new" "$OUT" \
+        "could not replace systemd/$unit: already the new ones: $before. compose.yaml and deploy.sh are the old ones"
+    assert_eq "a failed move of $unit: it is the old one" "old $unit" "$(file_of "systemd/$unit")"
+    before="$before systemd/$unit"
+done
+
+# what the host says about the installed units and the address
+BACKUP_NOT_SET="secrets/hc-ping-url-backup is missing"
+watch_case "${ALL_BACKUP[@]}"
+run_rel "" --redeploy v0.3.8
+assert_eq "nothing of the backup installed: still exit status 0" "0" "$RC"
+for unit in "${BACKUP_UNITS[@]}"; do
+    assert_contains "nothing installed: $unit is named" "$OUT" \
+        "backup: the unit $unit is not installed (docs/SETUP.md, 'Backups')"
+done
+assert_contains "nothing installed: no backup address" "$OUT" "$BACKUP_NOT_SET"
+assert_not_contains "a host without the watch hears nothing of it" "$OUT" "watch:"
+
+watch_case "${ALL_BACKUP[@]}"
+mkdir -p "$HC_SYSTEMD_DIR"
+for unit in "${BACKUP_UNITS[@]}"; do echo "new $unit of v0.3.8" > "$HC_SYSTEMD_DIR/$unit"; done
+echo "something older" > "$HC_SYSTEMD_DIR/home-control-backup-copy@.timer"
+: > "$REMOTE_ROOT/secrets/hc-ping-url-backup"
+run_rel "" --redeploy v0.3.8
+assert_contains "a differing backup unit is named" "$OUT" \
+    "the installed unit home-control-backup-copy@.timer differs from the release's: install it again (docs/SETUP.md, 'Backups')"
+assert_not_contains "matching units are not named" "$OUT" "home-control-backup@.timer differs"
+assert_not_contains "matching units are installed" "$OUT" "is not installed"
+assert_not_contains "an address that is there is not mentioned" "$OUT" "$BACKUP_NOT_SET"
+assert_eq "the installed unit is never written" "something older" \
+    "$(cat "$HC_SYSTEMD_DIR/home-control-backup-copy@.timer")"
+
+watch_case "${ALL_WATCH[@]}"
+run_rel "" --redeploy v0.3.8
+assert_not_contains "a host that never had the backup hears nothing of it" "$OUT" "backup:"
+
 # --- help -------------------------------------------------------------------
 
 echo "-- help"

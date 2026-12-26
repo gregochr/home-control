@@ -1,0 +1,40 @@
+# Copies the backups off the box (docs/STEP-7.md section 3). A template, as the watch's. Installed by the owner
+# (docs/SETUP.md). No restart: the timer runs it again in 4 hours.
+
+[Unit]
+Description=home-control backup copied off the box, for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=%i
+ExecStart=/opt/home-control/backup.sh --copy
+# rsync is stopped after 480 s (backup.sh).
+TimeoutStartSec=10min
+# /var/lib/home-control-backup, the only place it writes (backup.sh reads it from STATE_DIRECTORY): the backups and
+# the markers. 0700: the export holds passwords.
+StateDirectory=home-control-backup
+StateDirectoryMode=0700
+UMask=0077
+
+# The script reads files and talks to the loopback apps, Companion and (the copy) one machine over SSH.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+# Read-only, not hidden: ssh reads the user's key and known hosts from ~/.ssh.
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

@@ -11,6 +11,14 @@
 # If every check passes it pings its healthchecks.io check; if not it sends the reason codes to the check's /log
 # address, which is not a ping, and healthchecks.io alerts when the pings have stopped. It runs no sudo.
 #
+# The backup has a check of its own (docs/STEP-7.md section 3), so that an overdue backup cannot hide a dead service:
+# scripts/backup.sh's markers must say that the last good backup is under 36 hours old, and, when backup.env sets a
+# place off the box, that the last copy there is under 8 days 12 hours old. A missing, malformed or future marker
+# fails. backup.env is only looked at for whether it sets anything: any line but a blank or a comment counts as a place
+# being set (a wrong one then makes the copy fail, and its age alerts), as does a file that cannot be read.
+#
+# Each check has its own address file (secrets/hc-ping-url and secrets/hc-ping-url-backup).
+#
 # The ping address is a secret: it is read from a file that only its owner can read into a variable, and given to curl
 # on standard input. It is never on a command line, in the output or in an error. With no address file the check is
 # "not set up": nothing is sent, and the output says so. A badly formed, unreadable or group- or world-readable file
@@ -21,16 +29,16 @@
 # Reason codes, the only thing ever sent besides the ping (module and variable names are from the lists here):
 #   release-unreadable  unknown-app  liveness:<app>  restarts:<app>  no-container:<app>  docker-unreadable
 #   state-unwritable  stale:<variable>  future:<variable>  unreadable:<variable>
+#   stale:<marker>  future:<marker>  unreadable:<marker>   (the backup's check; marker: last-backup, last-copy)
 # Of the sending itself the output says ping-refused (the site does not take the address: not found, or any 3xx or 4xx)
 # or ping-failed (it was not reached, or its answer says the ping did not count).
 #
 # Exit status: 0 when every check passed and was pinged, or when nothing is set up to be sent; 1 otherwise.
 #
-# A second check (the backup's, step 7.2) is another function that appends to `codes`, and another `report` call with
-# its own address file.
+# Each check is a function that appends to `codes`, and a `report` call with its own address file.
 #
-# Overridable for tests (scripts/test/watch.test.sh): HC_ROOT, HC_STATE_DIR, HC_COMPANION_URL. Under systemd the
-# state directory is STATE_DIRECTORY. curl, docker, jq, date and timeout are found on PATH.
+# Overridable for tests (scripts/test/watch.test.sh): HC_ROOT, HC_STATE_DIR, HC_COMPANION_URL, HC_BACKUP_DIR. Under
+# systemd the state directory is STATE_DIRECTORY. curl, docker, jq, date and timeout are found on PATH.
 # ============================================================================
 
 set -euo pipefail
@@ -38,6 +46,7 @@ set -euo pipefail
 root="${HC_ROOT:-/opt/home-control}"
 state_dir="${HC_STATE_DIR:-${STATE_DIRECTORY:-$root}}"
 companion="${HC_COMPANION_URL:-http://127.0.0.1:8000}"
+backup_dir="${HC_BACKUP_DIR:-/var/lib/home-control-backup}"
 
 release_file="$root/release.json"
 compose_file="$root/compose.yaml"
@@ -50,6 +59,8 @@ trip_hold=1800   # how long a tripped check goes on failing
 max_age=300      # how old a *_sync_ts may be
 max_ahead=60     # and how far in the future
 docker_patience=10
+max_backup_age=129600   # 36 h: a good backup must be younger
+max_copy_age=734400     # 8 days 12 h: so must the last copy off the box
 
 codes=""
 log() { printf 'watch: %s\n' "$*"; }
@@ -104,7 +115,8 @@ check_liveness() {
 # --- restarts ---------------------------------------------------------------
 
 # The most each of the two docker calls may take, so that a slow docker cannot run the unit past its start timeout
-# before the reasons are sent: with every other call at its bound a run takes about 65 s.
+# (90 s) before the reasons are sent. With every call at its bound: 4 probes x 5 s, 2 docker calls x 10 s, 3 variables
+# x 5 s and 2 sends x 10 s are 75 s.
 compose_args=()
 containers=""
 # One line for each container: service|oneoff|id|RestartCount|created.
@@ -241,6 +253,49 @@ check_freshness() {
     done
 }
 
+# --- the backup --------------------------------------------------------------
+
+# off_box_set: backup.env sets something, or cannot be read.
+off_box_set() {
+    local file="$root/backup.env" line
+    [ -e "$file" ] || [ -L "$file" ] || return 1
+    [ -f "$file" ] && [ -r "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] || return 0
+    done < "$file"
+    return 1
+}
+
+# check_mark NAME LIMIT: the time in that marker is less than LIMIT seconds ago, and not ahead of the clock. A marker
+# that does not exist counts as too old.
+check_mark() {
+    local name="$1" limit="$2" file="$backup_dir/$1" value now
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+        add_code "stale:$name"
+        return 0
+    fi
+    value=$(cat "$file" 2>/dev/null) || value=""
+    if ! [[ "$value" =~ ^[0-9]{1,12}$ ]]; then
+        add_code "unreadable:$name"
+        return 0
+    fi
+    now=$(now_seconds)
+    if [ $((now - 10#$value)) -ge "$limit" ]; then
+        add_code "stale:$name"
+    elif [ $((10#$value - now)) -gt "$max_ahead" ]; then
+        add_code "future:$name"
+    fi
+}
+
+check_backup() {
+    check_mark last-backup "$max_backup_age"
+    if off_box_set; then
+        check_mark last-copy "$max_copy_age"
+    else
+        log "backup: no off-box place is set in backup.env: the copy's age is not checked"
+    fi
+}
+
 # --- sending ----------------------------------------------------------------
 
 # send ADDRESS [BODY]: the address goes to curl on standard input, so it is in no argument list, and curl's own
@@ -317,5 +372,9 @@ check_liveness
 check_restarts
 check_freshness
 report services "$root/secrets/hc-ping-url" "$codes" || status=1
+
+codes=""
+check_backup
+report backup "$root/secrets/hc-ping-url-backup" "$codes" || status=1
 
 exit "$status"
