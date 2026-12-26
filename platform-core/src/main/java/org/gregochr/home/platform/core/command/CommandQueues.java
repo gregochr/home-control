@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -448,15 +447,11 @@ public final class CommandQueues {
     }
 
     private Optional<CommandStatus> live(CommandId id) {
-        return firstQueueWith(queue -> queue.live(id));
+        return allQueues().stream().flatMap(queue -> queue.live(id).stream()).findFirst();
     }
 
     /** What an abandoned queue last showed of a command, for the moment before the shutdown fallback records it. */
     private Optional<CommandStatus> dropped(CommandId id) {
-        return firstQueueWith(queue -> queue.droppedStatus(id));
-    }
-
-    private Optional<CommandStatus> firstQueueWith(Function<ResourceQueue, Optional<CommandStatus>> look) {
-        return allQueues().stream().map(look).flatMap(Optional::stream).findFirst();
+        return allQueues().stream().flatMap(queue -> queue.droppedStatus(id).stream()).findFirst();
     }
 }
