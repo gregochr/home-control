@@ -6,8 +6,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.SonosRig;
@@ -15,6 +18,7 @@ import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A move to the relay whose first Play fails is recovered from, but sends nothing more once the room has been commanded
@@ -53,12 +57,12 @@ class ReloadRecoveryOvertakenTest {
             relay.rig.sonos.publish(Topologies.grouped(50, 2, 1));
             return;
         }
-        try {
-            String room = relay.rig.room(1).path().substring("rooms/".length());
-            relay.commands.transport(room, TransportSpec.Action.PAUSE, "test");
-        } catch (RuntimeException e) {
-            throw new IllegalStateException(e);
-        }
+        pause(relay, 1);
+    }
+
+    private static CommandId pause(RelayRig relay, int player) {
+        String room = relay.rig.room(player).path().substring("rooms/".length());
+        return relay.commands.transport(room, TransportSpec.Action.PAUSE, "test");
     }
 
     private static void close(RelayRig relay) {
@@ -105,17 +109,33 @@ class ReloadRecoveryOvertakenTest {
         }
     }
 
-    @Test
-    void aPauseAcceptedBetweenTheLoadAndItsPlayRunsAfterBoth() throws Exception {
-        try (RelayRig relay = failing(0)) {
+    /**
+     * The load is held until the pause can go no further: a pause of the coordinator's own room is queued behind the
+     * reload, and one of a member's room, which has its own queue, waits for the coordinator's lock.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void aPauseAcceptedBetweenTheLoadAndItsPlayRunsAfterBoth(int paused) throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.grouped(1, 2))) {
+            relay.playsDirectly(1);
+            relay.rig.sonos.clearCalls();
+            AtomicReference<CommandId> pause = new AtomicReference<>();
             relay.rig.sonos.onCall(call -> {
                 if ("load(1,relay,play)".equals(call)) {
-                    act(relay, "command");
+                    pause.set(pause(relay, paused));
+                    if (paused != 1) {
+                        // Sent, too, so that a pause that waits for nothing is seen between the load and its play.
+                        Eventually.await("the pause to wait for the coordinator's lock, or to be sent",
+                            () -> relay.rig.locks.probe().coordinatorQueueLength(RelayScript.player(1)) == 1
+                                || relay.rig.sonos.calls().contains("pause(1)"));
+                    }
                 }
             });
 
             relay.tick();
 
+            assertThat(pause.get()).isNotNull();
+            assertThat(relay.rig.await(pause.get()).outcome()).isInstanceOf(Outcome.Succeeded.class);
             assertThat(relay.rig.sonos.calls().stream()
                 .filter(call -> call.startsWith("load(") || call.startsWith("play(") || call.startsWith("pause(")))
                 .containsExactly("load(1,relay,play)", "play(1)", "pause(1)");
