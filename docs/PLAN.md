@@ -1393,7 +1393,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   `release.sh` refuses a private image (`docs/SETUP.md`).
 - **Host layout** (`/opt/home-control`): `compose.yaml` and `deploy.sh` (copied from the tag being deployed),
   `config.yaml`, `compose.images.yaml` and `release.json` (both written by `deploy.sh`), `secrets/hue.app-key`
-  (0400, uid 10001), `secrets/gh-token` (0400, the deploy user), and `deploy.lock` while a deploy runs.
+  (0400, uid 10001), `secrets/gh-token` (0400, the deploy user), and `deploy.lock` while a deploy runs. Step 7 adds
+  `watch.sh`, `backup.sh`, `backup.env` and the two ping addresses in `secrets/`.
 - **Deploy** (owner, 2026-12-05): **no self-hosted runner is registered to this repo.** It is public, and a fork PR
   can bring its own workflow targeting any runner the repo has, which here would mean Docker (root) on a box shared
   with production services. v1 deploys with `scripts/deploy.sh vX.Y.Z`, run by the owner over Tailscale SSH:
@@ -1417,16 +1418,15 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   - the in-process watchdog (3.6) halts a wedged process;
   - `restart: unless-stopped` restarts a process that exits or halts, with Docker's back-off.
 - **Alerting** is a dead man's switch, because a check that runs on the box can't report the box being down. A
-  host systemd timer runs every 5 minutes and checks three things:
-  - each service's liveness;
-  - that each RestartCount rose by fewer than 3 in the last hour;
-  - that `deck_sync_ts`, `sonos_sync_ts` and `hue_sync_ts` are each under 5 minutes old, read back from
-    Companion's variables, so a dead stream alerts even while the adapter keeps resending its cache.
+  host systemd timer runs every 5 minutes and checks the services' liveness, their restarts in the last hour, and that
+  `deck_sync_ts`, `sonos_sync_ts` and `hue_sync_ts`, read back from Companion's variables, are each under 5 minutes old, so
+  a dead stream alerts even while the adapter keeps resending its cache.
 
-  Only if all pass does it ping a [healthchecks.io](https://healthchecks.io) check (one check, 5-minute period,
-  10-minute grace; its ping URL is a secret file on the host, like the Hue key), which alerts the owner privately
-  when the pings stop. No health detail goes into public issues. `ci.yml` failures on `main` still open an issue
-  through `ci-failure-issue.yml`, since those hold no house data.
+  Only if all pass does it ping a [healthchecks.io](https://healthchecks.io) check, which alerts the owner privately when
+  the pings stop. The backup's age has a second check, so that an overdue backup cannot hide a dead service. The ping
+  addresses are secret files on the host, like the Hue key. The rules are in `docs/STEP-7.md` (2026-12-26). No health
+  detail goes into public issues. `ci.yml` failures on `main` still open an issue through `ci-failure-issue.yml`, since
+  those hold no house data.
 - **Companion's bind:** the owner binds Companion to `127.0.0.1` (3.5); the web UI is reached through an SSH tunnel
   or `tailscale serve`. The alerting timer reads Companion's variables on `localhost`, so it is unaffected.
 - **Logs:** JSON, with `room`, `command`, `device`, `client` and remote address fields; Docker's `local` log driver with
@@ -1434,10 +1434,10 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   (10 MB × 5). Transitions are logged once each (H6a): a failed command at INFO (command, resource, problem type URI
   and client, never a value); the adapter's event stream down at WARN and back at INFO; the Hue key rejection and the
   Hue TLS rejection at ERROR when they start and INFO when they clear, with no key, certificate, bridge id or address.
-- **Backups:** Companion's config is exported to `companion/` after each change. A nightly copy of Companion's
-  config directory and the host's `config.yaml` (location agreed in step 7) **excludes** `secrets/`. Re-creating
-  the Hue key takes a minute with the link button; `docs/SETUP.md` explains that and how to revoke the old key. If
-  the owner wants the key backed up, it is encrypted with `age` to a key that isn't stored on the box.
+- **Backups:** nightly, Companion's own full export with the host's `config.yaml` and release files, checked, kept on the
+  box and copied off it (`docs/STEP-7.md` §3). They **exclude** `secrets/`. Re-creating the Hue key takes a minute with
+  the link button; `docs/SETUP.md` explains that and how to revoke the old key. The export holds the deck's
+  serial and connection passwords, so it never enters this repo.
 
 ## 10. Build order
 
@@ -1615,7 +1615,8 @@ is picked up when the later PR merges main in:
    proposed layout in its README for the owner to confirm in 5d; the real export stays in the private backup (9).
    Detail in `docs/STEP-6.md`.
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you). Built after 8 and
-   9, so the smoke tests cover them too.
+   9, so the smoke tests cover them too. Planned in `docs/STEP-7.md` (2026-12-26): the alerts (7.1) and backups (7.2)
+   need nothing from 9h, so they are built while CineLight waits; the smoke tests (7.3) stay last.
    7a. **Nit sweep**, the last step before v1 is tagged: every open item in `docs/NITS.md` is fixed, or closed with
    a written reason (owner, 2026-12-07). Nits never block a merge before then; must-fix and should-fix findings
    always do.
