@@ -39,6 +39,8 @@ test played by its address instead of the favourite.
 
 ## Music sources: Apple Music, Spotify and Global Player
 
+**Being built since 2026-12-26: [`docs/STEP-12.md`](STEP-12.md)** has the plan. This entry keeps the reasons.
+
 *Raised by the owner 2026-12-24, who agreed the direction: the layer is added when Apple Music is, and Global Player moves into it
 at the same time. After liminal (9g) and CineLight (9h).*
 
