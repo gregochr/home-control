@@ -83,9 +83,16 @@ final class RelayRoom {
     record Pending(StationId station, BooleanSupplier unchanged) {
     }
 
+    /** The moves to the relay an hour allows before the room is left where it is until played again. */
+    static final int MOVES_MOST = 2;
+    static final Duration CAP_WINDOW = Duration.ofHours(1);
+
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
     private final Set<RelayKey> sent = new LinkedHashSet<>();
+    /** The moves to the relay of the last hour that may have interrupted the music, since the room was last played. */
+    private final Deque<Deadline> moves = new ArrayDeque<>();
+    private boolean latched;
     private Deadline directUntil;
     private Deadline inFlight;
     private boolean running;
@@ -106,15 +113,8 @@ final class RelayRoom {
     volatile Check check;
     volatile Owed owed;
     volatile Pending pending;
-    /** How long a name the room was offered counts as open, if neither its play nor its move says it has ended. */
-    static final Duration OFFER_OPEN = Duration.ofSeconds(60);
-
-    /** A name the room is being given: a play or a move of its has been offered it and has not ended. */
-    record Offered(RelayKey key, Deadline until) {
-    }
-
-    /** The name the room is being given now, or null. */
-    volatile Offered offered;
+    /** The name a play or a move of the room's was last offered, or null. */
+    volatile RelayKey offered;
     /** The station the room last came off, or could not reach: it is not moved to that one again. */
     volatile RelayStation left;
     /** After a read of this room's that failed or did not match, when the same station may be read for it again. */
@@ -151,7 +151,7 @@ final class RelayRoom {
     synchronized Set<RelayKey> namesInUse() {
         Set<RelayKey> names = new LinkedHashSet<>(sent);
         RelayUris.key(media).ifPresent(names::add);
-        Optional.ofNullable(offered).map(Offered::key).ifPresent(names::add);
+        Optional.ofNullable(offered).ifPresent(names::add);
         Given last = given;
         Check due = check;
         Owed debt = owed;
@@ -167,31 +167,9 @@ final class RelayRoom {
         return names;
     }
 
-    /**
-     * The names that are the room's now: the one it is on, one it is being given, and those a check or a debt of its
-     * still waits on. Not those it was merely given or sent some time ago.
-     */
-    synchronized Set<RelayKey> namesNow() {
-        Set<RelayKey> names = new LinkedHashSet<>();
-        RelayUris.key(media).ifPresent(names::add);
-        Offered open = offered;
-        if (open != null && !open.until().hasPassed()) {
-            names.add(open.key());
-        }
-        Check due = check;
-        Owed debt = owed;
-        if (due != null) {
-            names.add(due.key());
-        }
-        if (debt != null) {
-            names.add(debt.key());
-        }
-        return names;
-    }
-
     /** The room is being given the name. */
     void offer(RelayKey key) {
-        offered = new Offered(key, Deadline.after(ticker, OFFER_OPEN));
+        offered = key;
     }
 
     /** The room was taken off the station it was last given or seen on; a room given none notes nothing. */
@@ -225,7 +203,8 @@ final class RelayRoom {
     synchronized void played(Intent played) {
         intent = played;
         left = null;
-        offered = null;
+        moves.clear();
+        latched = false;
         leftOver = false;
         check = null;
         owed = null;
@@ -342,6 +321,25 @@ final class RelayRoom {
 
     synchronized boolean direct() {
         return directUntil != null && !directUntil.hasPassed();
+    }
+
+    /**
+     * A move of the room to the relay may have interrupted it: the second in an hour keeps it off the relay until it
+     * is played again, however the hour rolls on. A way back is never refused by this.
+     *
+     * @return true if that latched it now
+     */
+    synchronized boolean movedOut() {
+        moves.removeIf(Deadline::hasPassed);
+        moves.add(Deadline.after(ticker, CAP_WINDOW));
+        boolean reached = !latched && moves.size() >= MOVES_MOST;
+        latched |= reached;
+        return reached;
+    }
+
+    /** Whether the room has been moved as often as it may be until it is played again. */
+    synchronized boolean capped() {
+        return latched;
     }
 
     /** Whether the room may be moved to the relay: only if a reload back would still fit within the limit. */

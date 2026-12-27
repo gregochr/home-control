@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -127,7 +126,7 @@ class RelayEdgeTest {
     }
 
     @Test
-    void aStationWithNoAudioWhenTheRoomWouldMoveIsForgotten() throws Exception {
+    void aStationWithNoAudioWhenTheRoomWouldMoveIsNoLongerOffered() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.onNewStation = station -> station.audio = false;
             relay.playsDirectly(1);
@@ -135,7 +134,8 @@ class RelayEdgeTest {
             relay.tick();
 
             assertThat(relay.loads()).isEmpty();
-            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).isEmpty();
+            assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
+            assertThat(relay.directory.wantsLearning(RelayRig.id(), RelayRig.URI)).isTrue();
         }
     }
 
@@ -276,7 +276,7 @@ class RelayEdgeTest {
     void aRoomWhoseReloadFailsIsNotTriedAgainForFiveSeconds() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
-            Current.forget(relay.directory, RelayRig.id());
+            Current.replaced(relay.directory, RelayRig.id());
             relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));
             int before = relay.reloads().size();
 

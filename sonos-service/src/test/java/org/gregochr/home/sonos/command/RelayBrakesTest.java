@@ -8,17 +8,23 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouriteIds;
+import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
+import org.gregochr.home.sonos.room.RelayUris;
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.testing.Bodies;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeStation;
 import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -63,34 +69,6 @@ class RelayBrakesTest {
             relay.tick();
 
             assertThat(moves(relay)).isEqualTo(1);
-        }
-    }
-
-    @Test
-    void overAnHourARoomThatNeverTakesTheStationIsInterruptedNoMoreThanTheLimitAllows() throws Exception {
-        try (RelayRig relay = new RelayRig(SonosRig.of(1, 2))) {
-            relay.playsDirectly(1);
-            failsEveryPlay(relay);
-            for (int step = 0; step < 720; step++) {
-                if (step % 60 == 0 && step > 0) {
-                    // The station's address goes out of date and another room's play learns it again.
-                    var identity = relay.directory.identity(RelayRig.id(), RelayRig.URI);
-                    relay.directory.stale(identity, relay.directory.station(identity).orElseThrow());
-                    relay.rig.sonos.healAll();
-                    relay.playsDirectly(2);
-                    failsEveryPlay(relay);
-                }
-                if (room(relay, 1).owed != null) {
-                    relay.rig.sonos.healAll();
-                }
-                relay.tick();
-                relay.reportsBack(1);
-                failsEveryPlay(relay);
-                relay.advance(Duration.ofSeconds(5));
-            }
-
-            // At most two that interrupt in 15 minutes.
-            assertThat(moves(relay)).isBetween(2L, 8L);
         }
     }
 
@@ -141,9 +119,8 @@ class RelayBrakesTest {
             Thread watching = new Thread(() -> script.learning.watch(RelayScript.player(1)));
             synchronized (script.relay.directory) {
                 watching.start();
-                while (watching.getState() != Thread.State.BLOCKED) {
-                    Thread.onSpinWait();
-                }
+                Eventually.await("the read to reach the directory",
+                    () -> watching.getState() == Thread.State.BLOCKED);
 
                 assertThat(script.learning.reading).hasSize(1);
             }
@@ -305,82 +282,115 @@ class RelayBrakesTest {
     }
 
     private static final String SHARED = "x-sonosapi-stream:global_svc_901?sid=279&flags=8292&sn=1";
-    private static final String TWIN = "x-sonosapi-stream:global_svc_901?sid=279&flags=8300&sn=1";
     private static final String FIRST = "FV:2/11";
-    private static final String SECOND = "FV:2/12";
 
-    /** Room 1 plays the first favourite of a station, the station is learned and room 1 moved. */
+    /** Room 1 plays the favourite of a station, the station is learned and room 1 moved. */
     private static RelayRig shared(int... players) throws Exception {
         RelayRig relay = RelaySharedStationTest.rig(players);
-        RelaySharedStationTest.lists(relay, RelayRig.radio(FIRST, "Calm", SHARED),
-            RelayRig.radio(SECOND, "Calm too", TWIN));
+        RelaySharedStationTest.lists(relay, RelayRig.radio(FIRST, "Calm", SHARED));
         RelaySharedStationTest.plays(relay, 1, FIRST, SHARED);
         relay.tick();
         relay.reportsBack(1);
         return relay;
     }
 
-    /** Room 1's play of the station gets no audio; says whether the station was kept for another room's sake. */
-    private static boolean keptAfterRoomOneFails(RelayRig relay) {
-        var identity = relay.directory.identity(FavouriteIds.of(FIRST), SHARED);
-        var known = relay.directory.offer(FavouriteIds.of(FIRST)).orElseThrow();
-        relay.plays.noAudioInTime(FakeIds.player(1), FavouriteIds.of(FIRST), known);
-        return relay.directory.station(identity).isPresent();
+    /** The first wait for audio fails, but only after the same station has been pressed and has played. */
+    private static void pressedWhileTheFirstWaits(RelayRig relay, FakeStation station, int presser) {
+        station.onAwaitAudio(() -> {
+            station.onAwaitAudio(() -> { });
+            station.audio = true;
+            try {
+                relay.rig.runQueued(presser, relay.spec());
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+            station.audio = false;
+        });
     }
 
-    /** The speaker is put on something else, as from another app. */
-    private static void leaves(RelayRig relay, int player) {
-        relay.shows(player, TransportState.PLAYING, "x-rincon-queue:1");
+    private static void assertServed(RelayRig relay, int player) {
+        String address = relay.rig.sonos.mediaNow(player);
+        assertThat(address).startsWith("x-rincon-mp3radio:");
+        assertThat(relay.directory.served(RelayUris.key(address).orElseThrow())).isPresent();
     }
 
     @Test
-    void aRoomThatPlayedTheStationAndMovedOnDoesNotKeepIt() throws Exception {
-        try (RelayRig relay = shared(1, 2)) {
-            RelaySharedStationTest.plays(relay, 2, SECOND, TWIN);
-            leaves(relay, 2);
-            relay.advance(Duration.ofSeconds(6));
+    void theStationPressedWhileARoomsMoveWaitsForAudioIsServedAfterTheMoveGivesUp() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.onNewStation = station -> {
+                station.audio = false;
+                pressedWhileTheFirstWaits(relay, station, 1);
+            };
+            relay.playsDirectly(1);
+
             relay.tick();
 
-            assertThat(keptAfterRoomOneFails(relay)).isFalse();
+            assertServed(relay, 1);
         }
     }
 
     @Test
-    void aRoomThatWasMovedToTheStationAndMovedOnDoesNotKeepIt() throws Exception {
-        try (RelayRig relay = shared(1, 2)) {
-            relay.judgeAtOnce = true;
-            relay.rig.sonos.loadedOf(2, TWIN, RelayRig.TRACK);
-            relay.shows(2, TransportState.PLAYING, TWIN);
-            room(relay, 2).intent = new RelayRoom.Intent(FavouriteIds.of(SECOND), TWIN, false, true);
-            relay.tick();
-            relay.reportsBack(2);
-            assertThat(relay.rig.sonos.mediaNow(2)).startsWith("x-rincon-mp3radio:");
-            leaves(relay, 2);
-            relay.advance(Duration.ofSeconds(6));
-            relay.tick();
+    void theSameStationPressedByAnotherRoomOfTheGroupIsServedAfterTheFirstPlayGivesUp() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1, 2))) {
+            relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
+            relay.moved(1);
+            var station = relay.stations.getFirst();
+            station.listening(false);
+            station.audio = false;
+            pressedWhileTheFirstWaits(relay, station, 2);
+            relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(RelayRig.URI)));
 
-            assertThat(keptAfterRoomOneFails(relay)).isFalse();
+            relay.rig.runQueued(1, relay.spec());
+
+            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).contains(station);
         }
     }
 
     @Test
-    void anOfferWhoseEndIsNeverToldHoldsTheStationForAMinute() throws Exception {
+    void anotherRoomsFailureBetweenAPlayAndItsCheckLeavesTheAddressServed() throws Exception {
         try (RelayRig relay = shared(1, 2)) {
-            relay.plays.offer(FavouriteIds.of(SECOND), FakeIds.player(2)).orElseThrow();
-            assertThat(keptAfterRoomOneFails(relay)).isTrue();
+            RelaySharedStationTest.plays(relay, 2, FIRST, SHARED);
+            relay.shows(2, TransportState.PLAYING, "x-rincon-queue:1");
+            relay.rig.runQueued(2, relay.spec());
+            room(relay, 2).check = null;
+            relay.stations.getFirst().listening(false);
+            var known = relay.directory.offer(FavouriteIds.of(FIRST)).orElseThrow();
 
-            relay.advance(Duration.ofSeconds(60));
+            relay.plays.noAudioInTime(FavouriteIds.of(FIRST), known);
 
-            assertThat(room(relay, 2).namesNow()).isEmpty();
+            assertThat(relay.directory.served(RelayUris.key(known.relayUri()).orElseThrow())).isPresent();
+        }
+    }
+
+    @Test
+    void aRoomWithAnOpenCheckIsNotGivenItsAddressQuietly() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.onNewStation = station -> station.connected = false;
+            relay.moved(1);
+            String relayed = relay.rig.sonos.mediaNow(1);
+            var identity = StationIds.of(RelayRig.id(), null);
+            relay.directory.unsuitable(identity, relay.stations.getFirst());
+            relay.shows(1, TransportState.STOPPED, relayed);
+
+            relay.tick();
+            assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(relayed);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
+
+            assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(RelayRig.URI);
+            assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.PLAYING);
         }
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void aPausedRoomOnAStationThatIsOutOfDateAndUnheardIsGivenItsOwnAddressQuietly(boolean heard) throws Exception {
+    @CsvSource({"PAUSED, false", "PAUSED, true", "STOPPED, false", "STOPPED, true"})
+    void aQuietRoomOnAStationThatIsOutOfDateAndUnheardIsGivenItsOwnAddressQuietly(TransportState state,
+            boolean heard) throws Exception {
         try (RelayRig relay = shared(1)) {
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
             String relayed = relay.rig.sonos.mediaNow(1);
-            relay.shows(1, TransportState.PAUSED, relayed);
+            relay.shows(1, state, relayed);
             var identity = relay.directory.identity(FavouriteIds.of(FIRST), SHARED);
             relay.stations.getFirst().listening(heard);
             relay.directory.stale(identity, relay.stations.getFirst());

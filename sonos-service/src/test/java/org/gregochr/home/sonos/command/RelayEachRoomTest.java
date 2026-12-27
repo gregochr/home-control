@@ -11,7 +11,6 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
-import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -228,7 +227,7 @@ class RelayEachRoomTest {
             relay.stations.getFirst().listening(false);
             var known = relay.directory.offer(FavouriteIds.of(FIRST)).orElseThrow();
             relay.stations.getFirst().onAwaitAudio(() ->
-                relay.plays.noAudioInTime(FakeIds.player(1), FavouriteIds.of(FIRST), known));
+                relay.plays.noAudioInTime(FavouriteIds.of(FIRST), known));
 
             plays(relay, 2, SECOND, SECOND_URI);
 

@@ -101,6 +101,8 @@ class RelayRecoveryTest {
     void aStoppedRoomWhoseStationAddressFailsToLoadIsNotPlayed() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
             relay.shows(1, TransportState.STOPPED, relay.relayUri());
             Current.unsuitable(relay.directory, RelayRig.id());
             relay.rig.sonos.clearCalls();

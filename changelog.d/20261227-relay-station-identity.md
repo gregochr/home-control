@@ -9,3 +9,5 @@ was paused, or whose play crossed the moment the station was learned, is now mov
 failed play or read no longer takes the station from, or holds it back for, another.
 Nothing is moved to the relay within 10 s of a command for the room's group, and a room whose speaker will not take a
 station is no longer moved to it again and again.
+Whatever goes wrong, a room is moved at most twice an hour and then left alone until it is played again, and a station
+that is slow to give audio is never dropped from under a room that is being given its address.

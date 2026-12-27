@@ -227,6 +227,8 @@ class RelayKeepTest {
         throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
             relay.shows(1, state, relay.relayUri());
             relay.tick();
             assertThat(relay.loads()).containsExactly("load(1,relay,play)");

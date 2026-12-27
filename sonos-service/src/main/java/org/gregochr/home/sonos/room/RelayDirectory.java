@@ -297,6 +297,10 @@ public final class RelayDirectory {
                 && known.address.equals(address)) {
             // The same station after all: it is judged again, and its listeners stay.
             known.stale = false;
+            if (!waiting(known)) {
+                // A rest that has passed must not have it learned once more.
+                known.notBefore = null;
+            }
             known.phase = Phase.JUDGING;
             return known.station;
         }
@@ -345,16 +349,6 @@ public final class RelayDirectory {
     }
 
     /**
-     * Forgets a station nothing is listening to, so that the next direct play learns its address again.
-     *
-     * @param identity the station's identity
-     * @param station the station to forget; nothing is done if another has taken its place
-     */
-    public synchronized void forget(StationId identity, RelayStation station) {
-        current(identity, station).ifPresent(entry -> entries.remove(identity));
-    }
-
-    /**
      * Stops offering a station that rooms are still listening to and learns it again, leaving it to be served: they
      * ride out the cut under the ordinary rule for silence.
      *
@@ -366,27 +360,20 @@ public final class RelayDirectory {
     }
 
     /**
-     * A station gave one room's play no audio in time: its address may be out of date, so the next direct play learns
-     * it again. It is forgotten only if nothing listens to it and no other room holds or is being given an address of
-     * it; one room's failure never takes another's address away. A second failure at the same address within a day is
-     * the station's own: it rests, as after silence, and is kept so that the rest is remembered. Decided in one step.
+     * A station gave a play or a move no audio in time: its address may be out of date, so it is no longer offered and
+     * the next direct play learns it again. It is never forgotten for this: whoever holds or is being given an address
+     * of it goes on being served. A second failure at the same address within a day is the station's own, and it rests,
+     * as after silence. A station already stale is not failed again: two rooms saw the same one.
      *
      * @param identity the station's identity
      * @param station the station; nothing is done if another has taken its place
-     * @param others the names the other rooms are on or were given, asked with this directory's monitor held
      */
-    public synchronized void noAudioInTime(StationId identity, RelayStation station,
-                                           Supplier<Set<RelayKey>> others) {
-        current(identity, station).ifPresent(entry -> {
+    public synchronized void noAudioInTime(StationId identity, RelayStation station) {
+        current(identity, station).filter(entry -> !entry.stale).ifPresent(entry -> {
             if (spells.failedAgain(spellKey(identity, entry), entry.address)) {
                 noAudio(identity, station);
-                stale(identity, station);
-            } else if (station.listening()
-                    || others.get().stream().anyMatch(name -> stationOf(name).equals(identity))) {
-                stale(identity, station);
-            } else {
-                forget(identity, station);
             }
+            entry.stale = true;
         });
     }
 

@@ -124,7 +124,6 @@ class RelayStationSharingTest {
         FakeStation first = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
         directory.noAudio(StationIds.of(ONE, ONE_URI), first);
         advance(Duration.ofMinutes(5));
-        directory.forget(StationIds.of(ONE, ONE_URI), first);
         FakeStation second = learnedFrom(TWO, TWO_URI, Verdict.SUITABLE);
 
         directory.noAudio(StationIds.of(TWO, TWO_URI), second);
@@ -236,13 +235,13 @@ class RelayStationSharingTest {
         StationId identity = StationIds.of(ONE, ONE_URI);
         FakeStation first = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
         first.listening(true);
-        directory.noAudioInTime(identity, first, Set::of);
+        directory.noAudioInTime(identity, first);
         assertThat(directory.wantsLearning(ONE, ONE_URI)).isTrue();
         directory.judged(identity, directory.learn(ONE, ONE_URI, ADDRESS), Verdict.SUITABLE);
         assertThat(directory.offer(ONE)).isPresent();
 
         first.listening(false);
-        directory.noAudioInTime(identity, first, Set::of);
+        directory.noAudioInTime(identity, first);
 
         assertThat(directory.station(identity)).containsSame(first);
         assertThat(directory.offer(ONE)).isEmpty();
@@ -255,16 +254,47 @@ class RelayStationSharingTest {
     void aFailureADayAfterTheLastOrAtAnotherAddressIsTheFirstAgain() {
         both();
         StationId identity = StationIds.of(ONE, ONE_URI);
-        directory.noAudioInTime(identity, learnedFrom(ONE, ONE_URI, Verdict.SUITABLE), Set::of);
-        directory.noAudioInTime(identity, directory.learn(ONE, ONE_URI,
-            new StationAddress("https://stream.example.com/two")), Set::of);
-        assertThat(directory.station(identity)).isEmpty();
+        StationAddress other = new StationAddress("https://stream.example.com/two");
+        directory.noAudioInTime(identity, learnedFrom(ONE, ONE_URI, Verdict.SUITABLE));
+
+        var second = directory.learn(ONE, ONE_URI, other);
+        directory.judged(identity, second, Verdict.SUITABLE);
+        directory.noAudioInTime(identity, second);
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isTrue();
+
         advance(Duration.ofHours(24));
+        directory.judged(identity, directory.learn(ONE, ONE_URI, other), Verdict.SUITABLE);
+        directory.noAudioInTime(identity, second);
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isTrue();
+    }
 
-        directory.noAudioInTime(identity, directory.learn(ONE, ONE_URI,
-            new StationAddress("https://stream.example.com/two")), Set::of);
+    @Test
+    void oneHiccupSeenByTwoRoomsIsOneFailure() {
+        both();
+        StationId identity = StationIds.of(ONE, ONE_URI);
+        var station = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
 
-        assertThat(directory.station(identity)).isEmpty();
+        directory.noAudioInTime(identity, station);
+        directory.noAudioInTime(identity, station);
+
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isTrue();
+    }
+
+    @Test
+    void aRestedStationJudgedAgainIsNotLearnedOnceMore() {
+        both();
+        StationId identity = StationIds.of(ONE, ONE_URI);
+        var station = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
+        directory.noAudioInTime(identity, station);
+        directory.judged(identity, directory.learn(ONE, ONE_URI, ADDRESS), Verdict.SUITABLE);
+        directory.noAudioInTime(identity, station);
+        advance(Duration.ofMinutes(5));
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isTrue();
+
+        directory.judged(identity, directory.learn(ONE, ONE_URI, ADDRESS), Verdict.SUITABLE);
+
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isFalse();
+        assertThat(directory.offer(ONE)).isPresent();
     }
 
     @Test

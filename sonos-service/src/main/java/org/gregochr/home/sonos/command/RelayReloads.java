@@ -12,9 +12,13 @@ import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RoomStates;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Queues reloads, and notes on the coordinator's record what became of each. */
 final class RelayReloads {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RelayReloads.class);
 
     /** The results after which the speaker may have been made to stop. */
     private static final Set<ReloadSpec.Result> INTERRUPTING =
@@ -95,8 +99,12 @@ final class RelayReloads {
 
             @Override
             public void accept(ReloadSpec.Result result) {
-                room.offered = null;
                 note(room, favourite, move, unchanged, result);
+                // Only a move goes to the relay: a resume and a way back go to the station.
+                if (move.relayed() && INTERRUPTING.contains(result) && room.movedOut()) {
+                    LOG.info("A room is left off the relay until it is played again room={}",
+                        entry.get().key().value());
+                }
                 done.accept(result);
             }
         };

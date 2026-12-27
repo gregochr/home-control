@@ -84,6 +84,12 @@ would not take: only a new play, or the station being learned again, ends that (
 left the room owed as well as one that was sent; starting the room again does not count. Nothing is decided or moved for a
 group until 10 s after the last command accepted for any of its rooms, of any kind, volume and mute included, nor while
 one of them still waits or runs. This only delays: volume and mute still cancel no move and no ramp.
+
+**The cap.** Whatever the cause, a room is moved at most **twice in an hour**, counting our moves that may have interrupted
+it (sent, fell back, owed), not plays, resumes or ways back. At the second it stays off the relay until it is played again:
+the hour passing, a station learned again, another room or a resume lifts nothing. A way back to the station is never
+refused by it. So one play, however long it lasts, has at most four gaps from the relay: two out and two back. It is
+logged once, at info.
 A ramp that is queued or resolving holds a move back as a running one does. The direct read, the wait for the
 verdict and the wait for audio before a move run off the tick's thread, at most one of them for a coordinator at a time.
 
@@ -127,8 +133,10 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   by the rules above, so a short absence is no failure. A room on none, whose address is served no more, is given its own
   copy. That another room still hears a station says nothing of this one. What is found wrong with a station is noted only
   while it is still the favourite's.
-- **A quiet room on a station that can no longer be served** (forgotten or unsuitable) while `PAUSED` or `STOPPED` is given
-  the favourite's own address without playing.
+- **A quiet room** (`PAUSED` or `STOPPED`, which is also how a radio pause in the Sonos app reads) on a station that can
+  no longer be served (its version replaced, or unsuitable), or that is stale with nobody listening, is given the
+  favourite's own address without playing. Not while a connection check or a debt is open for it: either would then find
+  the address gone and give the room up.
 - **Shutdown:** before the queues stop, a room still owed its music (below) is queued to be started, and every room playing
   the relay is queued for a reload to the station (both for a room that is owed and on the relay: the `Play` that seemed
   to fail may have worked). So is every room this run has sent a relay address to: a play or a move notes the coordinator
@@ -181,10 +189,10 @@ command, and counts as a miss towards `unreachable`.
 **Limits.** A reload that fails or is skipped is tried again after 5, 10, 20, 40 and then every 60 s for that room, until one
 succeeds or a new command is accepted. A skipped reload whose favourite is missing from the browse asks for a favourites
 refresh. A room is moved to the relay only while a reload back would still fit the limit of 3 in 15 minutes; a reload to the
-station is never refused by the limit. A station is not forgotten because one play got no audio within 2 s while it has
-listeners, or another room is on an address of it or is being given one: it is no longer offered until it has been learned
-again, and the other rooms are left to the 10 s rule (a paused one that nothing hears is given its own address quietly).
-One that gives a play no audio twice at the same address within a day rests, as after silence. A room left over
+station is never refused by the limit. A station that gives a play or a move no audio within 2 s is never forgotten for it,
+since another room, or another press in the same room, may be about to be given its address. It is **stale**: no longer
+offered until it has been learned again, and still served, the rooms on it left to the 10 s rule. Two that wait on it at
+once count one failure. One that fails again at the same address within a day rests, as after silence. A room left over
 from an earlier run is given 5 tries (and 5 more at music such a try left owed); after that it is left as it is until it is
 loaded with something else. A reload back to the station does not need the browse when the favourite's copy is kept.
 

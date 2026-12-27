@@ -122,18 +122,16 @@ class RelayDirectoryTest {
     }
 
     @Test
-    void aVerdictForAReplacedOrForgottenStationIsDropped() {
+    void aVerdictForAReplacedStationIsDropped() {
         directory.switchOn();
         var old = directory.learn(ID, URI, ADDRESS);
         var current = directory.learn(ID, URI, ADDRESS);
 
         directory.judged(StationIds.of(ID, null), old, Verdict.SUITABLE);
         assertThat(directory.offer(ID)).isEmpty();
-        Current.forget(directory, ID);
         directory.judged(StationIds.of(ID, null), current, Verdict.SUITABLE);
 
-        assertThat(directory.offer(ID)).isEmpty();
-        assertThat(directory.station(StationIds.of(ID, null))).isEmpty();
+        assertThat(directory.offer(ID)).isPresent();
     }
 
     @Test
@@ -216,13 +214,12 @@ class RelayDirectoryTest {
     @Test
     void anUnreachableRelayWantsNothingLearned() {
         learned(Verdict.SUITABLE);
-        Current.forget(directory, ID);
         directory.missed();
         directory.missed();
         directory.missed();
 
         assertThat(directory.status()).isEqualTo("unreachable");
-        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+        assertThat(directory.wantsLearning(ID, URI + "2")).isFalse();
     }
 
     @Test
@@ -293,7 +290,6 @@ class RelayDirectoryTest {
         directory.noAudio(StationIds.of(ID, null), old);
         directory.unsuitable(StationIds.of(ID, null), old);
         directory.stale(StationIds.of(ID, null), old);
-        directory.forget(StationIds.of(ID, null), old);
 
         assertThat(directory.offer(ID)).isPresent();
     }

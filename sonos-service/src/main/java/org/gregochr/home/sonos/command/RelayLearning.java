@@ -180,7 +180,8 @@ final class RelayLearning {
 
     /** Whether nothing is waiting or under way for the room, and it may be moved at all. */
     private static boolean free(RelayRoom room) {
-        return room.pending == null && !room.busy() && !room.working() && !room.leftOver && room.mayMove();
+        return room.pending == null && !room.busy() && !room.working() && !room.leftOver && !room.capped()
+            && room.mayMove();
     }
 
     /** Whether the room plays directly what this service played there. */
@@ -229,7 +230,7 @@ final class RelayLearning {
         RelayRoom.Intent intent = room.intent;
         boolean ours = intent != null && move.station().equals(intent.station());
         boolean playing = room.transport == TransportState.PLAYING || room.transport == TransportState.TRANSITIONING;
-        return ours && playing && room.mayMove() && RelayUris.sameMedia(favourite.uri(), room.media)
+        return ours && playing && !room.capped() && room.mayMove() && RelayUris.sameMedia(favourite.uri(), room.media)
             && move.unchanged().getAsBoolean();
     }
 
@@ -237,14 +238,11 @@ final class RelayLearning {
                       RelayDirectory.Known known) {
         long since = ticker.getAsLong();
         // The station known may be of the favourite as it was before an edit: its address is of another version.
-        RelayRoom room = plays.rooms().of(coordinator);
         if (plays.closed() || !known.favouriteUri().equals(favourite.uri())) {
-            room.offered = null;
             return;
         }
         if (!known.station().awaitAudio(Deadline.after(ticker, RelayPlays.AUDIO_WAIT))) {
-            room.offered = null;
-            plays.noAudioInTime(coordinator, favourite.id(), known);
+            plays.noAudioInTime(favourite.id(), known);
             return;
         }
         reloads.send(coordinator, favourite,
@@ -254,7 +252,7 @@ final class RelayLearning {
                     plays.check(coordinator, favourite.key(), known.station(), since, move.unchanged());
                 } else if (result == ReloadSpec.Result.FELL_BACK || result == ReloadSpec.Result.OWED) {
                     // The speaker would not take it: not tried again with this station.
-                    room.left = known.station();
+                    plays.rooms().of(coordinator).left = known.station();
                 }
             });
     }

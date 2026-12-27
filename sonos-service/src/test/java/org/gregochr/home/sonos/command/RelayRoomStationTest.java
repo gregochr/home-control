@@ -7,7 +7,6 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
 
-import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouritePlay;
@@ -143,7 +142,7 @@ class RelayRoomStationTest {
         try (RelayRig relay = onTheRelay(1)) {
             relay.stations.get(0).listensFrom(ONE);
             FakeStation next = replaced(relay);
-            relay.plays.noAudioInTime(FakeIds.player(1), RelayRig.id(), new RelayDirectory.Known(next, NEW_URI,
+            relay.plays.noAudioInTime(RelayRig.id(), new RelayDirectory.Known(next, NEW_URI,
                 "unused"));
 
             relay.tick();
@@ -158,7 +157,7 @@ class RelayRoomStationTest {
             var old = new RelayDirectory.Known(relay.stations.get(0), RelayRig.URI, "unused");
             FakeStation next = replaced(relay);
 
-            relay.plays.noAudioInTime(FakeIds.player(1), RelayRig.id(), old);
+            relay.plays.noAudioInTime(RelayRig.id(), old);
 
             assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).contains(next);
         }

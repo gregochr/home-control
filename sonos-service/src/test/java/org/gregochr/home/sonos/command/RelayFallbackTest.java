@@ -97,7 +97,7 @@ class RelayFallbackTest {
     @Test
     void aRelayAddressWithNoStationBehindItIsMovedOff() throws Exception {
         try (RelayRig relay = onTheRelay()) {
-            Current.forget(relay.directory, RelayRig.id());
+            Current.replaced(relay.directory, RelayRig.id());
 
             relay.tick();
 
@@ -203,11 +203,14 @@ class RelayFallbackTest {
 
             relay.playsDirectly(1);
             assertThat(relay.rig.sonos.calls()).contains("playFavourite(1)").doesNotContain("playFavourite(1,relay)");
-            relay.onNewStation = station -> station.audio = true;
+            assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
+            relay.stations.get(0).audio = true;
             relay.advance(Duration.ofSeconds(31));
             relay.tick();
 
-            assertThat(relay.stations).hasSize(2);
+            // Learned again at the same address: the same station, offered once more.
+            assertThat(relay.stations).hasSize(1);
+            assertThat(relay.directory.offer(RelayRig.id())).isPresent();
         }
     }
 

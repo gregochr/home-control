@@ -300,6 +300,8 @@ class RelayReviewTest {
     void aRoomTurnedAwayByItsStationIsGivenTheStationsAddress(TransportState state) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
             relay.shows(1, state, relay.relayUri());
             relay.rig.sonos.clearCalls();
             relay.stations.get(0).refused = true;

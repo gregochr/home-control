@@ -28,12 +28,6 @@ final class RelayRooms {
         return rooms.values().stream().flatMap(room -> room.namesInUse().stream()).collect(Collectors.toSet());
     }
 
-    /** The names that are another coordinator's now ({@link RelayRoom#namesNow}). */
-    Set<RelayKey> namesNowBeside(PlayerId coordinator) {
-        return rooms.entrySet().stream().filter(entry -> !entry.getKey().equals(coordinator))
-            .flatMap(entry -> entry.getValue().namesNow().stream()).collect(Collectors.toSet());
-    }
-
     Map<PlayerId, RelayRoom> all() {
         return Map.copyOf(rooms);
     }

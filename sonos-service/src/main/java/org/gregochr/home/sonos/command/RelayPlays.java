@@ -67,17 +67,15 @@ public final class RelayPlays implements RelayHook {
         }
         long since = ticker.getAsLong();
         if (!known.get().station().awaitAudio(Deadline.after(ticker, AUDIO_WAIT))) {
-            room.offered = null;
-            noAudioInTime(coordinator, favouriteId, known.get());
+            noAudioInTime(favouriteId, known.get());
             return Optional.empty();
         }
         return Optional.of(Offer.of(known.get(), since));
     }
 
-    /** The station gave this coordinator's play or move no audio in time. */
-    void noAudioInTime(PlayerId coordinator, String favouriteId, RelayDirectory.Known known) {
-        directory.noAudioInTime(StationIds.of(favouriteId, known.favouriteUri()), known.station(),
-            () -> rooms.namesNowBeside(coordinator));
+    /** The station gave a play or a move no audio in time. */
+    void noAudioInTime(String favouriteId, RelayDirectory.Known known) {
+        directory.noAudioInTime(StationIds.of(favouriteId, known.favouriteUri()), known.station());
     }
 
     @Override

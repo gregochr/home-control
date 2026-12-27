@@ -141,12 +141,21 @@ final class RelayFallbacks {
         }
         if (HEARD.contains(now) && failed(coordinator, room, key.get())) {
             back(coordinator, key.get(), ReloadSpec.Move.toStation(HEARD, HEARD));
-        } else if (SILENT.contains(now) && (!directory.servable(key.get())
-                || now == TransportState.PAUSED && directory.idleStale(key.get())
-                || judged(coordinator, room, key.get()).filter(RelayStation::refused).isPresent())) {
+        } else if (SILENT.contains(now) && untouched(room) && quiet(coordinator, room, key.get())) {
             // Nothing will serve this address when the room is started: give it the favourite's own, silently.
             back(coordinator, key.get(), ReloadSpec.Move.toStation(SILENT, Set.of()));
         }
+    }
+
+    /** Whether neither a check nor a debt is open: each would find the address gone and give the room up. */
+    private static boolean untouched(RelayRoom room) {
+        return room.check == null && room.owed == null;
+    }
+
+    /** Whether a quiet room's address should be its favourite's own by the time it is started again. */
+    private boolean quiet(PlayerId coordinator, RelayRoom room, RelayKey key) {
+        return !directory.servable(key) || directory.idleStale(key)
+            || judged(coordinator, room, key).filter(RelayStation::refused).isPresent();
     }
 
     private void back(PlayerId coordinator, RelayKey key, ReloadSpec.Move move) {
