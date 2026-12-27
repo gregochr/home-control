@@ -10,6 +10,7 @@ import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.room.Catalogue;
 
 /**
@@ -79,6 +80,14 @@ record Run(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry 
      */
     Deadline callDeadline() {
         return isPause() ? Deadline.after(context.ticker(), CALL_LIMIT) : context.runDeadline().atMost(CALL_LIMIT);
+    }
+
+    /**
+     * The deadline of the adding of an item to the queue: longer than another call's ({@link ItemTarget#ADD_LIMIT}),
+     * and no later than the command's own deadline.
+     */
+    Deadline addDeadline() {
+        return context.runDeadline().atMost(ItemTarget.ADD_LIMIT);
     }
 
     /**

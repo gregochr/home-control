@@ -1,0 +1,36 @@
+package org.gregochr.home.sonos.device;
+
+import java.time.Duration;
+import java.util.Objects;
+
+import org.gregochr.home.platform.core.media.MusicItem;
+
+/**
+ * An item to play, as the device sees it.
+ *
+ * @param item the item
+ * @param title the title the speaker is given, possibly empty; {@link #toString()} does not show it
+ */
+public record ItemTarget(MusicItem item, String title) {
+
+    /**
+     * The longest the adding of an item to the queue may take, as a container of several hundred songs takes longer
+     * than other calls. A guess, which probe 12.0 has still to confirm (docs/STEP-12.md section 3).
+     */
+    public static final Duration ADD_LIMIT = Duration.ofSeconds(15);
+
+    /**
+     * Checks the parts.
+     *
+     * @throws NullPointerException if a part is null
+     */
+    public ItemTarget {
+        Objects.requireNonNull(item, "item");
+        Objects.requireNonNull(title, "title");
+    }
+
+    @Override
+    public String toString() {
+        return "ItemTarget[" + item + "]";
+    }
+}

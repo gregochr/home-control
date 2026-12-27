@@ -1,0 +1,77 @@
+package org.gregochr.home.sonos.command;
+
+import java.util.Optional;
+
+import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.media.ShareLink;
+import org.gregochr.home.sonos.device.ItemTarget;
+import org.gregochr.home.sonos.room.SonosProblems;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Reads the body of a play of a music service's item (docs/STEP-12.md section 3): an {@code item}, or a share
+ * {@code link} turned into one, and an optional {@code title}. The reasons are fixed words and nothing the caller sent
+ * is repeated in a problem. A link is only read, never fetched.
+ */
+final class ItemRequests {
+
+    private ItemRequests() {
+    }
+
+    static ItemTarget target(JsonNode body) {
+        JsonNode item = Validation.field(body, "item");
+        JsonNode link = Validation.field(body, "link");
+        if ((item == null) == (link == null)) {
+            throw SonosProblems.invalid("The body must have either item or link, and not both");
+        }
+        return new ItemTarget(item == null ? fromLink(link) : fromItem(item), title(body));
+    }
+
+    private static String title(JsonNode body) {
+        JsonNode title = Validation.field(body, "title");
+        if (title == null) {
+            return "";
+        }
+        if (!title.isString()) {
+            throw SonosProblems.invalid("title must be a string");
+        }
+        String cleaned = StreamUrls.clean(title.stringValue());
+        if (cleaned.isBlank()) {
+            throw SonosProblems.invalid("title must not be blank");
+        }
+        return cleaned;
+    }
+
+    private static MusicItem fromItem(JsonNode item) {
+        if (!item.isObject()) {
+            throw SonosProblems.invalid("item must be an object with provider, type and id");
+        }
+        MusicItem.Provider provider = text(item, "provider").flatMap(MusicItem.Provider::of)
+            .orElseThrow(() -> SonosProblems.invalid("item.provider is not one the service knows",
+                "unknown-provider"));
+        MusicItem.Type type = text(item, "type").flatMap(MusicItem.Type::of)
+            .orElseThrow(() -> SonosProblems.invalid("item.type must be playlist, album or track", "unknown-type"));
+        String id = text(item, "id").orElse("");
+        if (!MusicItem.isId(provider, type, id)) {
+            throw invalidId();
+        }
+        return new MusicItem(provider, type, id);
+    }
+
+    private static Optional<String> text(JsonNode item, String name) {
+        JsonNode value = Validation.field(item, name);
+        return value != null && value.isString() ? Optional.of(value.stringValue()) : Optional.empty();
+    }
+
+    private static MusicItem fromLink(JsonNode link) {
+        return Optional.of(link).filter(JsonNode::isString)
+            .flatMap(value -> ShareLink.parse(value.stringValue()))
+            .orElseThrow(() -> SonosProblems.invalid("link is not an Apple Music link to a playlist, album or song",
+                "unsupported-link"))
+            .item().orElseThrow(ItemRequests::invalidId);
+    }
+
+    private static RuntimeException invalidId() {
+        return SonosProblems.invalid("The id is not one of that type", "invalid-id");
+    }
+}

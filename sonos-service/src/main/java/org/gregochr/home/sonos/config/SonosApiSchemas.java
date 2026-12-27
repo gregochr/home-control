@@ -40,6 +40,21 @@ final class SonosApiSchemas {
             + "removed and it is cut to 200 characters; it must not be blank after that"), members(),
         volume().nullable().describe("A volume to set on every room of the group before the audio starts"));
 
+    private static final ObjectSpec MUSIC_ITEM = ObjectSpec.of("MusicItem",
+        string("provider").required().oneOf("apple-music").describe("The music service"),
+        string("type").required().oneOf("playlist", "album", "track"),
+        string("id").required().describe("The service's id: 1 to 20 digits for an album or a track; pl. and 1 to "
+            + "64 letters, digits and dashes for a playlist"));
+    private static final ObjectSpec ITEM_REQUEST = ObjectSpec.of("ItemRequest",
+        object("item", MUSIC_ITEM).nullable().describe("What to play; give this or link, not both"),
+        string("link").nullable().maxLength(MAX_URL).describe("A share link (https://music.apple.com/...) instead "
+            + "of item. The service never fetches it"),
+        string("title").nullable().minLength(1).describe("What the speaker is given as the title. Control "
+            + "characters are removed and it is cut to 200 characters; it must not be blank after that"),
+        members(), volume().nullable().describe("A volume to set on every room of the group before the audio "
+            + "starts")).example(Map.of("item", Map.of("provider", "apple-music", "type", "playlist", "id",
+        "pl.0123456789abcdef0123456789abcdef"), "title", "Dinner"));
+
     private static final ObjectSpec RAMP_REQUEST = ObjectSpec.of("RampRequest",
         string("rampKey").required().minLength(1).maxLength(MAX_RAMP_KEY).describe("The client's key for the ramp: "
             + "letters, digits, dots, dashes and underscores. A re-post of a key with the same body while the ramp "
@@ -74,6 +89,7 @@ final class SonosApiSchemas {
             "POST " + room + "/group", BodySpec.optional(GROUP_REQUEST),
             "POST " + room + "/favourites/{alias}", BodySpec.optional(FAVOURITE_REQUEST),
             "POST " + room + "/stream", BodySpec.required(STREAM_REQUEST),
+            "POST " + room + "/item", BodySpec.required(ITEM_REQUEST),
             "POST " + room + "/ramp", BodySpec.required(RAMP_REQUEST));
     }
 

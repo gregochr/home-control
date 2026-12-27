@@ -224,6 +224,52 @@
         "required" : [ "apiDisabled", "discovery", "eventsSilent", "online", "playersFound", "relay", "unresolved" ],
         "type" : "object"
       },
+      "ItemRequest" : {
+        "examples" : [ {
+          "item" : {
+            "id" : "pl.0123456789abcdef0123456789abcdef",
+            "provider" : "apple-music",
+            "type" : "playlist"
+          },
+          "title" : "Dinner"
+        } ],
+        "properties" : {
+          "item" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MusicItem"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What to play; give this or link, not both"
+          },
+          "link" : {
+            "description" : "A share link (https://music.apple.com/...) instead of item. The service never fetches it",
+            "maxLength" : 2048,
+            "type" : [ "string", "null" ]
+          },
+          "members" : {
+            "description" : "The rooms to play on together with this one; absent keeps the current grouping, empty means this room alone",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 32,
+            "type" : [ "array", "null" ]
+          },
+          "title" : {
+            "description" : "What the speaker is given as the title. Control characters are removed and it is cut to 200 characters; it must not be blank after that",
+            "minLength" : 1,
+            "type" : [ "string", "null" ]
+          },
+          "volume" : {
+            "description" : "A volume to set on every room of the group before the audio starts. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "type" : "object"
+      },
       "LastProblemWire" : {
         "description" : "The last failed point's problem: its type and the step, never its detail or a device value",
         "properties" : {
@@ -249,6 +295,25 @@
             "type" : "array"
           }
         },
+        "type" : "object"
+      },
+      "MusicItem" : {
+        "properties" : {
+          "id" : {
+            "description" : "The service's id: 1 to 20 digits for an album or a track; pl. and 1 to 64 letters, digits and dashes for a playlist",
+            "type" : "string"
+          },
+          "provider" : {
+            "description" : "The music service",
+            "enum" : [ "apple-music" ],
+            "type" : "string"
+          },
+          "type" : {
+            "enum" : [ "playlist", "album", "track" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "provider", "type" ],
         "type" : "object"
       },
       "MuteDesired" : {
@@ -1354,6 +1419,63 @@
           }
         },
         "summary" : "Join the default coordinator's group, or leave it if already in it, judged when the command runs",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/item" : {
+      "post" : {
+        "operationId" : "item",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ItemRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Play a music service's playlist, album or track, replacing the queue, optionally on a set of rooms at a volume set before audio starts",
         "tags" : [ "sonos-command-controller" ]
       }
     },

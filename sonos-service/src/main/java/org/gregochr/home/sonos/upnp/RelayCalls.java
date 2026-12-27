@@ -5,7 +5,6 @@ import java.util.Objects;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
-import org.gregochr.home.sonos.device.DeviceCalls;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -15,10 +14,7 @@ import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.TransportState;
 
 /** The calls the radio relay makes, on top of the speaker's ordinary ones. */
-interface RelayCalls extends DeviceCalls {
-
-    /** The calls these are made with. */
-    SonosCalls speaker();
+interface RelayCalls extends ItemCalls {
 
     @Override
     default CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,

@@ -90,6 +90,8 @@ dimensions read from its header, never decoded; sonos-service's art fetch and ad
 `…platform.core.json` (tolerant field getters and a mapper with bounded length and depth, moved from deck-adapter's
 `events` for admin-app's readers, 8a); and `…platform.core.http.BaseUrl` (the service-URL check, moved from
 deck-adapter, 8a). `media` and `json` are layers no other platform-core layer may use.
+Step 12.1a adds `…platform.core.media.MusicItem` and `ShareLink` (a music service's item and share link), for
+sonos-service and, next, the music service and deck-adapter.
 
 ## 3. The shared API shape (platform modules)
 
@@ -214,7 +216,7 @@ not new conventions.
   reach the write lock, not the order they were enqueued: the last to run wins (3.7).
 - **Per-coordinator lock.** Rooms in one group share a coordinator, and several commands are multi-call sequences
   (a favourite is `AddURIToQueue`, `SetAVTransportURI`, `Seek`, `Play`). So every command that acts on the
-  coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream) also holds a lock keyed by
+  coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream, item) also holds a lock keyed by
   the coordinator's UUID, resolved at run time, for its **whole** sequence. Two rooms' sequences on one coordinator
   then run one after the other, never interleaved, and the later one wins as on the Sonos app. Room-local commands
   (volume up, down and set) don't take it, so a nudge never waits behind a play (unless a topology writer is
@@ -264,7 +266,7 @@ not new conventions.
   |---|---|---|
   | Pause | Sonos pause | `dropped_stale` if not started within 30 s; after 5 s it gives way to a later play of its
   group (below) |
-  | Relative | transport (play, next, previous), volume up/down, Hue brightness up/down, mute toggle, favourite, stream | `dropped_stale`
+  | Relative | transport (play, next, previous), volume up/down, Hue brightness up/down, mute toggle, favourite, stream, item | `dropped_stale`
   if not started within 5 s, so a recovered speaker doesn't replay a burst |
   | Desired state | on, off, light, scene recall, snapshot restore, set volume, mute, unmute, group, ungroup, all-off |
   never stale; `superseded` only by a later command of the **same family** for the same resource |
@@ -281,7 +283,7 @@ not new conventions.
   - Each of a pause's device calls has its full 5 s from when it is made, even past the run's `max-run`, and the
     lock wait of its retry after a refusal has at least 5 s. So a pause that got its lock at the end of its wait is
     not cut short.
-  - A pause that has waited **more than 5 s** does not run if a `play`, `playpause`, favourite or stream accepted
+  - A pause that has waited **more than 5 s** does not run if a `play`, `playpause`, favourite, stream or item accepted
     after it is for its group: the later wish wins. It ends `superseded` with `intoCommandId` naming the newest
     such command, and nothing is sent. It holds even if the later command then fails or goes stale.
   - What this gives: a pause that has waited more than 5 s is never sent once a later play for its group has been
@@ -353,7 +355,7 @@ not new conventions.
 
   | Family | Depended on by |
   |---|---|
-  | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, and `group/toggle` |
+  | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, item, and `group/toggle` |
   | Sonos `volume` | volume up and down (relative to the current volume) |
   | Sonos `mute` | `mute/toggle` (it flips the mute it reads) |
   | Hue `lighting` | toggle and brightness up/down (read the current on state); snapshot (6.6) |
@@ -421,7 +423,7 @@ not new conventions.
   accepted, so `tlsFailed` and `keyRejected` are folded in), and the specific flags stay beside it as diagnostics.
   The 503 at enqueue (`AvailabilityCheck`) follows the same rule, as Sonos's reads the reported `online` and Hue's
   reads the same live flags. It is not one guarantee: a command that also needs another resource (a Sonos transport,
-  favourite or stream command needs the group's coordinator, and `members` names other rooms) can get 503 for that
+  favourite, stream or item command needs the group's coordinator, and `members` names other rooms) can get 503 for that
   resource while this one reports `online: true`. **`gone: true`** means "left, commands get 404"; the state is then
   `GoneState` (`id`, `online: false`, `gone: true`, from `platform-core`) and a live state omits `gone`, which reads
   as not gone. The **service-status resource** is `<statusKind>/home` (`bridge/home` for Hue, `household/home` for
@@ -571,7 +573,7 @@ Short statements for clients, kept with the API rather than argued again here:
 - Desired-state commands (`PUT …/volume`, `on`, `off`, scene recall) are idempotent; don't blindly retry relative
   ones (`volume/up`, `next`, toggles).
 - Topology commands for different rooms run in the order they reach the topology lock; the last to run wins.
-- A stream or favourite play without `members` plays into the room's current group.
+- A favourite, stream or item play without `members` plays into the room's current group.
 - The Sonos coordinator-leave behaviour (5.4) and the 3 s settling blind spot (3.4).
 
 ## 4. Configuration
@@ -693,6 +695,7 @@ admin:                         # step 8 (STEP-8); every key optional, with these
 | `POST /v1/rooms/{room}/group/toggle` | Join the default coordinator's group, or leave if already in it; 409 on the default coordinator's own room |
 | `POST /v1/rooms/{room}/favourites/{alias}` `{"members"?,"volume"?}` | Play a favourite (see 5.5); `members` and `volume` as for `stream` |
 | `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
+| `POST /v1/rooms/{room}/item` `{"item"\|"link","title"?,"members"?,"volume"?}` | Play a music service's playlist, album or track, replacing the queue (step 12.1a, `docs/STEP-12.md` §3); `members` and `volume` as for `stream` |
 | `PUT /v1/rooms/{room}/group-volume` `{"volume":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed. Fixed-volume members are skipped; a failed member doesn't stop the rest, and the first failure is the outcome (STEP-4) |
 | `POST /v1/rooms/{room}/ramp` `{"rampKey","curve","from"?,"to","durationMs","startAt"?,"thenOff"?}` | A curved volume ramp on every room of the room's group, each capped at its own maximum, run by the service (step 9, `docs/STEP-9.md` 2.1); `volume` family; `from` defaults to the addressed room's volume; `thenOff` pauses the coordinator at the end; body required |
 | `DELETE /v1/rooms/{room}/ramp` `?rampKey=` | Cancel the room's ramp (`deleted`), synchronously, answering 200 with its outcome; 404 `not-found` with `reason: no-ramp` if there is none; 409 `conflict` with `reason: ramp-ending` once its end pause is committed; skips the 503 and 429 intake checks (step 9) |

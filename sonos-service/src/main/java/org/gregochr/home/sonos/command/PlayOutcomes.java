@@ -30,11 +30,12 @@ final class PlayOutcomes {
         };
     }
 
-    /** The room and the favourite a play's problem names; a stream's problem names the room only. */
+    /** The room, and the favourite or item, that a play's problem names; a stream's problem names the room only. */
     static Map<String, String> context(PlaySpec spec, Run run) {
         return switch (spec) {
             case FavouriteSpec favourite -> Map.of("room", run.room().key().value(), "favourite", favourite.alias());
             case StreamSpec _ -> Map.of("room", run.room().key().value());
+            case ItemSpec item -> Map.of("room", run.room().key().value(), "item", item.target().item().key());
         };
     }
 }

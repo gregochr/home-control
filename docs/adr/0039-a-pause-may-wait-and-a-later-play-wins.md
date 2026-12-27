@@ -5,6 +5,9 @@
 Accepted, 2026-12-26, by the owner (30 seconds). The rule that a later play wins was asked for with it, on the
 condition that its mechanism stay small.
 
+Amended 2026-12-26: a play of a music service's item ([ADR-0040](0040-an-item-is-provider-type-and-id.md)) is a
+later wish too, and is named in the decision below.
+
 ## Context
 
 Transport commands are relative: each was `dropped_stale` if it had not started within 5 s, so that a recovered
@@ -19,7 +22,7 @@ and the play dropped: silence, against the last thing asked for.
 
 - A Sonos pause goes stale 30 s after it was accepted, and may wait for its locks, before its first device call, for
   what is left of that. Not for ever: a speaker back after minutes must not fall silent for an old press.
-- A pause that has waited over 5 s sends nothing if a play, play-or-pause, favourite or stream accepted after it is
+- A pause that has waited over 5 s sends nothing if a play, play-or-pause, favourite, stream or item accepted after it is
   for a room of its group. It ends `superseded`, naming the newest such command. No new outcome or field.
 - The group is read when the pause would be sent, with nothing left to wait for. A later command counts for the room
   it was sent to and the `members` it names.

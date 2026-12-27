@@ -77,7 +77,8 @@ public final class StreamUrls {
         return uri;
     }
 
-    private static String clean(String title) {
+    /** A title as the speaker is given it: control and XML-illegal characters removed, cut to 200, stripped. */
+    static String clean(String title) {
         StringBuilder kept = new StringBuilder();
         DeviceText.sanitize(title, MAX_TITLE).codePoints().filter(StreamUrls::xmlLegal)
             .forEach(kept::appendCodePoint);

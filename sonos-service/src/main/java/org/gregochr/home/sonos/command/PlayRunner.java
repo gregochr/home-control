@@ -13,14 +13,14 @@ import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.room.RoomStates;
 
 /**
- * Playing a favourite or a stream (docs/PLAN.md sections 5.4a to 5.6). A play that names neither members nor a volume
- * takes T for reading and the coordinator's lock for the whole sequence. One that does takes T for writing and runs
- * the write phase ({@link PlayWrites}), then takes the coordinator's lock <em>while still holding T write</em>, which
- * is always free then, and downgrades T to read: no reader can reach the coordinator between the regroup and the
- * play. A refused play is followed, under T read, by one direct topology read; if the room's coordinator changed
- * (someone regrouped in the Sonos app), the command takes the new coordinator's lock and plays once more. A play that
- * takes T for reading checks, once it holds the coordinator's lock, that the coordinator is still the room's
- * ({@link CoordinatorHold}), as a regroup is published without T.
+ * Playing a favourite, a stream or an item (docs/PLAN.md sections 5.4a to 5.6). A play that names neither members nor
+ * a volume takes T for reading and the coordinator's lock for the whole sequence. One that does takes T for writing
+ * and runs the write phase ({@link PlayWrites}), then takes the coordinator's lock <em>while still holding T
+ * write</em>, which is always free then, and downgrades T to read: no reader can reach the coordinator between the
+ * regroup and the play. A refused play is followed, under T read, by one direct topology read; if the room's
+ * coordinator changed (someone regrouped in the Sonos app), the command takes the new coordinator's lock and plays
+ * once more. A play that takes T for reading checks, once it holds the coordinator's lock, that the coordinator is
+ * still the room's ({@link CoordinatorHold}), as a regroup is published without T.
  */
 final class PlayRunner {
 

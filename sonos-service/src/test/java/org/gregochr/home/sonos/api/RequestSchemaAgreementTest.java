@@ -73,6 +73,16 @@ class RequestSchemaAgreementTest {
         });
     }
 
+    private static final String ITEM = "\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"1\"}";
+
+    private static Case item(String body, boolean valid) {
+        return new Case("ItemRequest", body, valid, json -> {
+            Validation.item(json);
+            Validation.members(json);
+            Validation.optionalVolume(json);
+        });
+    }
+
     static Stream<Case> bodies() {
         String longUrl = "http://h.example.com/" + "a".repeat(2_049 - "http://h.example.com/".length());
         String longestUrl = "http://h.example.com/" + "a".repeat(2_048 - "http://h.example.com/".length());
@@ -104,7 +114,18 @@ class RequestSchemaAgreementTest {
             stream("{\"url\":\"http://h.example.com/s\",\"title\":\"\"}", false),
             stream("{\"url\":5,\"title\":\"Radio\"}", false),
             stream("{\"url\":\"http://h.example.com/s\",\"title\":\"Radio\",\"volume\":101}", false),
-            stream("[]", false));
+            stream("[]", false),
+
+            item("{" + ITEM + "}", true), item("{\"link\":\"https:" + "//music.apple.com/gb/album/a/1\"}", true),
+            item("{" + ITEM + ",\"link\":null,\"title\":null,\"members\":[],\"volume\":20}", true),
+            item("{\"item\":null,\"link\":\"https:" + "//music.apple.com/gb/song/a/1\"}", true),
+            item("{\"item\":{\"provider\":\"spotify\",\"type\":\"album\",\"id\":\"1\"}}", false),
+            item("{\"item\":{\"provider\":\"apple-music\",\"type\":\"mix\",\"id\":\"1\"}}", false),
+            item("{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\"}}", false),
+            item("{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":1}}", false),
+            item("{\"item\":\"x\"}", false), item("{\"link\":5}", false),
+            item("{" + ITEM + ",\"title\":\"\"}", false), item("{" + ITEM + ",\"title\":5}", false),
+            item("{" + ITEM + ",\"volume\":101}", false), item("[]", false));
     }
 
     private Schema schemaOf(String name) {
@@ -139,6 +160,6 @@ class RequestSchemaAgreementTest {
     void everyBodyOfEachSchemaIsCovered() {
         List<String> covered = bodies().map(Case::schema).distinct().toList();
         assertThat(covered).containsExactlyInAnyOrder("VolumeRequest", "GroupRequest", "FavouriteRequest",
-            "StreamRequest");
+            "StreamRequest", "ItemRequest");
     }
 }
