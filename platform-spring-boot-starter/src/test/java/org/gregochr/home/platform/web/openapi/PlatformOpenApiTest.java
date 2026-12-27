@@ -185,7 +185,9 @@ class PlatformOpenApiTest {
             FieldSpec.dateTime("at").nullable(),
             FieldSpec.bool("on"),
             FieldSpec.object("inner", inner).describe("The inner"),
-            FieldSpec.object("maybe", inner).nullable()).describe("All the kinds"));
+            FieldSpec.object("maybe", inner).nullable(),
+            FieldSpec.objects("many", ObjectSpec.of("Each", FieldSpec.bool("x"))).describe("Several"))
+            .describe("All the kinds"));
         var schemas = openApi.getComponents().getSchemas();
         assertThat(schemas.get("Kinds").getDescription()).isEqualTo("All the kinds");
         assertThat(schemas.get("Kinds").getTypes()).containsExactly("object");
@@ -208,7 +210,10 @@ class PlatformOpenApiTest {
         assertThat(property(openApi, "Kinds", "maybe").getAnyOf().get(0).get$ref())
             .isEqualTo("#/components/schemas/Inner");
         assertThat(property(openApi, "Kinds", "maybe").getAnyOf().get(1).getTypes()).containsExactly("null");
-        assertThat(schemas).containsKey("Inner");
+        assertThat(property(openApi, "Kinds", "many").getTypes()).containsExactly("array");
+        assertThat(property(openApi, "Kinds", "many").getItems().get$ref()).isEqualTo("#/components/schemas/Each");
+        assertThat(property(openApi, "Kinds", "many").getDescription()).isEqualTo("Several");
+        assertThat(schemas).containsKeys("Inner", "Each");
     }
 
     @Test

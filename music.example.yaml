@@ -1,0 +1,17 @@
+# The owner's list of things to play (docs/STEP-12B.md section 4). Copy to music/music.yaml (ignored by Git and Docker)
+# on the server. The service picks a change up without a restart. A wrong file changes nothing while the service runs.
+#
+# Each entry needs a name and exactly one of `item` and `link`. A link is an Apple Music share link to a playlist, an
+# album or a song. `shuffle` (true or false) is optional and is an error on a station. At most 200 entries.
+# An empty list is written `entries: {}`. The playlist and album ids below are made up.
+entries:
+  calm:
+    name: Calm
+    item: { provider: global-player, type: station, id: global_svc_374 }
+  dinner:
+    name: Dinner
+    link: "https://music.apple.com/gb/playlist/dinner/pl.0123456789abcdef0123456789abcdef"
+    shuffle: true
+  album:
+    name: An album
+    item: { provider: apple-music, type: album, id: 1234567890 }

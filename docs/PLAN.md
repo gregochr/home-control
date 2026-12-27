@@ -59,10 +59,15 @@ sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.lin
 hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
+music-service/                  library/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
 ```
+
+Step 12.3 adds `music-service` as a fifth process: a service that owns a source of things to play rather than a
+device, with the shared shape, no commands and no calls to other services (STEP-12B, ADR-0041). It joins
+`compose.yaml` in 12.3b.2.
 
 `ResourceKey` moves from `platform-common` to `platform-core` (the module is renamed in step 1b).
 

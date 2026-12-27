@@ -70,6 +70,11 @@ deck:
     hue-zones: [lounge]
     hue-scenes: [lounge_relax]  # scene keys are <group key>_<scene key>, e.g. lounge_relax
 
+music:                         # the music service (step 12.3): the owner's list, music.example.yaml; no device
+  server-port: 8785
+  file: /music/music.yaml      # the list; keep it in a folder, mounted read-only
+  read-period: 3s              # how often it is read (1s to 60s); a change is used after two reads alike
+
 admin:                         # the admin app: read-only pages, no login (docs/SETUP.md, "The admin app")
   server-port: 8784            # bound to 127.0.0.1 always; reach it with tailscale serve or an SSH tunnel
   sonos-url: http://127.0.0.1:8781   # an IP literal or localhost

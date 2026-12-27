@@ -2,10 +2,10 @@
 
 This is the reference for anything that talks to the home-control device services: CineLight, liminal, the admin
 app, a future Apple Home bridge, or a `curl` in a terminal. It is written for callers, not for the Stream Deck in
-particular. It covers two services, `sonos-service` and `hue-service`, which share one shape.
+particular. It covers three services, `sonos-service`, `hue-service` and `music-service`, which share one shape.
 
-The committed `sonos-service/openapi.json` and `hue-service/openapi.json` list every endpoint and are checked
-against this file by a test (`ApiDocumentationTest` in each service). Every request body and every resource kind's
+The committed `sonos-service/openapi.json`, `hue-service/openapi.json` and `music-service/openapi.json` list every
+endpoint and are checked against this file by a test (`ApiDocumentationTest` in each service). Every request body and every resource kind's
 `reported` and `desired` state is typed there; this file adds the rules a schema cannot say. The design behind it is in [PLAN.md](PLAN.md); where the two ever differ,
 the running code is right and this file follows it.
 
@@ -15,7 +15,9 @@ All examples use made-up names (`lounge`, `bed1`, `guest_room`, the favourite `r
 ## Overview
 
 **Where the services are.** `sonos-service` listens on port 8781 and `hue-service` on port 8782, on the home
-server. There is one instance per household or bridge. A third process, `deck-adapter` (port 8783, loopback only),
+server. There is one instance per household or bridge. `music-service` (port 8785) holds the owner's list of things
+to play; it is not yet deployed (step 12.3b.2), and no firewall rule opens it until a client off the box needs one.
+Another process, `deck-adapter` (port 8783, loopback only),
 belongs to the Stream Deck and is not part of this API.
 
 **Trust.** There is no authentication. The network is the boundary: the services are reachable only from the home
@@ -1452,6 +1454,107 @@ error, or refused the app key), `unknown-resource` (the bridge no longer has it)
 rejected what was sent) or `conflict` (`no-snapshot`; for a brightness step `no-brightness`; and for a ramp
 `ramp-limit`, `no-mirek`, `no-brightness`).
 
+## music-service
+
+Holds the owner's list of things to play ([STEP-12B](STEP-12B.md), [ADR-0041](adr/0041-a-service-that-owns-a-source.md)).
+It listens on `http://127.0.0.1:8785` from the server itself. It plays nothing, calls no other service and takes no
+commands. **Nothing that plays needs it at that moment:** a client keeps the item beside the entry's key and sends it
+straight to the player (`POST /v1/rooms/{room}/item` on sonos-service; stations follow in step 12.3a).
+
+The resources are `entries/{key}` and `library/home`.
+
+### Entries: reported state
+
+`reported` for `entries/{key}`:
+
+| Field | Meaning |
+|---|---|
+| `id` | A hash of the key. The key is the entry's identity: changing the item under a key moves every client. |
+| `online` | Always `true`: an entry is a record, not a device. |
+| `name` | What the entry is called, at most 100 characters. |
+| `item` | `{provider, type, id}`, to be copied as it is into a play. |
+| `shuffle` | `true`, `false` or `null` when the list does not say. |
+| `artist`, `art` | Always `null` for now (step 12.3c). |
+
+An entry taken out of the list reports `{id, online: false, gone: true}`.
+
+### library/home: reported state
+
+| Field | Meaning |
+|---|---|
+| `id`, `online` | A hash; always `true`. |
+| `list` | `ok`, `stale` or `incomplete` (below). |
+| `problems` | `[{line, key, reason}]`, empty when the file is right. `line` and `key` may be `null`. It never holds the file's text. At most 50 are listed. |
+| `entries` | How many entries are served. |
+
+| `list` | Meaning |
+|---|---|
+| `ok` | The served list is what the file says. |
+| `stale` | The file is wrong; the last good list is served. |
+| `incomplete` | No good list has been read since the service started: the entries that are right are served, which may be none. |
+
+**A client treats an entry as removed only when `list` is `ok`.** Otherwise a missing entry means "not known", and it
+keeps its copy. A wrong file never makes the service unhealthy.
+
+The reasons are: `missing`, `not-a-file`, `too-large` (over 64 KB), `unreadable`, `empty`, `not-utf8`, `not-yaml`,
+`multiple-documents`, `alias`, `too-deep` (over 10), `no-entries`, `entries-not-a-map`, `too-many-entries` (over 200),
+`unknown-key`, `repeated-key`, `bad-key`, `not-a-map`, `no-name`, `item-or-link`, `unknown-provider`, `unknown-type`,
+`bad-id`, `unsupported-link`, `bad-shuffle`, `shuffle-on-station`. Ignore a reason you do not know.
+
+The file is read every few seconds (`music.read-period`, 3 s), and new content is used only when two reads running
+are the same, so a half-saved file is not taken. So for a few seconds after a start the list is `incomplete`, with no
+problems and no entries.
+
+A changed list sends a `state` event for each entry that changed, one for `library/home`, and a `catalogue-changed`
+occurrence on `library/home`.
+
+### GET /v1/state
+
+As the shared shape, with `"service": "music"`. No resource has `desired` or a pending command.
+
+### GET /v1/catalogue
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8785/v1/catalogue
+```
+
+```json
+{
+  "entries": [
+    { "key": "calm", "id": "0123456789abcdef", "name": "Calm",
+      "item": { "provider": "global-player", "type": "station", "id": "global_svc_374" },
+      "shuffle": null, "artist": null, "art": null }
+  ],
+  "providers": [
+    { "provider": "apple-music", "types": ["playlist", "album", "track"], "search": [] },
+    { "provider": "global-player", "types": ["station"], "search": [] }
+  ]
+}
+```
+
+The entries are in the order of the file. `search` lists what each provider can search: nothing yet. It is served
+from what is already held and never reads the file.
+
+### GET /v1/entries/{key}
+
+The entry's state, in the shape a `state` event carries. 404 `unknown-resource` for a key the list has not got.
+
+### GET /v1/commands
+
+Always empty: the service takes no commands.
+
+### GET /v1/commands/{id}
+
+Always 404 `not-found`.
+
+### GET /v1/events
+
+As the shared shape (needs `X-Client-Id`).
+
+### HEAD /v1/events
+
+As the shared shape.
+
 ## What clients must know
 
 1. **A `snapshot` straight after sending `Last-Event-ID` means events were missed.** Replace your local state with
@@ -1502,7 +1605,7 @@ Everything under `/v1` is versioned: `/v1/state`, `/v1/events`, `/v1/catalogue`,
 every resource. `/actuator/health` is not. A change inside `/v1` only ever adds: a field, an event type, a status, a
 resource kind or a problem type. Removing a field or changing what it means needs `/v2` beside `/v1`.
 
-The committed `sonos-service/openapi.json` and `hue-service/openapi.json` are the published contract, kept in step with the code by
+The committed `sonos-service/openapi.json`, `hue-service/openapi.json` and `music-service/openapi.json` are the published contract, kept in step with the code by
 a test that fails when the API changes without the file being regenerated. Before the first `v1.0.0` release a `v0.x` release may still break the API; from
 `v1.0.0` the build compares each `openapi.json` with the newest release (`openapi-diff`) and fails on a breaking
 change. Each change is recorded in `changelog.d/` and in the release notes, with a breaking one marked.
