@@ -130,4 +130,12 @@ class LinkedTransportItemTest {
 
         assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
     }
+
+    @Test
+    void aFavouritesPlayIsPassedOnAndItsFailureReturned() {
+        rig.speaker(1).always("Browse", new FakeSpeaker.Reset());
+
+        assertThat(rig.transport.playFavourite(rig.player(1), "FV:2/1", Deadlines.fixed(rig.later())))
+            .isInstanceOf(CallResult.Failure.class);
+    }
 }

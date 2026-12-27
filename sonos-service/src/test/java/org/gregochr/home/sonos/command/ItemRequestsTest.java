@@ -108,6 +108,11 @@ class ItemRequestsTest {
     }
 
     @Test
+    void anItemThatIsNotAnObjectIsToldSo() {
+        assertThat(refused("{\"item\":\"apple-music:album:1\"}").detail()).contains("item must be an object");
+    }
+
+    @Test
     void aMissingBodyIsRefused() {
         CommandRejectedException refusal = catchThrowableOfType(CommandRejectedException.class,
             () -> ItemRequests.target(null));

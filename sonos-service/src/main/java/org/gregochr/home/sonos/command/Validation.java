@@ -119,15 +119,15 @@ public final class Validation {
     }
 
     /**
-     * The command of a play-an-item body, once its members and volume have been read.
+     * The command of a play of an item, once the body, members and volume have been read.
      *
-     * @param body the parsed body
+     * @param target what to play
      * @param members the rooms to group with, or null
      * @param volume the volume to set first, or null
      * @return the command
      */
-    static PlaySpec itemSpec(JsonNode body, List<String> members, Integer volume) {
-        return new ItemSpec(item(body), members, volume);
+    static PlaySpec itemSpec(ItemTarget target, List<String> members, Integer volume) {
+        return new ItemSpec(target, members, volume);
     }
 
     /**

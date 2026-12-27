@@ -215,6 +215,16 @@ class ItemPlaysTest {
     }
 
     @Test
+    void aClearingThatWorksLogsNothing() {
+        try (LogCapture log = new LogCapture(ItemPlays.class)) {
+            assertThat(play(playlist())).isEqualTo(new CallResult.Ok<Void>(null));
+
+            assertThat(actions()).endsWith("RemoveTrackRangeFromQueue");
+            assertThat(log.messages()).isEmpty();
+        }
+    }
+
+    @Test
     void aClearingThatIsRefusedIsLoggedAndThePlayStillSucceeds() {
         speaker.fail("RemoveTrackRangeFromQueue", 500, Fixtures.text("soap/fault-800.xml"));
 

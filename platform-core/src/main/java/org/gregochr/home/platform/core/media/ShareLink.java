@@ -23,8 +23,8 @@ public record ShareLink(MusicItem.Provider provider, MusicItem.Type type, String
 
     private static final String HOST = "music.apple.com";
     private static final int PATH_PARTS = 5;
-    private static final int KIND = 2;
-    private static final int ID = 4;
+    private static final int KIND_PART = 2;
+    private static final int ID_PART = 4;
     private static final String SONG_PARAMETER = "i";
 
     /**
@@ -47,7 +47,7 @@ public record ShareLink(MusicItem.Provider provider, MusicItem.Type type, String
             return Optional.empty();
         }
         List<String> songs = songs(uri.get().getRawQuery());
-        return songs.size() > 1 ? Optional.empty() : item(parts[KIND], parts[ID], songs);
+        return songs.size() > 1 ? Optional.empty() : item(parts[KIND_PART], parts[ID_PART], songs);
     }
 
     private static Optional<ShareLink> item(String kind, String id, List<String> songs) {

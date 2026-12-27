@@ -323,13 +323,14 @@ public final class SonosCommands {
     public CommandId item(String room, JsonNode body, String clientId) {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
-        Validation.item(body);
+        var target = Validation.item(body);
         List<String> members = members(entry, body);
         Integer volume = Validation.optionalVolume(body);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
         List<PlayerId> players = players(entry, members);
-        return queues.enqueueTelling(SonosKinds.room(entry.key()), Validation.itemSpec(body, members, volume), clientId,
+        var spec = Validation.itemSpec(target, members, volume);
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId,
             command -> {
                 counts.accepted(players);
                 counts.wished(command, players);

@@ -144,9 +144,13 @@ class ExecutorItemTest {
         assertThat(item(null, null).staleAfter()).contains(Duration.ofSeconds(5));
         assertThat(item(null, null).family()).isEmpty();
         assertThat(item(null, null).name()).isEqualTo("item");
-        assertThat(item(null, null).toString()).doesNotContain(ID).doesNotContain("Dinner");
+        assertThat(item(null, null).toString()).doesNotContain(ID).doesNotContain("Dinner").startsWith("ItemSpec[");
+        assertThat(item(null, null).target())
+            .hasToString("ItemTarget[MusicItem[apple-music:playlist]]");
+        assertThat(item(null, null).uri()).isEqualTo("x-rincon-cpcontainer:1006206cplaylist%3a" + ID);
         assertThat(item(null, null).target().item().toString()).isEqualTo("MusicItem[apple-music:playlist]");
-        assertThat(AppleMusic.entry(item(null, null).target().item()).toString()).doesNotContain(ID);
+        assertThat(AppleMusic.entry(item(null, null).target().item()))
+            .hasToString("Entry[upnpClass=object.container.playlistContainer]");
     }
 
     @Test

@@ -76,6 +76,16 @@ class SonosItemApiTest extends SonosApiTestBase {
     }
 
     @Test
+    void withoutMembersAnOfflineCoordinatorIs503AndWithThemItIsNot() throws Exception {
+        sonos.statusOf(1, false, false);
+
+        mvc.perform(json(post("/v1/rooms/room_2/item"), ITEM)).andExpect(status().isServiceUnavailable())
+            .andExpect(problem("device-offline"));
+        mvc.perform(json(post("/v1/rooms/room_2/item"), ITEM.replaceFirst("\\{", "{\"members\":[],")))
+            .andExpect(status().isAccepted());
+    }
+
+    @Test
     void aRefusedPlaysProblemNamesTheItemAndNeitherTitleNorStateShowsAnything() throws Exception {
         sonos.failNext(Step.PLAY, 1, new CallResult.Refused<Void>(Refusal.UNPLAYABLE, 714, Step.ADD_TO_QUEUE));
 
