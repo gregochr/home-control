@@ -89,6 +89,46 @@ class ListParserTest {
         assertThat(parsed.entries()).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+        'alias'|'entries:
+          a: *x'|2
+        'multiple-documents'|'entries: {}
+        ---
+        entries: {}'|2
+        'too-deep'|'entries:
+          a: {b: {c: {d: {e: {f: {g: {h: {i: {j: {}}}}}}}}}}'|2
+        """)
+    void whatIsRefusedBeforeComposingHasItsLine(String reason, String text, int line) {
+        assertThat(Lists.parse(text).problems()).containsExactly(new ListProblem(line, null, reason));
+    }
+
+    @Test
+    void shuffleIsTrueOrFalseInAnyCase() {
+        ParsedList parsed = Lists.parse("""
+            entries:
+              a: { name: A, item: { provider: apple-music, type: album, id: 1 }, shuffle: TRUE }
+              b: { name: B, item: { provider: apple-music, type: album, id: 2 }, shuffle: false }
+              c: { name: C, item: { provider: apple-music, type: album, id: 3 } }
+            """);
+
+        assertThat(parsed.entries()).extracting(Entry::shuffle).containsExactly(true, false, null);
+    }
+
+    @Test
+    void aNameOrShuffleThatIsNoScalarIsAMistakeOnItsOwnLine() {
+        ParsedList parsed = Lists.parse("""
+            entries:
+              k:
+                item: { provider: apple-music, type: track, id: 1 }
+                name: ""
+                shuffle: [true]
+            """);
+
+        assertThat(parsed.problems()).extracting(ListProblem::reason, ListProblem::line)
+            .containsExactly(tuple("no-name", 4), tuple("bad-shuffle", 5));
+    }
+
     @Test
     void nestingOfExactlyTenIsAllowed() {
         ParsedList parsed = Lists.parse("entries: {a: {b: {c: {d: {e: {f: {g: {h: {}}}}}}}}}}");
@@ -149,6 +189,7 @@ class ListParserTest {
         'k: { name: A, link: "https://music.apple.com/gb/playlist/x/nonsense" }'|unsupported-link
         'k: { name: A, item: { provider: apple-music, type: track, id: 1 }, shuffle: yes }'|bad-shuffle
         'k: { name: A, item: { provider: apple-music, type: track, id: 1 }, shuffle: "true" }'|bad-shuffle
+        'k: { name: A, item: { provider: apple-music, type: track, id: 1 }, shuffle: !!bool yes }'|bad-shuffle
         'k: { name: A, item: { provider: apple-music, type: track, id: 1 }, shuffle: ~ }'|bad-shuffle
         'k: { name: A, item: { provider: apple-music, type: track, id: 1 }, volume: 3 }'|unknown-key
         'k: { name: A, name: B, item: { provider: apple-music, type: track, id: 1 } }'|repeated-key

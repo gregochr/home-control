@@ -178,7 +178,8 @@ public final class LibraryService implements Consumer<FileRead> {
     private static void log(Publication before, Publication next) {
         if (next.status() == ListStatus.OK) {
             LOG.info("The list is ok entries={}", next.entries().size());
-        } else if (next.status() != before.status() || !next.problems().equals(before.problems())) {
+        } else if (!next.problems().equals(before.problems())) {
+            // A status other than ok never changes without the problems changing.
             ListProblem first = next.problems().get(0);
             LOG.warn("The list file is wrong list={} problems={} first={} line={}", next.status().label(),
                 next.problems().size(), first.reason(), first.line());

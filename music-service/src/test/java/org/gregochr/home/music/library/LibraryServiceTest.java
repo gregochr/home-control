@@ -13,7 +13,9 @@ import java.util.stream.IntStream;
 
 import org.gregochr.home.music.provider.AppleMusicProvider;
 import org.gregochr.home.music.provider.GlobalPlayerProvider;
+import org.gregochr.home.music.provider.MusicProvider;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.platform.core.naming.DeviceIds;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,6 +86,52 @@ class LibraryServiceTest {
         assertThat(service.catalogue().providers()).containsExactly(
             new CatalogueBody.CatalogueProvider("apple-music", List.of("playlist", "album", "track"), List.of()),
             new CatalogueBody.CatalogueProvider("global-player", List.of("station"), List.of()));
+    }
+
+    @Test
+    void theCatalogueSaysWhatAProviderCanSearch() {
+        MusicProvider searching = new MusicProvider() {
+            @Override
+            public MusicItem.Provider provider() {
+                return MusicItem.Provider.APPLE_MUSIC;
+            }
+
+            @Override
+            public List<MusicItem.Type> types() {
+                return List.of(MusicItem.Type.ALBUM);
+            }
+
+            @Override
+            public List<MusicItem.Type> searches() {
+                return List.of(MusicItem.Type.ALBUM);
+            }
+        };
+
+        assertThat(new LibraryService(List.of(searching), new RecordingReports()).catalogue().providers())
+            .containsExactly(new CatalogueBody.CatalogueProvider("apple-music", List.of("album"), List.of("album")));
+    }
+
+    @Test
+    void theRecordsSayWhichTheyAre() {
+        take(Lists.CALM_ONLY);
+        CatalogueBody.CatalogueEntry listed = service.catalogue().entries().get(0);
+
+        assertThat(listed).hasToString("CatalogueEntry[calm]");
+        assertThat(listed.item()).hasToString("ItemBody[global-player:station]");
+        assertThat(service.entry(ResourceKey.of("calm")).orElseThrow()).hasToString("Entry[calm]");
+        assertThat(reports.states.get("entries/calm"))
+            .hasToString("EntryState[" + DeviceIds.of("entry:", "calm") + "]");
+    }
+
+    @Test
+    void anIncompleteListThatChangesWithTheSameProblemsIsNotWarnedOfTwice() {
+        try (Logs logs = new Logs(LibraryService.class)) {
+            take(tracks("a") + WRONG);
+            take(tracks("b") + WRONG);
+
+            assertThat(served()).containsExactly("b", "a");
+            assertThat(logs.at(Level.WARN)).hasSize(1);
+        }
     }
 
     @Test
