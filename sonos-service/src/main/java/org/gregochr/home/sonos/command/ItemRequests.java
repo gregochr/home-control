@@ -6,6 +6,7 @@ import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.platform.core.media.ShareLink;
 import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.Shuffle;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.room.SonosProblems;
 import tools.jackson.databind.JsonNode;
 
@@ -59,9 +60,11 @@ final class ItemRequests {
             throw SonosProblems.invalid("item must be an object with provider, type and id");
         }
         MusicItem.Provider provider = text(item, "provider").flatMap(MusicItem.Provider::of)
+            .filter(SpeakerItem::plays)
             .orElseThrow(() -> SonosProblems.invalid("item.provider is not one the service knows",
                 "unknown-provider"));
         MusicItem.Type type = text(item, "type").flatMap(MusicItem.Type::of)
+            .filter(provider::has)
             .orElseThrow(() -> SonosProblems.invalid("item.type must be playlist, album or track", "unknown-type"));
         String id = text(item, "id").orElse("");
         if (!MusicItem.isId(provider, type, id)) {

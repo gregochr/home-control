@@ -70,6 +70,8 @@ final class AppleMusic {
                 "1006206cplaylist%3a" + id, "object.container.playlistContainer", DESCRIPTOR);
             case TRACK -> new SpeakerItem("song%3a" + id, "10032020song%3a" + id, "object.item.audioItem.musicTrack",
                 DESCRIPTOR);
+            // MusicItem refuses an Apple Music station, which the compiler cannot tell.
+            case STATION -> throw new IllegalArgumentException("A station is not queued");
         };
     }
 }

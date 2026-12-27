@@ -49,6 +49,7 @@ class SonosItemApiTest extends SonosApiTestBase {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "{\"item\":{\"provider\":\"spotify\",\"type\":\"album\",\"id\":\"1\"}}|unknown-provider",
+        "{\"item\":{\"provider\":\"global-player\",\"type\":\"station\",\"id\":\"global_svc_374\"}}|unknown-provider",
         "{\"item\":{\"provider\":\"apple-music\",\"type\":\"mix\",\"id\":\"1\"}}|unknown-type",
         "{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"secret%22id\"}}|invalid-id",
         "{\"link\":\"https://secret.example.com/gb/album/a/1\"}|unsupported-link"})

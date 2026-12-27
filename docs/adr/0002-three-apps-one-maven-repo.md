@@ -13,6 +13,8 @@ Note, 2026-12-11: step 8 adds a fourth app, `admin-app`, a read-only client (ADR
 same repo, image pipeline and `compose.yaml`, so this decision stands with "three" read as "the services and their
 clients".
 
+Note, 2026-12-27: step 12.3 adds a fifth app, `music-service` (ADR-0041), in the same repo and image pipeline.
+
 ## Context
 
 There are two device services (ADR-0001) and one client of them that must run on the same box (deck-adapter,

@@ -9,4 +9,5 @@ changelog.d
 .env
 .env.*
 config.yaml
+music/
 secrets/

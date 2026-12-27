@@ -67,6 +67,8 @@ class SpecRecordsTest {
         ObjectSpec inner = ObjectSpec.of("Inner");
         assertThat(FieldSpec.object("a", inner).kind()).isEqualTo(FieldSpec.Kind.OBJECT);
         assertThat(FieldSpec.object("a", inner).object()).isSameAs(inner);
+        assertThat(FieldSpec.objects("a", inner).kind()).isEqualTo(FieldSpec.Kind.OBJECT_ARRAY);
+        assertThat(FieldSpec.objects("a", inner).object()).isSameAs(inner);
     }
 
     @Test
@@ -98,6 +100,7 @@ class SpecRecordsTest {
         assertThatNullPointerException().isThrownBy(() -> new FieldSpec("a", FieldSpec.Kind.STRING,
             FieldSpec.Presence.OPTIONAL, NO_LIMITS, List.of(), null, null));
         assertThatNullPointerException().isThrownBy(() -> FieldSpec.object("a", null));
+        assertThatNullPointerException().isThrownBy(() -> FieldSpec.objects("a", null));
         assertThat(FieldSpec.object("a", inner).describe("x").object()).isSameAs(inner);
     }
 

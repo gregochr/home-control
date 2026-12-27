@@ -8,6 +8,9 @@ Notes: true in the code today. Each service's ArchUnit test forbids depending on
 (`SonosArchitectureTest` and `HueArchitectureTest` ban `org.gregochr.home.hue..`, `…sonos..` and `…deck..`), and
 neither service's pom depends on the other. deck-adapter does not exist yet (step 5a).
 
+Note, 2026-12-27: `music-service` (ADR-0041) has the shape of a device service but owns a source of things to play,
+not a device. It calls no other service, so this decision stands.
+
 ## Context
 
 The repository is the start of a long-lived smart home platform. Sonos and Hue come first; heating, a doorbell and

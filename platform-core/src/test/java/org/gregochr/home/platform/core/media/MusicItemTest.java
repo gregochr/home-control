@@ -56,4 +56,30 @@ class MusicItemTest {
             .allSatisfy(type -> assertThat(MusicItem.Type.of(type.label())).contains(type));
         assertThat(MusicItem.Type.of("song")).isEmpty();
     }
+
+    @Test
+    void aGlobalPlayerStationIsNamedByItsServiceNumber() {
+        MusicItem.Provider global = MusicItem.Provider.GLOBAL_PLAYER;
+
+        assertThat(MusicItem.Provider.of("global-player")).contains(global);
+        assertThat(MusicItem.Type.of("station")).contains(MusicItem.Type.STATION);
+        assertThat(Stream.of("global_svc_1", "global_svc_123456"))
+            .allMatch(id -> MusicItem.isId(global, MusicItem.Type.STATION, id));
+        assertThat(Stream.of("global_svc_", "global_svc_1234567", "global_svc_a", "GLOBAL_SVC_1", "1",
+            "global_svc_1 ")).noneMatch(id -> MusicItem.isId(global, MusicItem.Type.STATION, id));
+    }
+
+    @Test
+    void aProviderHasOnlyItsOwnTypesAndNoIdsOfTheOthers() {
+        for (MusicItem.Provider provider : MusicItem.Provider.values()) {
+            for (MusicItem.Type type : MusicItem.Type.values()) {
+                boolean has = (provider == MusicItem.Provider.GLOBAL_PLAYER) == (type == MusicItem.Type.STATION);
+                assertThat(provider.has(type)).as(provider + " " + type).isEqualTo(has);
+                if (!has) {
+                    assertThat(Stream.of("1", "pl.0123", "global_svc_1"))
+                        .noneMatch(id -> MusicItem.isId(provider, type, id));
+                }
+            }
+        }
+    }
 }
