@@ -65,7 +65,7 @@ class SonosRampWatchTest {
 
     private RoomState state(Catalogue.RoomEntry room, String playback, Integer volume, String mediaKey) {
         return new RoomState(room.id(), true, false, "lounge", List.of("lounge", "kitchen"), playback, volume, false,
-            false, null, null, null, null, null, mediaKey);
+            false, null, null, null, null, null, null, mediaKey);
     }
 
     @Test
@@ -194,7 +194,7 @@ class SonosRampWatchTest {
     @Test
     void nothingIsJudgedForAFixedOutputAnUnknownVolumeAnAsleepRoomOrAnotherKindOfState() {
         RoomState fixed = new RoomState(lounge.id(), true, false, "lounge", List.of("lounge"), PLAYING, 99, false,
-            true, null, null, null, null, null, "a");
+            true, null, null, null, null, null, null, "a");
 
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), fixed, ramp)).isEqualTo(WatchResult.NONE);
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, PLAYING, null, "a"), ramp))
@@ -206,7 +206,7 @@ class SonosRampWatchTest {
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), "y", ramp)).isEqualTo(WatchResult.NONE);
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"),
             new RoomState("not-a-room", true, false, null, List.of(), PLAYING, 70, false, false, null, null, null,
-                null, null, null), ramp)).isEqualTo(WatchResult.NONE);
+                null, null, null, null), ramp)).isEqualTo(WatchResult.NONE);
     }
 
     @Test

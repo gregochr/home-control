@@ -205,6 +205,7 @@ class ExecutorItemTest {
             RoomState state = (RoomState) rig.store.get(rig.room(1)).reported();
             assertThat(state.favourite()).isNull();
             assertThat(state.streamTitle()).isNull();
+            assertThat(state.item().id()).isEqualTo(ID);
             assertThat(state.toString()).doesNotContain("Dinner").doesNotContain(ID);
         }
     }

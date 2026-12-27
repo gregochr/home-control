@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.device.Track;
  * @param track the track playing, or null
  * @param source what the coordinator plays from: a kind such as {@code queue} or {@code radio}
  * @param favourite the key of the favourite the coordinator plays, or null
+ * @param item the music item the coordinator is loaded with, or null
  * @param streamTitle the title of a stream started through the service, or null
  * @param art the keyed id of the coordinator's art (its track's, else what is loaded), or null when there is none or
  *     it can never be fetched; never the reference itself
@@ -31,7 +32,8 @@ import org.gregochr.home.sonos.device.Track;
  */
 public record RoomState(String id, boolean online, boolean apiDisabled, String coordinator, List<String> members,
                         String playback, Integer volume, Boolean muted, Boolean fixedVolume, Track track,
-                        String source, String favourite, String streamTitle, String art,
+                        String source, String favourite, ItemValue item,
+                        String streamTitle, String art,
                         @JsonIgnore String mediaKey) implements ReportsOnline {
 
     /**
@@ -51,6 +53,6 @@ public record RoomState(String id, boolean online, boolean apiDisabled, String c
      */
     public static RoomState asleep(String id) {
         return new RoomState(id, false, false, null, List.of(), null, null, null, null, null, null, null, null,
-            null, null);
+            null, null, null);
     }
 }

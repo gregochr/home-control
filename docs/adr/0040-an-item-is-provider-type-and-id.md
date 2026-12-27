@@ -4,7 +4,7 @@
 
 Accepted, 2026-12-26, by the owner (music sources brought forward, and the direction that where music comes from is
 separate from what plays it). Planned in `docs/STEP-12.md`.
-Notes: built in 12.1a (sonos-service plays an item). The item in state is 12.1b. The speaker side comes from SoCo and
+Notes: built in 12.1a (sonos-service plays an item) and 12.1b (a room's state names its item). The speaker side comes from SoCo and
 is not proven on this hardware until probe 12.0 has run.
 
 ## Context

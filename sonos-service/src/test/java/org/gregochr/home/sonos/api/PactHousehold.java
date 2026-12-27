@@ -166,6 +166,22 @@ final class PactHousehold {
         return state -> state.reported() instanceof RoomState room && room.favourite() != null;
     }
 
+    /** A state of a room that names the music item it is loaded with. */
+    static Predicate<ResourceState> item() {
+        return state -> state.reported() instanceof RoomState room && room.item() != null;
+    }
+
+    /**
+     * What a speaker reports when its queue was filled from an album.
+     *
+     * @return the report
+     */
+    static PlayerReport playingItem() {
+        return new PlayerReport(TransportState.PLAYING, "x-rincon-queue:RINCON_00000000000101400#0",
+            SourceKind.QUEUE, null, null, null, TrackState.ABSENT, 20, false, false, null,
+            "x-rincon-cpcontainer:1004206calbum%3a1234567890?sid=204&flags=8300&sn=1");
+    }
+
     /** A state of a room that is reported muted and has an unmute pending (desired unmuted). */
     static Predicate<ResourceState> mutedWithPendingUnmute() {
         return state -> state.reported() instanceof RoomState room && Boolean.TRUE.equals(room.muted())
