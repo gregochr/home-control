@@ -101,6 +101,7 @@ class ListReaderTest {
         scheduler.advance(PERIOD);
         reader.stop();
         reader.stop();
+        assertThat(scheduler.pendingTasks()).as("the next read is cancelled at once").isZero();
 
         scheduler.advance(PERIOD.multipliedBy(5));
 
@@ -206,6 +207,7 @@ class ListReaderTest {
 
         assertThat(readCount).isEqualTo(2);
         assertThat(settled).isEmpty();
+        assertThat(scheduler.pendingTasks()).isZero();
     }
 
     @Test
@@ -247,6 +249,33 @@ class ListReaderTest {
 
         reader.stop();
         assertThat(health()).isEqualTo(Liveness.OK);
+    }
+
+    @Test
+    void aReadThatIsUnderWayAtAStopSchedulesNoOther() {
+        ListReader reader = reader();
+        Supplier<FileRead> plain = file;
+        file = () -> {
+            reader.stop();
+            return plain.get();
+        };
+        reader.start();
+
+        scheduler.advance(Duration.ZERO);
+
+        assertThat(readCount).isEqualTo(1);
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aShortPeriodStillHasThirtySecondsBeforeItFails() {
+        new ListReader(() -> file.get(), settled::add, scheduler, clock.ticker(), Duration.ofSeconds(1), liveness)
+            .start();
+
+        clock.advance(Duration.ofSeconds(29));
+        assertThat(health()).isEqualTo(Liveness.OK);
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(health().healthy()).isFalse();
     }
 
     @Test

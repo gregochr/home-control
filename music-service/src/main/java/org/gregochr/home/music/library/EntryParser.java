@@ -57,8 +57,9 @@ final class EntryParser {
     }
 
     private String name(Nodes.Field field) {
+        // Text that is missing or is no text is cleaned to nothing.
         String text = field == null ? null : Nodes.text(field.value());
-        String clean = text == null ? "" : DeviceText.sanitize(text, NAME_LENGTH).strip();
+        String clean = DeviceText.sanitize(text, NAME_LENGTH).strip();
         if (clean.isEmpty()) {
             add(field == null ? line : field.line(), ProblemReason.NO_NAME);
         }
@@ -120,18 +121,16 @@ final class EntryParser {
         if (field == null) {
             return null;
         }
+        Boolean value = null;
         if (item != null && item.type() == MusicItem.Type.STATION) {
             add(field.line(), ProblemReason.SHUFFLE_ON_STATION);
-            return null;
+        } else if (field.value() instanceof ScalarNode scalar && Tag.BOOL.equals(scalar.getTag())
+                && ("true".equalsIgnoreCase(scalar.getValue()) || "false".equalsIgnoreCase(scalar.getValue()))) {
+            value = Boolean.valueOf(scalar.getValue());
+        } else {
+            add(field.line(), ProblemReason.BAD_SHUFFLE);
         }
-        if (field.value() instanceof ScalarNode scalar && Tag.BOOL.equals(scalar.getTag())) {
-            String text = scalar.getValue();
-            if ("true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text)) {
-                return Boolean.valueOf(text);
-            }
-        }
-        add(field.line(), ProblemReason.BAD_SHUFFLE);
-        return null;
+        return value;
     }
 
     private void add(int at, ProblemReason reason) {

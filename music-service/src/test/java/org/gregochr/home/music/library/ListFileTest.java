@@ -37,6 +37,7 @@ class ListFileTest {
     @Test
     void aMissingFileIsAReading() {
         assertThat(read(directory.resolve("nothing"))).isEqualTo(FileRead.failed(ProblemReason.MISSING));
+        assertThat(FileRead.failed(ProblemReason.MISSING).content()).isNull();
     }
 
     @Test
