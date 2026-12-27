@@ -165,8 +165,9 @@ public interface DeviceCalls {
 
     /**
      * Plays a music service's item on a coordinator, replacing its queue: adds the item at the end of the queue, loads
-     * the queue, seeks to the first track added, plays, and then removes the tracks that were there before. A failure
-     * to remove them is logged and is not a failure of the play.
+     * the queue, sets the shuffle if the target asks, seeks to the first track added (a random one of them with shuffle
+     * on), plays, and then removes the tracks that were there before. A refused or unreadable answer to the shuffle
+     * calls, and a failure to remove the old tracks, are logged and are not failures of the play.
      *
      * @param coordinator the group's coordinator
      * @param target the item

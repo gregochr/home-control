@@ -119,6 +119,17 @@ public final class Validation {
     }
 
     /**
+     * Refuses {@code shuffle} on a play that is not of an item, so that a caller is not left thinking it was done.
+     *
+     * @param body the parsed body, or null if there was none
+     */
+    static void noShuffle(JsonNode body) {
+        if (field(body, "shuffle") != null) {
+            throw SonosProblems.invalid("shuffle is taken only by a play of an item");
+        }
+    }
+
+    /**
      * The command of a play of an item, once the body, members and volume have been read.
      *
      * @param target what to play
