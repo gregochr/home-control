@@ -43,6 +43,11 @@ final class RenewalsFakes {
     static Renewals.Steps steps(ManualScheduler scheduler) {
         return new Renewals.Steps() {
             @Override
+            public void activate(SubscriptionBook.Entry entry, String token, GenaResult.Granted granted, Sent sent) {
+                throw new AssertionError("not reached");
+            }
+
+            @Override
             public void fail(SubscriptionBook.Entry entry, boolean retry, Sent answer,
                              List<Runnable> after) {
                 throw new AssertionError("not reached");

@@ -30,7 +30,8 @@ class RenewalsUnreachableTest {
     private final PlayerHealth health = new PlayerHealth(player -> { }, clock.ticker());
     private final SubscriptionBook book = new SubscriptionBook();
     private final AtomicInteger silences = new AtomicInteger();
-    private final Renewals renewals = new Renewals(null, clocks, TestTimings.normal(), health, RenewalsFakes.owner(silences),
+    private final Renewals renewals = new Renewals(null, clocks, TestTimings.normal(), health,
+        RenewalsFakes.owner(silences),
         book, null, null, RenewalsFakes.steps(scheduler));
 
     /** The states of an entry that is not {@code Absent}. */
