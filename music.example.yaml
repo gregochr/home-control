@@ -7,11 +7,11 @@
 entries:
   calm:
     name: Calm
-    item: { provider: global-player, type: station, id: global_svc_374 }
+    item: {provider: global-player, type: station, id: global_svc_374}
   dinner:
     name: Dinner
     link: "https://music.apple.com/gb/playlist/dinner/pl.0123456789abcdef0123456789abcdef"
     shuffle: true
   album:
     name: An album
-    item: { provider: apple-music, type: album, id: 1234567890 }
+    item: {provider: apple-music, type: album, id: 1234567890}
