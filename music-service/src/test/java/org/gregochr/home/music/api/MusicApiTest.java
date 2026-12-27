@@ -14,6 +14,7 @@ import java.util.List;
 
 import org.gregochr.home.music.config.ManualTime;
 import org.gregochr.home.music.config.MusicFiles;
+import org.gregochr.home.music.apple.StubApple;
 import org.gregochr.home.music.config.MusicServiceApplication;
 import org.gregochr.home.music.library.LibraryKinds;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -69,6 +70,9 @@ class MusicApiTest {
 
     @Autowired
     private DeviceReports reports;
+
+    @Autowired
+    private StubApple apple;
 
     @BeforeEach
     void read() {
@@ -141,11 +145,24 @@ class MusicApiTest {
     }
 
     @Test
-    void thereAreNoCommandsAndNoSearchOrArt() throws Exception {
+    void thereAreNoCommandsAndNoArt() throws Exception {
         assertThat((List<?>) at(body("/v1/commands"), "$.commands")).isEmpty();
         mvc.perform(post("/v1/entries/calm")).andExpect(status().isMethodNotAllowed());
-        mvc.perform(get("/v1/search")).andExpect(status().isNotFound());
         mvc.perform(get("/v1/entries/calm/art")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void withoutACountrySearchIsUnavailableAndSaysWhichKeyIsMissing() throws Exception {
+        for (String q : new String[] {"words", "https://music.apple.com/gb/album/x/1"}) {
+            MockHttpServletResponse response = mvc.perform(get("/v1/search").header("X-Client-Id", "admin")
+                    .param("provider", "apple-music").param("type", "album").param("q", q))
+                .andExpect(status().isServiceUnavailable()).andReturn().getResponse();
+
+            assertThat((String) at(response.getContentAsString(), "$.type"))
+                .isEqualTo("urn:home-control:problem:source-unavailable");
+            assertThat((String) at(response.getContentAsString(), "$.detail")).contains("music.country");
+        }
+        assertThat(apple.asked).isEmpty();
     }
 
     @Test

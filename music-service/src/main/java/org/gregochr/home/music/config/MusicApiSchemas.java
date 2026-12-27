@@ -26,7 +26,9 @@ final class MusicApiSchemas {
     static ApiSummaries summaries() {
         return new ApiSummaries(Map.of(
             "GET /v1/catalogue", "The entries of the owner's list, and the providers with what each can search",
-            "GET /v1/entries/{key}", "One entry's state"), Map.of(),
+            "GET /v1/entries/{key}", "One entry's state",
+            "GET /v1/search", "Searches Apple Music for albums or tracks, or answers a share link with its item; "
+                + "needs X-Client-Id"), Map.of(),
             // The status resource's state first; a state that has gone matches the entry's.
             List.of(StateSpec.reportedOnly(library()), StateSpec.reportedOnly(entry())));
     }
@@ -43,7 +45,7 @@ final class MusicApiSchemas {
             string("name").describe("What the entry is called"),
             object("item", item).describe("What it plays, to be copied into a play"),
             bool("shuffle").nullable().describe("Whether to shuffle; null when the list does not say"),
-            string("artist").nullable().describe("The artist; always null until names are looked up"),
+            string("artist").nullable().describe("The artist of an album or track; null when it is not known"),
             string("art").nullable().describe("The picture; always null until art is served"),
             bool("gone").describe("Only when true: the entry has been taken out of the list"))
             .describe("One entry's reported state; an entry that has gone is exactly id, online false and gone true");

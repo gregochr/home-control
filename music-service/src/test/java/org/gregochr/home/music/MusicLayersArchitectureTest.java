@@ -12,9 +12,8 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
 
 /**
  * The layers inside music-service, and no cycle (docs/PLAN.md section 8). From the top: {@code config} wires;
- * {@code api} is the HTTP face; {@code library} holds the file and the list; {@code provider} says what each source of
- * music can do and depends on no other package of the service. The {@code apple} package of step 12.3c will sit
- * beside {@code provider}.
+ * {@code api} is the HTTP face; {@code library} holds the file and the list; {@code apple} asks Apple; {@code provider}
+ * says what each source of music can do and depends on no other package of the service.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.music", importOptions = ImportOption.DoNotIncludeTests.class)
 class MusicLayersArchitectureTest {
@@ -26,16 +25,20 @@ class MusicLayersArchitectureTest {
         .layer("Config").definedBy(BASE + ".config..")
         .layer("Api").definedBy(BASE + ".api..")
         .layer("Library").definedBy(BASE + ".library..")
+        .layer("Apple").definedBy(BASE + ".apple..")
         .layer("Provider").definedBy(BASE + ".provider..")
         .whereLayer("Config").mayNotBeAccessedByAnyLayer()
         .whereLayer("Api").mayOnlyBeAccessedByLayers("Config")
         .whereLayer("Library").mayOnlyBeAccessedByLayers("Api", "Config")
-        .whereLayer("Provider").mayOnlyBeAccessedByLayers("Library", "Config")
-        .because("config wires, api answers HTTP, library holds the list and only it and the wiring know providers");
+        .whereLayer("Apple").mayOnlyBeAccessedByLayers("Config")
+        .whereLayer("Provider").mayOnlyBeAccessedByLayers("Library", "Apple", "Api", "Config")
+        .because("config wires, api answers HTTP, library holds the list, apple asks Apple behind provider's "
+            + "interfaces");
 
     @ArchTest
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
-        .should().resideInAnyPackage(BASE + ".config..", BASE + ".api..", BASE + ".library..", BASE + ".provider..")
+        .should().resideInAnyPackage(BASE + ".config..", BASE + ".api..", BASE + ".library..", BASE + ".apple..",
+            BASE + ".provider..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest

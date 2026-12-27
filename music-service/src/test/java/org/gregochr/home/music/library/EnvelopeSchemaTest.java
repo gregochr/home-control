@@ -64,8 +64,8 @@ class EnvelopeSchemaTest {
     @Test
     void aLiveEntryAGoneOneTheListsStatusAndASnapshotAreValid() {
         RecordingReports reports = new RecordingReports();
-        LibraryService service = new LibraryService(List.of(new AppleMusicProvider(), new GlobalPlayerProvider()),
-            reports);
+        LibraryService service = new LibraryService(
+            List.of(new AppleMusicProvider(false), new GlobalPlayerProvider()), reports, new StubNames());
         service.start();
         service.accept(Lists.read(Lists.GOOD));
         Object live = reports.states.get("entries/calm");

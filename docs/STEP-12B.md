@@ -101,7 +101,10 @@ deck-adapter. How an item becomes a speaker's address stays in sonos-service.
 
 - **No commands.** The starter is not changed: the service supplies an executor and a projection that refuse everything, and an ArchUnit rule
   keeps `CommandQueues` out of everything but `config`.
-- **`music.country`** (two letters, required, `gb` here) goes on every call. A link's own country is ignored.
+- **`music.country`** (two letters, `gb` here) goes on every call. A link's own country is ignored. It is **optional**
+  (corrected 2026-12-27: a new required key would stop the service at a release, ADR-0023). Without it nothing calls
+  Apple: the catalogue offers no searchable type, `artist` stays null, and search answers 503 `source-unavailable` with
+  a detail that names the key.
 - **Apple's limit is protected.** `search` needs a valid `X-Client-Id`, as the event stream does, or any web page open on the LAN could spend it.
   At most 15 calls a minute, one at a time, 5 s and 1 MB each: 10 for searches, 5 for the list's own names and art, which are asked for many ids at a
   time. A search waits at most 2 s for its turn, then 503 `busy`. Equal searches share an answer kept for a day; 200 are kept. When Apple doesn't answer it

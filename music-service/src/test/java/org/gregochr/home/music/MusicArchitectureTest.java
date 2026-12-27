@@ -26,9 +26,9 @@ class MusicArchitectureTest {
         BASE, Set.of(), Set.of("config"), "the service takes no commands");
 
     @ArchTest
-    static final ArchRule NOTHING_CALLS_OUT = noClasses().should().dependOnClassesThat()
-        .resideInAPackage("java.net.http..")
-        .because("no call to anyone is made yet; only the apple package may, when it exists (docs/STEP-12B.md)");
+    static final ArchRule ONLY_APPLE_CALLS_OUT = noClasses().that().resideOutsideOfPackage(BASE + ".apple..")
+        .should().dependOnClassesThat().resideInAPackage("java.net.http..")
+        .because("the apple package is the only one that calls anyone, and only Apple (docs/STEP-12B.md)");
 
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_USE_SPRING = ServiceRules.springOnlyIn(BASE, "api", "config");

@@ -59,7 +59,7 @@ sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.lin
 hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
-music-service/                  library/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
+music-service/                  library/ apple/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
@@ -67,7 +67,8 @@ docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
 
 Step 12.3 adds `music-service` as a fifth process: a service that owns a source of things to play rather than a
 device, with the shared shape, no commands and no calls to other services (STEP-12B, ADR-0041). It joins
-`compose.yaml` in 12.3b.2.
+`compose.yaml` in 12.3b.2. Its one outside call is Apple's public search and lookup, within Apple's limit, from the
+`apple` package alone (12.3c.1, ADR-0042).
 
 `ResourceKey` moves from `platform-common` to `platform-core` (the module is renamed in step 1b).
 
@@ -134,7 +135,8 @@ not new conventions.
   429), `forbidden-origin` (403), `not-found` (404, an unknown path or command ID), `method-not-allowed` (405),
   `not-acceptable` (406), `unsupported-media-type` (415), `shutting-down` (503), `subscriber-limit` (503, the 33rd
   `/v1/events` subscriber, or the 9th from one remote address), `busy` (503, the Sonos art endpoints are already
-  fetching as much as they allow; 5.1, step 8), `payload-too-large` (413), `device-error` (502, the
+  fetching as much as they allow, 5.1, step 8, or music-service's search did not get its turn), `source-unavailable`
+  (503, an outside source gave no usable answer or is not set up; step 12.3c.1), `payload-too-large` (413), `device-error` (502, the
   device answered with a fault we can't map to a better type), `device-timeout` (504, it didn't answer in time) and
   `internal` (500, never with a stack trace or exception message). A failed command's problem may carry the extension
   `failedStep` (which step of a multi-step command failed, such as `set-volume` or `light/<key>`) and `reason` (a
@@ -663,6 +665,7 @@ music:                         # step 12.3 (STEP-12B); every key optional, with 
   server-port: 8785
   file: /music/music.yaml      # the owner's list; a folder mounted read-only
   read-period: 3s              # 1s to 60s; a change is used after two reads alike
+  country: gb                  # optional, no default: Apple's store; without it Apple is never called
 
 admin:                         # step 8 (STEP-8); every key optional, with these defaults
   server-port: 8784            # bound to 127.0.0.1, always (server.address is fixed; BindCheck)

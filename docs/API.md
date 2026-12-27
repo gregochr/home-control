@@ -166,7 +166,7 @@ Clients ignore members they do not know. New problem types and extensions may be
 
 | Slug | Status | When | `Retry-After` |
 |---|---|---|---|
-| `invalid-request` | 400 | The request breaks a rule: a body field of the wrong type or range, an unknown `to` room, no `X-Client-Id` on the event stream, a `limit` under 1. | |
+| `invalid-request` | 400 | The request breaks a rule: a body field of the wrong type or range, an unknown `to` room, no `X-Client-Id` on the event stream or on music-service's search, a `limit` under 1. | |
 | `forbidden-origin` | 403 | The request has an `Origin` header, or a `Host` that is not allowed. | |
 | `unknown-resource` | 404 | The room, zone, scene or favourite key is unknown, not resolved, or the device has gone. | |
 | `not-found` | 404 | An unknown path, or a command id that is unknown, malformed or expired. On the art endpoints, `reason: no-art`: the room or favourite has no art, or none that the service will fetch. | |
@@ -183,7 +183,8 @@ Clients ignore members they do not know. New problem types and extensions may be
 | `api-disabled` | 503 | The device refuses the service (Sonos: UPnP is off or needs a sign-in; check the Sonos app's connection security). | 5 |
 | `rate-limited` | 503 | The Hue bridge kept answering that it is rate limited. | 1 |
 | `shutting-down` | 503 | The service is stopping and takes no new commands or streams, or a command that was running when it stopped may or may not have been applied. | 5 |
-| `busy` | 503 | The service is already fetching as much art as it allows (see the art endpoints). | 5 |
+| `busy` | 503 | The service is already fetching as much art as it allows (see the art endpoints), or music-service's search did not get its turn to ask Apple in time. | 5 |
+| `source-unavailable` | 503 | An outside source gave no usable answer, or is not set up (music-service's search). | 5 |
 | `subscriber-limit` | 503 | Too many event streams are open (see Events). | 5 |
 | `device-timeout` | 504 | The device did not answer in time. | |
 
@@ -1480,8 +1481,9 @@ rejected what was sent) or `conflict` (`no-snapshot`; for a brightness step `no-
 
 Holds the owner's list of things to play ([STEP-12B](STEP-12B.md), [ADR-0041](adr/0041-a-service-that-owns-a-source.md)).
 It listens on `http://127.0.0.1:8785` from the server itself; like the other services it listens on every interface,
-and the server's firewall, which has no rule for 8785 yet, is what keeps the LAN out. It plays nothing, calls no other service and takes no
-commands. **Nothing that plays needs it at that moment:** a client keeps the item beside the entry's key and sends it
+and the server's firewall, which has no rule for 8785 yet, is what keeps the LAN out. It plays nothing, calls no other home service and takes no
+commands. The one outside call is to Apple's public search and lookup ([ADR-0042](adr/0042-apples-public-search.md)),
+and only with `music.country` set. **Nothing that plays needs it at that moment:** a client keeps the item beside the entry's key and sends it
 straight to the player (`POST /v1/rooms/{room}/item` on sonos-service; stations follow in step 12.3a).
 
 The resources are `entries/{key}` and `library/home`.
@@ -1497,7 +1499,13 @@ The resources are `entries/{key}` and `library/home`.
 | `name` | What the entry is called, at most 100 characters. |
 | `item` | `{provider, type, id}`, to be copied as it is into a play. |
 | `shuffle` | `true`, `false` or `null` when the list does not say. |
-| `artist`, `art` | Always `null` for now (step 12.3c). |
+| `artist` | The artist of an Apple Music album or track, or `null`: for a playlist or a station, without `music.country`, and until it has been looked up. |
+| `art` | Always `null` for now (step 12.3c.2). |
+
+**Artists.** The service looks the list's albums and tracks up at Apple, many ids in one call, and keeps each name for
+a day. A playlist cannot be looked up there. A name that is found sends a `state` event for its entry and a
+`catalogue-changed`; `library/home` does not change. If Apple does not answer, or no longer has the id, what was
+known stays, and the lookup is tried again (after 30 s, doubling to an hour). Nothing is kept across a restart.
 
 An entry taken out of the list reports `{id, online: false, gone: true}`.
 
@@ -1534,7 +1542,8 @@ are the same, so a half-saved file is not taken. So for a few seconds after a st
 problems and no entries.
 
 A change sends a `state` event for each entry that changed, one for `library/home` only if its status, problems or
-count changed, and a `catalogue-changed` occurrence on `library/home` if the served entries changed.
+count changed, and a `catalogue-changed` occurrence on `library/home` if the served entries changed (or an artist was
+found).
 
 ### GET /v1/state
 
@@ -1554,14 +1563,57 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8785/v1/catalogue
       "shuffle": null, "artist": null, "art": null }
   ],
   "providers": [
-    { "provider": "apple-music", "types": ["playlist", "album", "track"], "search": [] },
+    { "provider": "apple-music", "types": ["playlist", "album", "track"], "search": ["album", "track"] },
     { "provider": "global-player", "types": ["station"], "search": [] }
   ]
 }
 ```
 
-The entries are in the order of the file. `search` lists what each provider can search: nothing yet. It is served
-from what is already held and never reads the file.
+The entries are in the order of the file. `search` lists what each provider can search: `album` and `track` for
+`apple-music` when `music.country` is set, otherwise nothing. It is served from what is already held: it never reads
+the file or asks Apple.
+
+### GET /v1/search
+
+Apple Music's albums and tracks. **Playlists cannot be searched or looked up** there (that needs a developer account,
+which the service does not have): add one to the list by its share link.
+
+```bash
+curl -s -G -H 'X-Client-Id: myapp' http://127.0.0.1:8785/v1/search \
+  --data-urlencode provider=apple-music --data-urlencode type=album --data-urlencode 'q=some words'
+```
+
+```json
+{
+  "results": [
+    { "item": { "provider": "apple-music", "type": "album", "id": "1234567890" }, "name": "An album", "artist": "An artist" }
+  ]
+}
+```
+
+| Parameter | |
+|---|---|
+| `X-Client-Id` (header) | Required and valid, as for the event stream, so that a web page on the LAN cannot spend Apple's limit. |
+| `provider` | `apple-music`. |
+| `type` | `album` or `track`. |
+| `q` | 1 to 100 characters after trimming, no control characters; or an Apple Music share link (up to 2048). |
+
+At most 25 results, in Apple's order. `artist` may be `null`. A share link as `q` is answered with its one item and
+`name` and `artist` `null`: nothing is asked of Apple, and `type` is not used (the link says what it is).
+
+The limit is Apple's, about 20 calls a minute. The service makes one call at a time and at most 10 searches and 5
+lookups for the list in any minute. A search waits at most 2 s for its turn, then 503 `busy`. An equal search (same
+`type` and words) shares an answer: one already being asked is waited for, and one answered is kept for a day (200 are
+kept). Each call has 5 s and 1 MB; no redirect is followed.
+
+| Problem | When |
+|---|---|
+| 400 `invalid-request` | No valid `X-Client-Id`, a parameter missing, another provider or type, or a bad `q`. |
+| 503 `busy` | Its turn did not come within 2 s. |
+| 503 `source-unavailable` | Apple did not answer usably (down, slow, 403 or 429, not JSON, too large), or `music.country` is not set; the `detail` says so. |
+| 503 `shutting-down` | The service is stopping. |
+
+Neither the words, nor a link, nor an id is logged above debug.
 
 ### GET /v1/entries/{key}
 

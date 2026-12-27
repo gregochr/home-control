@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import org.gregochr.home.music.provider.ArtistNames;
 import org.gregochr.home.music.provider.MusicProvider;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -33,6 +34,8 @@ import org.slf4j.LoggerFactory;
  * <p>An entry is reported {@code gone} only when a right file leaves it out. Publication follows the platform's order:
  * new resources are registered, then the live entries' states, then the catalogue, then the gone states and
  * {@code library/home}, then {@code catalogue-changed}.
+ *
+ * <p>An artist that is looked up later changes only the entry and the catalogue: never {@code library/home}.
  */
 public final class LibraryService implements Consumer<FileRead> {
 
@@ -42,7 +45,10 @@ public final class LibraryService implements Consumer<FileRead> {
 
     private final List<CatalogueBody.CatalogueProvider> providers;
     private final DeviceReports reports;
+    private final ArtistNames names;
     private final Map<ResourceKey, String> registered = new HashMap<>();
+    /** The artist each entry was last reported with. */
+    private final Map<ResourceKey, String> artists = new HashMap<>();
     private volatile Publication published = new Publication(List.of(), ListStatus.INCOMPLETE, List.of());
     private boolean everGood;
     /** The last publication that went out whole. */
@@ -60,14 +66,16 @@ public final class LibraryService implements Consumer<FileRead> {
      *
      * @param providers the sources of music
      * @param reports where registrations, reports and occurrences go
+     * @param names the artists, as far as they are known
      */
-    public LibraryService(List<MusicProvider> providers, DeviceReports reports) {
+    public LibraryService(List<MusicProvider> providers, DeviceReports reports, ArtistNames names) {
         this.providers = providers.stream()
             .map(provider -> new CatalogueBody.CatalogueProvider(provider.provider().label(),
                 provider.types().stream().map(type -> type.label()).toList(),
                 provider.searches().stream().map(type -> type.label()).toList()))
             .toList();
         this.reports = Objects.requireNonNull(reports, "reports");
+        this.names = Objects.requireNonNull(names, "names");
     }
 
     /** Registers {@code library/home} and reports it, incomplete, before the file has been read. */
@@ -129,7 +137,32 @@ public final class LibraryService implements Consumer<FileRead> {
      * @return the body
      */
     public CatalogueBody catalogue() {
-        return new CatalogueBody(published.entries().stream().map(LibraryService::catalogued).toList(), providers);
+        return new CatalogueBody(published.entries().stream().map(this::catalogued).toList(), providers);
+    }
+
+    /**
+     * Reports the entries whose artist has changed, and that the catalogue has. A publication that stopped part way is
+     * left to the next reading, which reports everything again.
+     */
+    public synchronized void namesChanged() {
+        if (unfinished) {
+            return;
+        }
+        for (Entry entry : published.entries()) {
+            String artist = names.artist(entry.item());
+            if (!Objects.equals(artist, artists.get(entry.key()))) {
+                report(LibraryKinds.entry(entry.key()), entry, artist);
+            }
+        }
+        announceCatalogue();
+    }
+
+    /** Owed until it has gone out, so that one that could not be sent is sent by the next call. */
+    private void announceCatalogue() {
+        if (catalogueOwed) {
+            reports.occurrence(LibraryKinds.HOME, CATALOGUE_CHANGED);
+            catalogueOwed = false;
+        }
     }
 
     /**
@@ -152,20 +185,18 @@ public final class LibraryService implements Consumer<FileRead> {
                 reports.register(resource);
                 registered.put(entry.key(), LibraryKinds.entryId(entry.key()));
             }
-            reports.report(resource, state(entry));
+            report(resource, entry, names.artist(entry.item()));
             live.add(entry.key());
         }
         published = next;
+        names.wanted(next.entries().stream().map(Entry::item).toList());
         registered.forEach((key, id) -> {
             if (!live.contains(key)) {
                 reports.report(LibraryKinds.entry(key), GoneState.of(id));
             }
         });
         reportHome(next);
-        if (catalogueOwed) {
-            reports.occurrence(LibraryKinds.HOME, CATALOGUE_CHANGED);
-            catalogueOwed = false;
-        }
+        announceCatalogue();
         unfinished = false;
     }
 
@@ -185,13 +216,15 @@ public final class LibraryService implements Consumer<FileRead> {
         }
     }
 
-    private static EntryState state(Entry entry) {
-        return new EntryState(LibraryKinds.entryId(entry.key()), true, entry.name(), ItemBody.of(entry.item()),
-            entry.shuffle(), null, null);
+    private void report(ResourceId resource, Entry entry, String artist) {
+        reports.report(resource, new EntryState(LibraryKinds.entryId(entry.key()), true, entry.name(),
+            ItemBody.of(entry.item()), entry.shuffle(), artist, null));
+        // An artist is part of the catalogue, whichever of the two publications reports it first.
+        catalogueOwed |= !Objects.equals(artists.put(entry.key(), artist), artist);
     }
 
-    private static CatalogueBody.CatalogueEntry catalogued(Entry entry) {
+    private CatalogueBody.CatalogueEntry catalogued(Entry entry) {
         return new CatalogueBody.CatalogueEntry(entry.key().value(), LibraryKinds.entryId(entry.key()), entry.name(),
-            ItemBody.of(entry.item()), entry.shuffle(), null, null);
+            ItemBody.of(entry.item()), entry.shuffle(), names.artist(entry.item()), null);
     }
 }
