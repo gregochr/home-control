@@ -555,6 +555,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. State's
   `item` (12.1b) is read from the reported address by a tolerant parser and built from type and id only; it is null
   after a restart until an event carries the address, and is no proof that a play worked.
+- `shuffle` on an item play (12.1c, `docs/STEP-12.md` §5) reads and sets the play mode only when it is sent. A refused
+  or unreadable answer to either call, or an unknown mode, is logged and the item still plays and the command
+  succeeds; a speaker that does not answer (unreachable, timed out, API disabled) fails it at that step. With shuffle
+  on the seek is random whatever became of the mode. A favourite or stream play refuses `shuffle` with 400, the one
+  exception to "unknown fields are ignored".
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
 - A Sonos transport or play call refused with any fault (800, or 701 from a member) is retried once, after a

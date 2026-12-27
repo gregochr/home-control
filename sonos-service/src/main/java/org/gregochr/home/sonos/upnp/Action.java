@@ -75,6 +75,12 @@ public enum Action {
     /** {@code RemoveTrackRangeFromQueue}: never retried, because it would remove more. */
     REMOVE_TRACK_RANGE(Service.AV_TRANSPORT, "RemoveTrackRangeFromQueue", Step.REMOVE_TRACKS, false),
 
+    /** {@code GetTransportSettings}. */
+    GET_TRANSPORT_SETTINGS(Service.AV_TRANSPORT, "GetTransportSettings", Step.TRANSPORT_SETTINGS, true),
+
+    /** {@code SetPlayMode}, to one named mode: setting it twice is the same state. */
+    SET_PLAY_MODE(Service.AV_TRANSPORT, "SetPlayMode", Step.SET_PLAY_MODE, true),
+
     /** {@code Seek} to an absolute track number. */
     SEEK(Service.AV_TRANSPORT, "Seek", Step.SEEK, true),
 
