@@ -118,6 +118,8 @@ public final class ListReader {
         boolean same = read.equals(previous);
         previous = read;
         if (same && !read.equals(handedOn)) {
+            // Forgotten first: if this throws part way, what was handed on before no longer stands either.
+            handedOn = null;
             settled.accept(read);
             handedOn = read;
         }

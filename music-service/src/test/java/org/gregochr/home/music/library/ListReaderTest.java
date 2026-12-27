@@ -155,6 +155,23 @@ class ListReaderTest {
     }
 
     @Test
+    void afterAHandOverThatThrewTheFileBeforeItIsOfferedAgain() {
+        script("b", "b", "a", "a", "b", "b");
+        List<FileRead> offered = new ArrayList<>();
+        ListReader reader = new ListReader(() -> file.get(), read -> {
+            offered.add(read);
+            if (offered.size() == 2) {
+                throw new IllegalStateException("part way");
+            }
+        }, scheduler, clock.ticker(), PERIOD, liveness);
+        reader.start();
+
+        scheduler.advance(PERIOD.multipliedBy(6));
+
+        assertThat(offered).containsExactly(Lists.read("b"), Lists.read("a"), Lists.read("b"));
+    }
+
+    @Test
     void aReadLeftOverFromBeforeAStopDoesNotMakeASecondLoop() {
         ListReader reader = reader();
         file = () -> {
