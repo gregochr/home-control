@@ -32,6 +32,17 @@ class StaticResourcesTest {
         return mvc.perform(get(path)).andReturn().getResponse();
     }
 
+    /** What keeps the Music page's words whole, and the other tables as they were (measured in a browser). */
+    @Test
+    void theMusicTablesWrapBetweenWordsAndTheOtherTablesStillBreakAnywhere() throws Exception {
+        String css = respond("/static/admin.css").getContentAsString();
+
+        assertThat(css).contains("table.list th, table.list td { overflow-wrap: normal; }",
+            "table.list .breaks { overflow-wrap: anywhere; }", ".scroll { overflow-x: auto; }",
+            "text-align: left; vertical-align: top; overflow-wrap: anywhere; }");
+        assertThat(css.indexOf("table.list th")).isGreaterThan(css.indexOf("table.keys th, table.keys td"));
+    }
+
     @Test
     void theStylesheetIsCssAndTheBrowserMustRevalidateIt() throws Exception {
         MockHttpServletResponse response = respond("/static/admin.css");

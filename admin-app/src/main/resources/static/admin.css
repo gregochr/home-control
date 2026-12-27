@@ -118,6 +118,15 @@ table.keys { width: 100%; border-collapse: collapse; background: var(--card); }
 table.keys th, table.keys td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 table.keys th { color: var(--muted); font-size: 0.85rem; font-weight: 500; }
 table.keys p { margin: 0.25rem 0 0; font-size: 0.85rem; }
+/* The Music page's tables: names, artists and headings wrap between words, only a key or an id anywhere, and a table
+   still too wide for the screen scrolls by itself, not the page. */
+.scroll { overflow-x: auto; }
+table.list th, table.list td { overflow-wrap: normal; }
+table.list .breaks { overflow-wrap: anywhere; }
+table.list td.breaks { min-width: 6rem; }
+/* A long line to copy scrolls inside its card and does not widen it. */
+.results > li, .results .card-body { min-width: 0; }
+.results .card-body { flex: 1; }
 .why { color: var(--muted); }
 .fix { color: var(--warn); }
 .yaml { user-select: all; }
@@ -130,3 +139,6 @@ h3.group { margin: 1.25rem 0 0.5rem; }
   body { flex-direction: column; }
   .sidebar { flex: none; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+form[role="search"] label { margin-right: 0.25rem; color: var(--muted); }
+form[role="search"] input, form[role="search"] select, form[role="search"] button { margin-right: 0.75rem; padding: 0.25rem 0.5rem; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 0.4rem; }
+form[role="search"] input { width: min(24rem, 100%); }

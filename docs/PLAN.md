@@ -674,6 +674,7 @@ admin:                         # step 8 (STEP-8); every key optional, with these
   sonos-url: http://127.0.0.1:8781
   hue-url: http://127.0.0.1:8782
   deck-url: http://127.0.0.1:8783    # health only; blank hides the deck card
+  music-url: http://127.0.0.1:8785   # step 12.3e: the Music page; blank turns it and the music dot and card off
   refresh: 15s                 # Devices and Commands pages; 5s to 60s, or 0s to turn it off
 ```
 

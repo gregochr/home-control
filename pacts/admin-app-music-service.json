@@ -1,0 +1,741 @@
+{
+  "consumer": {
+    "name": "admin-app"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.MusicReadsPactTest.theAppReadsEverythingItShows(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a search for a share link",
+      "key": "e0d5abf0",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "apple can be searched"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "matchingRules": {
+          "query": {
+            "provider": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "apple-music"
+                }
+              ]
+            },
+            "q": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\Qhttps://music.apple.com/gb/playlist/dinner/pl.0123456789abcdef0123456789abcdef\\E"
+                }
+              ]
+            },
+            "type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "album"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/v1/search",
+        "query": {
+          "provider": [
+            "apple-music"
+          ],
+          "q": [
+            "https://music.apple.com/gb/playlist/dinner/pl.0123456789abcdef0123456789abcdef"
+          ],
+          "type": [
+            "album"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "results": [
+              {
+                "artist": null,
+                "item": {
+                  "id": "pl.0123456789abcdef0123456789abcdef",
+                  "provider": "apple-music",
+                  "type": "playlist"
+                },
+                "name": null
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.results": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.MusicReadsPactTest.theAppReadsEverythingItShows(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a search Apple does not answer",
+      "key": "83be1855",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "apple does not answer"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "matchingRules": {
+          "query": {
+            "provider": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "apple-music"
+                }
+              ]
+            },
+            "q": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\Qsilent words\\E"
+                }
+              ]
+            },
+            "type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "track"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/v1/search",
+        "query": {
+          "provider": [
+            "apple-music"
+          ],
+          "q": [
+            "silent words"
+          ],
+          "type": [
+            "track"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "type": "urn:home-control:problem:source-unavailable"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "status": 503
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.MusicReadsPactTest.theAppReadsEverythingItShows(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a search for albums",
+      "key": "30fec59a",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "apple has an album and its artist for the term"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "matchingRules": {
+          "query": {
+            "provider": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "apple-music"
+                }
+              ]
+            },
+            "q": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\Qan album\\E"
+                }
+              ]
+            },
+            "type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "album"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/v1/search",
+        "query": {
+          "provider": [
+            "apple-music"
+          ],
+          "q": [
+            "an album"
+          ],
+          "type": [
+            "album"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "results": [
+              {
+                "artist": "An artist",
+                "item": {
+                  "id": "1234567890",
+                  "provider": "apple-music",
+                  "type": "album"
+                },
+                "name": "An album"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.results": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.results[*].artist": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.results[*].item.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.results[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.MusicReadsPactTest.theAppReadsEverythingItShows(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a search when no turn comes",
+      "key": "fe9d7c55",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "every turn to ask apple is taken"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "matchingRules": {
+          "query": {
+            "provider": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "apple-music"
+                }
+              ]
+            },
+            "q": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\Qbusy words\\E"
+                }
+              ]
+            },
+            "type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "track"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/v1/search",
+        "query": {
+          "provider": [
+            "apple-music"
+          ],
+          "q": [
+            "busy words"
+          ],
+          "type": [
+            "track"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "type": "urn:home-control:problem:busy"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "status": 503
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.MusicReadsPactTest.theAppReadsEverythingItShows(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the list's status",
+      "key": "aa46a7ad",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the list file has a mistake in one entry, so the last good list is served"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "resources": {
+              "library/home": {
+                "reported": {
+                  "list": "stale",
+                  "problems": [
+                    {
+                      "key": "dinner",
+                      "line": 3,
+                      "reason": "item-or-link"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.resources['library/home'].reported.problems": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.resources['library/home'].reported.problems[*].line": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.resources['library/home'].reported.problems[*].reason": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.MusicReadsPactTest.theAppReadsEverythingItShows(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the list",
+      "key": "d07cf369",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the list has a station and a shuffled playlist and Apple can be searched"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/catalogue"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "entries": [
+              {
+                "artist": null,
+                "item": {
+                  "id": "pl.0123456789abcdef0123456789abcdef",
+                  "provider": "apple-music",
+                  "type": "playlist"
+                },
+                "key": "dinner",
+                "name": "Dinner",
+                "shuffle": true
+              }
+            ],
+            "providers": [
+              {
+                "provider": "apple-music",
+                "search": [
+                  "album",
+                  "track"
+                ]
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.entries": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "arrayContains",
+                  "variants": [
+                    {
+                      "generators": {
+
+                      },
+                      "index": 0,
+                      "rules": {
+                        "$.item.id": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.name": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.shuffle": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "$.providers": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "arrayContains",
+                  "variants": [
+                    {
+                      "generators": {
+
+                      },
+                      "index": 0,
+                      "rules": {
+
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.MusicReadsPactTest.theAppReadsEverythingItShows(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a search the service refuses",
+      "key": "5e55b25a",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the term is one the service refuses"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "matchingRules": {
+          "query": {
+            "provider": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "apple-music"
+                }
+              ]
+            },
+            "q": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\Qrefused words\\E"
+                }
+              ]
+            },
+            "type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "track"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/v1/search",
+        "query": {
+          "provider": [
+            "apple-music"
+          ],
+          "q": [
+            "refused words"
+          ],
+          "type": [
+            "track"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "type": "urn:home-control:problem:invalid-request"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "status": 400
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "music-service"
+  }
+}

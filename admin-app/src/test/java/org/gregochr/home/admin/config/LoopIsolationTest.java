@@ -17,6 +17,8 @@ import com.samskivert.mustache.MustacheException;
 import org.gregochr.home.admin.read.CommandsQuery;
 import org.gregochr.home.admin.read.CommandsReads;
 import org.gregochr.home.admin.read.DevicesReads;
+import org.gregochr.home.admin.read.MusicHealth;
+import org.gregochr.home.admin.read.MusicQuery;
 import org.gregochr.home.admin.read.ServiceCommands;
 import org.gregochr.home.admin.testing.Bodies;
 import org.gregochr.home.admin.testing.Reads;
@@ -28,6 +30,7 @@ import org.gregochr.home.admin.view.CommandsPage;
 import org.gregochr.home.admin.view.DevicesPage;
 import org.gregochr.home.admin.view.DiscoveryPage;
 import org.gregochr.home.admin.view.DiscoverySection;
+import org.gregochr.home.admin.view.MusicPage;
 import org.gregochr.home.admin.view.PendingRow;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -84,7 +87,7 @@ class LoopIsolationTest {
         DevicesPage page = DevicesPage.of(Reads.allWell(), 15);
         DevicesReads missing = Reads.of("{\"resources\":{}}", "{}", "{\"resources\":{}}", "{}");
         DevicesPage withBanners = DevicesPage.of(new DevicesReads(Reads.missing("timeout"), missing.sonosCatalogue(),
-            missing.hueState(), missing.hueCatalogue(), true, Reads.missing("timeout")), 15);
+            missing.hueState(), missing.hueCatalogue(), true, Reads.missing("timeout"), MusicHealth.NONE), 15);
 
         assertEachItemRendersAlone("banners", withBanners.banners());
         assertEachItemRendersAlone("stats", page.stats());
@@ -149,11 +152,28 @@ class LoopIsolationTest {
     }
 
     @Test
+    void everyLoopOfTheMusicPageRendersFromItsItemAlone() throws IOException {
+        MusicQuery query = MusicQuery.parse(null, null, "x", null, text -> false);
+        MusicPage page = MusicPage.of(Reads.music(query, """
+            {"resources":{"library/home":{"reported":{"list":"stale","problems":[{"line":1,"reason":"empty"}]}}}}
+            """, Bodies.MUSIC_CATALOGUE, Reads.search("""
+            {"results":[{"item":{"provider":"apple-music","type":"album","id":"1"},"name":"A","artist":"B"}]}
+            """)));
+        MusicPage down = MusicPage.of(Reads.music(query, "[]", "[]", Reads.missing("timeout")));
+
+        assertEachItemRendersAlone("banners", down.banners());
+        assertEachItemRendersAlone("problems", page.problems());
+        assertEachItemRendersAlone("entries", page.entries());
+        assertEachItemRendersAlone("results", page.panel().results());
+    }
+
+    @Test
     void everyLoopOfTheCataloguePageRendersFromItsItemAlone() throws IOException {
         CataloguePage page = CataloguePage.of(Reads.allWell());
         DevicesReads missing = Reads.of("{\"resources\":{}}", "{}", "{\"resources\":{}}", "{}");
         CataloguePage withBanners = CataloguePage.of(new DevicesReads(Reads.missing("timeout"),
-            Reads.missing("timeout"), missing.hueState(), Reads.missing("timeout"), true, Reads.missing("timeout")));
+            Reads.missing("timeout"), missing.hueState(), Reads.missing("timeout"), true, Reads.missing("timeout"),
+            MusicHealth.NONE));
 
         assertEachItemRendersAlone("banners", withBanners.banners());
         assertEachItemRendersAlone("favourites", page.favourites());

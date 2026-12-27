@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.util.List;
 
 import org.gregochr.home.admin.read.DevicesReads;
+import org.gregochr.home.admin.read.MusicHealth;
 import org.gregochr.home.admin.testing.Reads;
 import org.junit.jupiter.api.Test;
 
@@ -243,7 +244,7 @@ class CataloguePageTest {
     void aFailedCatalogueReadIsABannerAndNothingIsListed() {
         DevicesReads well = Reads.allWell();
         DevicesReads reads = new DevicesReads(well.sonosState(), Reads.missing("timeout"), well.hueState(),
-            Reads.missing("status 503"), true, well.deck());
+            Reads.missing("status 503"), true, well.deck(), MusicHealth.NONE);
 
         CataloguePage page = page(reads);
 
@@ -257,7 +258,7 @@ class CataloguePageTest {
     void aFailedHueStateReadIsABannerThatSaysNoSceneIsShownActive() {
         DevicesReads well = Reads.allWell();
         DevicesReads reads = new DevicesReads(well.sonosState(), well.sonosCatalogue(), Reads.missing("unreachable"),
-            well.hueCatalogue(), true, well.deck());
+            well.hueCatalogue(), true, well.deck(), MusicHealth.NONE);
 
         CataloguePage page = page(reads);
 

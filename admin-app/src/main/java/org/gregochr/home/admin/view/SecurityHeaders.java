@@ -9,9 +9,12 @@ import java.util.Map;
  */
 public final class SecurityHeaders {
 
-    /** The CSP: no script source at all, so no script runs even if markup were injected. */
+    /**
+     * The CSP: no script source at all, so no script runs even if markup were injected. A form may only send to the
+     * app itself: the Music page's search is the one form there is (STEP-12B section 5).
+     */
     public static final String CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'self'; img-src 'self'; "
-        + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        + "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
     private SecurityHeaders() {
     }

@@ -81,4 +81,5 @@ admin:                         # the admin app: read-only pages, no login (docs/
   sonos-url: http://127.0.0.1:8781   # an IP literal or localhost
   hue-url: http://127.0.0.1:8782
   deck-url: http://127.0.0.1:8783    # health only; blank hides the deck card
+  music-url: http://127.0.0.1:8785   # the Music page; blank turns it, and the music service's dot and card, off
   refresh: 15s                 # the Devices and Commands pages reload themselves (5s to 60s, or 0s for never)

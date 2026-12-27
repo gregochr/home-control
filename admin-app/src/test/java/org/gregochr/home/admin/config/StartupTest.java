@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -139,7 +140,7 @@ class StartupTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"admin.sonos-url=", "admin.hue-url=", "admin.sonos-url=http://sonos.example:8781",
+    @ValueSource(strings = {"admin.sonos-url=", "admin.hue-url=", "admin.music-url=http://music.example:8785", "admin.sonos-url=http://sonos.example:8781",
         "admin.hue-url=http://user:pw@127.0.0.1:8782", "admin.deck-url=http://deck.example:8783", "admin.refresh=4s",
         "admin.refresh=61s"})
     void aBadSettingStopsStartupAndNamesTheProperty(String setting) {
@@ -160,6 +161,27 @@ class StartupTest {
         try (ConfigurableApplicationContext context = start("admin.deck-url=")) {
             assertThat(context.getBean(AdminSettings.class).deck()).isEmpty();
         }
+    }
+
+    @Test
+    void aBlankMusicUrlStartsAndAConfigFileFromBeforeTheSettingExistedStartsWithTheDefault(@TempDir Path dir)
+            throws IOException {
+        try (ConfigurableApplicationContext context = start("admin.music-url=")) {
+            assertThat(context.getBean(AdminSettings.class).music()).isEmpty();
+        }
+        Path file = dir.resolve("config.yaml");
+        Files.writeString(file, "admin:\n  refresh: 30s\n");
+
+        try (ConfigurableApplicationContext context = start("default", true, "admin.config-file=" + file)) {
+            assertThat(context.getBean(AdminSettings.class).music())
+                .contains(URI.create("http://127.0.0.1:8785"));
+        }
+    }
+
+    @Test
+    void aSearchHasLongerThanMusicServicesTurnAndItsCallToAppleTogether() {
+        // music-service waits at most 2 s for its turn (AppleSearcher.TURN) and gives a call 5 s.
+        assertThat(AdminBeans.SEARCH_DEADLINE).isGreaterThan(Duration.ofSeconds(7));
     }
 
     @Test

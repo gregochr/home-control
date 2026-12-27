@@ -425,7 +425,9 @@ with the service has been merged to `main`.
 start on any other address), so what reaches it is whatever you put in front of it; the remote address it sees is
 always `127.0.0.1`. Needs no ufw rule. The example already has the right shape: `admin.sonos-url`, `admin.hue-url` and
 `admin.deck-url` are IP literals or `localhost` (blank `deck-url` hides the deck card), and `admin.refresh` is `5s` to
-`60s`, or `0s` for never.
+`60s`, or `0s` for never. `admin.music-url` is `http://127.0.0.1:8785` when not set, so an existing `config.yaml` needs
+nothing for the Music page; blank turns the page's contents, the music service's dot and its card off. To search from
+that page, set `music.country`.
 
 Artwork ids travel in the query of `/art/...` requests, so the app refuses to start when
 `server.tomcat.accesslog.enabled` is true or the system property `jdk.httpclient.HttpClient.log` is set. Do not lower

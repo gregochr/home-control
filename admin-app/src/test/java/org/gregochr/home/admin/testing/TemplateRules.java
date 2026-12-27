@@ -18,6 +18,14 @@ import java.util.stream.Stream;
  */
 public final class TemplateRules {
 
+    /**
+     * The one form there is (STEP-12B section 5): the Music page's search, a GET to the app itself. It is taken out of
+     * {@code music.mustache} once before the rules run, so a second one, another one or one elsewhere breaks a rule.
+     */
+    private static final String SEARCH_FORM = "<form method=\"get\" action=\"/music#search\" role=\"search\">";
+
+    private static final String SEARCH_TEMPLATE = "music.mustache";
+
     private static final Map<String, Pattern> RULES = rules();
 
     private TemplateRules() {
@@ -31,6 +39,8 @@ public final class TemplateRules {
             Map.entry("event handler attribute", Pattern.compile("\\son[a-z]+\\s*=", Pattern.CASE_INSENSITIVE)),
             Map.entry("style attribute", Pattern.compile("\\sstyle\\s*=", Pattern.CASE_INSENSITIVE)),
             Map.entry("form element", Pattern.compile("<form", Pattern.CASE_INSENSITIVE)),
+            Map.entry("form override attribute",
+                Pattern.compile("\\sform(?:action|method|enctype|target)\\s*=", Pattern.CASE_INSENSITIVE)),
             Map.entry("iframe element", Pattern.compile("<iframe", Pattern.CASE_INSENSITIVE)),
             Map.entry("http or https address (no external resource)",
                 Pattern.compile("https?:", Pattern.CASE_INSENSITIVE)),
@@ -72,6 +82,9 @@ public final class TemplateRules {
         try (Stream<Path> files = Files.list(directory)) {
             for (Path file : files.sorted().toList()) {
                 String text = Files.readString(file, StandardCharsets.UTF_8);
+                if (SEARCH_TEMPLATE.equals(file.getFileName().toString())) {
+                    text = text.replaceFirst(Pattern.quote(SEARCH_FORM), "");
+                }
                 for (String rule : violations(text)) {
                     found.add(file.getFileName() + ": " + rule);
                 }

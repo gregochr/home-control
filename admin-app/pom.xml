@@ -145,6 +145,13 @@
             <artifactId>logback-core</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- Run time for the app, which reads config.yaml with it, and the tests name it to prove that the lines the
+             Music page offers are YAML: runtime scope keeps it in the fat jar. -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <scope>runtime</scope>
+        </dependency>
         <!-- Test libraries, declared one by one; versions come from the Spring Boot BOM. -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

@@ -18,6 +18,15 @@ import org.gregochr.home.admin.read.Health;
 import org.gregochr.home.admin.read.HealthReader;
 import org.gregochr.home.admin.read.HueState;
 import org.gregochr.home.admin.read.HueStatus;
+import org.gregochr.home.admin.read.MusicCatalogue;
+import org.gregochr.home.admin.read.MusicData;
+import org.gregochr.home.admin.read.MusicHealth;
+import org.gregochr.home.admin.read.MusicLibrary;
+import org.gregochr.home.admin.read.MusicPageReads;
+import org.gregochr.home.admin.read.MusicQuery;
+import org.gregochr.home.admin.read.MusicReader;
+import org.gregochr.home.admin.read.MusicResult;
+import org.gregochr.home.admin.read.MusicStatusReads;
 import org.gregochr.home.admin.read.Outcome;
 import org.gregochr.home.admin.read.OutcomeReader;
 import org.gregochr.home.admin.read.Read;
@@ -37,6 +46,7 @@ public final class HttpServiceSource implements ServiceSource {
     private static final String STATE = "/v1/state";
     private static final String CATALOGUE = "/v1/catalogue";
     private static final String COMMANDS = "/v1/commands";
+    private static final String SEARCH = "/v1/search";
     private static final String HEALTH = "/actuator/health";
 
     /** The most outcomes a service lists: its own cap. */
@@ -45,6 +55,7 @@ public final class HttpServiceSource implements ServiceSource {
     private final ServiceClient sonos;
     private final ServiceClient hue;
     private final Optional<ServiceClient> deck;
+    private final Optional<MusicClients> music;
     private final Executor executor;
 
     /**
@@ -53,13 +64,15 @@ public final class HttpServiceSource implements ServiceSource {
      * @param sonos the client of sonos-service
      * @param hue the client of hue-service
      * @param deck the client of deck-adapter, or empty when the owner left {@code admin.deck-url} blank
+     * @param music the clients of music-service, or empty when the owner left {@code admin.music-url} blank
      * @param executor what runs the reads, a virtual-thread executor
      */
     public HttpServiceSource(ServiceClient sonos, ServiceClient hue, Optional<ServiceClient> deck,
-            Executor executor) {
+            Optional<MusicClients> music, Executor executor) {
         this.sonos = sonos;
         this.hue = hue;
         this.deck = deck;
+        this.music = music;
         this.executor = executor;
     }
 
@@ -74,8 +87,9 @@ public final class HttpServiceSource implements ServiceSource {
         CompletableFuture<Read<Catalogue>> hueCatalogue = async(
             () -> hue.get(CATALOGUE, "catalogue").flatMap(CatalogueReader::hue));
         CompletableFuture<Read<Health>> deckHealth = async(this::deckHealth);
+        CompletableFuture<MusicHealth> musicHealth = async(this::musicHealth);
         return new DevicesReads(sonosState.join(), sonosCatalogue.join(), hueState.join(), hueCatalogue.join(),
-            deck.isPresent(), deckHealth.join());
+            deck.isPresent(), deckHealth.join(), musicHealth.join());
     }
 
     @Override
@@ -87,8 +101,50 @@ public final class HttpServiceSource implements ServiceSource {
             StatusReader::hue);
         CompletableFuture<Read<Health>> deckHealth = async(this::deckHealth);
         CompletableFuture<Read<Outcome>> detail = async(() -> detail(query));
+        CompletableFuture<MusicHealth> musicHealth = async(this::musicHealth);
+        CompletableFuture<Read<MusicLibrary>> library = library();
         return new CommandsReads(query, sonosParts.join(), hueParts.join(), deck.isPresent(), deckHealth.join(),
-            detail.join());
+            detail.join(), new MusicStatusReads(musicHealth.join(), library.join()));
+    }
+
+    @Override
+    public MusicPageReads music(MusicQuery query) {
+        CompletableFuture<Read<SonosState>> sonosState = async(
+            () -> sonos.get(STATE, "state").flatMap(StateReader::sonos));
+        CompletableFuture<Read<HueState>> hueState = async(
+            () -> hue.get(STATE, "state").flatMap(StateReader::hue));
+        CompletableFuture<Read<Health>> deckHealth = async(this::deckHealth);
+        CompletableFuture<MusicHealth> musicHealth = async(this::musicHealth);
+        CompletableFuture<Read<MusicLibrary>> library = library();
+        CompletableFuture<Read<MusicCatalogue>> catalogue = music.map(clients -> async(
+                () -> clients.reads().get(CATALOGUE, "catalogue").flatMap(MusicReader::catalogue)))
+            .orElseGet(() -> CompletableFuture.completedFuture(new Read.Missing<>(MusicHealth.NOT_CONFIGURED)));
+        // The search waits for the catalogue: with no music.country there is nothing to ask for.
+        CompletableFuture<Read<List<MusicResult>>> search = catalogue.thenCompose(read -> search(query, read));
+        return new MusicPageReads(query, sonosState.join(), hueState.join(), deck.isPresent(), deckHealth.join(),
+            musicHealth.join(), new MusicData(library.join(), catalogue.join(), search.join()));
+    }
+
+    private CompletableFuture<Read<MusicLibrary>> library() {
+        return music.map(clients -> async(() -> clients.reads().get(STATE, "state").flatMap(MusicReader::library)))
+            .orElseGet(() -> CompletableFuture.completedFuture(new Read.Missing<>(MusicHealth.NOT_CONFIGURED)));
+    }
+
+    private CompletableFuture<Read<List<MusicResult>>> search(MusicQuery query, Read<MusicCatalogue> catalogue) {
+        boolean off = catalogue instanceof Read.Got<MusicCatalogue> got && !got.value().searchable();
+        if (music.isEmpty() || !query.searches() || off) {
+            return CompletableFuture.completedFuture(new Read.Missing<>(CommandsReads.NOT_READ));
+        }
+        String path = SEARCH + "?provider=" + MusicQuery.PROVIDER + "&type=" + query.type() + "&q="
+            + URLEncoder.encode(query.term(), StandardCharsets.UTF_8);
+        ServiceClient client = music.orElseThrow().search();
+        return async(() -> client.getNamingProblems(path, "search").flatMap(MusicReader::search));
+    }
+
+    private MusicHealth musicHealth() {
+        return music.map(clients -> new MusicHealth(true,
+                clients.reads().getHealth(HEALTH).flatMap(HealthReader::read)))
+            .orElse(MusicHealth.NONE);
     }
 
     /** What is asked of a service: the filters it understands, passed on already checked and encoded. */

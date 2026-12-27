@@ -44,8 +44,8 @@ public sealed interface Read<T> permits Read.Got, Read.Missing {
     /**
      * A read that did not.
      *
-     * @param why one of {@link #UNREACHABLE}, {@link #TIMEOUT}, {@link #TOO_LARGE}, {@link #BAD_JSON} or
-     *     {@code status <n>}; never a body or an address
+     * @param why one of {@link #UNREACHABLE}, {@link #TIMEOUT}, {@link #TOO_LARGE}, {@link #BAD_JSON},
+     *     {@code status <n>} or, for a read that names them, {@code problem <slug>}; never a body or an address
      * @param <T> the type the read would have held
      */
     record Missing<T>(String why) implements Read<T> {

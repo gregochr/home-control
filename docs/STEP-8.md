@@ -62,6 +62,8 @@ Step 8 lands as **seven PRs**:
   watchdog. It depends on `platform-core` and the starter only, enforced by `ClientRules` (with the Mustache overload,
   below) and the enforcer's `bannedDependencies`, copied from deck-adapter's pom.
 - **Read-only** (ADR-0022). Every handler is `GET` (and so `HEAD`). There are no forms, no POST and no config write.
+  (Amended 2026-12-27, step 12.3e, `docs/STEP-12B.md` section 5: the Music page, `/music`, has one form, a GET search box, and there is still no
+  POST, no config write and no script.)
   Where the mockups had buttons that act (Play, Recall, Rescan, Pin, Rename), v1 shows the request or the YAML to
   copy instead.
 - **What it reads**, from both services, with `X-Client-Id: admin`:
@@ -136,7 +138,7 @@ confirmed by the owner on 2026-12-11 ("Owner decisions").
 6. **Security headers on every response** of the admin app, including errors, static files, art and the starter's
    own 403, 404 and 405:
    - `Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none';
-     form-action 'none'; frame-ancestors 'none'`. There is no `script-src`, so no script can run even if markup were
+     form-action 'self'; frame-ancestors 'none'` (`'none'` until step 12.3e's search box). There is no `script-src`, so no script can run even if markup were
      injected. No inline `style` attributes: dynamic widths use `<meter>`, and a few precomputed CSS classes stand
      where the mockups used inline styles.
    - `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
@@ -274,7 +276,7 @@ For this step in particular:
   - triple-mustache `{{{` or `{{&` (unescaped output);
   - `<script`, `<svg` or an `on…=` attribute;
   - a `style=` attribute;
-  - `<form` or `<iframe`;
+  - `<form` or `<iframe` (but for the Music page's one search form, exactly as written, and no `form…=` override on a button or input);
   - any `http:` or `https:` URL (no external resource);
   - an attribute value that is not double-quoted;
   - an `href` or `src` holding a tag whose value does not start with a literal `/` (so a tag can never supply a
