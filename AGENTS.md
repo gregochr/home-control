@@ -548,8 +548,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `Play`; a failed removal is logged and the command succeeds. The table of addresses and DIDL comes from SoCo and is
   not proven on this hardware until probe 12.0. The add alone may take 15 s (deadline and client both), is never
   repeated, and a timeout of it does not count against the speaker's health. `RemoveTrackRangeFromQueue` is sent with
-  `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. The
-  item is not in state yet (12.1b).
+  `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. State's
+  `item` (12.1b) is read from the reported address by a tolerant parser and built from type and id only; it is null
+  after a restart until an event carries the address, and is no proof that a play worked.
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
 - A Sonos transport or play call refused with any fault (800, or 701 from a member) is retried once, after a

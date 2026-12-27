@@ -12,6 +12,7 @@ import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.Topology;
 
 /** Works a room's, and the household's, reported state out of what the devices said. Pure. */
@@ -65,6 +66,7 @@ final class StateProjector {
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
             favourite(catalogue, mediaUri, playedNow ? mark : null),
+            SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null),
             playedNow ? mark.streamTitle() : null, idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds()),
             MediaUris.key(mediaUri));
     }

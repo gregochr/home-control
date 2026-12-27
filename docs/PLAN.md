@@ -719,9 +719,11 @@ player left the household; STEP-4),
 is loaded with a known favourite: matched by its own play, or by the favourite's address with Sonos's rewritten `flags`
 and `sn` ignored on `x-sonosapi-*` addresses, and null when two favourites share an address and the service did not
 play one), `streamTitle` (the caller's `title`, for a stream started by `stream`; never the URI,
-5.6), `art` (the art id of what the group is playing, or null; step 8.0, below) and `id` (3.1). STEP-4 moved the
-alias and title out of `source` into their own fields. A member's playback, track, source, favourite, stream title
-and art come from its coordinator.
+5.6), `item` (`{provider, type, id}` of the music service's item the coordinator is loaded with, or null; read
+from the speaker's reported address, so null after a restart until an event carries it; step 12.1b, ADR-0040),
+`art` (the art id of what the group is playing, or null; step 8.0, below) and `id` (3.1). STEP-4 moved the
+alias and title out of `source` into their own fields. A member's playback, track, source, favourite, item, stream
+title and art come from its coordinator.
 
 **Artwork** (step 8.0; `docs/STEP-8.md`, ADR-0030). The art endpoints are permanent `/v1` API for any client (owner,
 2026-12-11), and the one place a service fetches something for a client:
