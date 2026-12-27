@@ -49,7 +49,7 @@ Packages under `org.gregochr.home.sonos`:
 | `upnp` | 4a, 4d | SOAP, secure XML, parsers and writers, fault mapping, the calls; 4d adds favourite routing and the play sequences | `device`, JDK (incl. `javax.xml`), slf4j, `platform-core` | `sonos-service-upnp` |
 | `upnp.link` | 4b | SSDP, address choice, topology cache, player health, subscriptions, the NOTIFY listener, SEQ, coalesced reads, probe, reconciliation, the `SonosTransport` implementation | `upnp`, `device`, the same libraries | `sonos-service-link` |
 | `room` | 4c | Keys, pins, the catalogue, the favourites cache, room and household state, the `FamilyProjection`, availability | `device`, `platform-core` | `sonos-service-rest` |
-| `command` | 4c, 4d | Specs, validation, the enqueue path, the lock layer, the executor and its runners | `device`, `room`, `platform-core` | `sonos-service-rest` |
+| `command` | 4c, 4d | Specs, validation, the enqueue path, the lock layer, the executor and its runners | `device`, `room`, `platform-core` | `sonos-service-command` |
 | `api` | 4c | Controllers | everything, and Spring | excluded by `*.api.*` |
 | `config` | 4c | `SonosProperties`, wiring, lifecycle | everything, and Spring | excluded by `*.config.*` |
 
@@ -1687,14 +1687,14 @@ any parser change the real responses demand. It may be empty.
   | Shard | `module` | `extra` | Added in |
   |---|---|---|---|
   | `sonos-service-upnp` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*` | 4a |
-  | `sonos-service-rest` | `sonos-service` | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.*` | 4a |
+  | `sonos-service-rest` | `sonos-service` | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.*` | 4a |
   | `sonos-service-link` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.*` | 4b |
 
   Each property holds **one glob**, so nothing depends on whether a list property splits commas. Every class lands
   in exactly one shard. Each PR's description records each shard's CI time; a shard nearing **35 minutes** (of its
-  45) is split before the next PR adds to it. Splitting `rest` (into `command` and the others) needs two
-  exclusions, so that PR first checks whether `pit.excludedClasses.extra` splits commas; if it doesn't, it adds a
-  second property `pit.excludedClasses.extra2` defaulting to the no-such-package glob (a build change, not a gate
+  45) is split before the next PR adds to it. `rest` was split that way: `sonos-service-command`
+  (`-Dpit.targetClasses=org.gregochr.home.sonos.command.*`) took `command` out of it, with the second exclusion
+  property `pit.excludedClasses.extra2`, which defaults to the no-such-package glob (a build change, not a gate
   change).
 - **ArchUnit**: the module rules above, from 4a.
 - **Network tests** are few and thin (the listener, the SOAP client, `DeadlineExchange`, the SSDP channel): every
