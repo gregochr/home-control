@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.random.RandomGenerator;
@@ -404,5 +405,46 @@ class ArtistLookupsTest {
         advance(Duration.ofDays(2));
         assertThat(apple.asked).hasSize(1);
         assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aHandOffThatIsRefusedIsTriedAgain() {
+        knowsEverything("");
+        AtomicInteger handOffs = new AtomicInteger();
+        ArtistLookups refused = lookups(task -> {
+            if (handOffs.incrementAndGet() == 1) {
+                throw new RejectedExecutionException("no");
+            }
+            task.run();
+        });
+        refused.start(told::incrementAndGet);
+        refused.wanted(List.of(album(1)));
+        advance(Duration.ZERO);
+        assertThat(apple.asked).isEmpty();
+
+        advance(Duration.ofSeconds(30));
+
+        assertThat(refused.artist(album(1))).isEqualTo("artist1");
+    }
+
+    @Test
+    void anErrorHandingOffGoesOnAndIsTriedAgain() {
+        knowsEverything("");
+        AtomicInteger handOffs = new AtomicInteger();
+        ArtistLookups refused = lookups(task -> {
+            if (handOffs.incrementAndGet() == 1) {
+                throw new OutOfMemoryError("no thread");
+            }
+            task.run();
+        });
+        refused.start(told::incrementAndGet);
+        refused.wanted(List.of(album(1)));
+
+        // The scheduler keeps what a task throws.
+        scheduler.advance(Duration.ZERO);
+        assertThat(scheduler.failures()).singleElement().isInstanceOf(OutOfMemoryError.class);
+        scheduler.advance(Duration.ofSeconds(30));
+
+        assertThat(refused.artist(album(1))).isEqualTo("artist1");
     }
 }

@@ -3,7 +3,7 @@
 ## Status
 
 Accepted, 2026-12-27 (planned and reviewed in `docs/STEP-12B.md`, 2026-12-26). Built in 12.3c.1: search and artists.
-Art is 12.3c.2.
+Art (12.3c.2) is not built (decided 2026-12-27); the owner can reopen it.
 
 ## Context
 
@@ -31,8 +31,10 @@ addresses that need none, `itunes.apple.com/search` and `/lookup` (the iTunes Se
 - **Nothing depends on Apple.** Whatever it does, the list, its status, the health check and the file reader are not
   touched. A name once known is kept. Nothing Apple says is written to disk, and nothing that was asked is logged above
   debug.
-- **No artwork here.** Only names are read. Artwork is promotional content under terms that our use (a private admin
-  page, no store badge) does not obviously meet: 12.3c.2 must settle that with the owner before it serves any.
+- **No artwork** (decided 2026-12-27). Only names are read. Artwork is promotional content, and Apple's terms do not
+  clearly allow our use (a private admin page, no store badge), so step 12.3c.2 is not built: an entry's `art` stays
+  null and music-service has no art endpoint. The picture of what a room is playing still comes from the speaker,
+  through sonos-service (ADR-0030). The owner can reopen this.
 
 ## Options considered
 

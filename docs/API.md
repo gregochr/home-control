@@ -1500,7 +1500,7 @@ The resources are `entries/{key}` and `library/home`.
 | `item` | `{provider, type, id}`, to be copied as it is into a play. |
 | `shuffle` | `true`, `false` or `null` when the list does not say. |
 | `artist` | The artist of an Apple Music album or track, or `null`: for a playlist or a station, without `music.country`, and until it has been looked up. |
-| `art` | Always `null` for now (step 12.3c.2). |
+| `art` | Always `null`: music-service serves no pictures and has no art endpoint (ADR-0042; the owner can reopen it). A room's picture comes from the speaker, through sonos-service. |
 
 **Artists.** The service looks the list's albums and tracks up at Apple, many ids in one call, and keeps each name for
 a day. A playlist cannot be looked up there. A name that is found sends a `state` event for its entry and a

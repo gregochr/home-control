@@ -68,7 +68,8 @@ docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
 Step 12.3 adds `music-service` as a fifth process: a service that owns a source of things to play rather than a
 device, with the shared shape, no commands and no calls to other services (STEP-12B, ADR-0041). It joins
 `compose.yaml` in 12.3b.2. Its one outside call is Apple's public search and lookup, within Apple's limit, from the
-`apple` package alone (12.3c.1, ADR-0042).
+`apple` package alone (12.3c.1, ADR-0042). It serves no artwork: step 12.3c.2 is not built (decided 2026-12-27; the
+owner can reopen it), and a room's picture still comes from the speaker, through sonos-service.
 
 `ResourceKey` moves from `platform-common` to `platform-core` (the module is renamed in step 1b).
 

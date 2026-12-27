@@ -131,7 +131,7 @@
         "description" : "One entry's reported state; an entry that has gone is exactly id, online false and gone true",
         "properties" : {
           "art" : {
-            "description" : "The picture; always null until art is served",
+            "description" : "The picture; always null, as no art is served",
             "type" : [ "string", "null" ]
           },
           "artist" : {

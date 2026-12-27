@@ -142,7 +142,18 @@ final class ArtistLookups implements ArtistNames {
             working = true;
         }
         // Outside the lock: an executor may run the work on the caller.
-        worker.execute(this::work);
+        boolean handedOver = false;
+        try {
+            worker.execute(this::work);
+            handedOver = true;
+        } catch (RuntimeException e) {
+            LOG.error("Looking up names could not start error={}", e.getClass().getName());
+        } finally {
+            // Also for an Error, such as no thread to be had, which goes on to the caller.
+            if (!handedOver) {
+                finished(retry());
+            }
+        }
     }
 
     private void work() {

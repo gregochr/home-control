@@ -46,7 +46,7 @@ final class MusicApiSchemas {
             object("item", item).describe("What it plays, to be copied into a play"),
             bool("shuffle").nullable().describe("Whether to shuffle; null when the list does not say"),
             string("artist").nullable().describe("The artist of an album or track; null when it is not known"),
-            string("art").nullable().describe("The picture; always null until art is served"),
+            string("art").nullable().describe("The picture; always null, as no art is served"),
             bool("gone").describe("Only when true: the entry has been taken out of the list"))
             .describe("One entry's reported state; an entry that has gone is exactly id, online false and gone true");
     }
