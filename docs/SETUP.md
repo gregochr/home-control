@@ -613,6 +613,7 @@ sonos_link
 sonos_online
 sonos_room_lounge_favourite
 sonos_room_lounge_grouped
+sonos_room_lounge_item
 sonos_room_lounge_muted
 sonos_room_lounge_online
 sonos_room_lounge_playing
@@ -622,7 +623,8 @@ sonos_sync_ts
 ```
 
 Other keys give the same shapes: `hue_room_<key>_on` and `_brightness`, `hue_zone_<key>_on` and `_brightness`,
-`hue_scene_<key>_active`, and `sonos_room_<key>_online`, `_playing`, `_grouped`, `_muted`, `_volume`, `_track` and `_favourite` (the key of the favourite the room is loaded with, or empty).
+`hue_scene_<key>_active`, and `sonos_room_<key>_online`, `_playing`, `_grouped`, `_muted`, `_volume`, `_track`, `_favourite` (the key of the favourite the room is loaded with, or empty) and `_item`
+(`<provider>:<type>:<id>` of the music item it is loaded with, or empty).
 
 On/off values are `1` and `0`, never `true` and `false`: a feedback compares with `1` (`_on`, `_playing`,
 `_grouped`, `_muted`, `_online`, `hue_scene_<key>_active`). The `_link` variables hold `ok`, `syncing`, `stale` or `offline`.

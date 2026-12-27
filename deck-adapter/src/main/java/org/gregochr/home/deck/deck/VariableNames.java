@@ -177,6 +177,17 @@ public final class VariableNames {
     }
 
     /**
+     * Names a Sonos room's item variable: {@code <provider>:<type>:<id>} of the music item it is loaded with, or
+     * empty.
+     *
+     * @param key the room key
+     * @return the name
+     */
+    public static String sonosRoomItem(String key) {
+        return checked("sonos_room_" + key + "_item");
+    }
+
+    /**
      * Lists every variable a layout produces, in a stable order: the adapter's own, then each service's, Hue's
      * groups and scenes, then Sonos's rooms.
      *
@@ -211,6 +222,7 @@ public final class VariableNames {
             names.add(sonosRoomVolume(key));
             names.add(sonosRoomTrack(key));
             names.add(sonosRoomFavourite(key));
+            names.add(sonosRoomItem(key));
         }
         return List.copyOf(names);
     }

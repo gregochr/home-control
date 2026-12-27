@@ -174,7 +174,7 @@ class EnvelopeDecoderTest {
             "{\"volume\":{\"volume\":35},\"grouping\":{\"members\":[\"lounge\"]},\"mute\":{\"muted\":false}}");
 
         assertThat(view).isEqualTo(new SonosRoomView(true, false, "PLAYING", 20, false,
-            List.of("bed1", "lounge"), "Song", "Band", "Radio", "radio_one", 35, List.of("lounge"), true, false));
+            List.of("bed1", "lounge"), "Song", "Band", "Radio", "radio_one", null, 35, List.of("lounge"), true, false));
     }
 
     @Test
