@@ -17,6 +17,7 @@ import org.gregochr.home.admin.client.HttpServiceSource;
 import org.gregochr.home.admin.client.ServiceClient;
 import org.gregochr.home.admin.client.ServiceSource;
 import org.gregochr.home.admin.settings.AdminSettings;
+import org.gregochr.home.platform.web.bind.BoundAddressListener;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;

@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Tag;
 @AnalyzeClasses(packages = "org.gregochr.home.platform.web", importOptions = ImportOption.DoNotIncludeTests.class)
 class StarterArchitectureTest {
 
+    private static final String BOUND_ADDRESS_LISTENER =
+        "org.gregochr.home.platform.web.bind.BoundAddressListener";
     private static final String RAMP_OPEN_API = "org.gregochr.home.platform.web.openapi.RampOpenApi";
     private static final String PLATFORM_OPEN_API = "org.gregochr.home.platform.web.openapi.PlatformOpenApi";
     private static final String RAMP_CONFIGURATION =
@@ -36,6 +38,7 @@ class StarterArchitectureTest {
         .and().doNotHaveFullyQualifiedName(PLATFORM_OPEN_API)
         .and().doNotHaveFullyQualifiedName(RAMP_OPEN_API)
         .and().doNotHaveFullyQualifiedName(OPEN_API_CONFIGURATION)
+        .and().doNotHaveFullyQualifiedName(BOUND_ADDRESS_LISTENER)
         .should().onlyDependOnClassesThat()
         .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
             "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
@@ -54,6 +57,14 @@ class StarterArchitectureTest {
         .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
             "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
             "jakarta.servlet..", "io.swagger.v3.oas.models..", "org.springdoc.core.customizers..");
+
+    /** The bound-address check reads the connector's own address, so it alone may reach into Tomcat. */
+    @ArchTest
+    static final ArchRule ONLY_THE_BOUND_ADDRESS_LISTENER_DEPENDS_ON_TOMCAT = classes()
+        .that().haveFullyQualifiedName(BOUND_ADDRESS_LISTENER)
+        .should().onlyDependOnClassesThat()
+        .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
+            "org.springframework..", "org.apache.catalina..", "org.apache.coyote..");
 
     /** Only the auto-configuration builds the ramp runner, and only when the service supplies a pacer. */
     @ArchTest

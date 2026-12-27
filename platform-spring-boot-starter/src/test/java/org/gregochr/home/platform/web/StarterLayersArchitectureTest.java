@@ -14,11 +14,12 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
  * The layers inside the starter, and the rule that its packages form no cycle (docs/PLAN.md section 8, H4).
  *
  * <p>The root package holds the auto-configurations and the properties that wire the rest, so nothing in the starter
- * uses it. {@code lifecycle} drives the shutdown of the queues and the event sessions. {@code endpoint} is the
- * {@code /v1} controllers, built on the request {@code filter}s, the {@code problem} mapping and the {@code sse}
- * sessions. {@code health} and {@code openapi} read only the {@code spi} types a service provides. {@code env} is
- * run by Boot before the context exists and nothing uses it. A package that is not listed is in no layer, so the rule
- * that lists every package fails until its direction is decided here.
+ * uses it. {@code lifecycle} drives the shutdown of the queues and the event sessions. {@code endpoint} is the {@code
+ * /v1} controllers, built on the request {@code filter}s, the {@code problem} mapping and the {@code sse} sessions.
+ * {@code health} and {@code openapi} read only the {@code spi} types a service provides. {@code env} is run by Boot
+ * before the context exists and nothing uses it. {@code bind} is opt-in: an app asks for its listeners, so nothing in
+ * the starter may use it (no auto-configuration can turn it on for every service). A package that is not listed is in
+ * no layer, so the rule that lists every package fails until its direction is decided here.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.platform.web", importOptions = ImportOption.DoNotIncludeTests.class)
 class StarterLayersArchitectureTest {
@@ -37,8 +38,10 @@ class StarterLayersArchitectureTest {
         .layer("Sse").definedBy(BASE + ".sse..")
         .layer("Spi").definedBy(BASE + ".spi..")
         .layer("Env").definedBy(BASE + ".env..")
+        .layer("Bind").definedBy(BASE + ".bind..")
         .whereLayer("Wiring").mayNotBeAccessedByAnyLayer()
         .whereLayer("Env").mayNotBeAccessedByAnyLayer()
+        .whereLayer("Bind").mayNotBeAccessedByAnyLayer()
         .whereLayer("Lifecycle").mayOnlyBeAccessedByLayers("Wiring")
         .whereLayer("Health").mayOnlyBeAccessedByLayers("Wiring")
         .whereLayer("Openapi").mayOnlyBeAccessedByLayers("Wiring")
@@ -54,7 +57,7 @@ class StarterLayersArchitectureTest {
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE, BASE + ".lifecycle..", BASE + ".endpoint..", BASE + ".health..",
             BASE + ".openapi..", BASE + ".filter..", BASE + ".problem..", BASE + ".sse..", BASE + ".spi..",
-            BASE + ".env..")
+            BASE + ".env..", BASE + ".bind..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest

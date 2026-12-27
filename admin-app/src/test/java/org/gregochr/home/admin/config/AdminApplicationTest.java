@@ -14,6 +14,7 @@ import org.apache.coyote.AbstractProtocol;
 import org.gregochr.home.admin.settings.AdminSettings;
 import org.gregochr.home.admin.testing.StubSourceConfig;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.web.bind.BoundAddressListener;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

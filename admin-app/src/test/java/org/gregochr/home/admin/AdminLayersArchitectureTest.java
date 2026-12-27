@@ -27,8 +27,8 @@ import org.gregochr.home.platform.core.testing.ServiceRules;
  * {@code settings} are plain data and rules.
  *
  * <p>The app is a client: it may use {@code platform-core} and the starter's public wiring, plus the extra
- * packages of its web layer (the Mustache compiler, the servlet API, and Tomcat for the bound-address check), and
- * nothing the services own or the starter keeps internal.
+ * packages of its web layer (the Mustache compiler and the servlet API), and nothing the services own or the starter
+ * keeps internal. The bound-address check, which reads Tomcat, is the starter's (STEP-13 13b.0).
  */
 @AnalyzeClasses(packages = "org.gregochr.home.admin", importOptions = ImportOption.DoNotIncludeTests.class)
 class AdminLayersArchitectureTest {
@@ -102,14 +102,12 @@ class AdminLayersArchitectureTest {
     static final ArchRule THE_CODING_RULES_HOLD = ServiceRules.codingRules();
 
     @ArchTest
-    static final ArchRule ONLY_THE_BOUND_ADDRESS_LISTENER_TOUCHES_TOMCAT = noClasses()
-        .that().haveNameNotMatching(".*\\.config\\.BoundAddressListener.*")
+    static final ArchRule NOTHING_TOUCHES_TOMCAT = noClasses()
         .should().dependOnClassesThat(resideInAnyPackage("org.apache.catalina..", "org.apache.coyote.."))
-        .because("the bound-address check is the one place that reads the container's own address; nothing else may "
-            + "reach into Tomcat");
+        .because("the bound-address check is the one place that reads the container's own address, and it is the "
+            + "starter's; nothing here may reach into Tomcat");
 
     @ArchTest
     static final ArchRule A_CLIENT_USES_ONLY_THE_PLATFORMS_PUBLIC_PARTS_AND_ITS_OWN_WEB_PACKAGES =
-        ClientRules.onlyThePlatformsPublicParts(BASE, "com.samskivert.mustache..", "jakarta.servlet..",
-            "org.apache.catalina..", "org.apache.coyote..");
+        ClientRules.onlyThePlatformsPublicParts(BASE, "com.samskivert.mustache..", "jakarta.servlet..");
 }
