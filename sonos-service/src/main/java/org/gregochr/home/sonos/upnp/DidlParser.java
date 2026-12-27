@@ -27,7 +27,8 @@ public final class DidlParser {
 
     /**
      * Reads what is playing from a track's metadata. A radio track's text comes from {@code r:streamContent},
-     * split on its first {@code " - "} into artist and title (or all title); other tracks use {@code dc:title},
+     * split on its first {@code " - "} into artist and title (or all title), unless it is a list of fields, which
+     * gives title, artist and album ({@link StreamFields}); other tracks use {@code dc:title},
      * {@code dc:creator} and {@code upnp:album}. Sonos placeholders such as {@code ZPSTR_CONNECTING} are absent.
      *
      * @param didl a DIDL-Lite document
@@ -39,17 +40,24 @@ public final class DidlParser {
     }
 
     private static Optional<Track> trackOf(DidlItem item) {
-        String title = item.title();
-        String artist = item.creator();
-        if (item.streamContent() != null) {
-            String[] parts = splitStream(item.streamContent());
-            artist = parts[0];
-            title = parts[1];
+        Track track = item.streamContent() == null
+            ? new Track(item.title(), item.creator(), item.album()) : streamed(item);
+        return track.title() == null && track.artist() == null && track.album() == null
+            ? Optional.empty() : Optional.of(track);
+    }
+
+    /** The track a station's now-playing text names. A list of fields is read whole, before any cut to length. */
+    private static Track streamed(DidlItem item) {
+        Optional<StreamFields> fields = StreamFields.read(item.streamContent().strip(), DidlParser::clean);
+        if (fields.isPresent()) {
+            return new Track(fields.get().title(), fields.get().artist(), fields.get().album());
         }
-        if (title == null && artist == null && item.album() == null) {
-            return Optional.empty();
+        String line = clean(item.streamContent());
+        if (line == null) {
+            return new Track(item.title(), item.creator(), item.album());
         }
-        return Optional.of(new Track(title, artist, item.album()));
+        String[] parts = splitStream(line);
+        return new Track(parts[1], parts[0], item.album());
     }
 
     /**
@@ -167,7 +175,7 @@ public final class DidlParser {
             clean(node.childText("creator").orElse(null)),
             clean(node.childText("album").orElse(null)),
             clean(node.childText("class").orElse(null)),
-            clean(node.childText("streamContent").orElse(null)),
+            raw(node.childText("streamContent").orElse(null)),
             raw(node.childText("res").map(String::strip).orElse(null)),
             clean(node.childText("type").orElse(null)),
             raw(node.childText("resMD").orElse(null)),
