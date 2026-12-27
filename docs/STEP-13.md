@@ -98,7 +98,7 @@ one with no client id as "a client that did not say".
 - `GET /v1/history?resource=&service=&client=&type=&name=&from=&to=&limit=&before=`: `what_happened`, newest first, at most 500, with the gaps inside, how far each service is followed, and `keptFrom`. `name` is a command's or an
   occurrence's. `from` and `to` need an offset, `before` is an opaque cursor. `raw=true` gives the stored events. No SQL over HTTP.
 - `GET /v1/history/days?name=&resource=&from=&to=`: counts a day, **each with the minutes of gap in it**, so a day not listened to never reads as a day with none.
-- `GET /v1/history/at?time=`: every resource's state at a moment, and whether that moment is in a gap.
+- `GET /v1/history/at?time=`: every resource's state at a moment, and whether that moment is in a gap or a thinned ramp.
 - `GET /v1/history/status`: `ok`, `disk-low`, `bad-file` or `schema-newer`; for each stream whether it is caught up and when last written; the last copy's time. No resource, name or path.
 
 Answers carry `Cache-Control: no-store`. A problem names the bad parameter, never its value; an SQL error is logged by its class and code only. It is not put behind `tailscale serve`: admin-app is the way to see it.
@@ -115,6 +115,9 @@ can still write.
 
 **Kept** 2 years (`history.keep-days: 730`), pruned nightly 1,000 rows at a time, never touching `latest`. Over `history.max-size` (1 GB) the oldest days go first, with one WARN and a later `keptFrom`. Size is pages **in use**, as
 a SQLite file doesn't shrink when rows are deleted.
+
+**Pruning by age or size keeps a baseline**: for each resource, the last state at or before the new `keptFrom` stays (`origin` and `ts` as they were), in the same transaction as the deletes, so `at` and the first change after `keptFrom` are
+right for all of the kept time. The one it replaces goes. Gaps go once they end before `keptFrom`. `at` for an earlier moment is a 404 that says from when it is kept, and `what_happened` never lists a baseline as a change.
 
 ## 5. Running it (13b.3)
 
@@ -170,7 +173,7 @@ roll-back rule) and updates CLAUDE.md, PLAN and `AGENTS.md`.
 - a service restart whose snapshot has only the home resource, then each room: nothing marked live, nothing removed, a room differing only in `art` not a change;
 - a 30-minute ramp on a room and its zone, the history restarted in the middle and cut off for 20 minutes;
 - a `command` that arrives after the state it caused; one command running with another queued: the change is the running one's, whatever `pendingCommandId` says; two possible causes; none; `merged`, `noop` and `failed`;
-- disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; a year's end, a clock step back, both clock changes;
+- disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; pruned by age and by size with a resource last changed before the cut, which then changes: `at` is right on both sides, and just after the cut; a year's end, a clock step back, both clock changes;
 - a new app migrates, the old one starts, the new one returns; a restore from last night's copy with an old `-wal` beside it;
 - no resource, name or value in a log line, a problem or the status.
 
