@@ -36,6 +36,7 @@ import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.ItemPlay;
 import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
+import org.gregochr.home.sonos.upnp.UpnpFaults;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -117,6 +118,9 @@ class ExecutorItemTest {
             Arguments.of(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE), ProblemType.DEVICE_TIMEOUT,
                 "add-to-queue", null),
             Arguments.of(new CallResult.Refused<Void>(Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800, Step.ADD_TO_QUEUE),
+                ProblemType.CONFLICT, "add-to-queue", "unplayable"),
+            // What a speaker answers for a playlist or an album it does not know, as the client maps the fault.
+            Arguments.of(new CallResult.Refused<Void>(UpnpFaults.refusal(804), 804, Step.ADD_TO_QUEUE),
                 ProblemType.CONFLICT, "add-to-queue", "unplayable"),
             Arguments.of(new CallResult.TimedOut<Void>(Step.SEEK), ProblemType.DEVICE_TIMEOUT, "seek", null));
     }

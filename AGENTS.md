@@ -567,8 +567,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   it (owner, 2026-12-26, [ADR-0040](docs/adr/0040-an-item-is-provider-type-and-id.md), `docs/STEP-12.md`); the item,
   its id patterns and the share-link reader are in `platform-core` (`core.media`, ADR-0003). It
   **replaces** the queue (a favourite still appends), adding at the end and removing the earlier tracks only after
-  `Play`; a failed removal is logged and the command succeeds. The table of addresses and DIDL comes from SoCo and is
-  not proven on this hardware until probe 12.0. The add alone may take 15 s (deadline and client both), is never
+  `Play`; a failed removal is logged and the command succeeds. The table of addresses and DIDL comes from SoCo, is
+  unofficial, and played as built in probe 12.0 (`docs/STEP-12.md` §2); UPnP fault 804 (an unknown id) is
+  `unplayable`. A playlist started in the Sonos app from the person's own library has a private id, so its `item` is
+  null and is not guessed by name. The add alone may take 15 s (deadline and client both), is never
   repeated. `RemoveTrackRangeFromQueue` is sent with `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. State's
   `item` (12.1b) is read from the reported address by a tolerant parser and built from type and id only; it is null
   after a restart until an event carries the address, and is no proof that a play worked.

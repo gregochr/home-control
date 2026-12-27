@@ -425,7 +425,7 @@ favourites, streams, items) act on it whichever room you name. Volume and mute c
 | `art` | An opaque id of the artwork of what the coordinator plays (the track's art, else the station's), or null when there is none or none the service will fetch (art on an outside host counts unless the service is set to `sonos.art.outside: off`, or to `listed` without that host). It changes when the art does. Fetch the image from `GET /v1/rooms/{room}/art`. The id is also that endpoint's `ETag`. It changes every time the service restarts. |
 | `source` | What the coordinator plays from: `queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `connect`, `none` or `other`. |
 | `favourite` | The key of the favourite the room is loaded with, or null. It is set whichever app started the favourite and whatever the transport state (playing, paused or stopped while still loaded). The service matches the favourite's address with the one the speaker reports, ignoring the `flags` and `sn` parameters a speaker rewrites on `x-sonosapi-*` addresses (every other address must match exactly; a favourite with no `res` is recognised by the container address it is queued under). It is null when anything else is loaded, when the favourite has no key (see `no-key` in the catalogue's unresolved list), and when two favourites share one address and this service did not play either (it cannot tell which). |
-| `item` | The music item the room is loaded with, `{"provider","type","id"}` as `POST /v1/rooms/{room}/item` takes it, or null. Like `favourite`, it is set whichever app loaded it and whatever the transport state, and it is null when anything else is loaded. A room playing an item names a `favourite` too only if the favourite's address is the same. A full read of a speaker does not carry the address, so after a restart `item` is null until the speaker's first event that has it, and after a lost event it can show the previous item until the next one: **do not take it as proof that a play worked**; the command's outcome says that. |
+| `item` | The music item the room is loaded with, `{"provider","type","id"}` as `POST /v1/rooms/{room}/item` takes it, or null. Like `favourite`, it is set whichever app loaded it and whatever the transport state, and it is null when anything else is loaded. That includes a playlist started in the Sonos app from the person's own library: the speaker names it by a private library id that cannot be turned into the share link's id, even for the same Apple Music playlist, and the service does not guess by name. A room playing an item names a `favourite` too only if the favourite's address is the same. A full read of a speaker does not carry the address, so after a restart `item` is null until the speaker's first event that has it, and after a lost event it can show the previous item until the next one: **do not take it as proof that a play worked**; the command's outcome says that. |
 | `streamTitle` | The `title` you gave a stream started through `stream`. The stream's URL is never shown. |
 | `gone` | Only when `true`; see the shared shape. |
 
@@ -690,7 +690,8 @@ curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/pl
 ### POST /v1/rooms/{room}/next
 
 Skips to the next track. On radio and streams the outcome fails with `conflict` (`reason: not-available`), because
-the speaker refuses. No body.
+the speaker refuses. In a paused room it moves to the next track and **stays paused**: it does not start playing. No
+body.
 
 ```bash
 curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/next
@@ -698,7 +699,8 @@ curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/ne
 
 ### POST /v1/rooms/{room}/previous
 
-Goes back to the previous track. Fails like `next` on radio and streams. No body.
+Goes back to the previous track. Fails like `next` on radio and streams. No body. In a paused room it is expected to
+stay paused, as `next` does, but that has **not been tested** on a speaker.
 
 ```bash
 curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/previous
@@ -997,7 +999,8 @@ The item is added at the end of the queue, the queue is loaded and played from t
 tracks that were there before are removed. So:
 
 - The service being unable to add it (`conflict`, `reason: unplayable`, `failedStep: add-to-queue`) leaves the queue and
-  what was playing as they were. With `members` or `volume`, those have already been applied by then.
+  what was playing as they were. A playlist or album id that the music service does not know ends this way. With
+  `members` or `volume`, those have already been applied by then.
 - A later failure, with its `failedStep`, leaves the old tracks in the queue.
 - If only the removing fails, the command still **succeeds**, as the music plays; the next item play clears what is
   left.
@@ -1006,7 +1009,7 @@ tracks that were there before are removed. So:
 
 With `shuffle`, the play mode is read once the queue is loaded and set to the mode with the same repeat and the asked
 shuffle (nothing is sent if it is that already). With `true` the play starts on a random track of the item; with
-`false`, on the first. The mode **stays** for later plays. This is not yet probed on this hardware.
+`false`, on the first. The mode **stays** for later plays.
 
 - A speaker that refuses either call, or answers it with something unreadable or with a mode the service does not
   know, is logged and the item plays all the same, on the track chosen as above. The command **succeeds**, so success

@@ -29,7 +29,7 @@ music-service right"), so the first rule is about what happens when it is not th
 - **The favourite carries no login.** Global Player on the owner's Sonos is signed in to no account (owner, 2026-12-26, from the Sonos app; the
   speaker's own list says `Anonymous`). So the owner's paid plan, Classic FM Plus, plays no part on Sonos, and the lack of adverts has another cause.
   Global lists Plus for its apps and website, Alexa, Apple TV, CarPlay and Android Auto, not Sonos. So the number alone should sound the same as the
-  favourite. **That is still to be heard** (section 7).
+  favourite. The probe found that both resolve to the same stream (section 7).
 - **Global offers no sign-in that a service could use**: no public API or developer programme was found (2026-12-26), and its subscription terms
   forbid sharing a login, automated extraction and getting round its access controls. So nothing here imitates its app, and another make of speaker gets
   these stations only as Global supports it.
@@ -41,8 +41,8 @@ music-service right"), so the first rule is about what happens when it is not th
 ## 3. sonos-service learns stations (12.3a)
 
 - The item gains `global-player`, type `station`, id `global_svc_[0-9]{1,6}`.
-- **A station plays by its number, with no favourite**, once the check in section 7 has passed: the address and the metadata are built from the
-  id, as an Apple Music item's are. `sn` is sent only if the check shows it is needed.
+- **A station plays by its number, with no favourite** (section 7): the address and the metadata are built from the
+  id, as an Apple Music item's are. No `sn` is needed.
 - **The relay takes these stations too, or the owner loses what hides the cuts.** Today it knows a station by its favourite. What it has learned
   (the stream's address, the verdict, the quiet spells) moves to a station's own identity, **service 279 and number** (read strictly: the account's `sn`
   and the `flags` differ between what is browsed, sent and reported, so never the whole address), which the favourites of a station share. So a station
@@ -51,10 +51,8 @@ music-service right"), so the first rule is about what happens when it is not th
   count of commands is per room already. An **item** has a relay name of its own, `/radio/global_svc_<n>`, which says all it takes to give a room its
   station back after a crash (nothing to be "cleared"); a request for it serves only a station already learned, and starts nothing. This is most
   of 12.3a, and it gets two review lenses. **A station is not offered as an item until the relay takes it.**
-- **If the check fails** (adverts, or it does not play), a station plays through the household's favourite for it instead: found at the request, it
-  becomes an ordinary `FavouriteSpec`. With none it is 409 `conflict`, `reason: needs-favourite`; before the favourites have been read once it is 503, never
-  `needs-favourite`; with two under different accounts, the pinned one, else `reason: ambiguous-favourite`.
-- Either way the choice is a detail inside sonos-service: clients name the station.
+- There is no fallback through a favourite: the station played by its number (section 7).
+- How it plays is a detail inside sonos-service: clients name the station.
 - `title` and `shuffle` are ignored for a station. A failed play's problem names `item` as well as `favourite`.
 - State's `item` names a station however it was started, through the relay too, beside `favourite`.
 - **A favourite in the catalogue gains `item`**, or null: that is how a station's id is found. The catalogue also says what the player can
@@ -178,7 +176,7 @@ music-service's own.
 
 | PR | What | Needs |
 |---|---|---|
-| 12.3a | Stations as items in sonos-service, through the relay; `item` and `items` in its catalogue | 12.1b, section 7's check |
+| 12.3a | Stations as items in sonos-service, through the relay; `item` and `items` in its catalogue | 12.1b |
 | 12.3b.1 | The module: the file, list, state, events, catalogue, OpenAPI, ADR, CI and PIT entries. Not in compose yet | 12.1a (the item in platform-core) |
 | 12.3b.2 | The image, compose, the four scripts and their tests, SETUP. No Java | 12.3b.1 |
 | 12.3d | The deck follows the list | 12.1c, 12.2, 12.3a, 12.3b.1, the Companion checks |
@@ -199,11 +197,19 @@ music-service's own.
 
 ## 7. Added to the speaker probe (12.0)
 
-**Calm by its number, not its favourite** (`global_svc_374`), direct and not through the relay, in the office:
-1. Does it play without `sn`? Is the address then the favourite's? Does the Sonos app show its name and picture with our metadata?
-2. **Left on while the owner works, through at least three advert breaks of ordinary Classic FM** (which is played or watched for comparison, as a break
-   on it shows that there was one to hear). No adverts on Calm is a pass. Then the same once for Classic FM by its own number, against its favourite.
-3. It is direct, so a cut line can be heard: that is not a failure.
+**Run on 2026-12-27**, a station played by its number, direct and not through the relay.
+
+- It plays with no `sn`: `x-sonosapi-stream:global_svc_<n>?sid=279&flags=8292`, with DIDL whose item id is
+  `10092064global_svc_<n>` and whose `desc` is `SA_RINCON71431_`.
+- The speaker **reports it back** as `?sid=279&flags=40&sn=<n>`: it rewrites `flags` and adds `sn`. So identity is the
+  number, never the whole address.
+- The media metadata keeps our title. The track metadata's title is only the last part of the stream address, with the
+  song in `streamContent` and no art.
+- It resolves to the same untokenised stream address as the household's favourite of that station.
+
+**The advert check is no longer a condition for 12.3a.** It was to compare, by ear over several advert breaks, a
+station played by its number with the same station's favourite. Both lead the speaker to the same stream address, so
+listening cannot tell them apart and would decide nothing about which way to play it.
 
 ## 8. Tests that matter
 
@@ -218,5 +224,5 @@ music-service's own.
 ## 9. For the owner
 
 1. A file on the box, edited over SSH, is how the list is kept to begin with. A page that adds an entry needs a login first.
-2. The listening check in section 7. Until it has passed, keep the two Classic FM favourites in the Sonos app; the existing buttons use them.
+2. Keep the two Classic FM favourites in the Sonos app: the existing buttons use them.
 3. Before the release that has 12.3b.2: make the folder and file on the box. After it: make the image package public, once.

@@ -4,8 +4,9 @@
 
 Accepted, 2026-12-26, by the owner (music sources brought forward, and the direction that where music comes from is
 separate from what plays it). Planned in `docs/STEP-12.md`.
-Notes: built in 12.1a (sonos-service plays an item) and 12.1b (a room's state names its item). The speaker side comes from SoCo and
-is not proven on this hardware until probe 12.0 has run.
+Notes: built in 12.1a (sonos-service plays an item) and 12.1b (a room's state names its item). The speaker side comes
+from SoCo and is unofficial. Probe 12.0 (2026-12-27) played the three forms as built; what it left untested is listed
+in [STEP-12](../STEP-12.md) section 2.
 
 ## Context
 

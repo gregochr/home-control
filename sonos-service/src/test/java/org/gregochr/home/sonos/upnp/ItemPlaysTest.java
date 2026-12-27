@@ -190,6 +190,17 @@ class ItemPlaysTest {
         assertThat(actions()).isEqualTo(sent);
     }
 
+    /** Probe 12.0: the speaker's answer to an add of a playlist or an album that Apple Music does not know. */
+    @Test
+    void anItemTheMusicServiceDoesNotKnowIsUnplayableAndNothingMoreIsSent() {
+        speaker.fail("AddURIToQueue", 500, Fixtures.text("soap/fault-804.xml"));
+
+        assertThat(play(playlist())).isEqualTo(new CallResult.Refused<Void>(Refusal.UNPLAYABLE, 804,
+            Step.ADD_TO_QUEUE));
+
+        assertThat(actions()).containsExactly("AddURIToQueue");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "<FirstTrackNumberEnqueued>7</FirstTrackNumberEnqueued><NumTracksAdded>0</NumTracksAdded>",
