@@ -68,7 +68,7 @@ class ExecutorPlayVolumeTest {
         try (SonosRig rig = SonosRig.planning(1, 2)) {
             rig.sonos.publish(Topologies.grouped(2, 1, 2));
             CommandId queued = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
-            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             Outcome outcome = rig.runEnqueued(1, favourite(null, 30));
 
@@ -84,7 +84,7 @@ class ExecutorPlayVolumeTest {
             rig.sonos.publish(Topologies.grouped(2, 1, 2, 3));
             CommandId first = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
             CommandId last = rig.commands.setVolume("room_3", Bodies.value(10), SonosRig.CLIENT);
-            rig.sonos.failNext(Step.SET_VOLUME, 3, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 3, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             rig.runEnqueued(1, favourite(null, 30));
 
@@ -98,7 +98,7 @@ class ExecutorPlayVolumeTest {
         try (SonosRig rig = SonosRig.grouped(1, 2, 3)) {
             rig.runQueued(2, new SetVolumeSpec(10, 60));
             assertThat(rig.store.get(rig.room(2)).desired().get("volume")).isEqualTo(new VolumeValue(10));
-            rig.sonos.failNext(Step.SET_VOLUME, 3, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 3, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             Problem problem = problem(rig.runQueued(1, favourite(null, 30)));
 
@@ -112,7 +112,7 @@ class ExecutorPlayVolumeTest {
     @Test
     void aFailedJoinAfterTheVolumesAreWrittenStillClearsAndRefreshesThoseRooms() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
-            rig.sonos.failNext(Step.JOIN, 2, new CallResult.TimedOut<>(Step.JOIN, true));
+            rig.sonos.failNext(Step.JOIN, 2, new CallResult.TimedOut<>(Step.JOIN));
 
             Problem problem = problem(rig.runQueued(1, favourite(List.of("room_2"), 30)));
 

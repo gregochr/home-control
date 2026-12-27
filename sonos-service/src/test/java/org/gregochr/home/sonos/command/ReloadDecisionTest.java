@@ -124,7 +124,7 @@ class ReloadDecisionTest {
         try (RelayRig relay = direct()) {
             relay.rig.sonos.failAlways(Step.PLAY, 1, REFUSED);
             atPlay(relay, 2, () -> relay.rig.sonos.failAlways(Step.TRANSPORT_INFO, 1,
-                new CallResult.TimedOut<>(Step.PLAY, false)));
+                new CallResult.TimedOut<>(Step.PLAY)));
 
             run(relay, spec(relay, toRelay(relay), null));
 
@@ -138,7 +138,7 @@ class ReloadDecisionTest {
     void aReadThatFailsIsTheCommandsOutcomeAndTheRoomIsReleased(Step step) throws Exception {
         try (RelayRig relay = direct()) {
             relay.listed();
-            relay.rig.sonos.failAlways(step, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failAlways(step, 1, new CallResult.TimedOut<>(Step.PLAY));
 
             Outcome outcome = run(relay, spec(relay, toRelay(relay), null));
 
@@ -151,7 +151,7 @@ class ReloadDecisionTest {
     @Test
     void aMoveToTheRelayWithAFailedBrowseFailsThoughACopyIsKept() throws Exception {
         try (RelayRig relay = direct()) {
-            relay.rig.sonos.favouritesAre(new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.favouritesAre(new CallResult.TimedOut<>(Step.PLAY));
 
             run(relay, spec(relay, toRelay(relay), RelayRig.favourites(RelayRig.URI).get(0)));
 
@@ -220,7 +220,7 @@ class ReloadDecisionTest {
     void aStationLoadThatFailsWithoutAPlayFailsAndSaysWhy() throws Exception {
         try (RelayRig relay = direct()) {
             relay.shows(1, TransportState.PLAYING, relay.relayUri());
-            relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.PLAY));
 
             Outcome outcome = run(relay, spec(relay, toStation(false), null));
 
@@ -250,7 +250,7 @@ class ReloadDecisionTest {
             relay.rig.sonos.favouritesAre(new CallResult.Ok<>(List.of()));
             relay.shows(1, TransportState.STOPPED, relay.relayUri());
             if (fails) {
-                relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
+                relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI));
             }
             var nothing = new ReloadSpec.Target(RelayKeys.listed(), null, null, null);
 
@@ -269,7 +269,7 @@ class ReloadDecisionTest {
             throws Exception {
         try (RelayRig relay = direct()) {
             relay.shows(1, TransportState.STOPPED, relay.relayUri());
-            relay.rig.sonos.failAlways(Step.SET_URI, 1, unsure ? new CallResult.TimedOut<>(Step.SET_URI, false)
+            relay.rig.sonos.failAlways(Step.SET_URI, 1, unsure ? new CallResult.TimedOut<>(Step.SET_URI)
                 : new CallResult.Refused<>(Refusal.OTHER, 800, Step.SET_URI));
 
             run(relay, spec(relay, new ReloadSpec.Move(null, Set.of(TransportState.STOPPED),

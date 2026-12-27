@@ -224,7 +224,7 @@ class VolumeWriteLedgerTest {
             CommandId older = queue(rig, 3, pause());
             FavouriteSpec spec = play(30);
             CommandId id = queue(rig, 1, spec);
-            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             Outcome outcome = run(rig, 1, id, spec, rig.queues.ledger());
 
@@ -239,7 +239,7 @@ class VolumeWriteLedgerTest {
             CommandId older = queue(rig, 3, pause());
             GroupVolumeSpec spec = new GroupVolumeSpec(40);
             CommandId id = queue(rig, 1, spec);
-            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             Outcome outcome = run(rig, 1, id, spec, rig.queues.ledger());
 

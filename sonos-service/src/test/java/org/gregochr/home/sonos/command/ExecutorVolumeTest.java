@@ -102,7 +102,7 @@ class ExecutorVolumeTest {
     @Test
     void aFailedSetNamesItsStep() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
-            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             var problem = problem(rig.run(1, new SetVolumeSpec(30, 60)));
 
@@ -231,7 +231,7 @@ class ExecutorVolumeTest {
     @Test
     void aFailedReadNamesItsStepAndWritesNothing() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
-            rig.sonos.failNext(Step.GET_VOLUME, 1, new CallResult.TimedOut<>(Step.GET_VOLUME, true));
+            rig.sonos.failNext(Step.GET_VOLUME, 1, new CallResult.TimedOut<>(Step.GET_VOLUME));
 
             var problem = problem(rig.run(1, new VolumeStepSpec(Direction.UP, 1, 3, 60)));
 
@@ -243,7 +243,7 @@ class ExecutorVolumeTest {
     @Test
     void aFailedWriteAfterAReadNamesTheWrite() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
-            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             var problem = problem(rig.run(1, new VolumeStepSpec(Direction.UP, 1, 3, 60)));
 

@@ -51,7 +51,7 @@ class ExecutorFailureTableTest {
                 Map.of("reason", "no-route")),
             row(new CallResult.Unreachable<>(Reason.RESET, Step.PLAY), ProblemType.DEVICE_OFFLINE,
                 Map.of("reason", "reset")),
-            row(new CallResult.TimedOut<>(Step.PLAY, true), ProblemType.DEVICE_TIMEOUT, Map.of()),
+            row(new CallResult.TimedOut<>(Step.PLAY), ProblemType.DEVICE_TIMEOUT, Map.of()),
             row(new CallResult.ApiDisabled<>(Step.PLAY), ProblemType.API_DISABLED, Map.of()),
             row(new CallResult.BadAnswer<>(Step.PLAY, BadReason.CONNECTION_RESET), ProblemType.DEVICE_ERROR,
                 Map.of("reason", "connection-reset")),

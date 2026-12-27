@@ -99,7 +99,7 @@ class ExecutorMuteTest {
     @Test
     void aFailedReadEndsTheToggleAtGetMuteAndWritesNothing() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
-            rig.sonos.failNext(Step.GET_MUTE, 1, new CallResult.TimedOut<>(Step.GET_MUTE, true));
+            rig.sonos.failNext(Step.GET_MUTE, 1, new CallResult.TimedOut<>(Step.GET_MUTE));
 
             var problem = problem(rig.run(1, spec(Action.TOGGLE)));
 
@@ -115,7 +115,7 @@ class ExecutorMuteTest {
             boolean startsMuted = action == Action.UNMUTE;
             try (SonosRig rig = SonosRig.of(1)) {
                 rig.sonos.muteOf(1, startsMuted);
-                rig.sonos.failNext(Step.SET_MUTE, 1, new CallResult.TimedOut<>(Step.SET_MUTE, true));
+                rig.sonos.failNext(Step.SET_MUTE, 1, new CallResult.TimedOut<>(Step.SET_MUTE));
 
                 var problem = problem(rig.run(1, spec(action)));
 

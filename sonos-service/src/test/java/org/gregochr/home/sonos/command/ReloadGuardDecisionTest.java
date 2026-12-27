@@ -29,7 +29,7 @@ class ReloadGuardDecisionTest {
         "BAD_ANSWER, false"})
     void onlySomeFailuresMeanTheSpeakerCertainlyDidNothing(String kind, boolean certainly) {
         CallResult.Failure<Void> failure = switch (kind) {
-            case "TIMED_OUT" -> new CallResult.TimedOut<>(Step.PLAY, false);
+            case "TIMED_OUT" -> new CallResult.TimedOut<>(Step.PLAY);
             case "RESET" -> new CallResult.Unreachable<>(Reason.RESET, Step.PLAY);
             case "REFUSED" -> new CallResult.Refused<>(Refusal.OTHER, 800, Step.PLAY);
             case "DISABLED" -> new CallResult.ApiDisabled<>(Step.PLAY);

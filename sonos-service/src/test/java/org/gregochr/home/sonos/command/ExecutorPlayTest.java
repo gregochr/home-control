@@ -187,7 +187,7 @@ class ExecutorPlayTest {
     @Test
     void aFailedJoinNamesTheRoomAndPlaysNothing() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2, 3)) {
-            rig.sonos.failNext(Step.JOIN, 3, new CallResult.TimedOut<>(Step.JOIN, true));
+            rig.sonos.failNext(Step.JOIN, 3, new CallResult.TimedOut<>(Step.JOIN));
 
             Problem problem = problem(rig.run(1, favourite(List.of("room_2", "room_3"), null)));
             named(problem);
@@ -201,7 +201,7 @@ class ExecutorPlayTest {
     @Test
     void aFailedLeaveNamesTheRoom() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2, 3)) {
-            rig.sonos.failNext(Step.LEAVE, 3, new CallResult.TimedOut<>(Step.LEAVE, true));
+            rig.sonos.failNext(Step.LEAVE, 3, new CallResult.TimedOut<>(Step.LEAVE));
 
             Problem problem = problem(rig.run(1, favourite(List.of("room_2"), null)));
             named(problem);
@@ -213,7 +213,7 @@ class ExecutorPlayTest {
     @Test
     void aFailedVolumeNamesTheRoomAndNothingIsRegroupedOrPlayed() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
-            rig.sonos.failNext(Step.SET_VOLUME, 2, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 2, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
             Problem problem = problem(rig.runQueued(1, favourite(List.of("room_2"), 30)));
             named(problem);
@@ -360,7 +360,7 @@ class ExecutorPlayTest {
     void aRefusedPlayWhoseRereadFailsIsNotRetried() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
             rig.sonos.failNext(Step.PLAY, 1, new CallResult.Refused<>(Refusal.NOT_AVAILABLE_NOW, 701, Step.PLAY));
-            rig.sonos.failNext(Step.READ_TOPOLOGY, 2, new CallResult.TimedOut<>(Step.READ_TOPOLOGY, true));
+            rig.sonos.failNext(Step.READ_TOPOLOGY, 2, new CallResult.TimedOut<>(Step.READ_TOPOLOGY));
 
             Problem problem = problem(rig.run(2, favourite(null, null)));
 
@@ -384,7 +384,7 @@ class ExecutorPlayTest {
                 ProblemType.DEVICE_ERROR, null, "set-uri"),
             Arguments.of(new CallResult.Unreachable<FavouritePlay>(Reason.CONNECT_REFUSED, Step.SET_URI),
                 ProblemType.DEVICE_OFFLINE, "connect-refused", "set-uri"),
-            Arguments.of(new CallResult.TimedOut<FavouritePlay>(Step.ADD_TO_QUEUE, true),
+            Arguments.of(new CallResult.TimedOut<FavouritePlay>(Step.ADD_TO_QUEUE),
                 ProblemType.DEVICE_TIMEOUT, null, "add-to-queue"),
             Arguments.of(new CallResult.ApiDisabled<FavouritePlay>(Step.BROWSE), ProblemType.API_DISABLED, null,
                 "browse"));
@@ -424,7 +424,7 @@ class ExecutorPlayTest {
     @Test
     void aStreamsWritePhaseFailureNamesTheRoomToo() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
-            rig.sonos.failNext(Step.JOIN, 2, new CallResult.TimedOut<>(Step.JOIN, true));
+            rig.sonos.failNext(Step.JOIN, 2, new CallResult.TimedOut<>(Step.JOIN));
 
             Problem problem = problem(rig.run(1, new StreamSpec(StreamUrls.target("http://h.example.com/a", "T"),
                 List.of("room_2"), null)));

@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
@@ -74,9 +75,24 @@ class LinkedTransportItemTest {
         for (int i = 0; i < 2; i++) {
             CallResult<Void> result = transport.playItem(rig.player(1), item, Deadlines.fixed(commandDeadline()),
                 Deadlines.fixed(commandDeadline()));
-            assertThat(result).isEqualTo(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE, true));
+            assertThat(result).isEqualTo(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE));
         }
 
+        assertThat(transport.status(rig.player(1)).online()).isTrue();
+    }
+
+    @Test
+    void aSlowAddHasTheSpeakerCheckedAndOneThatAnswersStaysOnline() {
+        new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, Runnable::run,
+            new ManualScheduler(rig.clock), rig.clocks, TestTimings.normal());
+        rig.speaker(1).always("AddURIToQueue",
+            new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
+        ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
+
+        assertThat(transport.playItem(rig.player(1), item, Deadlines.fixed(commandDeadline()),
+            Deadlines.fixed(commandDeadline()))).isEqualTo(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE));
+
+        assertThat(rig.count("GetMute")).isOne();
         assertThat(transport.status(rig.player(1)).online()).isTrue();
     }
 
@@ -86,7 +102,7 @@ class LinkedTransportItemTest {
 
         for (int i = 0; i < 2; i++) {
             assertThat(transport.pause(rig.player(1), commandDeadline()))
-                .isEqualTo(new CallResult.TimedOut<Void>(Step.PAUSE, true));
+                .isEqualTo(new CallResult.TimedOut<Void>(Step.PAUSE));
         }
 
         assertThat(transport.status(rig.player(1)).online()).isTrue();
@@ -108,7 +124,7 @@ class LinkedTransportItemTest {
                 key -> { }, () -> { }, Optional::empty, () -> null, () -> null);
             for (int i = 0; i < 2; i++) {
                 assertThat(impatient.playItem(rig.player(1), item, later, later))
-                    .isEqualTo(new CallResult.TimedOut<Void>(Step.SET_URI, true));
+                    .isEqualTo(new CallResult.TimedOut<Void>(Step.SET_URI));
             }
         }
 

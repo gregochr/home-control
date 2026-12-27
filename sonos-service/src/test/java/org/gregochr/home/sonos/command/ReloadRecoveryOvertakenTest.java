@@ -26,7 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class ReloadRecoveryOvertakenTest {
 
-    private static final CallResult.TimedOut<Void> LOST = new CallResult.TimedOut<>(Step.PLAY, false);
+    private static final CallResult.TimedOut<Void> LOST = new CallResult.TimedOut<>(Step.PLAY);
 
     /** A room playing its station directly, about to be moved to the relay, where Play will fail. */
     private static RelayRig failing(int failures) throws Exception {

@@ -78,7 +78,7 @@ class VolumeRampEndTest {
 
     /** Runs the ramp to its end, whose write lands and whose pause does not answer: the end is then tried again. */
     private CommandId toAPauseThatDidNotAnswer() {
-        rig.sonos.failAlways(Step.PAUSE, new CallResult.TimedOut<>(Step.PAUSE, true));
+        rig.sonos.failAlways(Step.PAUSE, new CallResult.TimedOut<>(Step.PAUSE));
         CommandId ramp = post(SLEEP);
         installed();
         RampPump.advance(rig, 1, 21);

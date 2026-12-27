@@ -406,7 +406,7 @@ class RelayMoveTest {
     void noAddressReachesAStateOrAProblem() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.playsDirectly(1);
-            relay.rig.sonos.failNext(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failNext(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY));
 
             relay.tick();
 

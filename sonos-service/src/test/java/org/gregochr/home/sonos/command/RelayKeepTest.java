@@ -49,7 +49,7 @@ class RelayKeepTest {
     @Test
     void aReloadThatFailsLeavesTheConnectionCheckToTryAgain() throws Exception {
         try (RelayRig relay = unconnected()) {
-            relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
+            relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI));
             relay.tick();
             assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(relay.relayUri());
 
@@ -292,7 +292,7 @@ class RelayKeepTest {
 
             for (int i = 0; i < 3; i++) {
                 assertThat(relay.directory.status()).isEqualTo("on");
-                relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
+                relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI));
                 assertThat(relay.rig.runQueued(1, relay.spec()))
                     .isInstanceOf(Outcome.Succeeded.class);
                 assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(RelayRig.URI);

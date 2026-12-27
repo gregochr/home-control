@@ -271,7 +271,7 @@ class RelayFallbackTest {
             assertThat(relay.reloads()).isEmpty();
 
             relay.rig.states.favouritesLoaded(RelayRig.favourites(RelayRig.URI));
-            relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
+            relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI));
             relay.tick();
             relay.tick();
             assertThat(relay.reloads()).hasSize(1);

@@ -60,7 +60,7 @@ class ExecutorTransportTest {
     @Test
     void aFailedReadStopsPlayPauseAndNamesItsStep() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
-            rig.sonos.failNext(Step.TRANSPORT_INFO, 1, new CallResult.TimedOut<>(Step.TRANSPORT_INFO, true));
+            rig.sonos.failNext(Step.TRANSPORT_INFO, 1, new CallResult.TimedOut<>(Step.TRANSPORT_INFO));
 
             var problem = problem(rig.run(1, new TransportSpec(Action.PLAYPAUSE)));
 
@@ -128,7 +128,7 @@ class ExecutorTransportTest {
     void aRefusalWhenTheTopologyCannotBeReadFailsAsRefused() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.sonos.failNext(Step.PAUSE, 1, new CallResult.Refused<>(Refusal.NOT_AVAILABLE_NOW, 701, Step.PAUSE));
-            rig.sonos.readsAnswer(new CallResult.TimedOut<>(Step.READ_TOPOLOGY, true));
+            rig.sonos.readsAnswer(new CallResult.TimedOut<>(Step.READ_TOPOLOGY));
 
             var problem = problem(rig.run(1, new TransportSpec(Action.PAUSE)));
 

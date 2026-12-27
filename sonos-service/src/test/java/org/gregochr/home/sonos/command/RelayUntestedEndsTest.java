@@ -55,7 +55,7 @@ class RelayUntestedEndsTest {
             throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
             relay.shows(1, TransportState.STOPPED, relay.relayUri());
-            relay.rig.sonos.favouritesAre(new CallResult.TimedOut<>(Step.BROWSE, false));
+            relay.rig.sonos.favouritesAre(new CallResult.TimedOut<>(Step.BROWSE));
 
             run(relay, spec(relay, RelayRig.URI, toStation(), kept ? copy() : null, relay.plays));
 

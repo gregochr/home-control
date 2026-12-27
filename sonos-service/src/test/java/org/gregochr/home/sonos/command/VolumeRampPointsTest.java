@@ -37,7 +37,7 @@ class VolumeRampPointsTest {
 
     private static final String LINEAR = """
         {"rampKey":"sleep-1","curve":"linear","from":40,"to":20,"durationMs":20000}""";
-    private static final CallResult.Failure<Void> TIMEOUT = new CallResult.TimedOut<>(Step.SET_VOLUME, true);
+    private static final CallResult.Failure<Void> TIMEOUT = new CallResult.TimedOut<>(Step.SET_VOLUME);
 
     private SonosRig rig;
     private RampRunners runners;
@@ -321,7 +321,7 @@ class VolumeRampPointsTest {
     void anEndRetriedAfterItsPauseFailedGoesStraightToThePauseWithoutWritingAgain() throws Exception {
         install("""
             {"rampKey":"sleep-1","curve":"linear","from":40,"to":20,"durationMs":3000,"thenOff":true}""");
-        rig.sonos.failAlways(Step.PAUSE, 1, new CallResult.TimedOut<>(Step.PAUSE, true));
+        rig.sonos.failAlways(Step.PAUSE, 1, new CallResult.TimedOut<>(Step.PAUSE));
         advance(4);
         assertThat(rig.queues.status(rampId).orElseThrow().outcome()).as("the pause has not landed").isNull();
         rig.sonos.healAll();

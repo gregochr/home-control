@@ -92,7 +92,7 @@ class HealthRulesTest {
     }
 
     private static CallResult<String> timedOut() {
-        return new CallResult.TimedOut<>(Step.PLAY, true);
+        return new CallResult.TimedOut<>(Step.PLAY);
     }
 
     @Test

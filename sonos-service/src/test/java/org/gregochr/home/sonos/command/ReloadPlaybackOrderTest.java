@@ -86,7 +86,7 @@ class ReloadPlaybackOrderTest {
     @Test
     void aReadThatFailsInsideTheGateSendsNothingAndLetsTheGateGo() throws Exception {
         try (RelayRig relay = loaded(SonosRig.of(1), TransportState.PLAYING)) {
-            relay.rig.sonos.failAlways(Step.TRANSPORT_INFO, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failAlways(Step.TRANSPORT_INFO, 1, new CallResult.TimedOut<>(Step.PLAY));
 
             Outcome outcome = reload(relay, relay.plays);
 

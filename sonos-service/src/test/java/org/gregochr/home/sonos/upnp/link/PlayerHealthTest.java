@@ -38,8 +38,8 @@ class PlayerHealthTest {
         return new CallResult.Ok<>("x");
     }
 
-    private static CallResult<String> timeout(boolean own) {
-        return new CallResult.TimedOut<>(Step.PLAY, own);
+    private static CallResult<String> timeout() {
+        return new CallResult.TimedOut<>(Step.PLAY);
     }
 
     @Test
@@ -123,12 +123,12 @@ class PlayerHealthTest {
     }
 
     @Test
-    void aTimeoutOfACallOnlyAsksForACheckHoweverItEndedAndHoweverOftenItComes() {
+    void aTimeoutOfACallOnlyAsksForACheckHoweverOftenItComes() {
         track();
         health.record(ONE, ok());
         Asked asked = watched();
-        health.record(ONE, timeout(true));
-        health.record(ONE, timeout(false));
+        health.record(ONE, timeout());
+        health.record(ONE, timeout());
         health.timedOut(ONE);
         assertThat(health.status(ONE).online()).isTrue();
         assertThat(asked.calls).containsExactly("ask", "ask", "ask");
@@ -139,7 +139,7 @@ class PlayerHealthTest {
         Asked asked = watched();
         health.timedOut(ONE);
         health.signOfLife(ONE);
-        health.record(ONE, timeout(true));
+        health.record(ONE, timeout());
         assertThat(asked.calls).isEmpty();
     }
 

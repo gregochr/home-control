@@ -103,23 +103,23 @@ class SpeakerClientRetryDeadlineTest {
 
     @ParameterizedTest
     @ValueSource(longs = {3600, -3600})
-    void aRetryWhoseCallLimitIsUsedUpByTheFirstAttemptIsNotSentAndIsTheClientsOwnTimeout(long seconds)
+    void aRetryWhoseCallLimitIsUsedUpByTheFirstAttemptIsNotSentAndTimesOut(long seconds)
         throws Exception {
         CallResult<Map<String, String>> result = resetAfter(OWN_LIMIT, Duration.ofSeconds(seconds),
             commandDeadline(OWN_LIMIT.plusSeconds(60)));
 
-        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, true));
+        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE));
         assertThat(speaker.requests()).as("only the first attempt was sent").hasSize(1);
     }
 
     @ParameterizedTest
     @ValueSource(longs = {3600, -3600})
-    void aRetryWhoseCommandDeadlineIsUsedUpByTheFirstAttemptIsNotSentAndIsTheCommandsTimeout(long seconds)
+    void aRetryWhoseCommandDeadlineIsUsedUpByTheFirstAttemptIsNotSentAndTimesOut(long seconds)
         throws Exception {
         CallResult<Map<String, String>> result = resetAfter(TestPatience.SOCKET, Duration.ofSeconds(seconds),
             commandDeadline(TestPatience.SOCKET));
 
-        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, false));
+        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE));
         assertThat(speaker.requests()).hasSize(1);
     }
 
@@ -155,36 +155,8 @@ class SpeakerClientRetryDeadlineTest {
         CallResult<Map<String, String>> result = resetAfter(TestPatience.SOCKET, Duration.ofSeconds(seconds),
             commandDeadline(TestPatience.SOCKET.plusSeconds(1)), new Stall());
 
-        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, false));
+        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE));
         assertThat(speaker.requests()).as("the retry was sent, and bounded").hasSize(2);
-    }
-
-    @ParameterizedTest
-    @ValueSource(longs = {3600, -3600})
-    void aCommandDeadlineExactlyAsFarAsTheCallLimitIsTheCallsOwnTimeout(long seconds) throws Exception {
-        client.close();
-        client = new SpeakerClient(clock.ticker(), TestPatience.SOCKET, Duration.ofMillis(300), BIG);
-        speaker.always("Play", new Stall());
-        clock.jumpTo(clock.instant().plusSeconds(seconds));
-
-        CallResult<Map<String, String>> result = client.soap(speaker.address(), Action.PLAY, INSTANCE,
-            commandDeadline(Duration.ofMillis(300)));
-
-        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, true));
-    }
-
-    @ParameterizedTest
-    @ValueSource(longs = {3600, -3600})
-    void aCommandDeadlineOneNanosecondInsideTheCallLimitIsTheCommandsTimeout(long seconds) throws Exception {
-        client.close();
-        client = new SpeakerClient(clock.ticker(), TestPatience.SOCKET, Duration.ofMillis(300), BIG);
-        speaker.always("Play", new Stall());
-        clock.jumpTo(clock.instant().plusSeconds(seconds));
-
-        CallResult<Map<String, String>> result = client.soap(speaker.address(), Action.PLAY, INSTANCE,
-            commandDeadline(Duration.ofMillis(300).minusNanos(1)));
-
-        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
     }
 
     @Test

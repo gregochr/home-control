@@ -9,7 +9,6 @@ import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
-import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.upnp.SonosCalls;
 
@@ -44,11 +43,6 @@ abstract class LinkedPlays implements SonosTransport {
     @Override
     public CallResult<Void> playItem(PlayerId coordinator, ItemTarget target, Deadlines addDeadlines,
                                      Deadlines deadlines) {
-        CallResult<Void> result = calls.playItem(coordinator, target, addDeadlines, deadlines);
-        // Adding a long playlist can outlast its limit with the speaker well, so that is not counted against it.
-        if (result instanceof CallResult.TimedOut<Void> timedOut && timedOut.step() == Step.ADD_TO_QUEUE) {
-            return result;
-        }
-        return tracked(coordinator, () -> result);
+        return tracked(coordinator, () -> calls.playItem(coordinator, target, addDeadlines, deadlines));
     }
 }

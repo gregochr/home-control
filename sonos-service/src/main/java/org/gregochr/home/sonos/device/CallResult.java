@@ -115,10 +115,9 @@ public sealed interface CallResult<T> permits CallResult.Ok, CallResult.Failure 
      * Time ran out.
      *
      * @param step the step it failed at
-     * @param ownDeadline true if the call's own limit passed first, false if the command's deadline did
      * @param <T> the type a success would have had
      */
-    record TimedOut<T>(Step step, boolean ownDeadline) implements Failure<T> {
+    record TimedOut<T>(Step step) implements Failure<T> {
 
         /**
          * Checks the step.
@@ -131,7 +130,7 @@ public sealed interface CallResult<T> permits CallResult.Ok, CallResult.Failure 
 
         @Override
         public <R> Failure<R> retype() {
-            return new TimedOut<>(step, ownDeadline);
+            return new TimedOut<>(step);
         }
     }
 
