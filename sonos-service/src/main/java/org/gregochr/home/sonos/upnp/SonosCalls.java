@@ -190,6 +190,9 @@ public final class SonosCalls implements RelayCalls {
      * Appends a music service's item at the end of the queue ({@code AddURIToQueue}, not as next). An answer that
      * says no track was added is no use.
      *
+     * <p>That {@code EnqueueAsNext} 0 with no wanted position puts the tracks at the end of the queue is assumed, and
+     * probe 12.0 has still to confirm it: the clearing of the earlier tracks depends on it.
+     *
      * @param coordinator the player whose queue it is
      * @param uri what to append
      * @param metadata its metadata

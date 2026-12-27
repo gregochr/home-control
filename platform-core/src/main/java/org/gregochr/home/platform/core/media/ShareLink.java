@@ -2,7 +2,6 @@ package org.gregochr.home.platform.core.media;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -10,7 +9,7 @@ import java.util.stream.Stream;
 
 /**
  * What a music service's share link points to (docs/STEP-12.md section 3, ADR-0040). The link is only read, never
- * fetched. The id is as the link has it and is not yet checked: see {@link MusicItem#isId}.
+ * fetched. The id is as the link has it and is not yet checked: see {@link #item()}.
  *
  * @param provider the music service
  * @param type what kind of thing the link is to
@@ -46,11 +45,26 @@ public record ShareLink(MusicItem.Provider provider, MusicItem.Type type, String
         if (parts.length != PATH_PARTS || Stream.of(parts).skip(1).anyMatch(String::isEmpty)) {
             return Optional.empty();
         }
-        List<String> songs = songs(uri.get().getRawQuery());
-        return songs.size() > 1 ? Optional.empty() : item(parts[KIND_PART], parts[ID_PART], songs);
+        List<String[]> parameters = parameters(uri.get().getRawQuery());
+        // An encoded name could be an i that is not seen as one, so none is taken.
+        if (parameters.stream().anyMatch(parameter -> parameter[0].contains("%"))) {
+            return Optional.empty();
+        }
+        List<String> songs = parameters.stream().filter(parameter -> SONG_PARAMETER.equals(parameter[0]))
+            .map(parameter -> parameter.length > 1 ? parameter[1] : "").toList();
+        return songs.size() > 1 ? Optional.empty() : link(parts[KIND_PART], parts[ID_PART], songs);
     }
 
-    private static Optional<ShareLink> item(String kind, String id, List<String> songs) {
+    /**
+     * The item the link is to.
+     *
+     * @return the item, or empty if the link's id is not one of its type
+     */
+    public Optional<MusicItem> item() {
+        return MusicItem.isId(provider, type, id) ? Optional.of(new MusicItem(provider, type, id)) : Optional.empty();
+    }
+
+    private static Optional<ShareLink> link(String kind, String id, List<String> songs) {
         return switch (kind) {
             case "playlist" -> of(MusicItem.Type.PLAYLIST, id);
             case "song" -> of(MusicItem.Type.TRACK, id);
@@ -73,19 +87,10 @@ public record ShareLink(MusicItem.Provider provider, MusicItem.Type type, String
             && HOST.equals(uri.getRawAuthority().toLowerCase(Locale.ROOT));
     }
 
-    /** The values of every {@code i} in a query, which may be null. */
-    private static List<String> songs(String query) {
-        List<String> values = new ArrayList<>();
-        if (query == null) {
-            return values;
-        }
-        for (String parameter : query.split("&")) {
-            int equals = parameter.indexOf('=');
-            if (SONG_PARAMETER.equals(equals < 0 ? parameter : parameter.substring(0, equals))) {
-                values.add(equals < 0 ? "" : parameter.substring(equals + 1));
-            }
-        }
-        return values;
+    /** Each parameter of a query, which may be null, as its name and, if it has one, its value. */
+    private static List<String[]> parameters(String query) {
+        return query == null ? List.of()
+            : Stream.of(query.split("&")).map(parameter -> parameter.split("=", 2)).toList();
     }
 
     private static Optional<URI> uri(String link) {

@@ -984,16 +984,22 @@ A bad body is 400 `invalid-request`, with `reason` `unknown-provider`, `unknown-
 The item is added at the end of the queue, the queue is loaded and played from the first added track, and then the
 tracks that were there before are removed. So:
 
-- The service being unable to add it (`conflict`, `reason: unplayable`, `failedStep: add-to-queue`) changes nothing:
-  what was playing plays on.
+- The service being unable to add it (`conflict`, `reason: unplayable`, `failedStep: add-to-queue`) leaves the queue and
+  what was playing as they were. With `members` or `volume`, those have already been applied by then.
 - A later failure, with its `failedStep`, leaves the old tracks in the queue.
 - If only the removing fails, the command still **succeeds**, as the music plays; the next item play clears what is
   left.
-- The play mode (shuffle, repeat) is left alone.
+- The play mode (shuffle, repeat) is left alone. With shuffle already on, the play may start on a different track
+  from the first of the item.
 
 Adding a long playlist can take a while: that one call may take 15 seconds, and the whole command 30. An add that runs
 out of time ends `device-timeout` at `add-to-queue` and is **not** repeated, as it may have been applied. While it
 runs, other commands for the group wait, and relative ones may go `dropped_stale`.
+
+The add also holds the household's topology lock for reading. If a `group`, an `ungroup`, or a play with `members` or
+`volume` is sent meanwhile, that writer waits for it, and **every later command of the whole household** waits behind
+the writer. A relative command that has already started to wait then ends `failed` with `device-timeout`,
+`reason: lock-wait`, not `dropped_stale`.
 
 A relative command: dropped as `dropped_stale` if it does not start within 5 seconds. Not safe to retry blindly. The
 command's outcome does not name the item; a failed one's problem has `room` and `item`. State does not yet say which

@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
-import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.platform.core.media.ShareLink;
@@ -47,15 +46,16 @@ final class ItemRequests {
         if (!item.isObject()) {
             throw SonosProblems.invalid("item must be an object with provider, type and id");
         }
-        MusicItem.Provider provider = text(item, "provider")
-            .flatMap(name -> Stream.of(MusicItem.Provider.values()).filter(one -> one.label().equals(name))
-                .findFirst())
+        MusicItem.Provider provider = text(item, "provider").flatMap(MusicItem.Provider::of)
             .orElseThrow(() -> SonosProblems.invalid("item.provider is not one the service knows",
                 "unknown-provider"));
-        MusicItem.Type type = text(item, "type")
-            .flatMap(name -> Stream.of(MusicItem.Type.values()).filter(one -> one.label().equals(name)).findFirst())
+        MusicItem.Type type = text(item, "type").flatMap(MusicItem.Type::of)
             .orElseThrow(() -> SonosProblems.invalid("item.type must be playlist, album or track", "unknown-type"));
-        return checked(provider, type, text(item, "id").orElse(""));
+        String id = text(item, "id").orElse("");
+        if (!MusicItem.isId(provider, type, id)) {
+            throw invalidId();
+        }
+        return new MusicItem(provider, type, id);
     }
 
     private static Optional<String> text(JsonNode item, String name) {
@@ -63,18 +63,15 @@ final class ItemRequests {
         return value != null && value.isString() ? Optional.of(value.stringValue()) : Optional.empty();
     }
 
-    private static MusicItem checked(MusicItem.Provider provider, MusicItem.Type type, String id) {
-        if (!MusicItem.isId(type, id)) {
-            throw SonosProblems.invalid("The id is not one of that type", "invalid-id");
-        }
-        return new MusicItem(provider, type, id);
-    }
-
     private static MusicItem fromLink(JsonNode link) {
-        ShareLink found = Optional.of(link).filter(JsonNode::isString)
+        return Optional.of(link).filter(JsonNode::isString)
             .flatMap(value -> ShareLink.parse(value.stringValue()))
             .orElseThrow(() -> SonosProblems.invalid("link is not an Apple Music link to a playlist, album or song",
-                "unsupported-link"));
-        return checked(found.provider(), found.type(), found.id());
+                "unsupported-link"))
+            .item().orElseThrow(ItemRequests::invalidId);
+    }
+
+    private static RuntimeException invalidId() {
+        return SonosProblems.invalid("The id is not one of that type", "invalid-id");
     }
 }

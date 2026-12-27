@@ -10,6 +10,9 @@ Notes: matches the code (`QueuePlanner.MAX_QUEUED = 16`, `QueueConfig.DEFAULT` w
 settling, `CommandQueues.supersedeQueued`). The execution deadline is the command's **start** plus `max-run`
 (`RunningCommand`); STEP-2's "enqueue start + max-run" wording reads as if it were measured from enqueue.
 
+Note, 2026-12-26: a play of a music service's item ([ADR-0040](0040-an-item-is-provider-type-and-id.md)) goes
+wherever a favourite or stream play is named below.
+
 ## Context
 
 Device commands must run in order for each resource (play then pause must not swap), but a burst of presses

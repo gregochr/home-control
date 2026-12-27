@@ -237,6 +237,22 @@ class ItemPlaysTest {
     }
 
     @Test
+    void aClearingThatTimesOutIsLoggedAndThePlayStillSucceeds() {
+        speaker.always("RemoveTrackRangeFromQueue",
+            new FakeSpeaker.Held(speaker.gate(), new FakeSpeaker.Reset()));
+        Deadlines other = () -> actions().contains("Play")
+            ? Deadline.after(Ticker.system(), Duration.ofMillis(200)) : harness.later();
+
+        try (LogCapture log = new LogCapture(ItemPlays.class)) {
+            assertThat(calls.playItem(PLAYER, playlist(), Deadlines.fixed(harness.later()), other))
+                .isEqualTo(new CallResult.Ok<Void>(null));
+
+            assertThat(actions()).endsWith("Play", "RemoveTrackRangeFromQueue");
+            assertThat(log.messages()).singleElement().asString().contains("not cleared").contains("timed-out");
+        }
+    }
+
+    @Test
     void aClearingIsSkippedWhenTheCommandHasRunOutOfTime() {
         Deadline passed = Deadline.after(Ticker.system(), Duration.ZERO);
         Deadlines other = () -> actions().contains("Play") ? passed : harness.later();

@@ -216,7 +216,7 @@ not new conventions.
   reach the write lock, not the order they were enqueued: the last to run wins (3.7).
 - **Per-coordinator lock.** Rooms in one group share a coordinator, and several commands are multi-call sequences
   (a favourite is `AddURIToQueue`, `SetAVTransportURI`, `Seek`, `Play`). So every command that acts on the
-  coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream) also holds a lock keyed by
+  coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream, item) also holds a lock keyed by
   the coordinator's UUID, resolved at run time, for its **whole** sequence. Two rooms' sequences on one coordinator
   then run one after the other, never interleaved, and the later one wins as on the Sonos app. Room-local commands
   (volume up, down and set) don't take it, so a nudge never waits behind a play (unless a topology writer is
@@ -355,7 +355,7 @@ not new conventions.
 
   | Family | Depended on by |
   |---|---|
-  | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, and `group/toggle` |
+  | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, item, and `group/toggle` |
   | Sonos `volume` | volume up and down (relative to the current volume) |
   | Sonos `mute` | `mute/toggle` (it flips the mute it reads) |
   | Hue `lighting` | toggle and brightness up/down (read the current on state); snapshot (6.6) |

@@ -2,7 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.List;
 
-import org.gregochr.home.sonos.device.AppleMusic;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.ItemTarget;
 
 /**
@@ -23,7 +23,7 @@ public record ItemSpec(ItemTarget target, List<String> members, Integer volume) 
 
     /** The address the speaker is given for the item. */
     String uri() {
-        return AppleMusic.entry(target.item()).uri();
+        return SpeakerItem.of(target.item()).uri();
     }
 
     @Override

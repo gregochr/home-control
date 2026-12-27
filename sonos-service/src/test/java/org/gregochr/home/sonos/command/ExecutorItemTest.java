@@ -19,7 +19,7 @@ import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.Eventually;
-import org.gregochr.home.sonos.device.AppleMusic;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -70,6 +70,16 @@ class ExecutorItemTest {
 
             assertThat(withoutRefreshes(rig)).containsExactly("readTopology(1)", "setVolume(1,30)",
                 "setVolume(2,30)", "join(2,1)", "readTopology(1)", "playItem(1,playlist)");
+        }
+    }
+
+    @Test
+    void membersThatLeaveAGroupedRoomOnItsOwnMakeItTheCoordinatorTheItemPlaysOn() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            assertThat(rig.runQueued(2, item(List.of(), null))).isEqualTo(new Outcome.Succeeded(false, null));
+
+            assertThat(withoutRefreshes(rig)).containsSubsequence("leave(2)", "playItem(2,playlist)")
+                .doesNotContain("playItem(1,playlist)");
         }
     }
 
@@ -180,8 +190,8 @@ class ExecutorItemTest {
             .hasToString("ItemTarget[MusicItem[apple-music:playlist]]");
         assertThat(item(null, null).uri()).isEqualTo("x-rincon-cpcontainer:1006206cplaylist%3a" + ID);
         assertThat(item(null, null).target().item().toString()).isEqualTo("MusicItem[apple-music:playlist]");
-        assertThat(AppleMusic.entry(item(null, null).target().item()))
-            .hasToString("Entry[upnpClass=object.container.playlistContainer]");
+        assertThat(SpeakerItem.of(item(null, null).target().item()))
+            .hasToString("SpeakerItem[upnpClass=object.container.playlistContainer]");
     }
 
     @Test
@@ -189,7 +199,7 @@ class ExecutorItemTest {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.run(1, item(null, null));
 
-            rig.sonos.report(1, new PlayerReport(null, AppleMusic.entry(item(null, null).target().item()).uri(),
+            rig.sonos.report(1, new PlayerReport(null, SpeakerItem.of(item(null, null).target().item()).uri(),
                 SourceKind.QUEUE, null, null, null, TrackState.ABSENT, null, null, null));
 
             RoomState state = (RoomState) rig.store.get(rig.room(1)).reported();

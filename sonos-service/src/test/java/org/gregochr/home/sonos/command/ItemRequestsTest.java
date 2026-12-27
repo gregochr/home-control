@@ -64,23 +64,30 @@ class ItemRequestsTest {
 
     static Stream<Arguments> badItems() {
         return Stream.of(
-            Arguments.of("spotify", "album", "1", "unknown-provider"),
-            Arguments.of("APPLE-MUSIC", "album", "1", "unknown-provider"),
-            Arguments.of("apple-music", "song", "1", "unknown-type"),
-            Arguments.of("apple-music", "Album", "1", "unknown-type"),
-            Arguments.of("apple-music", "album", "", "invalid-id"),
-            Arguments.of("apple-music", "playlist", "1", "invalid-id"));
+            Arguments.of("zz-provider", "album", "1", "unknown-provider", "zz-provider"),
+            Arguments.of("APPLE-MUSIC", "album", "1", "unknown-provider", "APPLE-MUSIC"),
+            Arguments.of("apple-music", "zz-type", "1", "unknown-type", "zz-type"),
+            Arguments.of("apple-music", "Album", "1", "unknown-type", "Album"),
+            Arguments.of("apple-music", "track", "12zz", "invalid-id", "12zz"),
+            Arguments.of("apple-music", "album", "99\\\"99", "invalid-id", "99\"99"),
+            Arguments.of("apple-music", "album", "99<99", "invalid-id", "99<99"),
+            Arguments.of("apple-music", "album", PLAYLIST, "invalid-id", PLAYLIST),
+            Arguments.of("apple-music", "playlist", "87654321", "invalid-id", "87654321"));
     }
 
     @ParameterizedTest
     @MethodSource("badItems")
-    void aBadItemHasAFixedReasonAndNothingOfItIsRepeated(String provider, String type, String id, String reason) {
+    void aBadItemHasAFixedReasonAndNothingOfItIsRepeated(String provider, String type, String id, String reason,
+                                                         String bad) {
         Problem problem = refused(item(provider, type, id));
 
         assertThat(problem.extensions()).containsOnly(entry("reason", reason));
-        if (id.length() > 2) {
-            assertThat(problem.detail()).doesNotContain(id);
-        }
+        assertThat(problem.detail()).doesNotContain(bad);
+    }
+
+    @Test
+    void anEmptyIdIsAnInvalidId() {
+        assertThat(refused(item("apple-music", "album", "")).extensions()).containsEntry("reason", "invalid-id");
     }
 
     @ParameterizedTest
