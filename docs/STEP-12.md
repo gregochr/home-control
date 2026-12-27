@@ -12,10 +12,10 @@ favourites.** **Reviewed adversarially (2026-12-26); the findings are folded in.
 | 12.1b | The item a room is loaded with, in its state | 12.1a. The forms it reads are 12.0's |
 | 12.1c | `shuffle` | 12.1a |
 | 12.2 | Deck buttons: the item as a Companion variable, and how to make a button | 12.1b merged: it changes the deck's pact |
-| 12.3 | The music service: the owner's own list of things to play, Apple Music search, Global Player as its second provider | A plan of its own, once 12.1 has been used |
+| 12.3 | The music service: the owner's own list of things to play, Apple Music search, Global Player as its second provider | [`docs/STEP-12B.md`](STEP-12B.md) |
 
-12.1 and 12.2 give the owner Apple Music playlists on the deck. A button plays from 12.1a on; 12.2 lights it up. 12.3 is
-outlined in section 6 only. 12.1a brings an ADR for the item as a concept.
+12.1 and 12.2 give the owner Apple Music playlists on the deck. A button plays from 12.1a on; 12.2 lights it up. 12.3 has a
+plan of its own. 12.1a brings an ADR for the item as a concept.
 
 ## 1. What is known
 
@@ -147,13 +147,9 @@ turn a share link into a button.
 - It is the eighth variable per room, so the most rooms falls from 35 to 31 (`DeckLayout.MAX_VARIABLES`). Update that,
   `companion/variables.txt`, the template, PLAN's variable table and `AGENTS.md`.
 
-## 6. The music service (12.3, outline)
+## 6. The music service (12.3)
 
-One service, `music-service`, a provider each for Apple Music and Global Player. It answers "what can I play?" and plays nothing; the
-services still never call each other. It holds **the owner's list**: entries with a key, a name, art and how each kind
-of player plays it (an item; or for Global Player the Sonos favourite, the only known way that keeps Calm free of
-adverts). Clients then keep an entry's key, not a Sonos favourite's. Its plan settles the search, where the list is edited,
-what a deck button keeps when the entry behind it changes, and how a player says which providers it can play.
+Its plan is [`docs/STEP-12B.md`](STEP-12B.md): the owner's own list, Apple Music search, and Global Player's stations as items.
 
 ## 7. Tests that matter
 

@@ -186,6 +186,15 @@ exit "${STUB_DOCKER_RC:-0}"
 STUB
 chmod +x "$BIN/docker"
 
+# mktemp: the real one, keeping a list of what it made, so that a test can see that nothing is left behind.
+cat > "$BIN/mktemp" <<'STUB'
+#!/bin/bash
+made=$(/usr/bin/mktemp "$@") || exit 1
+echo "$made" >> "$STUB_DIR/mktemp-log"
+echo "$made"
+STUB
+chmod +x "$BIN/mktemp"
+
 cat > "$BIN/osascript" <<'STUB'
 #!/bin/bash
 echo "osascript $*" >> "$STUB_LOG"
@@ -243,6 +252,8 @@ new_case() {
     git init -q -b main "$CLONE"
     git -C "$CLONE" remote add origin "$ORIGIN"
     printf 'config.yaml\nsecrets/\n' > "$CLONE/.gitignore"
+    mkdir -p "$CLONE/scripts"
+    cp "$SCRIPT" "$CLONE/scripts/release.sh"
     commit "$CLONE" c1 Added "First thing"
     local tag
     for tag in "$@"; do
@@ -1267,6 +1278,177 @@ assert_eq "the installed unit is never written" "something older" \
 watch_case "${ALL_WATCH[@]}"
 run_rel "" --redeploy v0.3.8
 assert_not_contains "a host that never had the backup hears nothing of it" "$OUT" "backup:"
+
+# --- a newer script in the checkout -----------------------------------------
+echo "-- a newer script in the checkout"
+
+RESTART_LINE="is not the text that was started"
+restarts() { { printf '%s\n' "$OUT" | grep -F -- "$RESTART_LINE" || true; } | wc -l | tr -d ' '; }
+new_runs() { { printf '%s\n' "$OUT" | grep -F -- "NEW-SCRIPT" || true; } | wc -l | tr -d ' '; }
+questions() { { printf '%s\n' "$OUT" | grep -oF -- "(2) minor" || true; } | wc -l | tr -d ' '; }
+tag_message() { git -C "$ORIGIN" tag -l --format='%(contents:subject)' "$1"; }
+
+# other_clone: a second clone, which moves origin/main while the clone under test stays behind.
+other_clone() {
+    OTHER="$CASE/other"
+    git clone -q "$ORIGIN" "$OTHER"
+}
+push_other() {
+    git -C "$OTHER" commit -q -a -m "$1"
+    git -C "$OTHER" push -q origin main
+}
+
+# newer_script: origin/main gets a release.sh that says when it starts, with its arguments, and tags with a message of
+# its own. Neither is something the old one does.
+newer_script() {
+    other_clone
+    awk '$0 == "message=\"Release $tag\"" { $0 = "message=\"NEW Release $tag\"" }
+        { print }
+        $0 == "set -euo pipefail" && !done { print "echo \"NEW-SCRIPT $# args:$(printf \" <%s>\" ${1+\"$@\"})\""; done = 1 }' \
+        "$SCRIPT" > "$OTHER/scripts/release.sh"
+    push_other "newer script"
+}
+
+# run_from PATH INPUT ARGS...: run_rel, but of the script at PATH.
+run_from() {
+    local real="$SCRIPT"
+    SCRIPT="$1"
+    shift
+    run_rel "$@"
+    SCRIPT="$real"
+}
+
+# The incident: the script run is the checkout's own file, which the fast-forward replaces under it.
+new_case v0.3.7
+newer_script
+run_from "$CLONE/scripts/release.sh" "2\n"
+assert_eq "behind, script changed: exit status 0" "0" "$RC"
+assert_eq "behind, script changed: one restart, which is said" "1" "$(restarts)"
+assert_eq "behind, script changed: the new script starts once" "1" "$(new_runs)"
+assert_contains "behind, script changed: no arguments stay no arguments" "$OUT" "NEW-SCRIPT 0 args: <>"
+assert_eq "behind, script changed: the question is asked once, and its answer is read" "1" "$(questions)"
+assert_eq "behind, script changed: the tag is the new script's doing" "NEW Release v0.4.0" "$(tag_message v0.4.0)"
+assert_eq "behind, script changed: one tag" "v0.3.7 v0.4.0" "$(origin_tags)"
+assert_eq "behind, script changed: one notification" "1" "$(log_count 'osascript')"
+assert_eq "behind, script changed: one deploy" "1" "$(log_count 'bash -s -- v0.4.0')"
+assert_eq "behind, script changed: both runs made a temporary directory" "yes" \
+    "$([ "$(grep -c -v '/\.release\.' "$CASE/mktemp-log")" -ge 2 ] && echo yes || echo no)"
+left=""
+while IFS= read -r made; do
+    [ ! -e "$made" ] || left="$left $made"
+done < "$CASE/mktemp-log"
+assert_eq "behind, script changed: no temporary directory is left" "" "$left"
+
+new_case v0.3.7
+newer_script
+HC_DEPLOY_HOST=otherbox run_from "$CLONE/scripts/release.sh" "" --yes 1.0.0
+assert_eq "arguments survive a restart: exit status 0" "0" "$RC"
+assert_contains "arguments survive a restart" "$OUT" "NEW-SCRIPT 2 args: <--yes> <1.0.0>"
+assert_contains "the environment survives a restart" "$(cat "$STUB_LOG")" "ssh otherbox bash -s -- v1.0.0"
+
+new_case v0.3.7
+newer_script
+run_from "$CLONE/scripts/release.sh" "" --no-deploy "9.9.9 with  spaces"
+assert_contains "an argument with spaces stays one argument" "$OUT" "NEW-SCRIPT 2 args: <--no-deploy> <9.9.9 with  spaces>"
+assert_eq "an argument with spaces: one restart" "1" "$(restarts)"
+
+new_case v0.3.7
+newer_script
+ln -s "$CLONE/scripts/release.sh" "$CASE/link-to-release.sh"
+run_from "$CASE/link-to-release.sh" "2\n" --no-deploy
+assert_eq "started by a symlink: one restart" "1" "$(restarts)"
+assert_eq "started by a symlink: the new script tags" "NEW Release v0.4.0" "$(tag_message v0.4.0)"
+
+new_case v0.3.7
+{ cat "$SCRIPT"; echo "# an older copy"; } > "$CASE/copy-of-release.sh"
+run_from "$CASE/copy-of-release.sh" "2\n" --no-deploy
+assert_eq "up to date, started from another, different copy: exit status 0" "0" "$RC"
+assert_eq "up to date, started from another, different copy: one restart" "1" "$(restarts)"
+
+new_case v0.3.7
+other_clone
+echo more >> "$OTHER/file.txt"
+push_other "not the script"
+run_from "$CLONE/scripts/release.sh" "2\n" --no-deploy
+assert_eq "behind, script unchanged: exit status 0" "0" "$RC"
+assert_contains "behind, script unchanged: it was behind" "$OUT" "fast-forwarded main by 1 commit(s)"
+assert_eq "behind, script unchanged: no restart" "0" "$(restarts)"
+
+new_case v0.3.7
+run_from "$CLONE/scripts/release.sh" "2\n" --no-deploy
+assert_eq "up to date: exit status 0" "0" "$RC"
+assert_eq "up to date: no restart" "0" "$(restarts)"
+
+new_case v0.3.7
+newer_script
+HC_RELEASE_RESTARTED=1 run_from "$CLONE/scripts/release.sh" "2\n" --no-deploy
+assert_eq "a guard value left in the environment does not stop the restart: one restart" "1" "$(restarts)"
+assert_eq "a guard value left in the environment: the new script tags" "NEW Release v0.4.0" "$(tag_message v0.4.0)"
+
+# A merge lands again between the two runs: the hook moves origin/main after each of the first two fast-forwards, so
+# that without the limit there would be a second restart (and no hang).
+new_case v0.3.7
+newer_script
+cat > "$CLONE/.git/hooks/post-merge" <<HOOK
+#!/bin/bash
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+echo x >> "$CASE/merges"
+[ "\$(wc -l < "$CASE/merges")" -le 2 ] || exit 0
+echo "# once more" >> "$OTHER/scripts/release.sh"
+git -C "$OTHER" commit -q -a -m "once more"
+git -C "$OTHER" push -q origin main
+HOOK
+chmod +x "$CLONE/.git/hooks/post-merge"
+# The first fast-forward's hook moves origin, so the restarted script is behind again and gets yet another text.
+run_from "$CLONE/scripts/release.sh" "2\n" --no-deploy
+assert_eq "changed again after the restart: it stops" "1" "$RC"
+assert_eq "changed again after the restart: only one restart" "1" "$(restarts)"
+assert_contains "changed again after the restart: it says to run it again" "$OUT" "Nothing was tagged: run it again"
+assert_eq "changed again after the restart: nothing was tagged" "v0.3.7" "$(origin_tags)"
+
+new_case v0.3.7
+other_clone
+git -C "$OTHER" rm -q scripts/release.sh
+push_other "no script"
+run_from "$SCRIPT" "2\n" --no-deploy
+assert_eq "origin/main has no release.sh: it stops" "1" "$RC"
+assert_contains "origin/main has no release.sh: it says so" "$OUT" "has no readable scripts/release.sh"
+assert_eq "origin/main has no release.sh: nothing was tagged" "v0.3.7" "$(origin_tags)"
+
+# --redeploy leaves the checkout where it is, so it refuses an old script instead
+new_case v0.3.7
+git -C "$CLONE" tag -a v0.3.8 -m v0.3.8 # only here: a redeploy that went on would push it
+newer_script
+run_from "$CLONE/scripts/release.sh" "" --redeploy v0.3.8
+assert_eq "redeploy with an old script: it stops" "1" "$RC"
+assert_contains "redeploy with an old script: says why" "$OUT" "origin/main has a different scripts/release.sh"
+assert_contains "redeploy with an old script: says what to run" "$OUT" \
+    "git switch main && git pull --ff-only origin main && scripts/release.sh --redeploy v0.3.8"
+assert_eq "redeploy with an old script: the local tag is not pushed" "v0.3.7" "$(origin_tags)"
+assert_eq "redeploy with an old script: no gh" "0" "$(log_count 'gh ')"
+assert_eq "redeploy with an old script: no ssh" "0" "$(log_count 'ssh ')"
+# the two git commands the message gave
+git -C "$CLONE" switch -q main && git -C "$CLONE" pull -q --ff-only origin main
+run_from "$CLONE/scripts/release.sh" "" --redeploy v0.3.8
+assert_eq "redeploy after the pull: exit status 0" "0" "$RC"
+assert_eq "redeploy after the pull: the new script" "1" "$(new_runs)"
+assert_eq "redeploy after the pull: the tag is pushed" "v0.3.7 v0.3.8" "$(origin_tags)"
+
+new_case v0.3.7
+other_clone
+echo more >> "$OTHER/file.txt"
+push_other "not the script"
+run_from "$CLONE/scripts/release.sh" "" --redeploy v0.3.7
+assert_eq "redeploy from a checkout behind, script unchanged: exit status 0" "0" "$RC"
+
+new_case v0.3.7
+other_clone
+git -C "$OTHER" rm -q scripts/release.sh
+push_other "no script"
+run_rel "" --redeploy v0.3.7
+assert_eq "redeploy, origin/main has no release.sh: it stops" "1" "$RC"
+assert_contains "redeploy, origin/main has no release.sh: it says so" "$OUT" "could not read scripts/release.sh of origin/main"
+assert_eq "redeploy, origin/main has no release.sh: no ssh" "0" "$(log_count 'ssh ')"
 
 # --- help -------------------------------------------------------------------
 

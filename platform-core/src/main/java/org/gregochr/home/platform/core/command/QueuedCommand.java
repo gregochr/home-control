@@ -35,6 +35,7 @@ public record QueuedCommand(CommandSpec spec, CommandId id, ResourceId resource,
     public static final class Settlement {
 
         private final AtomicBoolean claimed = new AtomicBoolean();
+        private volatile boolean over;
 
         /**
          * Claims the right to settle the command.
@@ -43,6 +44,16 @@ public record QueuedCommand(CommandSpec spec, CommandId id, ResourceId resource,
          */
         boolean claim() {
             return claimed.compareAndSet(false, true);
+        }
+
+        /** Notes that the claimant is over with recording the outcome: it is in the history, or never will be. */
+        void over() {
+            over = true;
+        }
+
+        /** True once {@link #over()} has been called. It is never taken back. */
+        boolean isOver() {
+            return over;
         }
 
         @Override

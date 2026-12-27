@@ -9,7 +9,9 @@
 # you to make a private package public. Then it:
 #   1. brings the checkout to origin/main: switches to main and fast-forwards it (it refuses tracked changes, and a
 #      main that is ahead of or has diverged from origin; it never stashes or resets; untracked files get a warning),
-#      and checks that the Image workflow succeeded for that commit;
+#      and checks that the Image workflow succeeded for that commit. If the checkout's scripts/release.sh is then not
+#      the text that is running (the fast-forward replaced it, say), the checkout's one is started in its place, once,
+#      with the same arguments and environment, before anything else happens;
 #   2. creates the annotated tag vX.Y.Z on origin/main's commit and pushes that one tag;
 #   3. watches the Image workflow's four Publish jobs for the tag (the tag's run URL is printed first);
 #   4. creates the GitHub Release, its notes built from the changelog.d entries added since the previous tag;
@@ -28,7 +30,9 @@
 #                     is safe to repeat: the tag must exist (on origin, or only here and then on a commit of
 #                     origin/main, in which case it is pushed). Then the Publish check, the GitHub Release (only if
 #                     it does not exist), the packages check and the deploy. The one command every failure message
-#                     names
+#                     names. It does not move the checkout, so it refuses, before doing anything, when origin/main's
+#                     scripts/release.sh is not the text that is running (an old script could silently leave out files
+#                     of a newer tag); it says what to run
 #   --yes             never wait out a private package: stop and say what to do. It never answers the version
 #                     question (give VERSION for that)
 #   --help            this text
@@ -46,6 +50,17 @@
 # ============================================================================
 
 set -euo pipefail
+
+# The text that is running and the arguments, taken before anything can change them: git replaces this file, bash goes
+# on reading the old one, and the fast-forward below must not leave the old one in charge (restart_if_changed).
+running_text=$(cat "$0" 2>/dev/null) || running_text=""
+original_args=(${1+"$@"})
+script_path="scripts/release.sh"
+# Set only by restart_if_changed, to its process id, which exec keeps: a value left in the environment by anything else
+# does not match, and does not stop the restart.
+restarted=0
+[ "${HC_RELEASE_RESTARTED:-}" != "$$" ] || restarted=1
+unset HC_RELEASE_RESTARTED
 
 host="${HC_DEPLOY_HOST:-dockermacmini}"
 poll_interval="${HC_POLL_INTERVAL:-5}"
@@ -639,6 +654,30 @@ finish_release() {
     deploy_over_ssh "$tag"
 }
 
+# --- the script itself ------------------------------------------------------
+
+# restart_if_changed: the checkout is at origin/main; if its copy of this script is not the text that is running, run
+# that one instead. Nothing has been asked, tagged or sent yet. exec runs no EXIT trap, so the temporary directory is
+# removed here; stdin stays as it is.
+restart_if_changed() {
+    local latest
+    latest=$(cat "$script_path") || die "origin/main has no readable $script_path, so this script cannot tell whether it is current. Nothing was tagged"
+    [ "$latest" != "$running_text" ] || return 0
+    [ "$restarted" -eq 0 ] || die "$script_path changed again after this script was restarted (did a merge land just now?). Nothing was tagged: run it again"
+    log "$script_path is not the text that was started: starting the checkout's one in its place"
+    rm -rf "$tmp_dir"
+    HC_RELEASE_RESTARTED=$$ exec "$BASH" "$PWD/$script_path" ${original_args[@]+"${original_args[@]}"}
+}
+
+# require_current_script TAG: for --redeploy, which leaves the checkout where it is: refuses unless the running text is
+# origin/main's.
+require_current_script() {
+    local latest
+    latest=$(git show "origin/main:$script_path") || die "could not read $script_path of origin/main. Nothing was done"
+    [ "$latest" = "$running_text" ] \
+        || die "origin/main has a different $script_path from the one running, which could leave out files of a release. Nothing was done. Bring the checkout up to date, then run it again: git switch main && git pull --ff-only origin main && $script_path --redeploy $1"
+}
+
 # --- resume -----------------------------------------------------------------
 
 tmp_dir=$(mktemp -d)
@@ -647,6 +686,7 @@ if [ -n "$redeploy" ]; then
     notify_on=1
     log "finishing the release $redeploy (the version question and the Image check are skipped)"
     git fetch origin main --tags || die "git fetch failed (network or auth?)"
+    require_current_script "$redeploy"
     if ! git rev-parse -q --verify "refs/tags/$redeploy^{commit}" >/dev/null; then
         die "the tag $redeploy exists neither here nor on origin, so there is nothing to finish. A release is made with scripts/release.sh and no arguments"
     fi
@@ -716,6 +756,7 @@ if [ "$behind" -gt 0 ]; then
     git merge --ff-only origin/main >/dev/null || die "the fast-forward to origin/main failed"
     log "fast-forwarded main by $behind commit(s) to origin/main"
 fi
+restart_if_changed
 target=$(git rev-parse origin/main)
 
 # --- the version ------------------------------------------------------------

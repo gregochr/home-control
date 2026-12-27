@@ -477,6 +477,11 @@ and the whole of this section's deploy over ssh (see "Releasing" in DEVELOPMENT.
 patch) keeps the OpenAPI check advisory; only `v1.0.0` starts enforcement (AGENTS.md rule 4). The manual steps below are
 the fallback, and they also cover a staged first deploy.
 
+The checkout may be behind: the script brings it to origin/main and, if that changed the script itself, starts the new
+one with the same arguments, and says so. `--redeploy` leaves the checkout alone, so it refuses to run when origin/main
+has a different `release.sh`; run `git switch main && git pull --ff-only origin main` first, then the redeploy again. A checkout
+whose `release.sh` predates this does neither: pull once by hand before using it.
+
 **Choose the tag, then make the three packages public (owner, on github.com).** A GHCR package exists only after its
 first publish, and it starts private. The **Image** workflow's *Publish* job runs on every push to `main` and pushes
 each service's image as `sha-<7 hex digits>` of the commit. Deploy the `sha-<short>` tag of a `main` commit whose Image
@@ -673,9 +678,12 @@ in the `docker` group (section 9); commands that say `$USER` are run while logge
 
 ### The check
 
-On healthchecks.io (the owner): create a check with **period 5 minutes** and **grace time 13 minutes**. Alerts go to the
-account's e-mail address; add the phone app or another channel there if you want one. The check's ping address is a
-secret: anybody who has it can keep the check green. A new check never alerts before its first ping.
+On healthchecks.io (the owner): create a check with **period 5 minutes** and **grace time 13 minutes**. A new check
+there starts at a period of 1 day and a grace time of 1 hour, so change **both**, save, and look at the two numbers again
+on the Checks page: with the defaults left in, the alert comes a day late. Alerts go to the account's e-mail address; add
+the phone app or another channel there if you want one. The check's ping address is a secret: anybody who has it can keep
+the check green. **Never open it in a browser to look**: that counts as a good ping and restarts the clock. Look at the
+Checks page instead. A new check never alerts before its first ping.
 
 ### The address file
 
@@ -777,9 +785,11 @@ folder on the other machine private.
 ### The check
 
 The backup has a check of its own, so that an overdue backup cannot hide a dead service. On healthchecks.io (the owner):
-a second check with **period 5 minutes** and **grace time 13 minutes**. The watch (section 12) pings it while the last
-good backup is under 36 hours old and, with a place set off the box, the last copy there under 8 days 12 hours. Put its
-address in its own file, as in section 12:
+a second check with **period 5 minutes** and **grace time 13 minutes**. As in section 12, a new check starts at a period
+of 1 day and a grace time of 1 hour: change **both**, save, and look at them again on the Checks page, or the alert comes
+a day late. And never open the ping address in a browser: that counts as a good ping and restarts the clock. The watch
+(section 12) pings this check while the last good backup is under 36 hours old and, with a place set off the box, the
+last copy there under 8 days 12 hours. Put its address in its own file, as in section 12:
 
 ```bash
 (umask 077 && read -rs -p "ping address: " u && printf '%s\n' "$u" > /opt/home-control/secrets/hc-ping-url-backup)
@@ -830,28 +840,35 @@ The copy goes by `rsync` over SSH, from the deploy user, to the machine that wil
 fine). A unit cannot answer a prompt, so the key and the known host are set up first. Replace `<user>`, `<host>` and the
 folder with your own; none of them goes into this repository.
 
+Each step says which machine it is run on, "the box" or "the other machine"; the shell prompt shows which one you are on.
+An alias from the deploy user's `~/.ssh/config` on the box works wherever `<user>@<host>` is written, in `COPY_TO` too.
+If that file already names a key for the alias, and that key needs no passphrase and already logs in there, steps 2 and 3
+are not needed: the check in step 4 (the one that prints `ready`) shows it.
+
 1. On the other machine: turn on SSH (on a Mac, **System Settings, General, Sharing, Remote Login**) and make the folder,
    private: `mkdir -m 700 ~/home-control-backups`.
 2. On the box, as the deploy user, if there is no key yet (no passphrase, since nobody is there to type it):
    ```bash
    ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
    ```
-3. Add the box's `~/.ssh/id_ed25519.pub` to `~/.ssh/authorized_keys` on the other machine.
+3. Print the public key on the box (`cat ~/.ssh/id_ed25519.pub`), and on the other machine add that line to
+   `~/.ssh/authorized_keys`.
 4. On the box, connect once by hand, **compare the fingerprint** with the one the other machine shows
-   (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there), and answer `yes`, so that the host is known:
+   (run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the other machine), and answer `yes`, so that the host is
+   known. On the box:
    ```bash
    ssh <user>@<host> true
    ```
-   Then check that it needs no password:
+   Then, still on the box, check that it needs no password:
    ```bash
    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes <user>@<host> true && echo ready
    ```
-5. Name the place in `/opt/home-control/backup.env`: one line, no quotes, no spaces, and nothing else but blank lines and
+5. On the box, name the place in `/opt/home-control/backup.env`: one line, no quotes, no spaces, and nothing else but blank lines and
    `#` comments. It is read as data, never run. A path that does not start with `/` is below the user's home there.
    ```text
    COPY_TO=<user>@<host>:home-control-backups
    ```
-6. Copy once and look:
+6. On the box, copy once and look:
    ```bash
    sudo systemctl start home-control-backup-copy@$USER.service; sudo journalctl -u home-control-backup-copy@$USER.service -n 20 --no-pager
    ```
@@ -879,7 +896,8 @@ Rehearse this once. In this order:
 5. Put `config.yaml` in `/opt/home-control/`, mode 0644 (section 8). If the new host has another address, change
    `sonos.advertise-ip` where it is set. Leave `release.json` and `compose.images.yaml` in the `restore` folder: they say
    which images were running, and the deploy writes its own.
-6. Deploy the version `release.json` names (`scripts/release.sh --redeploy`, or section 9).
+6. Deploy the version `release.json` names (`scripts/release.sh --redeploy` on the owner's Mac, from an up-to-date
+   checkout, or section 9).
 7. Then the watch and the backup, which the deploy does not need: the two ping addresses (section 12 and above),
    `backup.env` and the SSH key (above), and the units (sections 12 and 13).
 

@@ -38,7 +38,11 @@ final class Settler {
             return;
         }
         Instant finishedAt = deps.clock().instant();
-        outcomes.record(command, outcome, startedAt, finishedAt);
+        try {
+            outcomes.record(command, outcome, startedAt, finishedAt);
+        } finally {
+            command.settlement().over();
+        }
         if (outcome instanceof Outcome.Failed failed) {
             LOG.info("Command {} on {} failed with {} (client {})", command.spec().name(), resource.path(),
                 failed.problem().typeUri(), command.clientId());
@@ -52,21 +56,32 @@ final class Settler {
      * pending id and desired from the resource's state, none of which needs the queue lock.
      */
     void settleAll(QueueView stuck) {
-        stuck.queued().forEach(command -> settle(command, markOr(stuck, command, Outcomes.droppedStale()), null));
+        stuck.queued().forEach(command ->
+            settleOrLog(command, markOr(stuck, command, Outcomes.droppedStale()), null));
         RunningCommand current = stuck.running();
         if (current != null && current.command().spec() instanceof RampPoint point) {
             // The point never reports, and no ramp is left to hold it back: fenced, it sends nothing when it wakes.
             point.fence();
         }
         if (current != null && !current.internal()) {
-            settle(current.command(), markOr(stuck, current.command(), Outcomes.abandoned()), current.startedAt());
+            settleOrLog(current.command(), markOr(stuck, current.command(), Outcomes.abandoned()),
+                current.startedAt());
         }
         RampView ramp = stuck.ramp();
         if (ramp != null) {
-            settle(ramp.command(), Outcomes.abandoned(), ramp.startedAt());
+            settleOrLog(ramp.command(), Outcomes.abandoned(), ramp.startedAt());
         }
         deps.store().update(resource,
             state -> state.withPendingCommandId(null).withDesired(null).withRamp(null));
+    }
+
+    /** One command that cannot be recorded must not leave the others of a dropped queue without an outcome. */
+    private void settleOrLog(QueuedCommand command, Outcome outcome, Instant startedAt) {
+        try {
+            settle(command, outcome, startedAt);
+        } catch (RuntimeException e) {
+            LOG.error("Command {} on {} could not be settled", command.id(), resource.path(), e);
+        }
     }
 
     /** A ramp command that was cancelled while it waited ends as the cancel says, whatever shutdown would have said. */
