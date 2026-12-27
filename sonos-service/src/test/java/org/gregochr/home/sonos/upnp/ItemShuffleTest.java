@@ -92,7 +92,7 @@ class ItemShuffleTest {
     }
 
     private CallResult<Void> play(Shuffle shuffle, int place, Deadlines deadlines) {
-        return new ItemPlays(harness.calls(), picking(place)).play(PLAYER, playlist(shuffle),
+        return new ItemPlays(harness.calls(), new ItemQueueCalls(harness.calls()), picking(place)).play(PLAYER, playlist(shuffle),
             Deadlines.fixed(harness.later()), deadlines);
     }
 

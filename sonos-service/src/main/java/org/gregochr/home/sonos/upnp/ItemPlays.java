@@ -41,9 +41,9 @@ final class ItemPlays {
     private final ItemQueueCalls queueCalls;
     private final IntUnaryOperator chooser;
 
-    ItemPlays(SonosCalls calls, IntUnaryOperator chooser) {
+    ItemPlays(SonosCalls calls, ItemQueueCalls queueCalls, IntUnaryOperator chooser) {
         this.calls = calls;
-        this.queueCalls = new ItemQueueCalls(calls);
+        this.queueCalls = queueCalls;
         this.chooser = chooser;
     }
 

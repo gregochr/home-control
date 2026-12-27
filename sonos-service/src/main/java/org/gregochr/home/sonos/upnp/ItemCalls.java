@@ -15,6 +15,7 @@ interface ItemCalls extends DeviceCalls {
     @Override
     default CallResult<Void> playItem(PlayerId coordinator, ItemTarget target, Deadlines addDeadlines,
                                       Deadlines deadlines) {
-        return new ItemPlays(speaker(), ItemPlays.RANDOM_TRACK).play(coordinator, target, addDeadlines, deadlines);
+        return new ItemPlays(speaker(), new ItemQueueCalls(speaker()), ItemPlays.RANDOM_TRACK)
+            .play(coordinator, target, addDeadlines, deadlines);
     }
 }

@@ -247,26 +247,27 @@ class ItemPlaysTest {
     @Test
     void aClearingThatTimesOutIsLoggedAndThePlayStillSucceeds() {
         SonosCalls stubbed = mock(SonosCalls.class);
+        ItemQueueCalls stubbedQueue = mock(ItemQueueCalls.class);
         ItemTarget target = playlist();
         SpeakerItem entry = SpeakerItem.of(target.item());
         Deadline deadline = harness.later();
         Deadlines deadlines = Deadlines.fixed(deadline);
         String queue = "x-rincon-queue:" + PLAYER.uuid() + "#0";
-        when(stubbed.addItemToQueue(PLAYER, entry.uri(), DidlWriter.item(entry, target.title()), deadline))
-            .thenReturn(new CallResult.Ok<>(7));
+        when(stubbedQueue.add(PLAYER, entry.uri(), DidlWriter.item(entry, target.title()), deadline))
+            .thenReturn(new CallResult.Ok<>(new AddedTracks(7, 3)));
         when(stubbed.setUri(PLAYER, queue, "", deadline)).thenReturn(new CallResult.Ok<>(null));
         when(stubbed.seek(PLAYER, 7, deadline)).thenReturn(new CallResult.Ok<>(null));
         when(stubbed.play(PLAYER, deadline)).thenReturn(new CallResult.Ok<>(null));
-        when(stubbed.removeTracks(PLAYER, 1, 6, deadline))
+        when(stubbedQueue.removeTracks(PLAYER, 1, 6, deadline))
             .thenReturn(new CallResult.TimedOut<>(Step.REMOVE_TRACKS, false));
 
         try (LogCapture log = new LogCapture(ItemPlays.class)) {
-            assertThat(new ItemPlays(stubbed).play(PLAYER, target, deadlines, deadlines))
+            assertThat(new ItemPlays(stubbed, stubbedQueue, bound -> 0).play(PLAYER, target, deadlines, deadlines))
                 .isEqualTo(new CallResult.Ok<Void>(null));
 
             assertThat(log.messages()).singleElement().asString().contains("not cleared").contains("timed-out");
         }
-        verify(stubbed).removeTracks(PLAYER, 1, 6, deadline);
+        verify(stubbedQueue).removeTracks(PLAYER, 1, 6, deadline);
     }
 
     @Test
