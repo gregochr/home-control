@@ -1,6 +1,7 @@
 package org.gregochr.home.admin.view;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -270,6 +271,7 @@ class MusicPageTest {
             new MusicResult("apple-music", "playlist", "pl.0123", "", "")));
 
         List<MusicResultRow> rows = page.panel().results();
+        assertThat(page.panel().searchNoResults()).isFalse();
 
         assertThat(rows).extracting(MusicResultRow::resultName).containsExactly("Dinner", "Dinner",
             "No name (a share link has none)");
@@ -319,6 +321,17 @@ class MusicPageTest {
         assertThat(CommandsPage.of(down, 15).frame().frameDots()).extracting(Dot::dotName).contains("Music");
         assertThat(CommandsPage.of(well, 15).banners()).extracting(Banner::bannerText)
             .noneMatch(text -> text.startsWith("Music"));
+    }
+
+    @Test
+    void theModelHoldsEveryPartUnderTheTemplatesName() {
+        MusicPage page = MusicPage.of(Reads.musicAllWell(query(null)));
+
+        assertThat(page.model()).containsExactly(entry("frame", page.frame()), entry("banners", page.banners()),
+            entry("configured", true), entry("statusRead", true), entry("statusName", "ok"),
+            entry("statusTone", "good"), entry("statusText", page.statusText()), entry("hasProblems", false),
+            entry("problems", page.problems()), entry("listRead", true), entry("listEmpty", false),
+            entry("entries", page.entries()), entry("panel", page.panel()));
     }
 
     @Test

@@ -13,6 +13,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
@@ -60,6 +61,20 @@ class MusicYamlTest {
         Map<String, Node> entry = fields(fields(fields(compose(file)).get("entries")).get("an_entry"));
 
         assertThat(scalar(entry.get("name"))).isEqualTo(name);
+    }
+
+    /** Each edge of what is written as itself and what is escaped. Reading back alone would not tell the two apart. */
+    @ParameterizedTest
+    @ValueSource(ints = {' ', '~', 0xA0, 0xD7FF, 0xE000, 0x2027, 0x202A, 0xFEFE, 0xFF00, 0xFFFD, 0x10000, 0x1F3B5})
+    void aPrintableCharacterAtAnEdgeIsWrittenAsItself(int point) {
+        assertThat(MusicYaml.quote(Character.toString(point))).isEqualTo("\"" + Character.toString(point) + "\"");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 0x1F, 0x7F, 0x9F, 0xD800, 0xDFFF, 0x2028, 0x2029, 0xFEFF, 0xFFFE, 0xFFFF})
+    void anUnprintableCharacterAtAnEdgeIsEscaped(int point) {
+        assertThat(MusicYaml.quote(String.valueOf((char) point)))
+            .isEqualTo("\"\\u" + String.format("%04X", point) + "\"");
     }
 
     @Test

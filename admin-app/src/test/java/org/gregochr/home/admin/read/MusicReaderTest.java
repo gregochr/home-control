@@ -78,6 +78,19 @@ class MusicReaderTest {
     }
 
     @Test
+    void aListThatIsAnObjectAndNotAnArrayGivesNothing() {
+        MusicCatalogue catalogue = catalogue("""
+            {"entries":{"a":{"key":"a","name":"A"}},"providers":{"x":{"provider":"apple-music","search":[]}}}
+            """);
+
+        assertThat(catalogue.entries()).isEmpty();
+        assertThat(catalogue.searchable()).isTrue();
+        assertThat(library("""
+            {"resources":{"library/home":{"reported":{"list":"ok","problems":{"a":{"line":1}}}}}}
+            """).problems()).isEmpty();
+    }
+
+    @Test
     void aCatalogueThatIsNotAnObjectIsBadJson() {
         assertThat(MusicReader.catalogue(Bodies.tree("[]"))).isEqualTo(new Read.Missing<>(Read.BAD_JSON));
     }
