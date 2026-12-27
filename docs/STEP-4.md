@@ -49,7 +49,7 @@ Packages under `org.gregochr.home.sonos`:
 | `upnp` | 4a, 4d | SOAP, secure XML, parsers and writers, fault mapping, the calls; 4d adds favourite routing and the play sequences | `device`, JDK (incl. `javax.xml`), slf4j, `platform-core` | `sonos-service-upnp` |
 | `upnp.link` | 4b | SSDP, address choice, topology cache, player health, subscriptions, the NOTIFY listener, SEQ, coalesced reads, probe, reconciliation, the `SonosTransport` implementation | `upnp`, `device`, the same libraries | `sonos-service-link` |
 | `room` | 4c | Keys, pins, the catalogue, the favourites cache, room and household state, the `FamilyProjection`, availability | `device`, `platform-core` | `sonos-service-rest` |
-| `command` | 4c, 4d | Specs, validation, the enqueue path, the lock layer, the executor and its runners | `device`, `room`, `platform-core` | `sonos-service-rest` |
+| `command` | 4c, 4d | Specs, validation, the enqueue path, the lock layer, the executor and its runners | `device`, `room`, `platform-core` | `sonos-service-command` |
 | `api` | 4c | Controllers | everything, and Spring | excluded by `*.api.*` |
 | `config` | 4c | `SonosProperties`, wiring, lifecycle | everything, and Spring | excluded by `*.config.*` |
 
@@ -141,7 +141,7 @@ hue ids in its fixtures are byte-for-byte the same.
   - `DeadlineExchange`: `sendAsync`, then `get(remaining)` on the **original** future, `cancel(true)` on that
     future at the deadline, a capped body. It makes **one attempt** and returns a sealed `Exchange`:
     `Answered(status, headers, body)`, `TooLarge(int status, long limit)`,
-    `Failed(FailureKind kind, Throwable cause, boolean responseStarted)`, `TimedOut(stage, ownDeadline)`. The
+    `Failed(FailureKind kind, Throwable cause, boolean responseStarted)`, `TimedOut()`. The
     cause and `responseStarted` are kept because hue needs them: TLS is classified from the cause, and a reset after
     the response began must not be retried;
   - `FailureKind`: `CONNECT_REFUSED`, `NO_ROUTE`, `RESET`, `OTHER`, from the cause chain as hue's `FailureMapper`
@@ -214,7 +214,7 @@ public interface SonosTransport {
   - `Ok(T value)`;
   - `Refused(Refusal refusal, int code, Step step)`: the speaker answered with a UPnP fault;
   - `Unreachable(Reason reason, Step step)`: `CONNECT_REFUSED`, `NO_ROUTE` or `RESET`;
-  - `TimedOut(Step step, boolean ownDeadline)`;
+  - `TimedOut(Step step)`: which deadline ran out makes no difference to the speaker's health (ADR-0043);
   - `ApiDisabled(Step step)`: HTTP 401 or 403;
   - `BadAnswer(Step step)`: another status without a fault, a body over the cap, unparseable or rejected XML.
 - **`Refusal`** is the neutral meaning of a fault, so the command layer never sees UPnP codes:
@@ -260,8 +260,7 @@ public interface SonosTransport {
   `AddURIToQueue`, which would act twice. For those a first reset fails the call as `BadAnswer(step)` with reason
   `connection-reset` and doesn't count as a hard failure, because the speaker may have acted. The retry loop lives
   in the Sonos client; 4.0's `DeadlineExchange` makes one attempt. The call's limit is one `Deadline` (the earlier of
-  `now + 5 s` and the command's deadline, a tie going to the call's own limit, which is what `ownDeadline` reports),
-  and the retry is sent with that same deadline, so it gets only the time that is left of it, never a fresh 5 s.
+  `now + 5 s` and the command's deadline), and the retry is sent with that same deadline, so it gets only the time that is left of it, never a fresh 5 s.
 - **Fault parsing**: an HTTP 500 whose body is a SOAP `Fault` with `UPnPError/errorCode` becomes `Refused` through
   `UpnpFaults`:
 
@@ -573,15 +572,47 @@ fake (tests).
 ### Player health
 
 `PlayerHealth` holds each player's `online` and `apiDisabled`, fed by **every** call to that player, command calls
-included (as hue's `BridgeHealth`):
-- **Hard failures**, which mark the player offline at once: `CONNECT_REFUSED`, `NO_ROUTE`, a second `RESET`, a
-  SUBSCRIBE or renewal that fails to connect, and **two consecutive** `TimedOut` results that each ran their own full
-  deadline. A call cut short by a command's deadline, or a lock-wait failure, never counts. One exception (step 11): a
-  read of what a speaker is playing is not noted at all, success or failure, because a reload sends on that answer at
-  once and noting it takes the health monitor (noting failures alone would let two timeouts add up across successes).
+included (as hue's `BridgeHealth`). `SpeakerChecks` says when a player is checked. (Rewritten by ADR-0043: a
+command's timeout used never to count, and a SUBSCRIBE's counted at once.)
+- **A check** is the probe of one tracked player: transport state, volume and mute, in parallel. It is **silent** if
+  at least one call timed out and none was answered. `Ok` and `Refused` bring the player online; 401, 403 and
+  `BadAnswer` clear the count but do not bring it online.
+- **A timeout of any other call**, SUBSCRIBE and renewal included, whoever's deadline ended it, only **asks for a
+  check**. Exception: a read of what a speaker is playing (step 11) never touches health and asks for nothing,
+  because a reload sends on that answer at once and noting it takes the health monitor.
+- **Offline by silence:** two silent checks in a row, started at least 10 s apart, mark the player offline and
+  trigger one topology read. After a first silent check the second is asked for.
+- **Ordering:** results are ordered by when their call **started** or their check was **claimed**, never by when they
+  ran or ended. A check takes one mark, of the player's counts and the ticker reading its spacing is measured from,
+  when it is claimed, though the executor may run it later: what is heard in between outdates or voids its failures
+  and another check is asked for (one extra check at worst, never a wrong offline). Any answer since the mark (a per-player counter), a changed address, or the player being
+  dropped and tracked again makes a silence or a hard failure count for nothing, and a check is asked for instead. An
+  answer that started before a counted silence or hard failure, or before the player was dropped and tracked again,
+  does not set it online; again a check is asked for and decides. A command of several SOAP calls has one mark, taken
+  at its start (ADR-0043 says why).
+- **A SUBSCRIBE or renewal whose failure to connect does not count** leaves the player as it was, so it is retried
+  with the SUBSCRIBE backoff; one that counts waits for the player's return.
+- **Hard failures** (`CONNECT_REFUSED`, `NO_ROUTE`, a second `RESET`, a SUBSCRIBE or renewal that fails to connect)
+  mark offline at once: an honest 503 beats a 202 that fails, and coming back is what resubscribes.
+- **How often:** one check at a time per player. A request within 10 s of the last start becomes one trailing check
+  at that start + 10 s. A player that is newly tracked, goes offline or comes back is also checked every 10 s for 2
+  minutes; after that the 60 s probe goes on visiting it, offline or not, for as long as the topology names it. The
+  probe always runs, or joins a running check, and counts as one. Every check makes the drift comparison. The quick
+  checks, and every other check but the probe's, trigger no topology read of their own.
+- **Signs of life:** a NOTIFY accepted for a live subscription, or a discovery reply naming the player, never sets it
+  online (both can be spoofed). If the player is offline or has a silent check counted, it asks for a check **at
+  once**, past the 10 s spacing, at most one every 2 s with one trailing. A sign of life after a call or check started
+  voids its silence or hard failure (and that of all else started before that sign), and the check asked for decides
+  instead. Only one sign voids anything until the player next answers.
+- **Which signs there are:** a NOTIFY needs a live subscription, which an offline player does not have, and a search
+  runs only while **no** player is online. So one lost speaker among several is found by the checks: within about
+  10 s in the first 2 minutes, then within 60 s. An offline player whose address or boot number changes in the
+  topology is checked at once.
+- **Asking** only enqueues: outside the health monitor, no command lock, never throws, nothing after stop or once
+  the player has gone. Taking the mark that orders a result takes no lock.
 - **Back online** only on our own successful call to that player (a SOAP answer, or a SUBSCRIBE or renewal accepted).
   **Never from a NOTIFY**: NOTIFY content is a display hint only (PLAN §5.8), and a spoofed one must not bring a
-  player back.
+  player back. A NOTIFY only asks for a check (above).
 - **`apiDisabled`** on 401 or 403 from SOAP or SUBSCRIBE; logged once at WARN with a pointer to SETUP.md
   (Connection Security in the Sonos app, PLAN §5.7); cleared by the next success.
 - **Availability log.** A player going offline, and coming back, is logged at INFO by its hashed id (never an
@@ -741,8 +772,8 @@ included (as hue's `BridgeHealth`):
   ContentDirectory: `favouritesChanged()` (4c's cache re-browses, coalesced in its own right).
 - **The probe** (`sonos-link` scheduler, every **60 s**): for **every visible player** (not only coordinators:
   interpretation 8), `GetTransportInfo`, `GetVolume` and `GetMute`, in parallel, each with its own 5 s deadline.
-  Results feed `PlayerHealth` (a probe whose three calls all time out counts one timeout; any answered call is not
-  a timeout). If a coordinator's transport state or any player's volume or mute differs from what the listeners were
+  Results feed `PlayerHealth` (a silent check, above, counts once; any answered call is not silent). The same
+  check is also made between probes, when `SpeakerChecks` says so ("Player health"). If a coordinator's transport state or any player's volume or mute differs from what the listeners were
   last told, a full read of that service is requested. This is what recovers **lost NOTIFYs** that change transport
   state, volume or mute within a minute.
 - **Reconciliation** (every **5 minutes**, through the coalescer): `GetZoneGroupState`, plus a full AVTransport read
@@ -788,9 +819,9 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
 - **Topology cache**: an older `readSeq` finishing later doesn't overwrite a newer one; listeners told once per
   publication; a command's `readTopology` is a new request even while a background read is in flight; a SUBSCRIBE
   held at the fake doesn't delay `readTopology`'s return; a listener that throws is logged and the others still run.
-- **Player health**: each hard failure; one timeout isn't offline, two are; a cut-short timeout and a lock-wait
-  failure don't count; back online only on our own success; a NOTIFY never brings a player online; apiDisabled set
-  and cleared.
+- **Player health**: each hard failure; one silent check isn't offline, two ten seconds apart are; a command's or
+  SUBSCRIBE's timeout only asks for a check; results ordered by their start; back online only on our own success; a
+  NOTIFY never brings a player online, it asks for a check; apiDisabled set and cleared.
 - **Subscriptions**: every row of the state table; renewal at 80% of the returned timeout; a different SID on
   renewal; **a burst of 20 topology events causes no duplicate SUBSCRIBE**; a stale generation's result is
   discarded and unsubscribed; address and `BootSeq` changes re-subscribe; the anchor moves; shutdown unsubscribes
@@ -1166,7 +1197,7 @@ clamped value) is fixed at enqueue.
 | `ApiDisabled` | `api-disabled` (503) | — | marks `apiDisabled` |
 | `BadAnswer` | `device-error` | `connection-reset` when that was the cause | no |
 | `Unreachable` | `device-offline` (503) | — | yes (hard failure) |
-| `TimedOut` | `device-timeout` (504) | — | the second consecutive own-deadline one |
+| `TimedOut` | `device-timeout` (504) | — | no; it asks for a check |
 | lock wait passed | `device-timeout` | `lock-wait` | never |
 | room, member or `to` gone at run time | `unknown-resource` (404) | — | no |
 | favourite gone at play time (4d) | `unknown-resource` | — | no; refreshes the cache |
@@ -1687,14 +1718,14 @@ any parser change the real responses demand. It may be empty.
   | Shard | `module` | `extra` | Added in |
   |---|---|---|---|
   | `sonos-service-upnp` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*` | 4a |
-  | `sonos-service-rest` | `sonos-service` | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.*` | 4a |
+  | `sonos-service-rest` | `sonos-service` | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.*` | 4a |
   | `sonos-service-link` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.*` | 4b |
 
   Each property holds **one glob**, so nothing depends on whether a list property splits commas. Every class lands
   in exactly one shard. Each PR's description records each shard's CI time; a shard nearing **35 minutes** (of its
-  45) is split before the next PR adds to it. Splitting `rest` (into `command` and the others) needs two
-  exclusions, so that PR first checks whether `pit.excludedClasses.extra` splits commas; if it doesn't, it adds a
-  second property `pit.excludedClasses.extra2` defaulting to the no-such-package glob (a build change, not a gate
+  45) is split before the next PR adds to it. `rest` was split that way: `sonos-service-command`
+  (`-Dpit.targetClasses=org.gregochr.home.sonos.command.*`) took `command` out of it, with the second exclusion
+  property `pit.excludedClasses.extra2`, which defaults to the no-such-package glob (a build change, not a gate
   change).
 - **ArchUnit**: the module rules above, from 4a.
 - **Network tests** are few and thin (the listener, the SOAP client, `DeadlineExchange`, the SSDP channel): every

@@ -91,7 +91,7 @@ class SubscriptionManagerFailureTest {
     @Test
     void aSubscribeAnswered401Or403MarksTheApiDisabledAndIsNotRetried() {
         startNormal();
-        h.health.reachable(PLAYER);
+        h.health.reachable(PLAYER, h.health.mark(PLAYER));
         h.speaker.always(FakeSpeaker.subscribe(PATH), new Answer(403, "", Map.of()));
         h.ensure();
         assertThat(h.health.status(PLAYER).apiDisabled()).isTrue();
@@ -103,7 +103,7 @@ class SubscriptionManagerFailureTest {
     @Test
     void aSubscribeThatCannotConnectIsAHardFailureAndIsNotRetried() {
         startNormal();
-        h.health.reachable(PLAYER);
+        h.health.reachable(PLAYER, h.health.mark(PLAYER));
         h.speaker.close();
         h.ensure();
         assertThat(h.health.status(PLAYER).online()).isFalse();
@@ -113,22 +113,22 @@ class SubscriptionManagerFailureTest {
     }
 
     @Test
-    void aSubscribeThatTimesOutIsRetriedAndTwoInARowMarkThePlayerOffline() {
+    void aSubscribeThatTimesOutIsRetriedAndTwoInARowLeaveThePlayerOnline() {
         startShortCalls();
-        h.health.reachable(PLAYER);
+        h.health.reachable(PLAYER, h.health.mark(PLAYER));
         CountDownLatch gate = h.speaker.gate();
         h.speaker.always(FakeSpeaker.subscribe(PATH), new Held(gate, FIVE_HUNDRED));
         h.ensure();
         assertThat(h.health.status(PLAYER).online()).isTrue();
         h.scheduler.advance(Duration.ofSeconds(1));
         assertThat(h.seen("SUBSCRIBE")).hasSize(2);
-        assertThat(h.health.status(PLAYER).online()).isFalse();
+        assertThat(h.health.status(PLAYER).online()).isTrue();
     }
 
     @Test
     void aSubscribeAnswered412OrAnythingElseIsRetriedAndLeavesHealthAlone() {
         startNormal();
-        h.health.reachable(PLAYER);
+        h.health.reachable(PLAYER, h.health.mark(PLAYER));
         h.speaker.once(FakeSpeaker.subscribe(PATH), new Answer(412, "", Map.of()));
         h.speaker.once(FakeSpeaker.subscribe(PATH), new Answer(204, "", Map.of()));
         h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
@@ -211,7 +211,7 @@ class SubscriptionManagerFailureTest {
         h.scheduler.advance(Duration.ofSeconds(1440));
         h.scheduler.advance(Duration.ofSeconds(10));
         assertThat(h.seen("SUBSCRIBE")).hasSize(3);
-        assertThat(h.health.status(PLAYER).online()).isFalse();
+        assertThat(h.health.status(PLAYER).online()).isTrue();
         h.scheduler.advance(Duration.ofSeconds(1));
         assertThat(h.seen("SUBSCRIBE")).hasSize(4);
         assertThat(h.unsubscribedSids()).containsExactly(SID_1);

@@ -429,9 +429,8 @@ class SonosLinkTest {
         link.start();
 
         assertThat(link.discoveryIdle()).as("the first attempt is queued, and has not run").isFalse();
-        while (!queued.isEmpty()) {
-            queued.remove(0).run();
-        }
+        // Only the attempt: a check of the player it finds joins calls queued on this same executor.
+        queued.remove(0).run();
         assertThat(link.discoveryIdle()).as("the attempt has ended and the retry, if any, is a wait").isTrue();
     }
 }

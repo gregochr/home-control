@@ -146,7 +146,7 @@ class ExecutorGroupTest {
             Topology apart = Topologies.of(5, 1, 2);
             rig.sonos.regroupsApply(false);
             rig.sonos.readsAnswer(new CallResult.Ok<>(apart));
-            rig.sonos.readsAnswer(new CallResult.TimedOut<>(Step.READ_TOPOLOGY, true));
+            rig.sonos.readsAnswer(new CallResult.TimedOut<>(Step.READ_TOPOLOGY));
 
             Problem problem = problem(rig.run(2, new GroupSpec("room_2", "room_1")));
 
@@ -171,7 +171,7 @@ class ExecutorGroupTest {
     @Test
     void aFailedJoinNamesItsStepAndPublishesNothing() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
-            rig.sonos.failNext(Step.JOIN, 1, new CallResult.TimedOut<>(Step.JOIN, true));
+            rig.sonos.failNext(Step.JOIN, 1, new CallResult.TimedOut<>(Step.JOIN));
 
             Problem problem = problem(rig.run(1, new GroupSpec("room_1", "room_2")));
 

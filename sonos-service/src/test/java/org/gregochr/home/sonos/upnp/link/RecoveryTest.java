@@ -186,8 +186,11 @@ class RecoveryTest {
 
     @Test
     void reconciliationReadsTheTopologyEveryCoordinatorAndEveryPlayerSpreadOverThePeriod() {
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
+        // Past the quick checks of two players that have just come online, which compare and ask for reads too.
+        scheduler.advance(SpeakerChecks.QUICK_WINDOW.plus(SpeakerChecks.QUICK_PERIOD));
+        requested.clear();
         recovery.reconcile();
         scheduler.advance(Duration.ZERO);
         assertThat(requested).hasSize(1).first().extracting(LinkKey::service).isEqualTo(
@@ -209,15 +212,16 @@ class RecoveryTest {
 
     @Test
     void aResyncRequestsEveryReadAtOnceIncludingTheAnchorsFavourites() {
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
         PlayerId anchor = rig.player(1).hashed().compareTo(rig.player(2).hashed()) < 0 ? rig.player(1)
             : rig.player(2);
+        int waiting = scheduler.pendingTasks();
         recovery.resync();
         assertThat(requested).containsExactlyInAnyOrder(new LinkKey(anchor, EventService.ZONE_GROUP_TOPOLOGY),
             new LinkKey(anchor, EventService.CONTENT_DIRECTORY), key(1, EventService.AV_TRANSPORT),
             key(1, EventService.RENDERING_CONTROL), key(2, EventService.RENDERING_CONTROL));
-        assertThat(scheduler.pendingTasks()).isZero();
+        assertThat(scheduler.pendingTasks()).isEqualTo(waiting);
     }
 
     @Test
@@ -232,7 +236,7 @@ class RecoveryTest {
         new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, new Anchors(), rig.told,
             requested::add, Runnable::run, scheduler, rig.clocks, TestTimings.normal()).resync();
         assertThat(requested).isEmpty();
-        rig.health.reachable(rig.player(1));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
         recovery.stop();
         recovery.resync();
         assertThat(requested).isEmpty();
@@ -325,8 +329,8 @@ class RecoveryTest {
             rig.speaker(player).fail("GetMute", 500, "");
         }
 
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
 
         for (int i = 0; i < 4; i++) {
             recovery.probe();
@@ -357,5 +361,17 @@ class RecoveryTest {
         recovery.probe();
 
         assertThat(requested).containsExactly(key(1, EventService.AV_TRANSPORT));
+    }
+
+    @Test
+    void aProbeWhoseChecksAreNotTakenEndsAndAsksForNothing() {
+        Recovery refused = new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told,
+            requested::add, task -> {
+                throw new java.util.concurrent.RejectedExecutionException("shut down");
+            }, scheduler, rig.clocks, TestTimings.normal());
+        refused.probe();
+        assertThat(rig.count("GetTransportInfo")).isZero();
+        assertThat(rig.topologyTriggers).hasValue(0);
+        refused.stop();
     }
 }

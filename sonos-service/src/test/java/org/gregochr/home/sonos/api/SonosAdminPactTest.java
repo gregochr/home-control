@@ -180,7 +180,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
         String succeeded = accept(put("/v1/rooms/lounge/volume").contentType("application/json")
             .content("{\"volume\":20}"));
         Eventually.await("the first command to succeed", () -> statusOf(succeeded).equals("succeeded"));
-        sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
         String failed = accept(put("/v1/rooms/lounge/volume").contentType("application/json")
             .content("{\"volume\":25}"));
         Eventually.await("the second command to fail", () -> statusOf(failed).equals("failed"));

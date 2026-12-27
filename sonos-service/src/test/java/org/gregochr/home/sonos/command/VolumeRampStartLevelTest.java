@@ -166,7 +166,7 @@ class VolumeRampStartLevelTest {
 
     @Test
     void aStartWriteThatFailsIsNotRepeatedAtOnceAndTheNextCallIsTheFirstPoint() throws Exception {
-        rig.sonos.failAlways(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        rig.sonos.failAlways(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
         post("""
             {"rampKey":"sleep","curve":"linear","from":40,"to":20,"durationMs":20000}""");
         installed();

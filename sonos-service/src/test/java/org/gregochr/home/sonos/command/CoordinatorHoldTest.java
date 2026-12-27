@@ -181,7 +181,7 @@ class CoordinatorHoldTest {
 
     @Test
     void aDirectReadThatFailsIsTheFailureAndNothingIsSent() throws Exception {
-        CallResult.Failure<Topology> failure = new CallResult.TimedOut<>(Step.READ_TOPOLOGY, true);
+        CallResult.Failure<Topology> failure = new CallResult.TimedOut<>(Step.READ_TOPOLOGY);
         when(transport.readTopology(eq(ONE), notNull())).thenReturn(failure);
 
         assertThat(play(TWO, CoordinatorHold.Source.DIRECT).failure()).isEqualTo(DeviceOutcomes.failed(failure));

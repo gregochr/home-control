@@ -206,11 +206,11 @@ class LinkedTransportTest {
                         // not of interest
                     }
                 });
-            LinkReactions reactions = new LinkReactions(rig.health, rig.cache, new Anchors(), manager, pool, key -> { },
+            LinkReactions reactions = new LinkReactions(rig.health, rig.cache, new Anchors(), manager, key -> { },
                 player -> { });
             Topology topology = rig.cache.current().orElseThrow();
-            rig.health.reachable(rig.player(1));
-            rig.health.reachable(rig.player(2));
+            rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+            rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
             reactions.topologyChanged(topology);
             Eventually.await("a subscribe held at the speaker", () -> manager.inFlight() > 0
                 && rig.speaker(2).requests().stream().anyMatch(r -> "SUBSCRIBE".equals(r.method())));

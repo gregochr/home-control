@@ -38,9 +38,9 @@ class ItemAddLimitTest {
             Deadlines later = Deadlines.fixed(harness.later());
 
             assertThat(impatient.playItem(CallsHarness.PLAYER, item(), later, later))
-                .isEqualTo(new CallResult.TimedOut<Void>(Step.SET_URI, true));
+                .isEqualTo(new CallResult.TimedOut<Void>(Step.SET_URI));
             assertThat(impatient.addToQueue(CallsHarness.PLAYER, "x-test:a", "", harness.later()))
-                .isEqualTo(new CallResult.TimedOut<Integer>(Step.ADD_TO_QUEUE, true));
+                .isEqualTo(new CallResult.TimedOut<Integer>(Step.ADD_TO_QUEUE));
         }
     }
 

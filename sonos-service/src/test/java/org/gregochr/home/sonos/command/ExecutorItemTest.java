@@ -114,11 +114,11 @@ class ExecutorItemTest {
 
     static Stream<Arguments> failures() {
         return Stream.of(
-            Arguments.of(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE, true), ProblemType.DEVICE_TIMEOUT,
+            Arguments.of(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE), ProblemType.DEVICE_TIMEOUT,
                 "add-to-queue", null),
             Arguments.of(new CallResult.Refused<Void>(Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800, Step.ADD_TO_QUEUE),
                 ProblemType.CONFLICT, "add-to-queue", "unplayable"),
-            Arguments.of(new CallResult.TimedOut<Void>(Step.SEEK, true), ProblemType.DEVICE_TIMEOUT, "seek", null));
+            Arguments.of(new CallResult.TimedOut<Void>(Step.SEEK), ProblemType.DEVICE_TIMEOUT, "seek", null));
     }
 
     @ParameterizedTest

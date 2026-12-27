@@ -122,7 +122,7 @@ class SubscriptionManagerRefusalTest {
     @Test
     void aSubscribeThatTimesOutIsSilentAndWarnedWithItsKind() {
         start(Duration.ofMillis(400));
-        h.health.reachable(PLAYER);
+        h.health.reachable(PLAYER, h.health.mark(PLAYER));
         CountDownLatch gate = h.speaker.gate();
         h.speaker.always(FakeSpeaker.subscribe(PATH), new Held(gate, new Answer(500, "", Map.of())));
         try (LogCapture log = new LogCapture()) {
@@ -276,7 +276,7 @@ class SubscriptionManagerRefusalTest {
     @Test
     void aRefusedKeyWhoseRetryCannotConnectIsNoLongerSilent() {
         start(Duration.ofSeconds(20));
-        h.health.reachable(PLAYER);
+        h.health.reachable(PLAYER, h.health.mark(PLAYER));
         h.speaker.once(FakeSpeaker.subscribe(PATH), new Answer(500, "", Map.of()));
         h.ensure();
         assertThat(h.manager.anySilent()).isTrue();
@@ -292,7 +292,7 @@ class SubscriptionManagerRefusalTest {
     @Test
     void aKeyThatWentUnreachableFirstIsNeverSilent() {
         start(Duration.ofSeconds(20));
-        h.health.reachable(PLAYER);
+        h.health.reachable(PLAYER, h.health.mark(PLAYER));
         h.speaker.close();
         h.ensure();
         assertThat(h.manager.anySilent()).isFalse();

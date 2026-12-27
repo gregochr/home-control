@@ -26,7 +26,7 @@ class ExchangeResultsTest {
     }
 
     private static CallResult<String> interpret(Exchange exchange, boolean idempotent) {
-        return ExchangeResults.interpret(exchange, Step.PLAY, idempotent, true,
+        return ExchangeResults.interpret(exchange, Step.PLAY, idempotent,
             (status, body) -> new CallResult.Ok<>(status + ":" + body));
     }
 
@@ -45,9 +45,7 @@ class ExchangeResultsTest {
         assertThat(interpret(new Exchange.TooLarge(200, 5), true))
             .isEqualTo(new CallResult.BadAnswer<String>(Step.PLAY, BadReason.TOO_LARGE));
         assertThat(interpret(new Exchange.TimedOut(), true))
-            .isEqualTo(new CallResult.TimedOut<String>(Step.PLAY, true));
-        assertThat(ExchangeResults.interpret(new Exchange.TimedOut(), Step.PLAY, true, false, (s, b) -> null))
-            .isEqualTo(new CallResult.TimedOut<String>(Step.PLAY, false));
+            .isEqualTo(new CallResult.TimedOut<String>(Step.PLAY));
         assertThat(interpret(failed(FailureKind.CONNECT_REFUSED, false), true))
             .isEqualTo(new CallResult.Unreachable<String>(Reason.CONNECT_REFUSED, Step.PLAY));
         assertThat(interpret(failed(FailureKind.NO_ROUTE, false), true))
@@ -68,7 +66,7 @@ class ExchangeResultsTest {
 
     private static CallResult<String> resolve(boolean idempotent, Exchange... attempts) throws InterruptedException {
         java.util.Iterator<Exchange> next = java.util.List.of(attempts).iterator();
-        return ExchangeResults.resolve(next::next, Step.PLAY, idempotent, true,
+        return ExchangeResults.resolve(next::next, Step.PLAY, idempotent,
             (status, body) -> new CallResult.Ok<>(status + ":" + body));
     }
 

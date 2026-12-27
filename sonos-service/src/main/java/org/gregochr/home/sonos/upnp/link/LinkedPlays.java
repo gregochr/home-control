@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.util.function.Supplier;
+
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.FavouritePlay;
@@ -7,7 +9,6 @@ import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
-import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.upnp.SonosCalls;
 
@@ -20,33 +21,28 @@ abstract class LinkedPlays implements SonosTransport {
         this.calls = calls;
     }
 
-    /** Notes what a call to a player came to, and gives it back. */
-    abstract <T> CallResult<T> tracked(PlayerId player, CallResult<T> result);
+    /** Makes a call to a player, notes what it came to, and gives it back. */
+    abstract <T> CallResult<T> tracked(PlayerId player, Supplier<CallResult<T>> call);
 
     @Override
     public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
-        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, deadlines));
+        return tracked(coordinator, () -> calls.playFavourite(coordinator, favouriteId, deadlines));
     }
 
     @Override
     public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
                                                    Deadlines deadlines) {
-        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, relay, deadlines));
+        return tracked(coordinator, () -> calls.playFavourite(coordinator, favouriteId, relay, deadlines));
     }
 
     @Override
     public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
-        return tracked(coordinator, calls.playStream(coordinator, stream, deadlines));
+        return tracked(coordinator, () -> calls.playStream(coordinator, stream, deadlines));
     }
 
     @Override
     public CallResult<Void> playItem(PlayerId coordinator, ItemTarget target, Deadlines addDeadlines,
                                      Deadlines deadlines) {
-        CallResult<Void> result = calls.playItem(coordinator, target, addDeadlines, deadlines);
-        // Adding a long playlist can outlast its limit with the speaker well, so that is not counted against it.
-        if (result instanceof CallResult.TimedOut<Void> timedOut && timedOut.step() == Step.ADD_TO_QUEUE) {
-            return result;
-        }
-        return tracked(coordinator, result);
+        return tracked(coordinator, () -> calls.playItem(coordinator, target, addDeadlines, deadlines));
     }
 }

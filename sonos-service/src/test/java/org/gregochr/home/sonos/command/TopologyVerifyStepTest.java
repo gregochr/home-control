@@ -209,7 +209,7 @@ class TopologyVerifyStepTest {
     @ValueSource(longs = {3600, -3600})
     void aFailedFirstReadEndsTheVerifyWithoutAWait(long seconds) throws Exception {
         SteppingWaiter waiter = new SteppingWaiter(Duration.ofSeconds(seconds), 0);
-        rig.sonos.readsAnswer(new CallResult.TimedOut<>(Step.READ_TOPOLOGY, true));
+        rig.sonos.readsAnswer(new CallResult.TimedOut<>(Step.READ_TOPOLOGY));
 
         TopologyWork.Read read = work(waiter, Duration.ofSeconds(2)).verify(run(Duration.ofSeconds(30)),
             topology -> false);

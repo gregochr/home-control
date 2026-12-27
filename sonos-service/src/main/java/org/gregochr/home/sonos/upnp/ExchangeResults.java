@@ -39,13 +39,12 @@ final class ExchangeResults {
      * @param attempt makes one attempt
      * @param step the step the call is
      * @param idempotent whether the action may be repeated
-     * @param ownFirst whether the call's own limit, and not the command's deadline, bounds it
      * @param reader reads an answer
      * @param <T> what a success carries
      * @return the result
      * @throws InterruptedException if an attempt is interrupted
      */
-    static <T> CallResult<T> resolve(Attempt attempt, Step step, boolean idempotent, boolean ownFirst,
+    static <T> CallResult<T> resolve(Attempt attempt, Step step, boolean idempotent,
                                      Reader<T> reader) throws InterruptedException {
         Exchange result = attempt.run();
         boolean repeated = false;
@@ -53,7 +52,7 @@ final class ExchangeResults {
             result = attempt.run();
             repeated = true;
         }
-        CallResult<T> interpreted = interpret(result, step, idempotent, ownFirst, reader);
+        CallResult<T> interpreted = interpret(result, step, idempotent, reader);
         return repeated && interpreted instanceof CallResult.Unreachable<T> unreachable
             && unreachable.reason() != Reason.RESET ? new CallResult.Unreachable<>(Reason.RESET, step) : interpreted;
     }
@@ -69,12 +68,12 @@ final class ExchangeResults {
             && !failed.responseStarted();
     }
 
-    static <T> CallResult<T> interpret(Exchange result, Step step, boolean idempotent, boolean ownFirst,
+    static <T> CallResult<T> interpret(Exchange result, Step step, boolean idempotent,
                                        Reader<T> reader) {
         return switch (result) {
             case Exchange.Answered answered -> answered(answered, step, reader);
             case Exchange.TooLarge _ -> new CallResult.BadAnswer<>(step, BadReason.TOO_LARGE);
-            case Exchange.TimedOut _ -> new CallResult.TimedOut<>(step, ownFirst);
+            case Exchange.TimedOut _ -> new CallResult.TimedOut<>(step);
             case Exchange.Failed failed -> failed(failed, step, idempotent);
         };
     }

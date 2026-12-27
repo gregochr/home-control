@@ -1,10 +1,11 @@
 name: Image
 
-# Builds each service's image on every PR to prove the Dockerfile still packages it. That build pushes nothing and the
-# token can read the repository and nothing else. Only the publish job, on a push to main or a v* tag, gets
-# `packages: write`: it pushes the image to GHCR, with provenance and an SBOM, and attests it (docs/PLAN.md section 9).
-# scripts/deploy.sh verifies that attestation, naming this file as the signer workflow, so renaming it needs a matching
-# change there. Like ci.yml, a docs-only PR diff skips the build but every job still reports success.
+# Builds each service's image on every PR to prove the Dockerfile still packages it and that the image starts and
+# becomes healthy (scripts/image-healthy.sh). That build pushes nothing and the token can read the repository and
+# nothing else. Only the publish job, on a push to main or a v* tag, gets `packages: write`: it requires the same of
+# the image it has built before it pushes it to GHCR, with provenance and an SBOM, and attests it (docs/PLAN.md
+# section 9). scripts/deploy.sh verifies that attestation, naming this file as the signer workflow, so renaming it needs
+# a matching change there. Like ci.yml, a docs-only PR diff skips the build but every job still reports success.
 
 on:
   pull_request:
@@ -152,6 +153,13 @@ jobs:
           docker run --rm --entrypoint java "$image" -XX:+UseCompactObjectHeaders -XX:+PrintFlagsFinal -version \
             | grep -E 'UseCompactObjectHeaders.*= true'
 
+      # The tests run with the test classpath, so a jar that lacks a library passes them all. This starts the image.
+      - name: Check ${{ matrix.module }} starts and becomes healthy
+        if: env.DOCS_ONLY != 'true'
+        env:
+          MODULE: ${{ matrix.module }}
+        run: bash scripts/image-healthy.sh "home-control-${MODULE}:ci" "$MODULE"
+
       - name: Documentation-only change — build skipped
         if: env.DOCS_ONLY == 'true'
         run: echo "Every changed path is documentation; the image build was skipped and this check reports success."
@@ -223,6 +231,26 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Built into the runner's Docker first and started: an image that does not become healthy is never pushed or
+      # attested. The push below is the same build from the same builder's cache.
+      - name: Build ${{ matrix.module }} to check it (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-contexts: |
+            m2=${{ steps.m2.outputs.path }}
+          push: false
+          load: true
+          tags: home-control-${{ matrix.module }}:ci
+          build-args: |
+            MODULE=${{ matrix.module }}
+            PORT=${{ matrix.port }}
+
+      - name: Check ${{ matrix.module }} starts and becomes healthy
+        env:
+          MODULE: ${{ matrix.module }}
+        run: bash scripts/image-healthy.sh "home-control-${MODULE}:ci" "$MODULE"
 
       - id: push
         name: Build and push ${{ matrix.module }}

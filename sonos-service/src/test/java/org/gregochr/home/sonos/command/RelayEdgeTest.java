@@ -32,7 +32,7 @@ class RelayEdgeTest {
     private static final String OLD = "x-rincon-mp3radio://192.0.2.99:8791/radio/";
 
     private static CallResult.TimedOut<Object> timedOut(Step step) {
-        return new CallResult.TimedOut<>(step, false);
+        return new CallResult.TimedOut<>(step);
     }
 
     static void leftOver(RelayRig relay, String favouriteId) {

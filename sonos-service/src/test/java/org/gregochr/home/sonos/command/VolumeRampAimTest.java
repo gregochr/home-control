@@ -92,7 +92,7 @@ class VolumeRampAimTest {
 
     @Test
     void aCallThatTimedOutMayHaveBeenAppliedSoItsAimStaysInTheBandAcrossRetries() {
-        rig.sonos.failAlways(Step.SET_VOLUME, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        rig.sonos.failAlways(Step.SET_VOLUME, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
         RampPump.advance(rig, 1, 2);
         assertThat(ramp().prevAim()).isEqualTo(38.0);
@@ -108,7 +108,7 @@ class VolumeRampAimTest {
 
     @Test
     void aCallThatLandsEndsTheDoubtAboutTheEarlierOnes() {
-        rig.sonos.failAlways(Step.SET_VOLUME, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        rig.sonos.failAlways(Step.SET_VOLUME, new CallResult.TimedOut<>(Step.SET_VOLUME));
         RampPump.advance(rig, 1, 2);
         rig.sonos.healAll();
 
@@ -137,8 +137,7 @@ class VolumeRampAimTest {
             Arguments.of(new CallResult.Unreachable<Void>(Reason.CONNECT_REFUSED, Step.SET_VOLUME), false),
             Arguments.of(new CallResult.Unreachable<Void>(Reason.NO_ROUTE, Step.SET_VOLUME), false),
             Arguments.of(new CallResult.Unreachable<Void>(Reason.RESET, Step.SET_VOLUME), true),
-            Arguments.of(new CallResult.TimedOut<Void>(Step.SET_VOLUME, true), true),
-            Arguments.of(new CallResult.TimedOut<Void>(Step.SET_VOLUME, false), true),
+            Arguments.of(new CallResult.TimedOut<Void>(Step.SET_VOLUME), true),
             Arguments.of(new CallResult.BadAnswer<Void>(Step.SET_VOLUME,
                 org.gregochr.home.sonos.device.BadReason.CONNECTION_RESET), true),
             Arguments.of(new CallResult.BadAnswer<Void>(Step.SET_VOLUME,
@@ -149,7 +148,7 @@ class VolumeRampAimTest {
     void aPointWhereOneRoomWasRefusedAndAnotherMayHaveBeenWrittenKeepsItsAim() {
         rig.sonos.failAlways(Step.SET_VOLUME, 1, new CallResult.Refused<>(Refusal.INVALID_ARGS, 402,
             Step.SET_VOLUME));
-        rig.sonos.failAlways(Step.SET_VOLUME, 2, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        rig.sonos.failAlways(Step.SET_VOLUME, 2, new CallResult.TimedOut<>(Step.SET_VOLUME));
 
         RampPump.advance(rig, 1, 2);
 

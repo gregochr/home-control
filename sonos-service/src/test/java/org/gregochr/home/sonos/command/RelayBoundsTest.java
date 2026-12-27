@@ -108,7 +108,7 @@ class RelayBoundsTest {
     void aFailedReloadWaitsFiveThenTwiceAsLongUpToAMinute() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
             RelayEdgeTest.leftOver(relay, RelayRig.id());
-            relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
+            relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI));
             relay.tick();
             assertThat(relay.reloads()).hasSize(1);
 
@@ -132,7 +132,7 @@ class RelayBoundsTest {
     void aReadThatTaughtNothingIsMadeAgainAtThirtySecondsAndNotBefore() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.playsDirectly(1);
-            relay.rig.sonos.failNext(Step.TRANSPORT_INFO, 1, new CallResult.TimedOut<>(Step.TRANSPORT_INFO, false));
+            relay.rig.sonos.failNext(Step.TRANSPORT_INFO, 1, new CallResult.TimedOut<>(Step.TRANSPORT_INFO));
             relay.tick();
 
             relay.advance(Duration.ofSeconds(30).minus(ONE_NANO));

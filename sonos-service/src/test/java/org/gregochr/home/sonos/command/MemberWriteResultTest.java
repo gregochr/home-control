@@ -28,7 +28,7 @@ class MemberWriteResultTest {
     @Test
     void aTimedOutWriteFailsAndMayHaveReached() {
         MemberWrite.Result result = new MemberWrite.Result(MemberWrite.Kind.WROTE,
-            new CallResult.TimedOut<>(Step.SET_VOLUME, false));
+            new CallResult.TimedOut<>(Step.SET_VOLUME));
 
         assertThat(result.failure()).isNotNull();
         assertThat(result.mayHaveReached()).isTrue();
