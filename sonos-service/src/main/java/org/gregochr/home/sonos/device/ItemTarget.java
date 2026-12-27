@@ -16,7 +16,8 @@ public record ItemTarget(MusicItem item, String title, Shuffle shuffle) {
 
     /**
      * The longest the adding of an item to the queue may take, as a container of several hundred songs takes longer
-     * than other calls. A guess, which probe 12.0 has still to confirm (docs/STEP-12.md section 3).
+     * than other calls. Probe 12.0 saw 0.5 to 1.0 s for 1, 40 and 74 tracks; longer playlists are untested, so the
+     * limit is left generous (docs/STEP-12.md sections 2 and 3).
      */
     public static final Duration ADD_LIMIT = Duration.ofSeconds(15);
 

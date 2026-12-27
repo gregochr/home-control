@@ -17,7 +17,7 @@ public final class UpnpFaults {
     public static Refusal refusal(int code) {
         return switch (code) {
             case 701, 711, 712, 715 -> Refusal.NOT_AVAILABLE_NOW;
-            case 714, 716, 737, 738, 739 -> Refusal.UNPLAYABLE;
+            case 714, 716, 737, 738, 739, 804 -> Refusal.UNPLAYABLE;
             case 800 -> Refusal.NOT_COORDINATOR_OR_UNPLAYABLE;
             case 402 -> Refusal.INVALID_ARGS;
             default -> Refusal.OTHER;

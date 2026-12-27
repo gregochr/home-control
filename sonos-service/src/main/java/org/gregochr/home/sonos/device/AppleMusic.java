@@ -11,18 +11,21 @@ import org.gregochr.home.platform.core.media.MusicItem;
  * How a speaker is told to play an Apple Music item over its local interface (docs/STEP-12.md section 1). The
  * account is the one added in the Sonos app; no password or token is held here.
  *
- * <p>Every constant of the table comes from SoCo's ShareLink plugin and is unofficial: none has yet been proven on
- * this hardware, which probe 12.0 has still to do.
+ * <p>Every constant of the table comes from SoCo's ShareLink plugin and is unofficial, so a speaker update can break
+ * it. Probe 12.0 played all three forms as built here, with no {@code sid} or {@code sn}
+ * (docs/STEP-12.md section 2).
  */
 final class AppleMusic {
 
-    // From SoCo, still to be confirmed by probe 12.0: Sonos's service type for Apple Music (its service id 204,
-    // times 256, plus 7), as the descriptor other clients send with such an item.
+    // Sonos's service type for Apple Music (its service id 204, times 256, plus 7), as the descriptor other clients
+    // send with such an item. From SoCo, and accepted by the speaker in probe 12.0.
     private static final String DESCRIPTOR = "SA_RINCON52231_X_#Svc52231-0-Token";
 
-    // The reading of an address back. Probe 12.0 has still to say what a speaker reports for an item: that the
-    // query, the x-sonos-http scheme and the escape's case are all it changes is assumed. An address with a file
-    // extension after the id would read as nothing.
+    // The reading of an address back: what the queue was filled from, not the current track's address. Probe 12.0
+    // saw that reported exactly as sent for an item played from here. The allowance for a query, the x-sonos-http
+    // scheme and the escape's case is for what another app might send. A track's own address (with a file
+    // extension, or x-sonosapi-hls-static) reads as nothing, and so does the private libraryplaylist id that the
+    // Sonos app reports for a playlist started from the person's own library.
     private static final Pattern ADDRESS = Pattern.compile(
         "(?:x-rincon-cpcontainer:|x-sonos-http:)?(?:[0-9a-fA-F]{8})?(album|playlist|song)%3[aA](.*)");
     private static final String SERVICE = "sid=204";
@@ -56,7 +59,7 @@ final class AppleMusic {
     }
 
     /**
-     * The table: how an item is queued. From SoCo, still to be confirmed by probe 12.0.
+     * The table: how an item is queued. From SoCo, and played as built in probe 12.0.
      *
      * @param item the item
      * @return what is sent for it
