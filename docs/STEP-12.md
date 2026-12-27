@@ -42,7 +42,7 @@ plan of its own. 12.1a brings an ADR for the item as a concept.
 
 ## 2. The probe (12.0)
 
-A throwaway script on the box, as the relay's probes were, in one room, at a volume the owner picks. **Run on
+A throwaway script, in one room, at a volume the owner picks. **Run on
 2026-12-27**, against real speakers in one room. What it asked is below, then what it found.
 
 1. Do the three forms of section 1 play as they are? If one is refused, does it with `sid` and `sn` parameters, or with the
@@ -83,7 +83,12 @@ The findings carry no address, account, playlist or household detail.
   null. It is not matched by name, which could light the wrong button.
 - **Unknown ids.** An unknown playlist id and an unknown album id are refused by `AddURIToQueue` with UPnP fault 804
   after about 0.5 s, and what was loaded stayed loaded and paused. 804 therefore ends `unplayable`.
-- **Modes.** All six are accepted and read back as set. Shuffle by a random start in `SHUFFLE_NOREPEAT` works.
+- **Modes.** All six are accepted and read back as set.
+- **Shuffle.** Into a playing queue of 74 tracks, 74 more were added. `SHUFFLE_NOREPEAT` was set after
+  `SetAVTransportURI` and before the seek; `Seek` to `TRACK_NR` 108 made track 108 current; after `Play` the 74 earlier
+  tracks were removed, and the speaker stayed `PLAYING` with the same song, now track 34 of 74. So a queue takes the
+  mode as soon as it is loaded, the seek goes to that place in the queue's own order with shuffle on, and shuffle does
+  not disturb the removal.
 - **Next while paused** moves to the next track and stays paused.
 - **Not tested:** groups and members, a full queue, a queue edited in an app meanwhile, volume reads during a big add,
   previous, another country's playlist, and Apple Music signed out.

@@ -71,10 +71,10 @@ class SpeakerItemReadTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {
-        "x-sonos-" + "http:song%3a1234567890.mp4?sid=204&flags=8232&sn=1",
+        "x-sonos-http:song%3a0000000000.mp4?sid=204&flags=8232&sn=1",
         "x-sonosapi-hls-static:song%3a1234567890?sid=204&flags=8232&sn=1",
         "x-rincon-cpcontainer:00060000libraryplaylist%3ap.0000000000?sid=204&flags=0&sn=1",
-        "x-sonos-" + "http:librarytrack%3ai.0000000000.mp4?sid=204&flags=8232&sn=1",
+        "x-sonos-http:librarytrack%3a0000000000.mp4?sid=204&flags=8232&sn=1",
         "x-rincon-cpcontainer:00060000libraryplaylist%3a" + PLAYLIST + "?sid=204&flags=0&sn=1"})
     void aTracksOwnAddressAndALibraryPlaylistAreNoItem(String uri) {
         assertThat(SpeakerItem.read(uri)).isEmpty();

@@ -26,8 +26,9 @@ import org.slf4j.LoggerFactory;
  * track sought is a random one of those added, whatever became of the mode; otherwise it is the first.
  *
  * <p>Probe 12.0 saw the removal of the earlier tracks leave the playing one alone, from radio and from a playing
- * queue, and a shuffled play that started on a random track in {@code SHUFFLE_NOREPEAT} work. That shuffle does not
- * disturb the removal was not checked on its own.
+ * queue. It also saw, with shuffle on, that a queue takes a play mode as soon as it is loaded, that a seek to a track
+ * number goes to that place in the queue's own order, and that the removal leaves the same track playing under its
+ * new number.
  */
 final class ItemPlays {
 

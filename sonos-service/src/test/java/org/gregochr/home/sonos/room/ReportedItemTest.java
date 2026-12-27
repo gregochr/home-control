@@ -87,8 +87,8 @@ class ReportedItemTest {
     /** The forms of probe 12.0: the current track's address is not what names the item. */
     @ParameterizedTest
     @ValueSource(strings = {
-        "x-sonos-" + "http:song%3a2222222222.mp4?sid=204&flags=8232&sn=1",
-        "x-sonosapi-hls-static:song%3a2222222222?sid=204&flags=8232&sn=1"})
+        "x-sonos-http:song%3a0000000000.mp4?sid=204&flags=8232&sn=1",
+        "x-sonosapi-hls-static:song%3a0000000000?sid=204&flags=8232&sn=1"})
     void theCurrentTracksAddressNeverNamesTheItem(String track) {
         sonos.report(1, playing(QUEUE, track, null));
         assertThat(room(ROOM_1).item()).isNull();
