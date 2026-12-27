@@ -411,8 +411,8 @@ missing or wrong never stops the service, and never fails a deploy; the service 
 curl -s http://127.0.0.1:8785/v1/state | jq '.resources["library/home"].reported'
 ```
 
-`list` is `ok`, `stale` (the file is wrong; the last good list is served) or `incomplete` (it was wrong when the
-service started), and `problems` gives the line and the reason. The `music` section of `config.yaml` is optional. The
+`list` is `ok`, `stale` (the file is wrong; the last good list is served) or `incomplete` (no right file has been read
+since the service started; the entries that are right are served), and `problems` gives the line and the reason. The `music` section of `config.yaml` is optional. The
 nightly backup takes the file (section 13).
 
 A deploy of a release with `music-service` also publishes `ghcr.io/gregochr/home-control-music-service`: make that
