@@ -14,6 +14,7 @@ import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.ItemTarget;
+import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.Fixtures;
@@ -136,6 +137,9 @@ class LinkedTransportItemTest {
         rig.speaker(1).always("Browse", new FakeSpeaker.Reset());
 
         assertThat(rig.transport.playFavourite(rig.player(1), "FV:2/1", Deadlines.fixed(rig.later())))
+            .isInstanceOf(CallResult.Failure.class);
+        assertThat(rig.transport.playFavourite(rig.player(1), "FV:2/1",
+            new RelaySource("x-test:own", "http://192.0.2.1:3401/relay/a"), Deadlines.fixed(rig.later())))
             .isInstanceOf(CallResult.Failure.class);
     }
 }

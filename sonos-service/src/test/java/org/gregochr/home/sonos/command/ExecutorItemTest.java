@@ -1,6 +1,8 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.gregochr.home.sonos.command.PauseSteps.busy;
 import static org.gregochr.home.sonos.command.PauseSteps.key;
 import static org.gregochr.home.sonos.testing.Outcomes.problem;
@@ -13,6 +15,7 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampEffect;
 import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -134,6 +137,34 @@ class ExecutorItemTest {
 
             assertThat(PauseSteps.outcome(rig, command)).isEqualTo(new Outcome.DroppedStale());
             assertThat(rig.sonos.items()).isEmpty();
+        }
+    }
+
+    private static final String ALBUM_BODY = "{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\","
+        + "\"id\":\"1\"}}";
+
+    @Test
+    void theCommandPlaysWhatTheBodyNames() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            CommandId command = rig.commands.item(key(rig, 1), Bodies.json(ALBUM_BODY), SonosRig.CLIENT);
+
+            assertThat(PauseSteps.outcome(rig, command)).isEqualTo(new Outcome.Succeeded(false, null));
+            assertThat(rig.sonos.items()).singleElement().extracting(ItemPlay::target)
+                .isEqualTo(new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"),
+                    ""));
+        }
+    }
+
+    @Test
+    void onlyAPlayThatKeepsTheGroupNeedsItsCoordinatorOnline() {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            rig.sonos.statusOf(1, false, false);
+
+            assertThatThrownBy(() -> rig.commands.item(key(rig, 2), Bodies.json(ALBUM_BODY), SonosRig.CLIENT))
+                .isInstanceOf(CommandRejectedException.class);
+            assertThatCode(() -> rig.commands.item(key(rig, 2),
+                Bodies.json(ALBUM_BODY.replaceFirst("\\{", "{\"members\":[],")), SonosRig.CLIENT))
+                .doesNotThrowAnyException();
         }
     }
 
