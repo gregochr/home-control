@@ -22,7 +22,6 @@
         <dependency>
             <groupId>org.gregochr.home</groupId>
             <artifactId>platform-spring-boot-starter</artifactId>
-            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -52,10 +51,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-tomcat</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-web-server</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>com.samskivert</groupId>
@@ -220,11 +221,6 @@ device service's code.</message>
                     <execution>
                         <id>analyze-dependencies</id>
                         <configuration>
-                            <ignoredUnusedDeclaredDependencies combine.children="append">
-                                <!-- The starter is auto-configuration: the app's code names none of its classes, and the
-                                     app cannot run without it (run time scope). -->
-                                <ignoredUnusedDeclaredDependency>org.gregochr.home:platform-spring-boot-starter</ignoredUnusedDeclaredDependency>
-                            </ignoredUnusedDeclaredDependencies>
                             <ignoredNonTestScopedDependencies combine.children="append">
                                 <!-- The same for Spring Beans: javac needs its interfaces (BeanNameAware, DisposableBean) to read
                                      the servlet filter base class the main code extends. -->

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.gregochr.home.admin.settings.AdminSettings;
 import org.junit.jupiter.api.Tag;
@@ -18,7 +19,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.context.servlet.ApplicationServletEnvironment;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 /**
  * Startup: what stops it, and what it does with the owner's file. Settings go in as command-line arguments, which
@@ -75,6 +79,33 @@ class StartupTest {
     @ValueSource(strings = {"0.0.0.0", "::", "192.0.2.10", "localhost", "lounge.example", "", "  "})
     void aServerAddressThatIsNotLoopbackStopsStartup(String address) {
         assertStartupFails("server.address must be a loopback", "server.address=" + address);
+    }
+
+    @Test
+    void anEnvironmentVariableCannotPutTheAppOnTheLan() {
+        ApplicationServletEnvironment environment = new ApplicationServletEnvironment();
+        environment.getPropertySources().replace(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+            new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                Map.of("SERVER_ADDRESS", "0.0.0.0")));
+        SpringApplicationBuilder builder = new SpringApplicationBuilder(AdminApplication.class).profiles("test")
+            .environment(environment);
+
+        assertThatThrownBy(() -> builder.run("--server.port=0").close())
+            .hasMessageStartingWith("server.address must be a loopback");
+    }
+
+    @Test
+    void theOwnersConfigFileCannotPutTheAppOnTheLan(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("config.yaml");
+        Files.writeString(file, "server:\n  address: 0.0.0.0\n");
+
+        assertStartupFailsIn("server.address must be a loopback", "default", "admin.config-file=" + file);
+    }
+
+    @Test
+    void theApplicationJsonCannotPutTheAppOnTheLan() {
+        assertStartupFails("server.address must be a loopback",
+            "spring.application.json={\"server\":{\"address\":\"0.0.0.0\"}}");
     }
 
     @ParameterizedTest

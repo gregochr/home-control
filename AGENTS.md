@@ -758,7 +758,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md)
 - admin-app listens on **`127.0.0.1:8784` only**: `server.address` is fixed in `application.yaml`, and `BindCheck`
   fails startup unless it (and any separate management address) is a loopback IP literal, and if the bound address
-  is not loopback. It is reached by `tailscale serve` or an SSH tunnel, never Funnel; it has no login, trusts no
+  is not loopback. `BindCheck` is in `platform-core` and its two listeners in the starter's `web.bind` package,
+  shared with later apps (STEP-13 13b.0): they are **opt-in**, named in the app's own `spring.factories` and declared
+  as a bean, so don't move either into the starter's `spring.factories` or an auto-configuration (the services listen
+  on the LAN). It is reached by `tailscale serve` or an SSH tunnel, never Funnel; it has no login, trusts no
   `X-Forwarded-*` header and never reads `Tailscale-User-*` headers. Don't make the bind configurable.
   [ADR-0022](docs/adr/0022-admin-app-read-only-client.md) (amended 2026-12-11)
 - A Sonos art read **blocks its request thread**, deliberately, the one exception to "endpoints must enqueue and

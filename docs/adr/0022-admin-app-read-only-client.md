@@ -68,6 +68,8 @@ decisions" 2).
   so no environment override can put the app on the LAN. Reasons: the image's health check and the deploy and release
   scripts probe `127.0.0.1`; after a reboot `tailscale0` may have no address when the container starts; and
   `tailscale serve` gives the tailnet HTTPS and ACLs with no change to the app.
+  `BindCheck` and its two listeners are shared since step 13b.0 (`platform-core` and the starter's `web.bind`), for
+  the history app as well; an app must ask for them, and the device services, which listen on the LAN, do not.
 - **Reached by `tailscale serve` or an SSH tunnel, never Funnel.** The app has no login; the tailnet ACL is its
   access control (ADR-0014). It trusts no `X-Forwarded-*` header and never reads `Tailscale-User-*` headers.
 - **It relays art and checks it again.** The browser loads art from the app's own origin (`/art/sonos/…`); the app

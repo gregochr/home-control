@@ -13,11 +13,11 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
 /**
  * The layers inside platform-core, and the rule that its packages form no cycle (docs/PLAN.md section 8, H4).
  *
- * <p>Wire encoding sits on top: it reads command and state types and nothing reads it. Commands build on state,
+ * <p>ire encoding sits on top: it reads command and state types and nothing reads it. Commands build on state,
  * liveness and problems. State builds on problems. Time, text and the shared identifiers in the root package are
- * foundations that anything may use. The remaining packages (http, sse, naming, json) are independent helpers that
- * no other core package uses; the services, the clients and the starter use them. A new package is in no layer until
- * it is added here, and the rule below that lists every package fails until it is.
+ * foundations that anything may use. The remaining packages (http, sse, naming, media, json, bind) are independent
+ * helpers that no other core package uses; the services, the clients and the starter use them. A new package is in no
+ * layer until it is added here, and the rule below that lists every package fails until it is.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.platform.core", importOptions = ImportOption.DoNotIncludeTests.class)
 class PlatformLayersArchitectureTest {
@@ -40,6 +40,7 @@ class PlatformLayersArchitectureTest {
         .layer("Naming").definedBy(BASE + ".naming..")
         .layer("Media").definedBy(BASE + ".media..")
         .layer("Json").definedBy(BASE + ".json..")
+        .layer("Bind").definedBy(BASE + ".bind..")
         .whereLayer("Codec").mayNotBeAccessedByAnyLayer()
         .whereLayer("Command").mayOnlyBeAccessedByLayers("Codec")
         .whereLayer("Ramp").mayOnlyBeAccessedByLayers("Command")
@@ -51,6 +52,7 @@ class PlatformLayersArchitectureTest {
         .whereLayer("Naming").mayNotBeAccessedByAnyLayer()
         .whereLayer("Media").mayNotBeAccessedByAnyLayer()
         .whereLayer("Json").mayNotBeAccessedByAnyLayer()
+        .whereLayer("Bind").mayNotBeAccessedByAnyLayer()
         .because("platform-core is built bottom-up: wire encoding on commands and state, those on problems, "
             + "liveness and time");
 
@@ -58,7 +60,8 @@ class PlatformLayersArchitectureTest {
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE, BASE + ".codec..", BASE + ".command..", BASE + ".ramp..",
             BASE + ".state..", BASE + ".liveness..", BASE + ".problem..", BASE + ".time..", BASE + ".text..",
-            BASE + ".http..", BASE + ".sse..", BASE + ".naming..", BASE + ".media..", BASE + ".json..")
+            BASE + ".http..", BASE + ".sse..", BASE + ".naming..", BASE + ".media..", BASE + ".json..",
+            BASE + ".bind..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest
