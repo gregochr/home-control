@@ -80,15 +80,19 @@ gap(id, service, from_ts, to_ts, reason)
 
 ### Why it happened
 
-`what_happened` lists commands, and the states whose `reported` changed (without `art`), each with a `cause` and a **`causeBasis`**:
+`what_happened` lists commands, and the states whose `reported` changed (without `art`). **A cause is judged for each kind of change in a state, never for the state as a whole**, since one state can carry a new track and a step of a
+volume ramp. The kinds: *source* (`favourite`, `item`, stream), *playing*, *track*, *volume* (with mute), *grouping*; *on*, *brightness*, *colour*, *scene*; *online*. A fixed table says which commands and ramps can change which kinds, with a test
+that every command in the services' API documents is in it. Each kind of change has a `cause` and a **`causeBasis`**, the first of these that fits:
 
-1. `ramp`: the state's own `ramp.commandId`. Exact. Until the ramp ends its client is not known, and the answer says so.
-2. `running`: strong. One command on that same resource, and only one, was running when the change came (`startedAt` to `finishedAt` plus 3 s, from its outcome), and it is of a kind that changes the fields that changed (a volume command
-   doesn't explain a new track). **`pendingCommandId` is never evidence by itself**: with one command running and another queued it names the queued one. Until the outcome has arrived the cause reads "not settled yet".
-3. `near`: a guess. A command that **started** before the change and finished no more than 5 s before it (60 s for Hue lighting) or after it, of a kind that can change those fields, on the same resource, on the service's home (`all-off`), on a room of the same Sonos
-   group, or on any Hue group, as rooms and zones share lights. Two or more are all listed; none is chosen.
-4. `none`: **"not asked through home control"**: an app, a wall switch, a routine, a power cut, or a request the service refused.
-5. `unknown`: found by a snapshot, or in a gap.
+1. `unknown`: found by a snapshot, or in a gap.
+2. `itself`: no one asked and no one needed to: a track that follows another from the same source, and *online*.
+3. `running`: strong. A command, **one and only one**, that can change this kind on this resource and was at work when the change came: from `startedAt` to `finishedAt` plus 3 s, a ramp until it ends.
+4. `near`: a guess. A command that can change this kind, **started** before the change and finished no more than 5 s before it (60 s for Hue lighting) or after it, on the same resource, on the service's home (`all-off`), on a room of the same Sonos
+   group, or on any Hue group, as rooms and zones share lights. Two or more, here or in 3, are all listed; none is chosen.
+5. `none`: **"not asked through home control"**: an app, a wall switch, a routine, a power cut, or a request the service refused.
+
+**`pendingCommandId` and `ramp.commandId` say what is waiting or at work, not what caused a change**: the first can name a queued command while another runs, and the second stays on every report until the ramp ends. They only help to find the
+command. Nothing is called exact, as someone can turn a knob while a command runs. Until a command's outcome arrives, its times and client are not known and the answer reads "not settled yet".
 
 Only a command that can have had an effect counts: `succeeded`, `abandoned`, `cancelled`, or a `failed` one that had started. `merged` follows its survivor; a `noop` never counts. The service's own (`reload`) is shown as its own, and
 one with no client id as "a client that did not say".
@@ -172,6 +176,7 @@ roll-back rule) and updates CLAUDE.md, PLAN and `AGENTS.md`.
 - a restart that resumes with no snapshot; a snapshot at exactly the saved `seq` (no gap); one after an unreadable event, with the same epoch (a gap); an event at or below the saved `seq`; two services with the same numbers;
 - a service restart whose snapshot has only the home resource, then each room: nothing marked live, nothing removed, a room differing only in `art` not a change;
 - a 30-minute ramp on a room and its zone, the history restarted in the middle and cut off for 20 minutes;
+- the playlist moves on, playback is paused by hand, and the volume steps, all during a volume ramp, apart and in one state: only the volume is the ramp's;
 - a `command` that arrives after the state it caused; one command running with another queued: the change is the running one's, whatever `pendingCommandId` says; two possible causes; none; `merged`, `noop` and `failed`;
 - disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; pruned by age and by size with a resource last changed before the cut, which then changes: `at` is right on both sides, and just after the cut; a year's end, a clock step back, both clock changes;
 - a new app migrates, the old one starts, the new one returns; a restore from last night's copy with an old `-wal` beside it;
