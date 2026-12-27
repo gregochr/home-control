@@ -3,13 +3,15 @@
 # scripts/backup.sh [--copy]: the nightly backup (docs/STEP-7.md section 3). Systemd timers run it on the host as the
 # deploy user (scripts/systemd/home-control-backup@ and home-control-backup-copy@). It runs no sudo.
 #
-# With no argument it makes a backup: Companion's own full export, config.yaml, release.json, compose.images.yaml and a
-# note of Companion's version, in one home-control-YYYY-MM-DD.tar.gz. Never anything from secrets/: the files are named
-# one by one. The export is checked before it counts. The archive is built in a temporary directory beside the backups,
+# With no argument it makes a backup: Companion's own full export, config.yaml, release.json, compose.images.yaml, the
+# owner's music/music.yaml if there is one and a note of Companion's version, in one home-control-YYYY-MM-DD.tar.gz.
+# Never anything from secrets/: the files are named one by one. With no music.yaml the backup is made without it, and
+# one that is there but is a link, not a regular file or unreadable fails the run, as the other files do. What the list
+# says is not checked. The export is checked before it counts. The archive is built in a temporary directory beside the backups,
 # renamed into place, then the time goes in the last-backup marker, and only then are old backups deleted: 14 nights
 # and 8 Sundays are kept, and only files of the exact name above are ever touched.
 #
-# The three files are copied while holding scripts/deploy.sh's lock, $root/deploy.lock, and the images in release.json
+# The files are copied while holding scripts/deploy.sh's lock, $root/deploy.lock, and the images in release.json
 # must then be those in compose.images.yaml: a deploy replaces the override first and release.json only when it has
 # succeeded, so a backup in between, or after a deploy that was killed there, would hold half of each.
 #
@@ -61,6 +63,8 @@ name_pattern='^home-control-([0-9]{4}-[0-9]{2}-[0-9]{2})\.tar\.gz$'
 # Names that must be among Companion's custom variables when the adapter cannot say which the deck uses.
 fixed_names=(deck_sync_ts deck_last_error hue_link sonos_link hue_sync_ts sonos_sync_ts)
 inputs=(config.yaml release.json compose.images.yaml)
+music_dir="$root/music"
+music_list="music.yaml"   # in music_dir; taken if there is one
 
 mode=backup
 work=""
@@ -246,7 +250,23 @@ prune() {
     done <<< "$(backups | sort -r)"
 }
 
-# copy_inputs DIR: copies the three files with no deploy running. The lock is held for the copies and nothing else: a
+# copy_music DIR: copies the owner's list, if there is one. A folder that cannot be entered would look like having no
+# list, so it fails.
+copy_music() {
+    local dir="$1" file="$music_dir/$music_list"
+    if [ -d "$music_dir" ] && [ ! -x "$music_dir" ]; then
+        fail "the music folder cannot be entered"
+    fi
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+        return 0
+    fi
+    if [ -L "$file" ] || [ ! -f "$file" ] || [ ! -r "$file" ]; then
+        fail "$music_list is a link, not a file or unreadable"
+    fi
+    cp "$file" "$dir/$music_list" || fail "cannot copy $music_list"
+}
+
+# copy_inputs DIR: copies the files with no deploy running. The lock is held for the copies and nothing else: a
 # deploy does not wait for it but refuses at once, so it is never held during the download, the checks, tar or a wait.
 # It is opened for reading only (the unit cannot write there) and is never made or removed. deploy.sh makes it before
 # it writes anything and nothing removes it, so with no lock file no deploy has ever run; one that appears during the
@@ -262,6 +282,7 @@ copy_inputs() {
     for file in "${inputs[@]}"; do
         cp "$root/$file" "$dir/$file" || fail "cannot copy $file"
     done
+    copy_music "$dir"
     if [ "$locked" -eq 1 ]; then
         exec 7<&-
     elif [ -e "$deploy_lock" ]; then
@@ -303,7 +324,9 @@ run_backup() {
     check_release "$work/files"
     printf '%s\n' "$companion_version" > "$work/files/companion-version.txt" || fail "cannot note the version"
     archive="$work/archive.tar.gz"
-    tar -czf "$archive" -C "$work/files" -- home-control.companionconfig "${inputs[@]}" companion-version.txt 2>/dev/null \
+    local members=(home-control.companionconfig "${inputs[@]}" companion-version.txt)
+    [ ! -f "$work/files/$music_list" ] || members+=("$music_list")
+    tar -czf "$archive" -C "$work/files" -- "${members[@]}" 2>/dev/null \
         || fail "cannot write the archive (is the disk full?)"
     tar -tzf "$archive" >/dev/null 2>&1 || fail "the archive cannot be read back"
     sync "$archive" || fail "cannot flush the archive to disk"
