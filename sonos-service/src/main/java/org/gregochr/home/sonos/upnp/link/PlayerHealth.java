@@ -18,7 +18,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The one holder of whether each player is online and whether its API is disabled (STEP-4, "Player health",
- * ADR-0041). It is fed the result of every call to a player whatever its source (a command, a check, a full read, a
+ * ADR-0042). It is fed the result of every call to a player whatever its source (a command, a check, a full read, a
  * SUBSCRIBE or a renewal). A read of what is playing is not noted at all, success or failure: a reload sends on its
  * answer at once, and noting it takes this monitor (see {@code LinkedTransport.playing}).
  *

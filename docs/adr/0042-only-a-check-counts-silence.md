@@ -1,4 +1,4 @@
-# ADR-0041: Only a check counts silence against a speaker
+# ADR-0042: Only a check counts silence against a speaker
 
 ## Status
 

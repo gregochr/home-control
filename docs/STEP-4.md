@@ -214,7 +214,7 @@ public interface SonosTransport {
   - `Ok(T value)`;
   - `Refused(Refusal refusal, int code, Step step)`: the speaker answered with a UPnP fault;
   - `Unreachable(Reason reason, Step step)`: `CONNECT_REFUSED`, `NO_ROUTE` or `RESET`;
-  - `TimedOut(Step step)`: which deadline ran out makes no difference to the speaker's health (ADR-0041);
+  - `TimedOut(Step step)`: which deadline ran out makes no difference to the speaker's health (ADR-0042);
   - `ApiDisabled(Step step)`: HTTP 401 or 403;
   - `BadAnswer(Step step)`: another status without a fault, a body over the cap, unparseable or rejected XML.
 - **`Refusal`** is the neutral meaning of a fault, so the command layer never sees UPnP codes:
@@ -572,7 +572,7 @@ fake (tests).
 ### Player health
 
 `PlayerHealth` holds each player's `online` and `apiDisabled`, fed by **every** call to that player, command calls
-included (as hue's `BridgeHealth`). `SpeakerChecks` says when a player is checked. (Rewritten by ADR-0041: a
+included (as hue's `BridgeHealth`). `SpeakerChecks` says when a player is checked. (Rewritten by ADR-0042: a
 command's timeout used never to count, and a SUBSCRIBE's counted at once.)
 - **A check** is the probe of one tracked player: transport state, volume and mute, in parallel. It is **silent** if
   at least one call timed out and none was answered. `Ok` and `Refused` bring the player online; 401, 403 and

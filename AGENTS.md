@@ -60,7 +60,7 @@ Focus on:
 
 Where a decision has an architecture decision record, the entry links to it (`docs/adr/README.md`).
 
-- Sonos player health ([ADR-0041](docs/adr/0041-only-a-check-counts-silence.md), `docs/STEP-4.md` "Player
+- Sonos player health ([ADR-0042](docs/adr/0042-only-a-check-counts-silence.md), `docs/STEP-4.md` "Player
   health"): only a check (the probe of a player) can count a timeout; every other timeout, a command's or a
   SUBSCRIBE's, only asks for one. Two silent checks started 10 s apart mark offline; a hard failure still does at
   once, so a 503 is honest. A NOTIFY or a discovery reply never sets a player online (they can be spoofed): it only

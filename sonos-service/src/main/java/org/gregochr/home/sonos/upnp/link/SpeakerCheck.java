@@ -14,7 +14,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 
 /**
- * One check of a player (ADR-0041): its transport state, volume and mute, in parallel, each with its own deadline.
+ * One check of a player (ADR-0042): its transport state, volume and mute, in parallel, each with its own deadline.
  * An answer counts as soon as it arrives. A timeout is not noted call by call: the check is silent if a call timed
  * out and none was answered, which is told to health once, with the mark from when the check started. A coordinator's
  * transport state, or a volume or mute, that differs from what the listeners were last told requests a full read of

@@ -16,7 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Decides when each player is checked (ADR-0041); what a check found is {@link PlayerHealth}'s business. There is
+ * Decides when each player is checked (ADR-0042); what a check found is {@link PlayerHealth}'s business. There is
  * never more than one check of a player at a time, and:
  * <ul>
  *   <li>a request ({@link #ask}) runs at once, unless a check of that player started within {@link #SPACING}: then
