@@ -1,4 +1,4 @@
-package org.gregochr.home.admin.settings;
+package org.gregochr.home.platform.core.bind;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

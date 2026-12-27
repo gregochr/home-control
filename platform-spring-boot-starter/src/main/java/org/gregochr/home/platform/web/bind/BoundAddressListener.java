@@ -1,9 +1,9 @@
-package org.gregochr.home.admin.config;
+package org.gregochr.home.platform.web.bind;
 
 import java.net.InetAddress;
 
 import org.apache.coyote.AbstractProtocol;
-import org.gregochr.home.admin.settings.BindCheck;
+import org.gregochr.home.platform.core.bind.BindCheck;
 import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.web.server.WebServer;
 import org.springframework.boot.web.server.context.WebServerInitializedEvent;
@@ -14,8 +14,11 @@ import org.springframework.context.ApplicationListener;
  * loopback. {@link BindCheckListener} checks what is configured; this checks what the container actually bound, so an
  * override that slipped past it cannot put the app on the LAN. A server that is not Tomcat is refused, since its
  * address cannot be read.
+ *
+ * <p>The starter does not register it: an app that must stay on this machine declares it as a bean, beside asking for
+ * {@link BindCheckListener}.
  */
-final class BoundAddressListener implements ApplicationListener<WebServerInitializedEvent> {
+public final class BoundAddressListener implements ApplicationListener<WebServerInitializedEvent> {
 
     @Override
     public void onApplicationEvent(WebServerInitializedEvent event) {

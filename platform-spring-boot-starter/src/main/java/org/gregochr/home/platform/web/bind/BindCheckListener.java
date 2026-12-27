@@ -1,6 +1,6 @@
-package org.gregochr.home.admin.config;
+package org.gregochr.home.platform.web.bind;
 
-import org.gregochr.home.admin.settings.BindCheck;
+import org.gregochr.home.platform.core.bind.BindCheck;
 import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
 import org.springframework.context.ApplicationListener;
 import org.springframework.core.Ordered;
@@ -8,8 +8,11 @@ import org.springframework.core.env.ConfigurableEnvironment;
 
 /**
  * Checks, before the context exists, that the app is configured to listen on loopback only (see {@link BindCheck}).
- * It is registered in {@code META-INF/spring.factories} and runs after the configuration files are loaded, so it sees
- * an environment variable that overrides {@code server.address} as well as the file.
+ * It runs after the configuration files are loaded, so it sees an environment variable that overrides
+ * {@code server.address} as well as the file.
+ *
+ * <p>The starter does not register it. An app that must stay on this machine asks for it, in its own
+ * {@code META-INF/spring.factories}, and declares a {@link BoundAddressListener} bean too.
  */
 public final class BindCheckListener
         implements ApplicationListener<ApplicationEnvironmentPreparedEvent>, Ordered {

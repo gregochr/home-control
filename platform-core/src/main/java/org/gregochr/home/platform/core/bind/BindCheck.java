@@ -1,11 +1,12 @@
-package org.gregochr.home.admin.settings;
+package org.gregochr.home.platform.core.bind;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
 
 /**
- * Keeps the admin app on the loopback interface (ADR-0022, narrowed 2026-12-11; STEP-8 decision 4). The app has no
- * login, so the only thing between it and the LAN is where it listens. Two checks, each of which fails startup:
+ * Keeps an app with no login on the loopback interface (ADR-0022, narrowed 2026-12-11; STEP-8 decision 4; shared
+ * since STEP-13 13b.0). The only thing between such an app and the LAN is where it listens. These checks each fail
+ * startup:
  *
  * <ul>
  *   <li>{@link #checkConfigured}: {@code server.address} is a non-blank IP literal, parsed and never resolved, that is
@@ -14,7 +15,10 @@ import java.net.InetAddress;
  *   <li>{@link #checkBound}: the address a server actually bound is loopback. An environment override that binds
  *       every interface (a blank {@code SERVER_ADDRESS=}, say) is caught by the first, anything that slips past it by
  *       this one.
+ *   <li>{@link #checkLogging}: nothing is turned on that would write a request line or a response header to a log.
  * </ul>
+ *
+ * <p>Nothing here runs by itself: an app asks for it through the starter's listeners.
  *
  * <p>A message names the property, never a value.
  */
