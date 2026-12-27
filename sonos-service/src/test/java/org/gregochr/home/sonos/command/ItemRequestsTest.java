@@ -68,6 +68,8 @@ class ItemRequestsTest {
             Arguments.of("APPLE-MUSIC", "album", "1", "unknown-provider", "APPLE-MUSIC"),
             Arguments.of("apple-music", "zz-type", "1", "unknown-type", "zz-type"),
             Arguments.of("apple-music", "Album", "1", "unknown-type", "Album"),
+            Arguments.of("apple-music", "station", "global_svc_374", "unknown-type", "global_svc_374"),
+            Arguments.of("global-player", "station", "global_svc_374", "unknown-provider", "global_svc_374"),
             Arguments.of("apple-music", "track", "12zz", "invalid-id", "12zz"),
             Arguments.of("apple-music", "album", "99\\\"99", "invalid-id", "99\"99"),
             Arguments.of("apple-music", "album", "99<99", "invalid-id", "99<99"),

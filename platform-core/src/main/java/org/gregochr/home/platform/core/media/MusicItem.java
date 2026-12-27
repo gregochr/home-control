@@ -18,12 +18,17 @@ public record MusicItem(Provider provider, Type type, String id) {
 
     private static final Pattern NUMBER_ID = Pattern.compile("[0-9]{1,20}");
     private static final Pattern PLAYLIST_ID = Pattern.compile("pl\\.[A-Za-z0-9-]{1,64}");
+    private static final Pattern STATION_ID = Pattern.compile("global_svc_[0-9]{1,6}");
+    private static final Pattern NO_ID = Pattern.compile("(?!)");
 
     /** The music services a player can be asked to play from. */
     public enum Provider {
 
         /** Apple Music. */
-        APPLE_MUSIC("apple-music");
+        APPLE_MUSIC("apple-music"),
+
+        /** Global Player, the radio stations of Global. */
+        GLOBAL_PLAYER("global-player");
 
         private final String label;
 
@@ -38,6 +43,19 @@ public record MusicItem(Provider provider, Type type, String id) {
          */
         public String label() {
             return label;
+        }
+
+        /**
+         * Whether the provider has items of a type.
+         *
+         * @param type the type
+         * @return true if it does
+         */
+        public boolean has(Type type) {
+            return switch (this) {
+                case APPLE_MUSIC -> type != Type.STATION;
+                case GLOBAL_PLAYER -> type == Type.STATION;
+            };
         }
 
         /**
@@ -61,7 +79,10 @@ public record MusicItem(Provider provider, Type type, String id) {
         ALBUM("album"),
 
         /** One song. */
-        TRACK("track");
+        TRACK("track"),
+
+        /** A radio station. */
+        STATION("station");
 
         private final String label;
 
@@ -103,6 +124,11 @@ public record MusicItem(Provider provider, Type type, String id) {
             case APPLE_MUSIC -> switch (type) {
                 case PLAYLIST -> PLAYLIST_ID;
                 case ALBUM, TRACK -> NUMBER_ID;
+                case STATION -> NO_ID;
+            };
+            case GLOBAL_PLAYER -> switch (type) {
+                case STATION -> STATION_ID;
+                case PLAYLIST, ALBUM, TRACK -> NO_ID;
             };
         };
         return pattern.matcher(id).matches();
