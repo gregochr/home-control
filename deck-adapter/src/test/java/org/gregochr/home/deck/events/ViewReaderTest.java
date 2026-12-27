@@ -2,6 +2,9 @@ package org.gregochr.home.deck.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -30,5 +33,27 @@ class ViewReaderTest {
         assertThat(hue.read("bridge/home", state()).orElseThrow().view()).isEqualTo(new HueHomeView(true));
         assertThat(sonos.read("bridge/home", state())).isEmpty();
         assertThat(hue.read("household/home", state())).isEmpty();
+    }
+
+    private SonosRoomView room(String reported) {
+        return (SonosRoomView) sonos.read("rooms/lounge",
+            JsonMapper.builder().build().readTree("{\"reported\":" + reported + ",\"desired\":null}"))
+            .orElseThrow().view();
+    }
+
+    @Test
+    void anItemIsReadOnlyIfItsProviderTypeAndIdAreOnes() {
+        String track = "{\"item\":{\"provider\":\"apple-music\",\"type\":\"track\",\"id\":\"4321\"}}";
+
+        assertThat(room(track).item())
+            .isEqualTo(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.TRACK, "4321"));
+        for (String reported : List.of("{}", "{\"item\":null}", "{\"item\":\"apple-music:track:4321\"}",
+            "{\"item\":{\"provider\":\"zz\",\"type\":\"track\",\"id\":\"4321\"}}",
+            "{\"item\":{\"provider\":\"apple-music\",\"type\":\"zz\",\"id\":\"4321\"}}",
+            "{\"item\":{\"provider\":\"apple-music\",\"type\":\"track\"}}",
+            "{\"item\":{\"provider\":\"apple-music\",\"type\":\"track\",\"id\":\"a b\"}}",
+            "{\"item\":{\"provider\":\"apple-music\",\"type\":\"playlist\",\"id\":\"4321\"}}")) {
+            assertThat(room(reported).item()).as(reported).isNull();
+        }
     }
 }

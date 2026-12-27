@@ -2,6 +2,8 @@ package org.gregochr.home.deck.events;
 
 import java.util.List;
 
+import org.gregochr.home.platform.core.media.MusicItem;
+
 /**
  * A Sonos room, from its {@code reported} state, {@code desired.volume.volume}, {@code desired.grouping.members} and
  * {@code desired.mute.muted}.
@@ -16,6 +18,7 @@ import java.util.List;
  * @param trackArtist the track's artist
  * @param streamTitle the title of a stream started through the service
  * @param favourite the key of the favourite the room is loaded with, or null
+ * @param item the music item the room is loaded with, or null when there is none or what was sent is not one
  * @param desiredVolume the volume asked for, if a volume command is pending or settling
  * @param desiredMembers the group members asked for, or null if no grouping command is pending
  * @param reportedMuted whether the room's own speaker is reported muted, or null if unknown
@@ -23,12 +26,12 @@ import java.util.List;
  */
 public record SonosRoomView(Boolean online, boolean gone, String playback, Integer reportedVolume,
         Boolean fixedVolume, List<String> reportedMembers, String trackTitle, String trackArtist,
-        String streamTitle, String favourite, Integer desiredVolume, List<String> desiredMembers,
+        String streamTitle, String favourite, MusicItem item, Integer desiredVolume, List<String> desiredMembers,
         Boolean reportedMuted, Boolean desiredMuted) implements View {
 
     /** A room about which nothing is known. */
     public static final SonosRoomView UNKNOWN = new SonosRoomView(null, false, null, null, null, null, null, null,
-        null, null, null, null, null, null);
+        null, null, null, null, null, null, null);
 
     /** Copies the member lists, which stay null when unknown. */
     public SonosRoomView {

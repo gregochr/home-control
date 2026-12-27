@@ -88,6 +88,7 @@ public final class VariableProjector {
             values.put(VariableNames.sonosRoomVolume(key), usable ? volume(room) : EMPTY);
             values.put(VariableNames.sonosRoomTrack(key), usable ? track(room) : EMPTY);
             values.put(VariableNames.sonosRoomFavourite(key), usable ? favourite(room) : EMPTY);
+            values.put(VariableNames.sonosRoomItem(key), usable ? item(room) : EMPTY);
         }
         return values;
     }
@@ -178,6 +179,11 @@ public final class VariableProjector {
     /** The favourite's key as the service sent it: a key is already safe in a variable, anything else is dropped. */
     private static String favourite(SonosRoomView room) {
         return ResourceKey.isValid(room.favourite()) ? room.favourite() : EMPTY;
+    }
+
+    /** The item as {@code <provider>:<type>:<id>}; the view holds one only if it passed the patterns. */
+    private static String item(SonosRoomView room) {
+        return room.item() == null ? EMPTY : room.item().key();
     }
 
     private static boolean present(String text) {

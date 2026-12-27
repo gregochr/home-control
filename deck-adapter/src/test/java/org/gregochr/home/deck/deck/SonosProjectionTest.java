@@ -9,17 +9,21 @@ import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.SonosRoomView;
 import org.gregochr.home.deck.events.View;
 import org.gregochr.home.deck.testing.Layouts;
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.junit.jupiter.api.Test;
 
 /** Every row of the Sonos half of STEP-5 5b's value tables. */
 class SonosProjectionTest {
 
     private static final String BAND_SONG = "Band – Song";
+    private static final MusicItem ALBUM =
+        new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1234567890");
 
     private final VariableProjector projector = new VariableProjector(Layouts.sample());
 
     private static SonosRoomView room(String playback, Integer volume, List<String> members) {
         return new SonosRoomView(true, false, playback, volume, false, members, null, null, null, null, null, null,
+            null,
             null, null);
     }
 
@@ -32,9 +36,9 @@ class SonosProjectionTest {
         assertThat(projector.sonos(Map.of()).keySet()).containsExactly("sonos_online", "sonos_room_lounge_online",
             "sonos_room_lounge_playing", "sonos_room_lounge_grouped", "sonos_room_lounge_muted",
             "sonos_room_lounge_volume", "sonos_room_lounge_track", "sonos_room_lounge_favourite",
-            "sonos_room_bed1_online", "sonos_room_bed1_playing", "sonos_room_bed1_grouped",
+            "sonos_room_lounge_item", "sonos_room_bed1_online", "sonos_room_bed1_playing", "sonos_room_bed1_grouped",
             "sonos_room_bed1_muted", "sonos_room_bed1_volume", "sonos_room_bed1_track",
-            "sonos_room_bed1_favourite");
+            "sonos_room_bed1_favourite", "sonos_room_bed1_item");
     }
 
     @Test
@@ -49,6 +53,15 @@ class SonosProjectionTest {
     }
 
     @Test
+    void aRoomLoadedWithAnItemShowsItAsProviderTypeAndId() {
+        SonosRoomView queued = new SonosRoomView(true, false, "PAUSED", 5, false, null, null, null, null, null,
+            ALBUM, null, null, null, null);
+
+        assertThat(project(queued)).containsEntry("sonos_room_lounge_item", "apple-music:album:1234567890");
+        assertThat(project(room("PAUSED", 5, null))).containsEntry("sonos_room_lounge_item", "");
+    }
+
+    @Test
     void aMissingRoomIsUnknownNotAnError() {
         Map<String, String> values = projector.sonos(Map.of());
 
@@ -56,7 +69,8 @@ class SonosProjectionTest {
             .containsEntry("sonos_room_lounge_playing", "0").containsEntry("sonos_room_lounge_grouped", "0")
             .containsEntry("sonos_room_lounge_muted", "0").containsEntry("sonos_room_lounge_volume", "")
             .containsEntry("sonos_room_lounge_track", "")
-            .containsEntry("sonos_room_lounge_favourite", "");
+            .containsEntry("sonos_room_lounge_favourite", "")
+            .containsEntry("sonos_room_lounge_item", "");
     }
 
     @Test
@@ -82,16 +96,17 @@ class SonosProjectionTest {
     @Test
     void anOfflineOrGoneRoomShowsNothingButZeroAndEmpty() {
         SonosRoomView offline = new SonosRoomView(false, false, "PLAYING", 20, false, List.of("a", "b"), "Song",
-            "Band", "Stream", "radio_one", null, null, null, null);
+            "Band", "Stream", "radio_one", ALBUM, null, null, null, null);
         SonosRoomView gone = new SonosRoomView(true, true, "PLAYING", 20, false, List.of("a", "b"), "Song", "Band",
-            "Stream", "radio_one", null, null, null, null);
+            "Stream", "radio_one", ALBUM, null, null, null, null);
 
         for (SonosRoomView view : List.of(offline, gone)) {
             assertThat(project(view)).containsEntry("sonos_room_lounge_online", "0")
                 .containsEntry("sonos_room_lounge_playing", "0").containsEntry("sonos_room_lounge_grouped", "0")
                 .containsEntry("sonos_room_lounge_muted", "0").containsEntry("sonos_room_lounge_volume", "")
                 .containsEntry("sonos_room_lounge_track", "")
-                .containsEntry("sonos_room_lounge_favourite", "");
+                .containsEntry("sonos_room_lounge_favourite", "")
+                .containsEntry("sonos_room_lounge_item", "");
         }
     }
 
@@ -106,9 +121,9 @@ class SonosProjectionTest {
     @Test
     void theDesiredMembersAreShownBeforeTheReportedOnes() {
         SonosRoomView joining = new SonosRoomView(true, false, "PAUSED", 5, false, List.of("lounge"), null, null,
-            null, null, null, List.of("lounge", "bed1"), null, null);
+            null, null, null, null, List.of("lounge", "bed1"), null, null);
         SonosRoomView leaving = new SonosRoomView(true, false, "PAUSED", 5, false, List.of("lounge", "bed1"), null,
-            null, null, null, null, List.of("lounge"), null, null);
+            null, null, null, null, null, List.of("lounge"), null, null);
 
         assertThat(project(joining)).containsEntry("sonos_room_lounge_grouped", "1");
         assertThat(project(leaving)).containsEntry("sonos_room_lounge_grouped", "0");
@@ -116,7 +131,8 @@ class SonosProjectionTest {
 
     @Test
     void theDesiredVolumeIsShownBeforeTheReportedOne() {
-        SonosRoomView turningUp = new SonosRoomView(true, false, "PLAYING", 20, false, null, null, null, null, null, 35,
+        SonosRoomView turningUp = new SonosRoomView(true, false, "PLAYING", 20, false, null, null, null, null, null,
+            null, 35,
             null, null, null);
 
         assertThat(project(turningUp)).containsEntry("sonos_room_lounge_volume", "35");
@@ -124,9 +140,10 @@ class SonosProjectionTest {
 
     @Test
     void aFixedVolumeRoomOrOneWithNoVolumeShowsNone() {
-        SonosRoomView fixed = new SonosRoomView(true, false, "PLAYING", 100, true, null, null, null, null, null, 35,
+        SonosRoomView fixed = new SonosRoomView(true, false, "PLAYING", 100, true, null, null, null, null, null,
+            null, 35,
             null, null, null);
-        SonosRoomView none = new SonosRoomView(true, false, "PLAYING", null, null, null, null, null, null, null,
+        SonosRoomView none = new SonosRoomView(true, false, "PLAYING", null, null, null, null, null, null, null, null,
             null, null, null, null);
 
         assertThat(project(fixed)).containsEntry("sonos_room_lounge_volume", "");
@@ -140,7 +157,7 @@ class SonosProjectionTest {
     }
 
     private static SonosRoomView mutedAs(Boolean online, boolean gone, Boolean reported, Boolean desired) {
-        return new SonosRoomView(online, gone, "PLAYING", 20, false, null, null, null, null, null, null, null,
+        return new SonosRoomView(online, gone, "PLAYING", 20, false, null, null, null, null, null, null, null, null,
             reported, desired);
     }
 
@@ -166,7 +183,7 @@ class SonosProjectionTest {
     }
 
     private static SonosRoomView tracked(String title, String artist, String stream) {
-        return new SonosRoomView(true, false, "PLAYING", 5, false, null, title, artist, stream, null, null, null,
+        return new SonosRoomView(true, false, "PLAYING", 5, false, null, title, artist, stream, null, null, null, null,
             null, null);
     }
 
@@ -214,7 +231,7 @@ class SonosProjectionTest {
     }
 
     private static SonosRoomView loadedWith(Boolean online, boolean gone, String favourite) {
-        return new SonosRoomView(online, gone, "PAUSED", 5, false, null, null, null, null, favourite, null, null,
+        return new SonosRoomView(online, gone, "PAUSED", 5, false, null, null, null, null, favourite, null, null, null,
             null, null);
     }
 

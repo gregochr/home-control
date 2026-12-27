@@ -592,9 +592,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   that rule lives; only `StateProjector` and `Catalogue` use it.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
   flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
-  would need the room in its name. A room has seven variables (`_muted` joined them), so the most Sonos rooms a deck
-  can have fell from 49 to 41 and then to 35 (256 variables in all, and `_favourite` makes 53 characters the longest
-  name; `sonos_room_<32>_muted` is 49).
+  would need the room in its name. A room has eight variables (`_muted`, then `_item`, joined them), so the most
+  Sonos rooms a deck can have fell from 49 to 41, to 35 and then to 31 (256 variables in all, and `_favourite` makes
+  53 characters the longest name). `sonos_room_<room>_item` holds `<provider>:<type>:<id>` or empty: it is not a
+  resource key, so the adapter checks it against `MusicItem`'s patterns before sending it, and it is never logged.
 - Sonos mute (owner moved it into v1, 2026-12-11, so the deck has a mute key): `mute`, `unmute` and `mute/toggle` act
   on **one room's own speaker** (`SetMute`, channel Master), never the group; there is no group mute. They take **no
   household lock** and no coordinator check: the room's queue is the only writer of its mute, and the runner only
