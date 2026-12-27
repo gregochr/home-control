@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * What is kept of each version of a favourite the relay has taken a room with. The {@link #MOST} versions taken last
@@ -26,13 +27,28 @@ public final class KeptVersions<V> {
      * @param key the favourite and its version
      * @param value what to keep
      */
-    public synchronized void keep(RelayKey key, V value) {
+    public void keep(RelayKey key, V value) {
+        keep(key, value, never -> false);
+    }
+
+    /**
+     * As {@link #keep(RelayKey, Object)}, but the one dropped is the oldest that is not wanted. If every other is
+     * wanted, none is dropped: they are bounded by the rooms that want them.
+     *
+     * @param key the favourite and its version
+     * @param value what to keep
+     * @param wanted whether a version must stay
+     */
+    synchronized void keep(RelayKey key, V value, Predicate<RelayKey> wanted) {
         Map<String, V> versions = kept.computeIfAbsent(key.favouriteId(), id -> new LinkedHashMap<>());
         // Taken again, it is the newest again.
         versions.remove(key.version());
         versions.put(key.version(), value);
         if (versions.size() > MOST) {
-            versions.remove(versions.keySet().iterator().next());
+            versions.keySet().stream()
+                .filter(version -> !version.equals(key.version())
+                    && !wanted.test(new RelayKey(key.favouriteId(), version)))
+                .findFirst().ifPresent(versions::remove);
         }
     }
 

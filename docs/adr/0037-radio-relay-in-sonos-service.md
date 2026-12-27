@@ -23,6 +23,16 @@ gap. A prototype hid 7 of 7 real cuts. The owner wants it to apply by itself to 
 - This makes the service a fetcher of outside audio, under ADR-0032's address rules, for addresses
   learned from a speaker only, never for a URL a caller sends.
 
+**Amended 2026-12-27** (step 12.3a). A Global Player station is kept by its own identity, service 279 and its number
+(`global_svc_<n>`, read strictly; the account's `sn` and the `flags` differ between what is browsed, sent and reported),
+not by the favourite. Favourites of one station, under different accounts too, therefore share one learned stream
+address, one station being pulled, one verdict and one spell of silence; this is the one change in behaviour. An address
+that stops working is dropped as before. The address a speaker is given still names the favourite and its version, and
+the room is still given that favourite back, so a favourite's play makes the same calls as before. A favourite edited
+from one number to another keeps its id: a room on the old name stays on the old station. A name a room is on, or was
+given, is never forgotten by the bound on versions kept. Stations of other services are kept by the favourite, as
+before.
+
 ## Options considered
 
 - **A list of stations in config.** Simplest, but every new favourite would need a config change. The owner refused it.

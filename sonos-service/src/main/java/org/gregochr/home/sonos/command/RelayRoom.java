@@ -13,6 +13,8 @@ import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
+import org.gregochr.home.sonos.room.StationId;
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.relay.RelayStation;
 
 /**
@@ -37,6 +39,11 @@ final class RelayRoom {
 
     /** A favourite this service played here. */
     record Intent(String favouriteId, String uri, boolean relayed, boolean seen) {
+
+        /** The identity of the station the favourite plays. */
+        StationId station() {
+            return StationIds.of(favouriteId, uri);
+        }
 
         @Override
         public String toString() {
@@ -72,7 +79,12 @@ final class RelayRoom {
     }
 
     /** A move to the relay that waits for the room to be ready for it. */
-    record Pending(String favouriteId, BooleanSupplier unchanged) {
+    record Pending(StationId station, BooleanSupplier unchanged) {
+
+        /** A move to the station that is a favourite's own, shared with no other. */
+        Pending(String favouriteId, BooleanSupplier unchanged) {
+            this(StationIds.of(favouriteId, null), unchanged);
+        }
     }
 
     private final LongSupplier ticker;
@@ -124,6 +136,25 @@ final class RelayRoom {
         if (sent.size() > REMEMBERED) {
             sent.remove(sent.iterator().next());
         }
+    }
+
+    /** Every name this room is on, or was given and may still be starting: none of them may be forgotten. */
+    synchronized Set<RelayKey> namesInUse() {
+        Set<RelayKey> names = new LinkedHashSet<>(sent);
+        RelayUris.key(media).ifPresent(names::add);
+        Given last = given;
+        Check due = check;
+        Owed debt = owed;
+        if (last != null) {
+            names.add(last.key());
+        }
+        if (due != null) {
+            names.add(due.key());
+        }
+        if (debt != null) {
+            names.add(debt.key());
+        }
+        return names;
     }
 
     synchronized Set<RelayKey> sentToRelay() {

@@ -15,6 +15,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
+import org.gregochr.home.sonos.room.StationIds;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,10 +77,11 @@ public final class RelayPlays implements RelayHook {
      * kept and served meanwhile.
      */
     void noAudioInTime(String favouriteId, RelayDirectory.Known known) {
+        var station = StationIds.of(favouriteId, known.favouriteUri());
         if (known.station().listening()) {
-            directory.stale(favouriteId, known.station());
+            directory.stale(station, known.station());
         } else {
-            directory.forget(favouriteId, known.station());
+            directory.forget(station, known.station());
         }
     }
 

@@ -49,7 +49,7 @@ final class RelayLearning {
     private final SonosTransport transport;
     private final Executor judges;
     private final LongSupplier ticker;
-    /** When each version of a favourite may be read again. */
+    /** When each station may be read again (each version of a favourite whose station has no identity of its own). */
     private final KeptVersions<Deadline> later = new KeptVersions<>();
 
     RelayLearning(RelayDirectory directory, RelayPlays plays, RelayReloads reloads, CommandCounts counts,
@@ -72,7 +72,7 @@ final class RelayLearning {
             return;
         }
         favourite(room, media).ifPresent(found -> {
-            RelayKey version = RelayKey.of(found.id(), found.uri());
+            RelayKey version = directory.noteKey(found.id(), found.uri());
             if (later.get(version).map(Deadline::hasPassed).orElse(true)
                     && directory.wantsLearning(found.id(), found.uri())
                     && room.startWork()) {
@@ -116,23 +116,26 @@ final class RelayLearning {
         }
         Optional<StationAddress> address = TrackAddress.of(ok.value().trackUri());
         if (address.isEmpty()) {
-            later.keep(favourite.id(), favourite.uri(), Deadline.after(ticker, NO_ADDRESS_AGAIN));
+            later.keep(directory.noteKey(favourite.id(), favourite.uri()),
+                Deadline.after(ticker, NO_ADDRESS_AGAIN));
             return;
         }
         RelayStation station = directory.learn(favourite.id(), favourite.uri(), address.get());
         Verdict verdict = station.awaitVerdict(Deadline.after(ticker, VERDICT_WAIT));
-        directory.judged(favourite.id(), station, verdict);
+        var identity = directory.identity(favourite.id(), favourite.uri());
+        directory.judged(identity, station, verdict);
         if (verdict == Verdict.SUITABLE) {
-            suitable(favourite.id(), coordinator, unchanged);
+            suitable(favourite, coordinator, unchanged);
         }
     }
 
-    /** Every coordinator playing the favourite directly by a command of ours is to be moved. */
-    private void suitable(String favouriteId, PlayerId reader, BooleanSupplier sinceRead) {
+    /** Every coordinator playing the station directly by a command of ours is to be moved. */
+    private void suitable(Catalogue.FavouriteEntry learned, PlayerId reader, BooleanSupplier sinceRead) {
+        var station = directory.identity(learned.id(), learned.uri());
         plays.rooms().all().forEach((coordinator, room) -> {
             RelayRoom.Intent intent = room.intent;
-            if (intent != null && !intent.relayed() && intent.favouriteId().equals(favouriteId)) {
-                room.pending = new RelayRoom.Pending(favouriteId,
+            if (intent != null && !intent.relayed() && station.equals(intent.station())) {
+                room.pending = new RelayRoom.Pending(station,
                     coordinator.equals(reader) ? sinceRead : counts.unchanged(coordinator));
             }
         });
@@ -148,7 +151,10 @@ final class RelayLearning {
         if (move == null) {
             return;
         }
-        Optional<ReloadSpec.Target> favourite = reloads.target(move.favouriteId());
+        // A room is moved with what it was given, whichever favourite's read learned the station.
+        RelayRoom.Intent intent = room.intent;
+        Optional<ReloadSpec.Target> favourite = intent == null
+            ? Optional.empty() : reloads.target(intent.favouriteId());
         TransportState now = room.transport;
         if (favourite.isEmpty() || !stillWanted(room, move, favourite.get())) {
             room.pending = null;
@@ -159,14 +165,14 @@ final class RelayLearning {
             return;
         }
         room.pending = null;
-        aside(room, () -> directory.offer(move.favouriteId())
+        aside(room, () -> directory.offer(favourite.get().id())
             .ifPresent(known -> send(coordinator, move, favourite.get(), known)));
     }
 
     /** Whether the room still plays, directly and by our command, what was to be moved. */
     private static boolean stillWanted(RelayRoom room, RelayRoom.Pending move, ReloadSpec.Target favourite) {
         RelayRoom.Intent intent = room.intent;
-        boolean ours = intent != null && intent.favouriteId().equals(move.favouriteId());
+        boolean ours = intent != null && move.station().equals(intent.station());
         boolean playing = room.transport == TransportState.PLAYING || room.transport == TransportState.TRANSITIONING;
         return ours && playing && room.mayMove() && RelayUris.sameMedia(favourite.uri(), room.media)
             && move.unchanged().getAsBoolean();

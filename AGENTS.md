@@ -504,7 +504,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   only the version now known is served (STEP-11 3.5, 3.6). A room is judged by the
   station its own group's speakers are connected to, not by whether anyone hears the favourite's station; known speakers
   include bonded players (a stereo pair's other speaker, a sub, surrounds), which the relay admits. The eight versions taken last are kept per favourite.
-  [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md)
+  A Global Player station is known by its own identity, service 279 and number, so favourites of one station (two
+  accounts too) share what was learned, one verdict and one spell of silence; the relay address and the way back stay
+  per favourite and version, and a name a room is on is never dropped from the bounded map (STEP-12B section 3).
+  [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md) (amended 2026-12-27)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.
 - Only the legacy `root-bridge` Hue CA ships; the newer Hue root needs an unpublished intermediate. Recovery is an

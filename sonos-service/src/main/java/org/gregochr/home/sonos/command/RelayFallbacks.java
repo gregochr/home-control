@@ -241,11 +241,11 @@ final class RelayFallbacks {
         }
         RelayStation found = judged.get();
         if (found.verdict() == Verdict.UNSUITABLE || found.failedJoins() >= JOINS_MOST) {
-            directory.unsuitable(key.favouriteId(), found);
+            directory.unsuitable(directory.stationOf(key), found);
             return true;
         }
         if (found.silence().compareTo(SILENCE_MOST) >= 0) {
-            directory.noAudio(key.favouriteId(), found);
+            directory.noAudio(directory.stationOf(key), found);
             return true;
         }
         return found.refused();
