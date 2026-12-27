@@ -83,8 +83,9 @@ gap(id, service, from_ts, to_ts, reason)
 `what_happened` lists commands, and the states whose `reported` changed (without `art`), each with a `cause` and a **`causeBasis`**:
 
 1. `ramp`: the state's own `ramp.commandId`. Exact. Until the ramp ends its client is not known, and the answer says so.
-2. `pending`: the `pendingCommandId` of this state, or of the one before it if that command finished in the 3 s before. Strong.
-3. `near`: a guess. A command that **started** before the change and finished no more than 5 s before it (60 s for Hue lighting) or after it, on the same resource, on the service's home (`all-off`), on a room of the same Sonos
+2. `running`: strong. One command on that same resource, and only one, was running when the change came (`startedAt` to `finishedAt` plus 3 s, from its outcome), and it is of a kind that changes the fields that changed (a volume command
+   doesn't explain a new track). **`pendingCommandId` is never evidence by itself**: with one command running and another queued it names the queued one. Until the outcome has arrived the cause reads "not settled yet".
+3. `near`: a guess. A command that **started** before the change and finished no more than 5 s before it (60 s for Hue lighting) or after it, of a kind that can change those fields, on the same resource, on the service's home (`all-off`), on a room of the same Sonos
    group, or on any Hue group, as rooms and zones share lights. Two or more are all listed; none is chosen.
 4. `none`: **"not asked through home control"**: an app, a wall switch, a routine, a power cut, or a request the service refused.
 5. `unknown`: found by a snapshot, or in a gap.
@@ -168,7 +169,7 @@ roll-back rule) and updates CLAUDE.md, PLAN and `AGENTS.md`.
 - a restart that resumes with no snapshot; a snapshot at exactly the saved `seq` (no gap); one after an unreadable event, with the same epoch (a gap); an event at or below the saved `seq`; two services with the same numbers;
 - a service restart whose snapshot has only the home resource, then each room: nothing marked live, nothing removed, a room differing only in `art` not a change;
 - a 30-minute ramp on a room and its zone, the history restarted in the middle and cut off for 20 minutes;
-- a `command` that arrives after the state it caused; two possible causes; none; `merged`, `noop` and `failed`;
+- a `command` that arrives after the state it caused; one command running with another queued: the change is the running one's, whatever `pendingCommandId` says; two possible causes; none; `merged`, `noop` and `failed`;
 - disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; a year's end, a clock step back, both clock changes;
 - a new app migrates, the old one starts, the new one returns; a restore from last night's copy with an old `-wal` beside it;
 - no resource, name or value in a log line, a problem or the status.
