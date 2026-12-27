@@ -862,3 +862,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   as production does. Do not move it to `compose.yaml`, and do not drop it from the tests. The images have no AppCDS or
   AOT cache; if one is ever added it must be created with the same flag, or the JVM silently ignores it. `image.yml`
   checks the flag on every built image. The healthcheck is a bash script, not a JVM, so there is no flag to carry.
+- **Every built image must start.** `image.yml` starts each one (`scripts/image-healthy.sh`) and requires it to become
+  healthy, on a PR and before a publish pushes it: tests run with the test classpath, so they cannot see a library
+  missing from a jar (a test-scoped declaration that overrides a compile one did exactly that to admin-app). The check
+  deliberately runs off the host's network, so that it finds no real device, and sets no `--user`: the image's own
+  (10001, which the script requires) is what `compose.yaml` runs. Don't weaken it to get a service through.
+
