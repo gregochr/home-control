@@ -51,6 +51,8 @@ final class SonosApiSchemas {
             + "of item. The service never fetches it"),
         string("title").nullable().minLength(1).describe("What the speaker is given as the title. Control "
             + "characters are removed and it is cut to 200 characters; it must not be blank after that"),
+        bool("shuffle").nullable().describe("Shuffle on or off, keeping the repeat mode; absent leaves the "
+            + "play mode as it is"),
         members(), volume().nullable().describe("A volume to set on every room of the group before the audio "
             + "starts")).example(Map.of("item", Map.of("provider", "apple-music", "type", "playlist", "id",
         "pl.0123456789abcdef0123456789abcdef"), "title", "Dinner"));

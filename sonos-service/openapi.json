@@ -255,6 +255,10 @@
             "maxItems" : 32,
             "type" : [ "array", "null" ]
           },
+          "shuffle" : {
+            "description" : "Shuffle on or off, keeping the repeat mode; absent leaves the play mode as it is",
+            "type" : [ "boolean", "null" ]
+          },
           "title" : {
             "description" : "What the speaker is given as the title. Control characters are removed and it is cut to 200 characters; it must not be blank after that",
             "minLength" : 1,

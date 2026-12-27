@@ -28,7 +28,7 @@ every command.
 |---|---|
 | `X-Client-Id` | A short label for your app, such as `cinelight`. It is optional on every request except `GET /v1/events`, where a valid one is required (400 `invalid-request` without it). It must be shaped like a resource key (below). A missing header is logged as `unknown`, and a malformed one as `invalid`. It is a label for logs and for picking out your own commands in the outcome list. It is **not** authentication: any caller can send any value. |
 | `Content-Type` | `application/json` when you send a body to an endpoint that takes one. Another type there is 415 `unsupported-media-type`. An endpoint that takes no body (play, pause, playpause, next, previous, volume up and down, mute, unmute, mute/toggle, ungroup, group/toggle, and Hue snapshot) ignores any body and its `Content-Type`. |
-| Body | Commands that take an optional body also accept no body at all, or `{}`. A body whose `Content-Length` is 0 counts as no body whatever its `Content-Type`, so it is never 415. A required body that is missing is 400. Unknown fields are ignored. On an endpoint that takes a body, one that is not valid JSON, or not a JSON object, is 400 `invalid-request`. |
+| Body | Commands that take an optional body also accept no body at all, or `{}`. A body whose `Content-Length` is 0 counts as no body whatever its `Content-Type`, so it is never 415. A required body that is missing is 400. Unknown fields are ignored (the one exception: `shuffle` on a favourite or stream play is 400). On an endpoint that takes a body, one that is not valid JSON, or not a JSON object, is 400 `invalid-request`. |
 | Size | At most 16 KB (16,384 bytes). More is 413 `payload-too-large`. |
 | `Origin` | Must be absent. Any request with an `Origin` header, including `Origin: null`, is 403 `forbidden-origin`. No caller is a browser, and this stops web pages from sending commands. There is no CORS, ever. |
 | `Host` | Must be an IP address, `localhost`, or a name on the service's `home.allowed-hosts` list (for example a Tailscale name). Any other `Host` is 403 `forbidden-origin`. The port is ignored. This stops DNS-rebinding pages from reading state. |
@@ -966,6 +966,7 @@ unofficial local interface, so a speaker update can break it. Body (required):
 | `item` | object | `{"provider", "type", "id"}`. Give this or `link`, not both. |
 | `link` | string, at most 2,048 characters | A share link instead of `item`. |
 | `title` | string, optional | What the speaker is given as the title. Cleaned as a stream's is and cut to 200 characters; it must not be blank after that. It is not in state. |
+| `shuffle` | boolean, optional | Shuffle on or off. Left out, the play mode is neither read nor set. |
 | `members` | array of room keys, optional | As for favourites. |
 | `volume` | integer 0 to 100, optional | As for favourites. |
 
@@ -979,7 +980,7 @@ repeated `i` is refused. **The service never fetches a link**: nothing goes to A
 only once it is shared.
 
 A bad body is 400 `invalid-request`, with `reason` `unknown-provider`, `unknown-type`, `invalid-id` or
-`unsupported-link` where it applies. Nothing you sent is repeated in the problem.
+`unsupported-link` where it applies. Nothing you sent is repeated in the problem. A `shuffle` that is not `true`, `false` or `null` is also 400.
 
 The item is added at the end of the queue, the queue is loaded and played from the first added track, and then the
 tracks that were there before are removed. So:
@@ -989,8 +990,21 @@ tracks that were there before are removed. So:
 - A later failure, with its `failedStep`, leaves the old tracks in the queue.
 - If only the removing fails, the command still **succeeds**, as the music plays; the next item play clears what is
   left.
-- The play mode (shuffle, repeat) is left alone. With shuffle already on, the play may start on a different track
-  from the first of the item.
+- Without `shuffle`, the play mode (shuffle, repeat) is left alone. With shuffle already on, the play may start on a
+  different track from the first of the item, so a caller that cares sends it.
+
+With `shuffle`, the play mode is read once the queue is loaded and set to the mode with the same repeat and the asked
+shuffle (nothing is sent if it is that already). With `true` the play starts on a random track of the item; with
+`false`, on the first. The mode **stays** for later plays. This is not yet probed on this hardware.
+
+- A speaker that refuses either call, or answers it with something unreadable or with a mode the service does not
+  know, is logged and the item plays all the same, on the track chosen as above. The command **succeeds**, so success
+  does not prove the shuffle was set.
+- A speaker that does not answer fails the command, with `failedStep` `transport-settings` or `set-play-mode`. The old
+  tracks are still in the queue.
+
+`shuffle` belongs to this endpoint only: `favourites/{alias}` and `stream` answer 400 `invalid-request` to it (unless
+it is `null`), rather than ignore it.
 
 Adding a long playlist can take a while: that one call may take 15 seconds, and the whole command 30. An add that runs
 out of time ends `device-timeout` at `add-to-queue` and is **not** repeated, as it may have been applied. While it

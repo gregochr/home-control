@@ -277,6 +277,7 @@ public final class SonosCommands {
         });
         List<String> members = members(entry, body);
         Integer volume = Validation.optionalVolume(body);
+        Validation.noShuffle(body);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
         List<PlayerId> players = players(entry, members);
@@ -301,6 +302,7 @@ public final class SonosCommands {
         Validation.stream(body);
         List<String> members = members(entry, body);
         Integer volume = Validation.optionalVolume(body);
+        Validation.noShuffle(body);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
         List<PlayerId> players = players(entry, members);
@@ -315,8 +317,8 @@ public final class SonosCommands {
      * Queues playing a music service's item on the room, optionally on a set of rooms at a volume.
      *
      * @param room the room key
-     * @param body {@code {"item": {...}}} or {@code {"link": "..."}}, with {@code title}, {@code members} and
-     *     {@code volume} optional
+     * @param body {@code {"item": {...}}} or {@code {"link": "..."}}, with {@code title}, {@code shuffle},
+     *     {@code members} and {@code volume} optional
      * @param clientId the caller
      * @return the command's id
      */

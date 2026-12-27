@@ -46,7 +46,7 @@ public final class SonosCalls implements RelayCalls {
 
     /** Turns a response's output arguments into a value. */
     @FunctionalInterface
-    private interface Reading<T> {
+    interface Reading<T> {
         T read(Map<String, String> out) throws XmlRejectedException;
     }
 
@@ -187,48 +187,6 @@ public final class SonosCalls implements RelayCalls {
     }
 
     /**
-     * Appends a music service's item at the end of the queue ({@code AddURIToQueue}, not as next). An answer that
-     * says no track was added is no use.
-     *
-     * <p>That {@code EnqueueAsNext} 0 with no wanted position puts the tracks at the end of the queue is assumed, and
-     * probe 12.0 has still to confirm it: the clearing of the earlier tracks depends on it.
-     *
-     * @param coordinator the player whose queue it is
-     * @param uri what to append
-     * @param metadata its metadata
-     * @param deadline when the call must be over
-     * @return the number of the first track added
-     */
-    CallResult<Integer> addItemToQueue(PlayerId coordinator, String uri, String metadata, Deadline deadline) {
-        List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("EnqueuedURI", uri),
-            new SoapArg("EnqueuedURIMetaData", metadata), new SoapArg("DesiredFirstTrackNumberEnqueued", "0"),
-            new SoapArg("EnqueueAsNext", "0"));
-        return call(coordinator, Action.ADD_ITEM_TO_QUEUE, args, deadline, out -> {
-            Optional<Integer> added = positive(required(out, "NumTracksAdded"));
-            Optional<Integer> first = positive(required(out, "FirstTrackNumberEnqueued"));
-            return added.flatMap(count -> first)
-                .orElseThrow(() -> new XmlRejectedException(Rejection.UNEXPECTED_STRUCTURE));
-        });
-    }
-
-    /**
-     * Removes tracks from the queue ({@code RemoveTrackRangeFromQueue}). The {@code UpdateID} of 0, which is taken
-     * to mean whatever the queue is now, is SoCo's and still to be confirmed by probe 12.0.
-     *
-     * @param coordinator the player whose queue it is
-     * @param first the first track to remove, from 1
-     * @param count how many
-     * @param deadline when the call must be over
-     * @return nothing, or why it failed
-     */
-    CallResult<Void> removeTracks(PlayerId coordinator, int first, int count, Deadline deadline) {
-        List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("UpdateID", "0"),
-            new SoapArg("StartingIndex", Integer.toString(first)),
-            new SoapArg("NumberOfTracks", Integer.toString(count)));
-        return call(coordinator, Action.REMOVE_TRACK_RANGE, args, deadline, out -> null);
-    }
-
-    /**
      * Moves to a track of the queue ({@code Seek}).
      *
      * @param coordinator the player whose queue it is
@@ -361,7 +319,8 @@ public final class SonosCalls implements RelayCalls {
             .orElseGet(() -> CallResult.noRoute(Step.DEVICE_DESCRIPTION));
     }
 
-    private <T> CallResult<T> call(PlayerId player, Action action, List<SoapArg> args, Deadline deadline,
+    /** Makes one call on a player and reads its answer. */
+    <T> CallResult<T> call(PlayerId player, Action action, List<SoapArg> args, Deadline deadline,
                                    Reading<T> reading) {
         Optional<InetSocketAddress> address = locator.addressOf(player);
         CallResult<T> result = address
@@ -380,7 +339,7 @@ public final class SonosCalls implements RelayCalls {
         }
     }
 
-    private static String required(Map<String, String> out, String name) throws XmlRejectedException {
+    static String required(Map<String, String> out, String name) throws XmlRejectedException {
         String value = out.get(name);
         if (value == null) {
             throw new XmlRejectedException(Rejection.UNEXPECTED_STRUCTURE);
@@ -406,7 +365,7 @@ public final class SonosCalls implements RelayCalls {
         }
     }
 
-    private static Optional<Integer> positive(String text) {
+    static Optional<Integer> positive(String text) {
         try {
             int number = Integer.parseInt(text.strip());
             return number >= 1 ? Optional.of(number) : Optional.empty();

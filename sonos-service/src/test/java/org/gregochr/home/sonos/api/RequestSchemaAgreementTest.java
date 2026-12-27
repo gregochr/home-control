@@ -125,7 +125,10 @@ class RequestSchemaAgreementTest {
             item("{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":1}}", false),
             item("{\"item\":\"x\"}", false), item("{\"link\":5}", false),
             item("{" + ITEM + ",\"title\":\"\"}", false), item("{" + ITEM + ",\"title\":5}", false),
-            item("{" + ITEM + ",\"volume\":101}", false), item("[]", false));
+            item("{" + ITEM + ",\"volume\":101}", false), item("[]", false),
+            item("{" + ITEM + ",\"shuffle\":true}", true), item("{" + ITEM + ",\"shuffle\":false}", true),
+            item("{" + ITEM + ",\"shuffle\":null}", true), item("{" + ITEM + ",\"shuffle\":\"true\"}", false),
+            item("{" + ITEM + ",\"shuffle\":1}", false));
     }
 
     private Schema schemaOf(String name) {

@@ -5,13 +5,14 @@ import java.util.Optional;
 import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.platform.core.media.ShareLink;
 import org.gregochr.home.sonos.device.ItemTarget;
+import org.gregochr.home.sonos.device.Shuffle;
 import org.gregochr.home.sonos.room.SonosProblems;
 import tools.jackson.databind.JsonNode;
 
 /**
  * Reads the body of a play of a music service's item (docs/STEP-12.md section 3): an {@code item}, or a share
- * {@code link} turned into one, and an optional {@code title}. The reasons are fixed words and nothing the caller sent
- * is repeated in a problem. A link is only read, never fetched.
+ * {@code link} turned into one, and an optional {@code title} and {@code shuffle}. The reasons are fixed words and
+ * nothing the caller sent is repeated in a problem. A link is only read, never fetched.
  */
 final class ItemRequests {
 
@@ -24,7 +25,18 @@ final class ItemRequests {
         if ((item == null) == (link == null)) {
             throw SonosProblems.invalid("The body must have either item or link, and not both");
         }
-        return new ItemTarget(item == null ? fromLink(link) : fromItem(item), title(body));
+        return new ItemTarget(item == null ? fromLink(link) : fromItem(item), title(body), shuffle(body));
+    }
+
+    private static Shuffle shuffle(JsonNode body) {
+        JsonNode shuffle = Validation.field(body, "shuffle");
+        if (shuffle == null) {
+            return Shuffle.LEFT_ALONE;
+        }
+        if (!shuffle.isBoolean()) {
+            throw SonosProblems.invalid("shuffle must be true or false");
+        }
+        return shuffle.booleanValue() ? Shuffle.ON : Shuffle.OFF;
     }
 
     private static String title(JsonNode body) {
