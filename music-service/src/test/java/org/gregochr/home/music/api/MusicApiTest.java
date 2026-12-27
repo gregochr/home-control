@@ -15,6 +15,10 @@ import java.util.List;
 import org.gregochr.home.music.config.ManualTime;
 import org.gregochr.home.music.config.MusicFiles;
 import org.gregochr.home.music.config.MusicServiceApplication;
+import org.gregochr.home.music.library.LibraryKinds;
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -23,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -61,6 +66,9 @@ class MusicApiTest {
 
     @Autowired
     private ManualScheduler scheduler;
+
+    @Autowired
+    private DeviceReports reports;
 
     @BeforeEach
     void read() {
@@ -110,6 +118,15 @@ class MusicApiTest {
             assertThat((String) at(response.getContentAsString(), "$.type"))
                 .isEqualTo("urn:home-control:problem:unknown-resource");
         }
+    }
+
+    @Test
+    @DirtiesContext
+    void anEntryThatLeftBetweenTheListAndTheStoreIsUnknown() throws Exception {
+        // What a request sees when the store has the entry gone before the list it looked in has changed.
+        reports.report(LibraryKinds.entry(ResourceKey.of("calm")), GoneState.of("0123456789abcdef"));
+
+        mvc.perform(get("/v1/entries/calm")).andExpect(status().isNotFound());
     }
 
     @Test

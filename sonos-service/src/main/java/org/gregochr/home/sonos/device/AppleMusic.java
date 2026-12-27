@@ -31,9 +31,9 @@ final class AppleMusic {
                 "object.container.album.musicAlbum", DESCRIPTOR);
             case PLAYLIST -> new SpeakerItem("x-rincon-cpcontainer:1006206cplaylist%3a" + id,
                 "1006206cplaylist%3a" + id, "object.container.playlistContainer", DESCRIPTOR);
-            // An Apple Music item is never a station (MusicItem refuses one), which the compiler cannot tell.
-            case TRACK, STATION -> new SpeakerItem("song%3a" + id, "10032020song%3a" + id, "object.item.audioItem.musicTrack",
-                DESCRIPTOR);
+            // MusicItem refuses an Apple Music station, which the compiler cannot tell.
+            case TRACK, STATION -> new SpeakerItem("song%3a" + id, "10032020song%3a" + id,
+                "object.item.audioItem.musicTrack", DESCRIPTOR);
         };
     }
 }
