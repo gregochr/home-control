@@ -15,6 +15,9 @@ not changed.
 Amended 2026-12-15 (step 9.0, `docs/STEP-9.md` 2.7): the state gains a fourth member, `ramp`; see "Amendment,
 2026-12-15" below. Not built yet: it lands in step 9b1.
 
+Note, 2026-12-26: a play of a music service's item ([ADR-0040](0040-an-item-is-provider-type-and-id.md)) goes
+wherever a favourite or stream play is named below.
+
 ## Context
 
 Clients are many and varied: the deck through Companion's bodyless HTTP buttons, CineLight from a Plex webhook,

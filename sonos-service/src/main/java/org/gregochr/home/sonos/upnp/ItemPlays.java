@@ -1,7 +1,7 @@
 package org.gregochr.home.sonos.upnp;
 
 import org.gregochr.home.platform.core.time.Deadline;
-import org.gregochr.home.sonos.device.AppleMusic;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.ItemTarget;
@@ -26,7 +26,7 @@ final class ItemPlays {
     }
 
     CallResult<Void> play(PlayerId coordinator, ItemTarget target, Deadlines addDeadlines, Deadlines deadlines) {
-        AppleMusic.Entry entry = AppleMusic.entry(target.item());
+        SpeakerItem entry = SpeakerItem.of(target.item());
         String queue = "x-rincon-queue:" + coordinator.uuid() + "#0";
         CallResult<Integer> added = calls.addItemToQueue(coordinator, entry.uri(),
             DidlWriter.item(entry, target.title()), addDeadlines.next());

@@ -61,6 +61,8 @@ class ShareLinkTest {
         "https://music.apple.com/gb/artist/a/1",
         "https://music.apple.com/gb/station/a/ra.0",
         "https://music.apple.com/gb/album/a/1?i=2&i=3",
+        "https://music.apple.com/gb/album/a/1?i=2&%69=3",
+        "https://music.apple.com/gb/album/a/1?%69=3",
         "https://music.apple.com/gb/song/a/1?i=2&i=2",
         "https://music.apple.com/gb/album/a b/1",
         "https://music.apple.com/gb/album/a/<1>",
@@ -86,6 +88,13 @@ class ShareLinkTest {
         assertThat(longest).hasSize(ShareLink.MAX_LENGTH);
         assertThat(ShareLink.parse(longest)).contains(apple(MusicItem.Type.ALBUM, "1"));
         assertThat(ShareLink.parse(longest + "1")).isEmpty();
+    }
+
+    @Test
+    void aLinkGivesItsItemOnlyIfItsIdIsOneOfItsType() {
+        assertThat(apple(MusicItem.Type.TRACK, "4321").item())
+            .contains(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.TRACK, "4321"));
+        assertThat(apple(MusicItem.Type.PLAYLIST, "4321").item()).isEmpty();
     }
 
     @Test

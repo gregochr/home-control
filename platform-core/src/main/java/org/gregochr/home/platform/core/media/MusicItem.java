@@ -1,7 +1,9 @@
 package org.gregochr.home.platform.core.media;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Something a music service holds, to be played: a provider, a type and the provider's id (docs/STEP-12.md section 3,
@@ -14,8 +16,8 @@ import java.util.regex.Pattern;
  */
 public record MusicItem(Provider provider, Type type, String id) {
 
-    private static final Pattern NUMBER = Pattern.compile("[0-9]{1,20}");
-    private static final Pattern PLAYLIST = Pattern.compile("pl\\.[A-Za-z0-9-]{1,64}");
+    private static final Pattern NUMBER_ID = Pattern.compile("[0-9]{1,20}");
+    private static final Pattern PLAYLIST_ID = Pattern.compile("pl\\.[A-Za-z0-9-]{1,64}");
 
     /** The music services a player can be asked to play from. */
     public enum Provider {
@@ -36,6 +38,16 @@ public record MusicItem(Provider provider, Type type, String id) {
          */
         public String label() {
             return label;
+        }
+
+        /**
+         * The provider of an API name.
+         *
+         * @param label the name, matched exactly
+         * @return the provider, or empty if there is none of that name
+         */
+        public static Optional<Provider> of(String label) {
+            return Stream.of(values()).filter(provider -> provider.label.equals(label)).findFirst();
         }
     }
 
@@ -65,17 +77,35 @@ public record MusicItem(Provider provider, Type type, String id) {
         public String label() {
             return label;
         }
+
+        /**
+         * The type of an API name.
+         *
+         * @param label the name, matched exactly
+         * @return the type, or empty if there is none of that name
+         */
+        public static Optional<Type> of(String label) {
+            return Stream.of(values()).filter(type -> type.label.equals(label)).findFirst();
+        }
     }
 
     /**
-     * Whether a text is an id of a type. Apple Music is the only provider, so these are its patterns.
+     * Whether a text is a provider's id of a type. A type that a provider does not have has no ids of it: a new
+     * provider or type does not compile until it is answered for here.
      *
+     * @param provider the music service
      * @param type the type
      * @param id the text
-     * @return true if it matches the type's pattern
+     * @return true if it matches the provider's pattern for the type
      */
-    public static boolean isId(Type type, String id) {
-        return (type == Type.PLAYLIST ? PLAYLIST : NUMBER).matcher(id).matches();
+    public static boolean isId(Provider provider, Type type, String id) {
+        Pattern pattern = switch (provider) {
+            case APPLE_MUSIC -> switch (type) {
+                case PLAYLIST -> PLAYLIST_ID;
+                case ALBUM, TRACK -> NUMBER_ID;
+            };
+        };
+        return pattern.matcher(id).matches();
     }
 
     /**
@@ -88,7 +118,7 @@ public record MusicItem(Provider provider, Type type, String id) {
         Objects.requireNonNull(provider, "provider");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(id, "id");
-        if (!isId(type, id)) {
+        if (!isId(provider, type, id)) {
             throw new IllegalArgumentException("Not a valid id of type " + type.label());
         }
     }

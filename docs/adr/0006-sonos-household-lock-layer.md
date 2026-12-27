@@ -12,6 +12,9 @@ timed `tryLock(timeout)` only, `underTopologyRead`, `underTopologyWrite`, `under
 `writeThenRead`. The write-lock users (group, ungroup, `group/toggle`, a play with `members` or `volume`) are step
 4d and not built yet; `writeThenRead` exists but nothing calls it.
 
+Note, 2026-12-26: a play of a music service's item ([ADR-0040](0040-an-item-is-provider-type-and-id.md)) goes
+wherever a favourite or stream play is named below.
+
 ## Context
 
 Sonos rooms are grouped, and a group's transport lives on its coordinator. Commands for two rooms of one group run

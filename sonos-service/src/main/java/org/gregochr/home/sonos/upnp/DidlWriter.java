@@ -8,7 +8,7 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
 import org.gregochr.home.platform.core.text.DeviceText;
-import org.gregochr.home.sonos.device.AppleMusic;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.StreamTarget;
 
 /**
@@ -50,7 +50,7 @@ public final class DidlWriter {
      * @param title the title, possibly empty
      * @return the DIDL-Lite document, not yet escaped for a SOAP argument
      */
-    static String item(AppleMusic.Entry entry, String title) {
+    static String item(SpeakerItem entry, String title) {
         StringWriter out = new StringWriter();
         document(out, writer -> {
             writer.writeStartElement("item");

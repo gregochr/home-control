@@ -39,12 +39,21 @@ class MusicItemTest {
 
     @Test
     void anIdIsCheckedAgainstThePatternOfItsType() {
-        assertThat(Stream.of("1", "1".repeat(20))).allMatch(id -> MusicItem.isId(MusicItem.Type.ALBUM, id));
+        assertThat(Stream.of("1", "1".repeat(20))).allMatch(id -> MusicItem.isId(APPLE, MusicItem.Type.ALBUM, id));
         assertThat(Stream.of("", "1".repeat(21), "12a", "1%3a", "1<", "1\n", "pl.1"))
-            .noneMatch(id -> MusicItem.isId(MusicItem.Type.TRACK, id));
+            .noneMatch(id -> MusicItem.isId(APPLE, MusicItem.Type.TRACK, id));
         assertThat(Stream.of("pl.0", "pl.made-up-ID-1", "pl." + "a".repeat(64)))
-            .allMatch(id -> MusicItem.isId(MusicItem.Type.PLAYLIST, id));
+            .allMatch(id -> MusicItem.isId(APPLE, MusicItem.Type.PLAYLIST, id));
         assertThat(Stream.of("1", "pl.", "pl." + "a".repeat(65), "pl.a_b", "plx1", "pl.1 "))
-            .noneMatch(id -> MusicItem.isId(MusicItem.Type.PLAYLIST, id));
+            .noneMatch(id -> MusicItem.isId(APPLE, MusicItem.Type.PLAYLIST, id));
+    }
+
+    @Test
+    void aProviderAndATypeAreFoundByTheirExactNames() {
+        assertThat(MusicItem.Provider.of("apple-music")).contains(APPLE);
+        assertThat(MusicItem.Provider.of("Apple-Music")).isEmpty();
+        assertThat(Stream.of(MusicItem.Type.values()))
+            .allSatisfy(type -> assertThat(MusicItem.Type.of(type.label())).contains(type));
+        assertThat(MusicItem.Type.of("song")).isEmpty();
     }
 }
