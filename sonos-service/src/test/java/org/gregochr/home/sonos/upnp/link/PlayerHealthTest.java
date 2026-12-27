@@ -86,44 +86,129 @@ class PlayerHealthTest {
         }
     }
 
+    /** Records what health asks of the checks. */
+    private static final class Asked implements PlayerHealth.Watcher {
+        private final List<String> calls = new ArrayList<>();
+
+        @Override
+        public void ask(PlayerId player) {
+            calls.add("ask");
+        }
+
+        @Override
+        public void askAtOnce(PlayerId player) {
+            calls.add("at once");
+        }
+
+        @Override
+        public void turned(PlayerId player) {
+            calls.add("turned");
+        }
+
+        @Override
+        public void forgotten(PlayerId player) {
+            calls.add("forgotten " + player.hashed());
+        }
+    }
+
+    private Asked watched() {
+        Asked asked = new Asked();
+        health.watch(asked);
+        return asked;
+    }
+
+    /** A check that was silent, started now. */
+    private boolean silentCheck() {
+        return health.silent(ONE, health.mark(ONE));
+    }
+
     @Test
-    void oneTimeoutIsNotOfflineButTwoInARowAre() {
+    void aTimeoutOfACallOnlyAsksForACheckHoweverItEndedAndHoweverOftenItComes() {
         track();
         health.record(ONE, ok());
+        Asked asked = watched();
         health.record(ONE, timeout(true));
+        health.record(ONE, timeout(false));
+        health.timedOut(ONE);
         assertThat(health.status(ONE).online()).isTrue();
+        assertThat(asked.calls).containsExactly("ask", "ask", "ask");
+    }
+
+    @Test
+    void nothingIsAskedForAPlayerThatIsNotTracked() {
+        Asked asked = watched();
+        health.timedOut(ONE);
+        health.signOfLife(ONE);
         health.record(ONE, timeout(true));
+        assertThat(asked.calls).isEmpty();
+    }
+
+    @Test
+    void oneSilentCheckIsNotOfflineButTwoInARowAre() {
+        track();
+        health.record(ONE, ok());
+        Asked asked = watched();
+        assertThat(silentCheck()).isFalse();
+        assertThat(health.status(ONE).online()).isTrue();
+        assertThat(asked.calls).containsExactly("ask");
+        clock.advance(PlayerHealth.SILENCE_APART);
+        assertThat(silentCheck()).isTrue();
         assertThat(health.status(ONE).online()).isFalse();
+        assertThat(asked.calls).containsExactly("ask", "turned");
         assertThat(changes).containsExactly(ONE, ONE);
     }
 
     @Test
-    void aSuccessBetweenTimeoutsResetsTheCount() {
+    void anOfflinePlayersSilentCheckAsksForNothing() {
+        track();
+        Asked asked = watched();
+        assertThat(silentCheck()).isFalse();
+        assertThat(asked.calls).isEmpty();
+    }
+
+    @Test
+    void anAnswerBetweenSilentChecksStartsTheCountAgain() {
         track();
         health.record(ONE, ok());
-        health.record(ONE, timeout(true));
+        silentCheck();
         health.record(ONE, ok());
-        health.record(ONE, timeout(true));
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         assertThat(health.status(ONE).online()).isTrue();
     }
 
     @Test
-    void aCallCutShortByACommandsDeadlineNeverCounts() {
+    void aBadAnswerIsNeutralButBreaksARunOfSilentChecks() {
         track();
         health.record(ONE, ok());
-        health.record(ONE, timeout(false));
-        health.record(ONE, timeout(false));
-        health.record(ONE, timeout(false));
-        assertThat(health.status(ONE).online()).isTrue();
-    }
-
-    @Test
-    void aBadAnswerIsNeutralButBreaksARunOfTimeouts() {
-        track();
-        health.record(ONE, ok());
-        health.record(ONE, timeout(true));
+        silentCheck();
         health.record(ONE, new CallResult.BadAnswer<String>(Step.PLAY, BadReason.UNPARSEABLE));
-        health.record(ONE, timeout(true));
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
+        assertThat(health.status(ONE).online()).isTrue();
+    }
+
+    @Test
+    void retainingTellsTheChecksOfWhatWasForgotten() {
+        health.track(ONE);
+        health.track(TWO);
+        Asked asked = watched();
+        health.retain(Set.of(TWO));
+        assertThat(asked.calls).containsExactly("forgotten " + ONE.hashed());
+        assertThat(health.tracks(ONE)).isFalse();
+        assertThat(health.tracks(TWO)).isTrue();
+    }
+
+    @Test
+    void aSignOfLifeAsksAtOnceOnlyWhileInDoubt() {
+        track();
+        Asked asked = watched();
+        health.signOfLife(ONE);
+        assertThat(asked.calls).containsExactly("at once");
+        health.reachable(ONE);
+        asked.calls.clear();
+        health.signOfLife(ONE);
+        assertThat(asked.calls).isEmpty();
         assertThat(health.status(ONE).online()).isTrue();
     }
 
@@ -170,16 +255,18 @@ class PlayerHealthTest {
     }
 
     @Test
-    void hardFailureAndApiDisabledClearTheTimeoutRun() {
+    void hardFailureAndApiDisabledClearTheCountedSilence() {
         track();
         health.reachable(ONE);
-        health.timedOut(ONE);
+        silentCheck();
         health.apiDisabled(ONE);
-        health.timedOut(ONE);
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         assertThat(health.status(ONE).online()).isTrue();
         health.hardFailure(ONE);
         health.reachable(ONE);
-        health.timedOut(ONE);
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         assertThat(health.status(ONE).online()).isTrue();
     }
 
@@ -207,7 +294,7 @@ class PlayerHealthTest {
             health.hardFailure(ONE);
             assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed());
             health.hardFailure(ONE);
-            health.timedOut(ONE);
+            silentCheck();
             assertThat(available(log)).as("still offline: nothing more").hasSize(1);
             health.reachable(ONE);
             health.reachable(ONE);
@@ -228,13 +315,14 @@ class PlayerHealthTest {
     }
 
     @Test
-    void twoTimeoutsInARowAreLoggedAsOfflineToo() {
+    void twoSilentChecksInARowAreLoggedAsOfflineToo() {
         track();
         health.reachable(ONE);
         try (LogCapture log = new LogCapture()) {
-            health.timedOut(ONE);
+            silentCheck();
             assertThat(available(log)).isEmpty();
-            health.timedOut(ONE);
+            clock.advance(PlayerHealth.SILENCE_APART);
+            silentCheck();
             assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed());
         }
     }

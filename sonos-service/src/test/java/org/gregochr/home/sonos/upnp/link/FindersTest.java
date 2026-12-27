@@ -10,9 +10,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.Discovery;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeMdnsChannel;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
@@ -58,8 +60,11 @@ class FindersTest {
             List.of(), TestTimings.normal(), TestPatience.SOCKET, Optional.ofNullable(mdns));
     }
 
+    /** Every player a reply of a search named. */
+    private final List<PlayerId> seen = new CopyOnWriteArrayList<>();
+
     private HouseholdFinder.Result find(LinkSettings settings) {
-        return Finders.of(settings, clocks, quiet, calls, address -> true, addresses)
+        return Finders.of(settings, clocks, quiet, calls, address -> true, addresses, seen::add)
             .find(List.of(), HouseholdFinderTest.ANY);
     }
 
@@ -131,6 +136,7 @@ class FindersTest {
             assertThat(result.confirmed()).containsExactly(
                 new SsdpReplies.Found(FakeIds.player(1), FakeIds.HOUSEHOLD_1, speaker.address()));
             assertThat(channel.sendOffsets()).hasSize(3);
+            assertThat(seen).containsExactly(FakeIds.player(1));
         }
     }
 
@@ -144,6 +150,21 @@ class FindersTest {
 
             assertThat(result.method()).isEqualTo(Discovery.NONE);
             assertThat(result.confirmed()).isEmpty();
+            // A claim is a sign of life of the player it names, confirmed or not.
+            assertThat(seen).containsExactly(FakeIds.player(1));
         }
+    }
+
+    @Test
+    void anSsdpReplyNamesThePlayerItIsFrom() {
+        FakeSsdpChannel channel = new FakeSsdpChannel(clock);
+        channel.reply(Duration.ofMillis(100), LOOPBACK, Fixtures.text("ssdp/reply.txt")
+            .replace("@LOCATION@", "http://" + LOOPBACK.getHostAddress() + ":1400" + DESCRIPTION)
+            .replace("@PLAYER@", FakeIds.PLAYER_1).replace("@HOUSEHOLD@", FakeIds.HOUSEHOLD_1));
+
+        Finders.of(settings(null), clocks, channel, calls, address -> true, addresses, seen::add)
+            .find(List.of(), HouseholdFinderTest.ANY);
+
+        assertThat(seen).containsExactly(FakeIds.player(1));
     }
 }

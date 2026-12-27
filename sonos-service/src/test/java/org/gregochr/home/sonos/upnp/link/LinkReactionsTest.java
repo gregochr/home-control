@@ -33,7 +33,7 @@ class LinkReactionsTest {
         for (EventService service : EventService.values()) {
             h.speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
         }
-        reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, Runnable::run, reads::add,
+        reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add,
             probed::add);
         topology = Topologies.of(1, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
     }
@@ -188,5 +188,23 @@ class LinkReactionsTest {
         reactions.householdChanged();
         assertThat(reads).isEmpty();
         assertThat(h.seen("SUBSCRIBE")).isEmpty();
+    }
+
+    @Test
+    void aPlayerThatMovesHasItsCountedSilenceCleared() {
+        publish();
+        h.health.reachable(SubHarness.PLAYER);
+        h.health.silent(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+        // The new address answers SUBSCRIBEs too: a refused one would mark the player offline by itself.
+        try (FakeSpeaker moved = FakeSpeaker.start()) {
+            for (EventService service : EventService.values()) {
+                moved.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
+            }
+            topology = Topologies.of(2, Map.of(1, moved.address().getPort(), 2, h.address().getPort()), 1, 2);
+            publish();
+            h.clock.advance(PlayerHealth.SILENCE_APART);
+            h.health.silent(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+            assertThat(h.health.status(SubHarness.PLAYER).online()).isTrue();
+        }
     }
 }

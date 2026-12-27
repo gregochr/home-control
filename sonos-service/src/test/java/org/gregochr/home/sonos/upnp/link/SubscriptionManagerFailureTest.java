@@ -113,7 +113,7 @@ class SubscriptionManagerFailureTest {
     }
 
     @Test
-    void aSubscribeThatTimesOutIsRetriedAndTwoInARowMarkThePlayerOffline() {
+    void aSubscribeThatTimesOutIsRetriedAndTwoInARowLeaveThePlayerOnline() {
         startShortCalls();
         h.health.reachable(PLAYER);
         CountDownLatch gate = h.speaker.gate();
@@ -122,7 +122,7 @@ class SubscriptionManagerFailureTest {
         assertThat(h.health.status(PLAYER).online()).isTrue();
         h.scheduler.advance(Duration.ofSeconds(1));
         assertThat(h.seen("SUBSCRIBE")).hasSize(2);
-        assertThat(h.health.status(PLAYER).online()).isFalse();
+        assertThat(h.health.status(PLAYER).online()).isTrue();
     }
 
     @Test
@@ -211,7 +211,7 @@ class SubscriptionManagerFailureTest {
         h.scheduler.advance(Duration.ofSeconds(1440));
         h.scheduler.advance(Duration.ofSeconds(10));
         assertThat(h.seen("SUBSCRIBE")).hasSize(3);
-        assertThat(h.health.status(PLAYER).online()).isFalse();
+        assertThat(h.health.status(PLAYER).online()).isTrue();
         h.scheduler.advance(Duration.ofSeconds(1));
         assertThat(h.seen("SUBSCRIBE")).hasSize(4);
         assertThat(h.unsubscribedSids()).containsExactly(SID_1);

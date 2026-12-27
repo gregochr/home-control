@@ -4,13 +4,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.stream.Collectors;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -23,10 +22,11 @@ import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 
 /**
- * What recovers lost NOTIFYs (PLAN 5.7). The probe asks every visible player for its transport state, volume and
- * mute (each with its own deadline, in parallel); the results feed player health, and a coordinator's transport
- * state or any player's volume or mute that differs from what the listeners were last told requests a full read of
- * that service.
+ * What recovers lost NOTIFYs (PLAN 5.7), and what a check of a player is. A check asks a player for its transport
+ * state, volume and mute (each with its own deadline, in parallel); the results feed player health, and a
+ * coordinator's transport state or any player's volume or mute that differs from what the listeners were last told
+ * requests a full read of that service. The probe checks every visible player once a period; {@link SpeakerChecks}
+ * says when a player is checked besides.
  * Reconciliation re-reads the topology, every coordinator's AVTransport and every visible player's RenderingControl,
  * each request scheduled at an even share of the period so the speakers see no burst; the reads go through the
  * coalescer and are ordinary full reads.
@@ -38,8 +38,8 @@ final class Recovery {
     private final AtomicBoolean probing = new AtomicBoolean();
     private volatile boolean stopped;
 
-    /** What one player answered to the probe; a field is null if its call failed. */
-    private record Probed(PlayerId player, TransportState transport, Integer volume, Boolean muted) {
+    /** What a check found that its caller needs: whether a call could not reach the player. */
+    record Checked(boolean unreachable) {
     }
 
     private final LinkedTransport transport;
@@ -53,6 +53,7 @@ final class Recovery {
     private final LongSupplier ticker;
     private final LinkTimings timings;
     private final ResyncThrottle throttle;
+    private final SpeakerChecks<Checked> checks;
 
     Recovery(LinkedTransport transport, TopologyCache cache, PlayerHealth health, Anchors anchors, LastTold told,
              Consumer<LinkKey> request, Executor executor, Scheduler scheduler, LinkClocks clocks,
@@ -69,6 +70,8 @@ final class Recovery {
         this.timings = timings;
         this.throttle = new ResyncThrottle(clocks.ticker(), scheduler, executor,
             timings.reconcilePeriod().dividedBy(RESYNC_DIVISOR), this::resync);
+        this.checks = new SpeakerChecks<>(clocks.ticker(), scheduler, executor, health::tracks, this::check);
+        health.watch(checks);
     }
 
     /**
@@ -80,12 +83,13 @@ final class Recovery {
         throttle.request();
     }
 
-    /** Ends the work: no probe starts and no scheduled reconciliation read is requested after this. */
+    /** Ends the work: no check starts and no scheduled reconciliation read is requested after this. */
     void stop() {
         stopped = true;
+        checks.stop();
     }
 
-    /** Probes every visible player once and compares the answers with what the listeners were told. */
+    /** Checks every visible player once; if one cannot be reached, the topology is read again. */
     void probe() {
         if (stopped || !probing.compareAndSet(false, true)) {
             return;
@@ -102,68 +106,81 @@ final class Recovery {
         if (topology == null) {
             return;
         }
-        Set<PlayerId> coordinators = topology.groups().stream().map(Group::coordinator).filter(Objects::nonNull)
-            .collect(Collectors.toSet());
-        List<CompletableFuture<Probed>> probes = topology.players().stream()
-            .map(player -> CompletableFuture.supplyAsync(() -> probeOne(player.id()), executor)).toList();
-        for (CompletableFuture<Probed> probe : probes) {
-            Probed probed = probe.join();
-            if (coordinators.contains(probed.player()) && probed.transport() != null
-                && probed.transport() != told.transport(probed.player())) {
-                request.accept(new LinkKey(probed.player(), EventService.AV_TRANSPORT));
-            }
-            if (renderingDiffers(probed)) {
-                request.accept(new LinkKey(probed.player(), EventService.RENDERING_CONTROL));
-            }
+        List<CompletableFuture<Checked>> probes = topology.players().stream()
+            .map(player -> checks.periodic(player.id())).toList();
+        boolean unreachable = false;
+        for (CompletableFuture<Checked> probe : probes) {
+            Checked checked = probe.join();
+            unreachable |= checked != null && checked.unreachable();
+        }
+        if (unreachable) {
+            transport.readTopologyAgain();
         }
     }
 
-    /** Whether the probed volume or mute differs from what the listeners were told; an unanswered call never does. */
-    private boolean renderingDiffers(Probed probed) {
-        return differs(probed.volume(), told.volume(probed.player()))
-            || differs(probed.muted(), told.muted(probed.player()));
+    /** Checks a player that has just appeared, so its health is known at once, and often for a while. */
+    void probeNew(PlayerId player) {
+        checks.appeared(player);
+    }
+
+    /**
+     * Makes one check of a player: its transport state, volume and mute, in parallel. An answer counts as soon as it
+     * arrives. A timeout is not noted call by call: the check is silent if a call timed out and none was answered,
+     * which is told to health once, with the mark from when the check started. It asks for no topology read of its
+     * own unless it marks the player offline.
+     */
+    private Checked check(PlayerId player) {
+        PlayerHealth.Mark mark = health.mark(player);
+        CompletableFuture<CallResult<TransportState>> state = ask(player, mark,
+            deadline -> transport.calls.transportInfo(player, deadline));
+        CompletableFuture<CallResult<Integer>> volume = ask(player, mark,
+            deadline -> transport.calls.volume(player, deadline));
+        CompletableFuture<CallResult<Boolean>> mute = ask(player, mark,
+            deadline -> transport.calls.mute(player, deadline));
+        List<CallResult<?>> results = List.of(state.join(), volume.join(), mute.join());
+        compare(player, value(state.join()), value(volume.join()), value(mute.join()));
+        boolean timedOut = results.stream().anyMatch(CallResult.TimedOut.class::isInstance);
+        boolean answered = results.stream().anyMatch(Recovery::answered);
+        if (timedOut && !answered && health.silent(player, mark)) {
+            transport.readTopologyAgain();
+        }
+        return new Checked(results.stream().anyMatch(CallResult.Unreachable.class::isInstance));
+    }
+
+    /** One call of a check, on the executor, its answer noted as soon as it arrives. */
+    private <T> CompletableFuture<CallResult<T>> ask(PlayerId player, PlayerHealth.Mark mark,
+                                                     Function<Deadline, CallResult<T>> call) {
+        return CompletableFuture.supplyAsync(() -> {
+            CallResult<T> result = call.apply(deadline());
+            if (!(result instanceof CallResult.TimedOut)) {
+                health.record(player, mark, result);
+            }
+            return result;
+        }, executor);
+    }
+
+    /** Requests a full read of each service whose answer differs from what the listeners were last told. */
+    private void compare(PlayerId player, TransportState state, Integer volume, Boolean muted) {
+        boolean coordinator = cache.current().stream().flatMap(topology -> topology.groups().stream())
+            .anyMatch(group -> player.equals(group.coordinator()));
+        if (coordinator && state != null && state != told.transport(player)) {
+            requestUnlessStopped(new LinkKey(player, EventService.AV_TRANSPORT));
+        }
+        if (differs(volume, told.volume(player)) || differs(muted, told.muted(player))) {
+            requestUnlessStopped(new LinkKey(player, EventService.RENDERING_CONTROL));
+        }
+    }
+
+    private static <T> T value(CallResult<T> result) {
+        return result instanceof CallResult.Ok<T> ok ? ok.value() : null;
+    }
+
+    private static boolean answered(CallResult<?> result) {
+        return !(result instanceof CallResult.TimedOut || result instanceof CallResult.Unreachable);
     }
 
     private static boolean differs(Object probed, Object last) {
         return probed != null && !probed.equals(last);
-    }
-
-    /** Asks a player that has just appeared for its transport state, so its health is known at once. */
-    void probeNew(PlayerId player) {
-        transport.transportInfo(player, deadline());
-    }
-
-    /**
-     * Asks for the transport state, the volume and the mute in parallel, each call with its own deadline. The
-     * probe's deadline is taken before the client's own, so a probe that gets no answer never looks to the client
-     * like it ran its full own deadline; it is the probe's budget that ran out, and that is the probe's to count:
-     * when nothing came back at all and a call timed out, the player is told a timeout once (the second in a row
-     * marks it offline).
-     */
-    private Probed probeOne(PlayerId player) {
-        CompletableFuture<CallResult<TransportState>> state = CompletableFuture.supplyAsync(
-            () -> transport.transportInfo(player, deadline()), executor);
-        CompletableFuture<CallResult<Integer>> volume = CompletableFuture.supplyAsync(
-            () -> transport.volume(player, deadline()), executor);
-        CompletableFuture<CallResult<Boolean>> mute = CompletableFuture.supplyAsync(
-            () -> transport.mute(player, deadline()), executor);
-        CallResult<TransportState> stateResult = state.join();
-        CallResult<Integer> volumeResult = volume.join();
-        CallResult<Boolean> muteResult = mute.join();
-        boolean timedOut = budgetRanOut(stateResult) || budgetRanOut(volumeResult) || budgetRanOut(muteResult);
-        boolean answered = stateResult instanceof CallResult.Ok || volumeResult instanceof CallResult.Ok
-            || muteResult instanceof CallResult.Ok;
-        if (timedOut && !answered) {
-            health.timedOut(player);
-        }
-        return new Probed(player, stateResult instanceof CallResult.Ok<TransportState> ok ? ok.value() : null,
-            volumeResult instanceof CallResult.Ok<Integer> ok ? ok.value() : null,
-            muteResult instanceof CallResult.Ok<Boolean> ok ? ok.value() : null);
-    }
-
-    /** A timeout the client took for the probe's deadline, which health did not count; its own deadline it did. */
-    private static boolean budgetRanOut(CallResult<?> result) {
-        return result instanceof CallResult.TimedOut<?> timedOut && !timedOut.ownDeadline();
     }
 
     private Deadline deadline() {

@@ -271,7 +271,7 @@ class SubscriptionSidTest {
         }
         TopologyCache cache = new TopologyCache(topology -> { });
         List<LinkKey> reads = new ArrayList<>();
-        LinkReactions reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, Runnable::run,
+        LinkReactions reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager,
             reads::add, player -> { });
         Topology topology = Topologies.of(1, Map.of(1, h.address().getPort()), 1);
         cache.offer(topology);

@@ -28,9 +28,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * An item's add that runs out of time does not count against the speaker. The ticker here moves 14.9 s at every
- * reading, so a call with a limit of 15 s has 100 ms left of it when it is sent, and runs out of its own limit, not
- * the command's: the kind of timeout that does count for any other call.
+ * A call that runs out of time, a long add included, only asks for a check: it never marks the speaker offline
+ * itself. The ticker here moves 14.9 s at every reading, so a call with a limit of 15 s has 100 ms left of it when it
+ * is sent.
  */
 class LinkedTransportItemTest {
 
@@ -81,7 +81,7 @@ class LinkedTransportItemTest {
     }
 
     @Test
-    void twoPausesThatRunOutOfTimeInTheSameWayMarkTheSpeakerOffline() {
+    void twoPausesThatRunOutOfTimeInTheSameWayLeaveTheSpeakerOnline() {
         rig.speaker(1).always("Pause", new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
 
         for (int i = 0; i < 2; i++) {
@@ -89,12 +89,12 @@ class LinkedTransportItemTest {
                 .isEqualTo(new CallResult.TimedOut<Void>(Step.PAUSE, true));
         }
 
-        assertThat(transport.status(rig.player(1)).online()).isFalse();
+        assertThat(transport.status(rig.player(1)).online()).isTrue();
     }
 
     /** The client's limit is one nanosecond: the add keeps its own 15 s, and the call after it times out. */
     @Test
-    void anItemThatRunsOutOfTimeAfterItsAddCountsAgainstTheSpeaker() {
+    void anItemThatRunsOutOfTimeAfterItsAddLeavesTheSpeakerOnline() {
         rig.speaker(1).answer("AddURIToQueue", SoapAnswers.response("AddURIToQueue", "AVTransport",
             "<FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued><NumTracksAdded>1</NumTracksAdded>"));
         ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
@@ -112,7 +112,7 @@ class LinkedTransportItemTest {
             }
         }
 
-        assertThat(transport.status(rig.player(1)).online()).isFalse();
+        assertThat(transport.status(rig.player(1)).online()).isTrue();
     }
 
     @Test

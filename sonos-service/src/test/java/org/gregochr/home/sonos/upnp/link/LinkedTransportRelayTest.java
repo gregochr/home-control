@@ -72,18 +72,6 @@ class LinkedTransportRelayTest {
     }
 
     @Test
-    void aReadOfWhatPlaysThatTimesOutDoesNotFollowOnANotedTimeout() {
-        try (LinkRig rig = new LinkRig(1); SpeakerClient quick = quick(rig)) {
-            rig.health.reachable(rig.player(1));
-            rig.health.timedOut(rig.player(1));
-
-            timesOut(rig, transport(rig, quick));
-
-            assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
-        }
-    }
-
-    @Test
     void aSpeakerUnreachableForAReadOfWhatPlaysIsMarkedOfflineByTheNextNotedCall() {
         try (LinkRig rig = new LinkRig(1)) {
             rig.health.reachable(rig.player(1));

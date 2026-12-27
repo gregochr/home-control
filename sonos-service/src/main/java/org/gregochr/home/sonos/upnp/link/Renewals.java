@@ -120,11 +120,15 @@ final class Renewals {
             }
             done = calls.begin();
         }
-        calls.submit(done, () -> renewed(key, generation, address,
-            Sent.of(clocks, () -> gena.renew(address, key.service(), sid, timings.callTimeout()))));
+        calls.submit(done, () -> {
+            PlayerHealth.Mark mark = health.mark(key.player());
+            renewed(key, generation, address,
+                Sent.of(clocks, () -> gena.renew(address, key.service(), sid, timings.callTimeout())), mark);
+        });
     }
 
-    private void renewed(LinkKey key, long generation, InetSocketAddress address, Sent sent) {
+    private void renewed(LinkKey key, long generation, InetSocketAddress address, Sent sent,
+                         PlayerHealth.Mark mark) {
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
@@ -132,13 +136,14 @@ final class Renewals {
                 || !(entry.state instanceof SubState.Renewing renewing)) {
                 unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                renewal(entry, renewing, sent, after);
+                renewal(entry, renewing, sent, mark, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, List<Runnable> after) {
+    private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, PlayerHealth.Mark mark,
+                         List<Runnable> after) {
         LinkKey key = entry.key;
         switch (sent.result().kind()) {
             case GRANTED -> {
@@ -155,11 +160,12 @@ final class Renewals {
             case PRECONDITION_FAILED -> {
                 long generation = entry.generation;
                 steps.fail(entry, false, sent, after);
+                after.add(() -> health.answered(key.player()));
                 after.add(() -> steps.restart(key, generation));
             }
             case UNREACHABLE -> {
                 lapse(entry, renewing, false, sent, after);
-                after.add(() -> health.hardFailure(key.player()));
+                after.add(() -> health.hardFailure(key.player(), mark));
             }
             case TIMED_OUT -> {
                 after.add(() -> health.timedOut(key.player()));

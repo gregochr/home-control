@@ -240,17 +240,23 @@ final class SubscriptionManager {
     }
 
     /**
-     * Hands a checked NOTIFY to its subscription's lane. A NOTIFY clears the subscription's silence.
+     * Hands a checked NOTIFY to its subscription's lane. A NOTIFY clears the subscription's silence, and one that is
+     * accepted is a sign of life of its player.
      *
      * @param token the token from the NOTIFY's path
      * @param event the event
      */
     void deliver(String token, Lane.Event event) {
         Optional<Runnable> delivery;
+        Optional<TokenInfo> subscription;
         synchronized (book) {
+            subscription = book.lookup(token);
             delivery = book.deliveryOf(token, event, owner::silenceChanged);
         }
-        delivery.ifPresent(Runnable::run);
+        if (delivery.isPresent()) {
+            subscription.ifPresent(info -> health.signOfLife(info.key().player()));
+            delivery.get().run();
+        }
     }
 
     /** Re-subscribes what has expired on either clock (see {@link Lease}), and forgets lapsing SIDs that ended. */
@@ -328,6 +334,7 @@ final class SubscriptionManager {
     // ---- SUBSCRIBE ----
 
     private void subscribe(LinkKey key, long generation, String token, InetSocketAddress address, String callback) {
+        PlayerHealth.Mark mark = health.mark(key.player());
         Sent sent = Sent.of(clocks, () -> gena.subscribe(address, key.service(), callback, timings.callTimeout()));
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
@@ -336,13 +343,13 @@ final class SubscriptionManager {
                 || !entry.subscribing()) {
                 unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                subscribed(entry, token, sent, after);
+                subscribed(entry, token, sent, mark, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void subscribed(Entry entry, String token, Sent sent, List<Runnable> after) {
+    private void subscribed(Entry entry, String token, Sent sent, PlayerHealth.Mark mark, List<Runnable> after) {
         LinkKey key = entry.key;
         long generation = entry.generation;
         switch (sent.result().kind()) {
@@ -366,13 +373,17 @@ final class SubscriptionManager {
             }
             case UNREACHABLE -> {
                 fail(entry, false, sent, after);
-                after.add(() -> health.hardFailure(key.player()));
+                after.add(() -> health.hardFailure(key.player(), mark));
             }
             case TIMED_OUT -> {
                 fail(entry, true, sent, after);
                 after.add(() -> health.timedOut(key.player()));
             }
-            case PRECONDITION_FAILED, OTHER -> fail(entry, true, sent, after);
+            case PRECONDITION_FAILED -> {
+                fail(entry, true, sent, after);
+                after.add(() -> health.answered(key.player()));
+            }
+            case OTHER -> fail(entry, true, sent, after);
         }
     }
 

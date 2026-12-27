@@ -69,12 +69,17 @@ class SonosLinkTest {
             speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
             speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(service)), new FakeSpeaker.Answer(200, ""));
         }
+        replyAt(Duration.ofMillis(100));
+        linkAccepting(speaker.address().getPort());
+    }
+
+    /** The player's reply to a search, arriving this long after the test began. */
+    private void replyAt(Duration offset) {
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        int port = speaker.address().getPort();
-        channel.reply(Duration.ofMillis(100), loopback, Fixtures.text("ssdp/reply.txt")
-            .replace("@LOCATION@", "http://" + loopback.getHostAddress() + ":" + port + DESCRIPTION)
+        channel.reply(offset, loopback, Fixtures.text("ssdp/reply.txt")
+            .replace("@LOCATION@", "http://" + loopback.getHostAddress() + ":" + speaker.address().getPort()
+                + DESCRIPTION)
             .replace("@PLAYER@", FakeIds.PLAYER_1).replace("@HOUSEHOLD@", FakeIds.HOUSEHOLD_1));
-        linkAccepting(port);
     }
 
     /** A link that treats speakers on these ports as speakers; the one in use is replaced. */
@@ -429,9 +434,36 @@ class SonosLinkTest {
         link.start();
 
         assertThat(link.discoveryIdle()).as("the first attempt is queued, and has not run").isFalse();
-        while (!queued.isEmpty()) {
-            queued.remove(0).run();
-        }
+        // Only the attempt: a check of the player it finds joins calls queued on this same executor.
+        queued.remove(0).run();
         assertThat(link.discoveryIdle()).as("the attempt has ended and the retry, if any, is a wait").isTrue();
+    }
+
+    /** The player is checked as soon as a search hears it, before the search has confirmed anything. */
+    @Test
+    void aSearchReplyNamingAnOfflinePlayerHasItCheckedAtOnce() {
+        Instant beginning = clock.instant();
+        link.start();
+        PlayerId player = FakeIds.player(1);
+        for (String action : List.of("Pause", "GetTransportInfo", "GetVolume", "GetMute")) {
+            speaker.always(action, new FakeSpeaker.Reset());
+        }
+        scheduler.advance(Duration.ofSeconds(5));
+        link.transport().pause(player, Deadline.after(clock.ticker(), TestPatience.SOCKET));
+        // To a second short of the first tick, at 60 s, which searches again because no player is online.
+        scheduler.advance(Duration.ofSeconds(59).minus(Duration.between(beginning, clock.instant())));
+        assertThat(link.transport().status(player).online()).isFalse();
+        speaker.answer("GetTransportInfo", Fixtures.text("soap/transport-info.xml"));
+        speaker.answer("GetVolume", Fixtures.text("soap/volume.xml"));
+        speaker.answer("GetMute", Fixtures.text("soap/mute.xml"));
+        replyAt(Duration.ofSeconds(60).plusMillis(100));
+        int before = speaker.requests().size();
+
+        scheduler.advance(Duration.ofSeconds(1));
+
+        List<String> since = speaker.requests().stream().skip(before).map(FakeSpeaker.Recorded::soapAction)
+            .filter(action -> action != null).toList();
+        assertThat(since).isNotEmpty();
+        assertThat(since.get(0)).containsAnyOf("#GetTransportInfo", "#GetVolume", "#GetMute");
     }
 }

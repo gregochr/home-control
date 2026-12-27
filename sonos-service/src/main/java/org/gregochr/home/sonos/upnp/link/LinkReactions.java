@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.gregochr.home.sonos.device.DeviceListener;
@@ -32,17 +31,15 @@ final class LinkReactions implements DeviceListener {
     private final TopologyCache cache;
     private final Anchors anchors;
     private final SubscriptionManager subscriptions;
-    private final Executor executor;
     private final Consumer<LinkKey> reads;
     private final Consumer<PlayerId> probeNew;
 
     LinkReactions(PlayerHealth health, TopologyCache cache, Anchors anchors, SubscriptionManager subscriptions,
-                  Executor executor, Consumer<LinkKey> reads, Consumer<PlayerId> probeNew) {
+                  Consumer<LinkKey> reads, Consumer<PlayerId> probeNew) {
         this.health = health;
         this.cache = cache;
         this.anchors = anchors;
         this.subscriptions = subscriptions;
-        this.executor = executor;
         this.reads = reads;
         this.probeNew = probeNew;
     }
@@ -51,8 +48,10 @@ final class LinkReactions implements DeviceListener {
     public void topologyChanged(Topology topology) {
         health.retain(topology.players().stream().map(Player::id).collect(Collectors.toSet()));
         for (Player player : topology.players()) {
-            if (health.track(player.id())) {
-                executor.execute(() -> probeNew.accept(player.id()));
+            boolean appeared = health.track(player.id());
+            health.address(player.id(), player.address());
+            if (appeared) {
+                probeNew.accept(player.id());
             }
         }
         resync();

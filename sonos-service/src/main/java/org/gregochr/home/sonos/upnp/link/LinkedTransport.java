@@ -76,7 +76,7 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
      * @return the topology, numbered, or why there is none
      */
     CallResult<Topology> readTopology(PlayerId from, Deadline deadline, long seq) {
-        CallResult<Topology> result = tracked(from, calls.readTopology(from, deadline));
+        CallResult<Topology> result = tracked(from, () -> calls.readTopology(from, deadline));
         if (result instanceof CallResult.Ok<Topology> ok) {
             Topology numbered = ok.value().withReadSeq(seq);
             cache.offer(numbered);
@@ -87,58 +87,58 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
 
     @Override
     public CallResult<TransportState> transportInfo(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.transportInfo(player, deadline));
+        return tracked(player, () -> calls.transportInfo(player, deadline));
     }
 
     @Override
     public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
-        return tracked(coordinator, calls.play(coordinator, deadline));
+        return tracked(coordinator, () -> calls.play(coordinator, deadline));
     }
 
     @Override
     public CallResult<Void> pause(PlayerId coordinator, Deadline deadline) {
-        return tracked(coordinator, calls.pause(coordinator, deadline));
+        return tracked(coordinator, () -> calls.pause(coordinator, deadline));
     }
 
     @Override
     public CallResult<Void> next(PlayerId coordinator, Deadline deadline) {
-        return tracked(coordinator, calls.next(coordinator, deadline));
+        return tracked(coordinator, () -> calls.next(coordinator, deadline));
     }
 
     @Override
     public CallResult<Void> previous(PlayerId coordinator, Deadline deadline) {
-        return tracked(coordinator, calls.previous(coordinator, deadline));
+        return tracked(coordinator, () -> calls.previous(coordinator, deadline));
     }
 
     @Override
     public CallResult<Integer> volume(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.volume(player, deadline));
+        return tracked(player, () -> calls.volume(player, deadline));
     }
 
     @Override
     public CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline) {
-        return tracked(player, calls.setVolume(player, volume, deadline));
+        return tracked(player, () -> calls.setVolume(player, volume, deadline));
     }
 
     @Override
     public CallResult<String> model(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.model(player, deadline));
+        return tracked(player, () -> calls.model(player, deadline));
     }
 
     @Override
     public CallResult<Void> join(PlayerId player, PlayerId coordinator, Deadline deadline) {
-        return tracked(player, calls.join(player, coordinator, deadline));
+        return tracked(player, () -> calls.join(player, coordinator, deadline));
     }
 
     @Override
     public CallResult<Void> leave(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.leave(player, deadline));
+        return tracked(player, () -> calls.leave(player, deadline));
     }
 
     @Override
     public CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
                                  Deadlines deadlines) {
-        return tracked(coordinator, calls.load(coordinator, favourite, relayUri, play, deadlines));
+        return tracked(coordinator, () -> calls.load(coordinator, favourite, relayUri, play, deadlines));
     }
 
     @Override
@@ -154,7 +154,7 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
 
     @Override
     public CallResult<List<Favourite>> favourites(PlayerId from, Deadline deadline) {
-        return tracked(from, calls.favourites(from, deadline));
+        return tracked(from, () -> calls.favourites(from, deadline));
     }
 
     @Override
@@ -171,25 +171,25 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
      * @return a partial report
      */
     CallResult<PlayerReport> mediaInfo(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.mediaInfo(player, deadline));
+        return tracked(player, () -> calls.mediaInfo(player, deadline));
     }
 
     CallResult<PlayerReport> positionInfo(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.positionInfo(player, deadline));
+        return tracked(player, () -> calls.positionInfo(player, deadline));
     }
 
     @Override
     public CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.mute(player, deadline));
+        return tracked(player, () -> calls.mute(player, deadline));
     }
 
     @Override
     public CallResult<Void> setMute(PlayerId player, boolean muted, Deadline deadline) {
-        return tracked(player, calls.setMute(player, muted, deadline));
+        return tracked(player, () -> calls.setMute(player, muted, deadline));
     }
 
     CallResult<Boolean> outputFixed(PlayerId player, Deadline deadline) {
-        return tracked(player, calls.outputFixed(player, deadline));
+        return tracked(player, () -> calls.outputFixed(player, deadline));
     }
 
     @Override
@@ -218,16 +218,23 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
     }
 
     @Override
-    <T> CallResult<T> tracked(PlayerId player, CallResult<T> result) {
-        health.record(player, result);
+    <T> CallResult<T> tracked(PlayerId player, Supplier<CallResult<T>> call) {
+        PlayerHealth.Mark mark = health.mark(player);
+        CallResult<T> result = call.get();
+        health.record(player, mark, result);
         if (result instanceof CallResult.Unreachable<T> unreachable && unreachable.step() != Step.READ_TOPOLOGY) {
             topologyTrigger.run();
         }
         return result;
     }
 
+    /** Asks for the topology to be read again, in the background: a player stopped answering. */
+    void readTopologyAgain() {
+        topologyTrigger.run();
+    }
+
     @Override
     public CallResult<Void> clear(PlayerId coordinator, Deadline deadline) {
-        return tracked(coordinator, calls.clear(coordinator, deadline));
+        return tracked(coordinator, () -> calls.clear(coordinator, deadline));
     }
 }
