@@ -9,6 +9,8 @@ It must be on the same LAN as the Sonos speakers and the Hue bridge.
 | `sonos-service` | Docker, host network | 8781, plus 3400 for speaker events and 8791 for the radio relay |
 | `hue-service` | Docker, host network | 8782 |
 | `deck-adapter` | Docker, host network | 8783 |
+| `admin-app` | Docker, host network | 8784, loopback only |
+| `music-service` | Docker, host network | 8785 |
 
 ## 1. Companion
 
@@ -235,6 +237,9 @@ address (section 6; `deck-adapter` and `admin-app` listen on `127.0.0.1` only), 
 (16622, 16623) listen on every interface and get no rule either, so the LAN can't reach them. The home-control
 containers use the host network and publish no ports, so ufw's rules apply to them as to any host process.
 
+Port 8785 (`music-service`) gets no rule either: no client off the box needs it yet, so ufw blocks it from the LAN.
+Tailscale is allowed whole, so it is reached over the tailnet.
+
 Give the host a DHCP reservation on the router: the speakers call back on its LAN address (section 8,
 `sonos.advertise-ip`), so it must not move.
 
@@ -378,6 +383,42 @@ A pin that matches nothing is listed under `unresolved` and retried, and does no
 - `deck.variables.sonos-rooms`, `hue-rooms`, `hue-zones` and `hue-scenes` list the keys the deck shows, from the
   catalogues above. Each key becomes Companion variables (section 10).
 
+### The music list
+
+`music-service` serves the owner's list of things to play from `/opt/home-control/music/music.yaml`
+(`docs/STEP-12B.md` section 4). Make the folder **before the first release that has the service**: without it
+`release.sh` stops with exit 94 before it removes or replaces anything on the box, and `deploy.sh` run by hand stops
+before it changes anything. After making it, run `scripts/release.sh --redeploy <tag>`. As the deploy user, who owns
+`/opt/home-control`, so no `sudo`:
+
+```bash
+mkdir -m 0755 /opt/home-control/music
+```
+
+Then make the list, `/opt/home-control/music/music.yaml`. `music.example.yaml` in the repository shows the form. An
+empty list is:
+
+```bash
+printf 'entries: {}\n' > /opt/home-control/music/music.yaml && chmod 0644 /opt/home-control/music/music.yaml
+```
+
+The service reads it as uid 10001, so the folder must be `0755` and the file `0644`: an editor or a copy that leaves it
+readable by its owner only shows as `unreadable`. Edit it in place: the folder is mounted read-only into the container,
+so an editor that writes a new file and renames it over the old one is seen too, without a restart. A file that is
+missing or wrong never stops the service, and never fails a deploy; the service says what it makes of it:
+
+```bash
+curl -s http://127.0.0.1:8785/v1/state | jq '.resources["library/home"].reported'
+```
+
+`list` is `ok`, `stale` (the file is wrong; the last good list is served) or `incomplete` (no right file has been read
+since the service started; the entries that are right are served), and `problems` gives the line and the reason. The `music` section of `config.yaml` is optional. The
+nightly backup takes the file (section 13).
+
+A deploy of a release with `music-service` also publishes `ghcr.io/gregochr/home-control-music-service`: make that
+GHCR package public once, like the others (section 9), or `release.sh` waits on it. The package is there once a commit
+with the service has been merged to `main`.
+
 ### The `admin` section and the admin app
 
 `admin-app` shows the devices in a browser, read-only, with **no login**. It binds `127.0.0.1:8784` always (it refuses to
@@ -402,11 +443,11 @@ Reach it from other machines through Tailscale, never through a public address:
 4. Without Tailscale, use a tunnel: `ssh -L 8784:127.0.0.1:8784 <box>` and open `http://127.0.0.1:8784`.
 
 The Image workflow publishes `ghcr.io/gregochr/home-control-admin-app`; make that GHCR package public once, like the
-other three (section 9), or `release.sh` waits on it. To redeploy a tag from before admin-app existed, run
-`scripts/release.sh --redeploy <tag>` as usual: that tag's own `compose.yaml` and `deploy.sh` know no admin-app, so
-the script first stops and removes the admin-app container on the host (`docker compose rm -sf admin-app`, against
-the files already there), takes admin-app out of `release.json`, says so, and then deploys and checks only the other
-three modules.
+others (section 9), or `release.sh` waits on it. To redeploy a tag from before an app existed (admin-app or
+`music-service`), run `scripts/release.sh --redeploy <tag>` as usual: that tag's own `compose.yaml` and `deploy.sh`
+know nothing of the app, so the script first stops and removes its container on the host (`docker compose rm -sf`,
+against the files already there), takes it out of `release.json`, says so, and then deploys and checks only the apps
+the tag has.
 
 ### Album art from outside hosts (`sonos.art`)
 
@@ -482,7 +523,7 @@ one with the same arguments, and says so. `--redeploy` leaves the checkout alone
 has a different `release.sh`; run `git switch main && git pull --ff-only origin main` first, then the redeploy again. A checkout
 whose `release.sh` predates this does neither: pull once by hand before using it.
 
-**Choose the tag, then make the three packages public (owner, on github.com).** A GHCR package exists only after its
+**Choose the tag, then make the packages public (owner, on github.com).** A GHCR package exists only after its
 first publish, and it starts private. The **Image** workflow's *Publish* job runs on every push to `main` and pushes
 each service's image as `sha-<7 hex digits>` of the commit. Deploy the `sha-<short>` tag of a `main` commit whose Image
 workflow passed. A `v*` tag also publishes; a `v0.x` tag keeps `openapi-diff` advisory and only `v1.0.0` starts enforcement (AGENTS.md
@@ -495,13 +536,13 @@ gh run list --workflow=image.yml --branch main --limit 5 --json headSha,conclusi
 The tag is `sha-` plus those seven characters, from the newest line whose conclusion is `success`.
 
 Then open each package (github.com, the owner's profile, **Packages**: `home-control-sonos-service`,
-`home-control-hue-service`, `home-control-deck-adapter`, then **Package settings**, **Change visibility**, **Public**).
+`home-control-hue-service`, `home-control-deck-adapter`, `home-control-admin-app`, `home-control-music-service`, then **Package settings**, **Change visibility**, **Public**).
 The images hold nothing secret (`.dockerignore` keeps `.env`, `config.yaml` and `secrets/` out), and a public package
 is why the host needs no registry token. Check each from a machine that is not logged in to GHCR (replace `sha-1234567`
 with the tag):
 
 ```bash
-for m in sonos-service hue-service deck-adapter; do docker buildx imagetools inspect ghcr.io/gregochr/home-control-$m:sha-1234567 | head -n 3; done
+for m in sonos-service hue-service deck-adapter admin-app music-service; do docker buildx imagetools inspect ghcr.io/gregochr/home-control-$m:sha-1234567 | head -n 3; done
 ```
 
 **Put the files on the host.** `deploy.sh`, `compose.yaml` and `config.example.yaml` come from the commit you are
@@ -512,7 +553,7 @@ cd /opt/home-control && for f in compose.yaml scripts/deploy.sh config.example.y
 ```
 
 The folder then holds `compose.yaml`, `deploy.sh`, `config.example.yaml`, `config.yaml` (section 8),
-`secrets/hue.app-key` and `secrets/gh-token`. `deploy.sh` creates `compose.images.yaml` (the override with the verified
+`secrets/hue.app-key`, `secrets/gh-token` and the folder `music/` (section 8). `deploy.sh` creates `compose.images.yaml` (the override with the verified
 image digests) and `release.json` (the current and previous release, with each module's digest and tag; a deploy of only some modules
 carries the others over unchanged, so a later rollback never removes a container it did not deploy). Neither is edited by hand.
 
@@ -534,7 +575,7 @@ malformed `deck` section, such as a wrong property name or a Companion URL that 
 
 2. Pin the keys from the two catalogues (section 8).
 3. Fill in the `deck` section (section 8).
-4. Deploy all three (the default). The release is one unit: if `deck-adapter` fails its start-up checks, the release
+4. Deploy every app (the default; the music folder must exist first, section 8). The release is one unit: if `deck-adapter` fails its start-up checks, the release
    fails and rolls back, and the rollback removes the adapter's container and restores hue and sonos from
    `release.json`.
 
@@ -767,8 +808,9 @@ cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml st
 ## 13. Backups
 
 `backup.sh` runs nightly at 02:30 (`docs/STEP-7.md` section 3). It saves Companion's own full export, `config.yaml`,
-`release.json`, `compose.images.yaml` and a note of Companion's version in one `home-control-YYYY-MM-DD.tar.gz`. It
-never takes anything from `secrets/`. A second timer copies the archives off the box every 4 hours. `release.sh` puts
+`release.json`, `compose.images.yaml`, `music/music.yaml` when there is one and a note of Companion's version in one
+`home-control-YYYY-MM-DD.tar.gz`. It never takes anything from `secrets/`. A `music.yaml` that is a link or cannot be
+read fails the backup, like the other files. A second timer copies the archives off the box every 4 hours. `release.sh` puts
 `backup.sh` and its four units (in `/opt/home-control/systemd/`) on the box, so deploy a release that has them first.
 Commands that say `$USER` are run while logged in as the deploy user.
 
@@ -898,6 +940,12 @@ Rehearse this once. In this order:
 5. Put `config.yaml` in `/opt/home-control/`, mode 0644 (section 8). If the new host has another address, change
    `sonos.advertise-ip` where it is set. Leave `release.json` and `compose.images.yaml` in the `restore` folder: they say
    which images were running, and the deploy writes its own.
+   Make the music folder and, if the archive has a `music.yaml`, put the list back before the deploy, which stops
+   before replacing anything without the folder (section 8, "The music list"):
+   ```bash
+   mkdir -p -m 0755 /opt/home-control/music && install -m 0644 restore/music.yaml /opt/home-control/music/music.yaml
+   ```
+   An archive with no `music.yaml` needs only the folder.
 6. Deploy the version `release.json` names (`scripts/release.sh --redeploy` on the owner's Mac, from an up-to-date
    checkout, or section 9).
 7. Then the watch and the backup, which the deploy does not need: the two ping addresses (section 12 and above),

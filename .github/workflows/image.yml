@@ -107,6 +107,8 @@ jobs:
             plain: true
           - module: admin-app
             port: "8784"
+          - module: music-service
+            port: "8785"
     steps:
       - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
@@ -156,8 +158,8 @@ jobs:
 
   # The only job with `packages: write`. Each matrix entry pushes sha-<short> (immutable) and, on a v* tag, the tag
   # itself, then signs the pushed digest. The GHCR package must be public so the host needs no registry token
-  # (docs/SETUP.md). All three services are published; a later service joins by adding a matrix entry here, in
-  # compose.yaml and in scripts/deploy.sh together.
+  # (docs/SETUP.md). Every app is published; a later one joins by adding a matrix entry here and in the build job, in
+  # compose.yaml, and in scripts/deploy.sh, release.sh and watch.sh together.
   publish:
     needs: deps
     if: ${{ !cancelled() && github.event_name == 'push' }}
@@ -181,6 +183,8 @@ jobs:
             port: "8783"
           - module: admin-app
             port: "8784"
+          - module: music-service
+            port: "8785"
     steps:
       - uses: actions/checkout@v7
         with:
