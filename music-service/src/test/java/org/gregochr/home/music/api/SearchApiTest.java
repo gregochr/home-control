@@ -4,9 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -28,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -41,30 +39,26 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
-/** Search and the artists over the running service, with {@code music.country} set and a stub for Apple. */
+/**
+ * Search and the artists over the running service, with {@code music.country} set and a stub for Apple.
+ *
+ * <p>Every test has a context of its own: the service keeps answers and artists for a day, and counts the calls of a
+ * minute, on a clock that only the tests move, so what one test did would otherwise decide what the next one sees.
+ */
 @Tag("spring")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @SpringBootTest(classes = MusicServiceApplication.class, properties = "music.country=GB")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(ManualTime.class)
 class SearchApiTest {
 
-    private static final Path FILE = listFile();
+    private static final Path FILE = MusicFiles.temporary(
+        MusicFiles.GOOD + "  album: { name: Album, item: { provider: apple-music, type: album, id: 77 } }\n");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("music.file", FILE::toString);
-    }
-
-    private static Path listFile() {
-        try {
-            Path file = Files.createTempFile("music", ".yaml");
-            file.toFile().deleteOnExit();
-            return Files.writeString(file, MusicFiles.GOOD
-                + "  album: { name: Album, item: { provider: apple-music, type: album, id: 77 } }\n");
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     @Autowired
@@ -144,35 +138,31 @@ class SearchApiTest {
         "https://music.apple.com/us/album/x/12?i=34,track,34"
     })
     void aShareLinkIsAnsweredWithItsItemAndNobodyIsAsked(String link, String type, String id) throws Exception {
-        int before = apple.asked.size();
-
         String body = ok(search("album", link));
 
         assertThat((List<?>) at(body, "$.results")).hasSize(1);
         assertThat((String) at(body, "$.results[0].item.type")).isEqualTo(type);
         assertThat((String) at(body, "$.results[0].item.id")).isEqualTo(id);
         assertThat((Object) at(body, "$.results[0].name")).isNull();
-        assertThat(apple.asked).hasSize(before);
+        assertThat(apple.asked).isEmpty();
     }
 
     @Test
     void aSearchNeedsAValidClientId() throws Exception {
-        int before = apple.asked.size();
         problem(get("/v1/search").param("provider", "apple-music").param("type", "album").param("q", "x"), 400,
             "invalid-request");
         problem(get("/v1/search").header("X-Client-Id", "Not valid").param("provider", "apple-music")
             .param("type", "album").param("q", "x"), 400, "invalid-request");
-        assertThat(apple.asked).hasSize(before);
+        assertThat(apple.asked).isEmpty();
     }
 
     @ParameterizedTest
     @CsvSource({"global-player,album", "nobody,album", "apple-music,playlist", "apple-music,station",
         "apple-music,song"})
     void onlyAppleAlbumsAndTracksAreSearched(String provider, String type) throws Exception {
-        int before = apple.asked.size();
         problem(get("/v1/search").header("X-Client-Id", "admin").param("provider", provider).param("type", type)
             .param("q", "x"), 400, "invalid-request");
-        assertThat(apple.asked).hasSize(before);
+        assertThat(apple.asked).isEmpty();
     }
 
     @ParameterizedTest

@@ -1,5 +1,10 @@
 package org.gregochr.home.music.config;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 /** Made-up list files for the tests of the running service. */
 public final class MusicFiles {
 
@@ -23,5 +28,16 @@ public final class MusicFiles {
     public static final String ONE_WRONG = CALM_ONLY + "  dinner: { name: Dinner }\n";
 
     private MusicFiles() {
+    }
+
+    /** A new list file holding the text, gone when the JVM ends. */
+    public static Path temporary(String content) {
+        try {
+            Path file = Files.createTempFile("music", ".yaml");
+            file.toFile().deleteOnExit();
+            return Files.writeString(file, content);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }
