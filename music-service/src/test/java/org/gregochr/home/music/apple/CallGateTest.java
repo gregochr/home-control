@@ -66,6 +66,22 @@ class CallGateTest {
     }
 
     @Test
+    void roomThatComesExactlyAtTheEndOfTheTurnIsTaken() throws Exception {
+        calls(CallGate.Use.SEARCH, 10);
+        clock.advance(CallGate.WINDOW.minus(AppleSearcher.TURN));
+
+        assertThat(call(CallGate.Use.SEARCH)).isTrue();
+    }
+
+    @Test
+    void lookingAtTheGateLeavesItFreeForOtherThreads() throws Exception {
+        assertThat(gate.freeIn(CallGate.Use.SEARCH)).isZero();
+        assertThat(gate.closed()).isFalse();
+
+        assertThat(waiting(gate).get(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
     void oneCallAtATimeWhateverItIsFor() throws Exception {
         assertThat(turn(gate, CallGate.Use.LIST)).isTrue();
         Instant before = clock.instant();

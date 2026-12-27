@@ -86,11 +86,13 @@ class AppleApiTest {
             "{\"wrapperType\":\"collection\",\"collectionId\":-4,\"collectionName\":\"negative\"}",
             "{\"wrapperType\":\"collection\",\"collectionId\":5,\"collectionName\":\" \"}",
             "{\"wrapperType\":\"collection\",\"collectionId\":6,\"collectionName\":{}}",
+            "{\"wrapperType\":\"other\",\"kind\":\"song\",\"trackId\":9,\"trackName\":\"not a track\"}",
             "7", "null",
             StubApple.album(8, "Ei\\u202Eght $(x)", "")));
 
         assertThat(api.search(MusicItem.Type.ALBUM, "x"))
             .containsExactly(new Found(item(MusicItem.Type.ALBUM, "8"), "Eight x)", null));
+        assertThat(api.search(MusicItem.Type.TRACK, "x")).isEmpty();
     }
 
     @Test

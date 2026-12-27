@@ -89,16 +89,15 @@ final class ArtistLookups implements ArtistNames {
     public synchronized void wanted(Collection<MusicItem> items) {
         Set<MusicItem> now = new LinkedHashSet<>();
         for (MusicItem item : items) {
-            if (item.provider() == MusicItem.Provider.APPLE_MUSIC
-                    && (item.type() == MusicItem.Type.ALBUM || item.type() == MusicItem.Type.TRACK)) {
+            // Only Apple Music has albums and tracks.
+            if (item.type() == MusicItem.Type.ALBUM || item.type() == MusicItem.Type.TRACK) {
                 now.add(item);
             }
         }
-        boolean added = !wanted.containsAll(now);
         wanted = now;
         known.keySet().retainAll(now);
-        // While backing off after a failure the new items go with the retry.
-        if (added && failures == 0) {
+        // While backing off after a failure the new items go with the retry. A look with nothing new asks nothing.
+        if (failures == 0) {
             addedMeanwhile = working;
             arm(Duration.ZERO);
         }
@@ -124,9 +123,9 @@ final class ArtistLookups implements ArtistNames {
         }
     }
 
-    /** Arranges the next look. While one is running it is left to arrange the one after. */
+    /** Arranges the next look, instead of any arranged before. */
     private synchronized void arm(Duration delay) {
-        if (stopped || listener == null || working) {
+        if (stopped || listener == null) {
             return;
         }
         if (next != null) {
@@ -161,17 +160,18 @@ final class ArtistLookups implements ArtistNames {
             LOG.error("Looking up names failed error={}", e.getClass().getName());
             again = retry();
         } finally {
-            synchronized (this) {
-                running = null;
-                working = false;
-                if (addedMeanwhile && failures == 0) {
-                    again = Duration.ZERO;
-                }
-                addedMeanwhile = false;
-                if (again != null) {
-                    arm(again);
-                }
-            }
+            finished(again);
+        }
+    }
+
+    /** Arranges the look after this one: at once if items came meanwhile and nothing has failed. */
+    private synchronized void finished(Duration again) {
+        running = null;
+        working = false;
+        Duration delay = addedMeanwhile && failures == 0 ? Duration.ZERO : again;
+        addedMeanwhile = false;
+        if (delay != null) {
+            arm(delay);
         }
     }
 

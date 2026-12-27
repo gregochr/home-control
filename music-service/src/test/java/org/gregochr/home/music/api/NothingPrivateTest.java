@@ -18,7 +18,8 @@ class NothingPrivateTest {
         Found found = new Found(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.PLAYLIST, ID),
             "secret name", "secret artist");
 
-        assertThat(found.toString() + SearchBody.of(List.of(found)).results())
-            .contains("apple-music:playlist").doesNotContain(ID, "secret");
+        assertThat(found.toString()).contains("apple-music:playlist").doesNotContain(ID, "secret");
+        assertThat(SearchBody.of(List.of(found)).results().get(0).toString()).contains("apple-music:playlist")
+            .doesNotContain(ID, "secret");
     }
 }

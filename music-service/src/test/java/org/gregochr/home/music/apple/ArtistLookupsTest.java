@@ -241,7 +241,9 @@ class ArtistLookupsTest {
         assertThat(apple.asked).isEmpty();
 
         gate.release();
-        advance(Duration.ofSeconds(1));
+        advance(Duration.ofSeconds(1).minusNanos(1));
+        assertThat(apple.asked).as("it looks again a second later, not at once").isEmpty();
+        advance(Duration.ofNanos(1));
 
         assertThat(apple.asked).hasSize(1);
     }
@@ -268,15 +270,18 @@ class ArtistLookupsTest {
     @Test
     void anItemAddedWhileALookIsEndingIsNotMissed() {
         knowsEverything("");
-        // The list gains an item as the listener is told of the first, after that look chose what to ask for.
+        // The first telling fails, so the retry has nothing to ask for and decides to wait a day. The list gains an
+        // item as it tells, after that look chose.
         lookups.start(() -> {
             if (told.incrementAndGet() == 1) {
-                lookups.wanted(List.of(album(1), album(2)));
+                throw new IllegalStateException("not now");
             }
+            lookups.wanted(List.of(album(1), album(2)));
         });
         lookups.wanted(List.of(album(1)));
-
         advance(Duration.ZERO);
+
+        advance(Duration.ofSeconds(30));
 
         assertThat(askedIds()).containsExactly("1", "2");
     }
@@ -356,9 +361,24 @@ class ArtistLookupsTest {
         looks.get(0).run();
         looks.get(0).run();
         assertThat(work).hasSize(1);
-        twice.stop();
-        looks.get(0).run();
+        ArtistLookups stopped = new ArtistLookups(new AppleApi(apple, "gb"), gate, keeping,
+            scheduler.clock().ticker(), work::add, STEADY);
+        stopped.start(told::incrementAndGet);
+        stopped.stop();
+        looks.get(1).run();
         assertThat(work).hasSize(1);
+    }
+
+    @Test
+    void anInterruptedLookKeepsTheInterruptAndAsksNothing() {
+        lookups.start(told::incrementAndGet);
+        lookups.wanted(List.of(album(1)));
+        Thread.currentThread().interrupt();
+
+        advance(Duration.ZERO);
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(apple.asked).isEmpty();
     }
 
     @Test

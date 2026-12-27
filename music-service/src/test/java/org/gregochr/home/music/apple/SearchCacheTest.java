@@ -50,6 +50,16 @@ class SearchCacheTest {
     }
 
     @Test
+    void theKeptAnswerIsTheOneGiven() {
+        List<Found> answer = List.of(new Found(
+            new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "n", "a"));
+        cache.get(key("a"), () -> answer);
+
+        assertThat(get("a")).isEqualTo(answer);
+        assertThat(asked).hasValue(0);
+    }
+
+    @Test
     void theTypeIsPartOfTheSearch() {
         get("a");
 

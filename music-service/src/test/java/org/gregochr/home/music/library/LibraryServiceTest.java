@@ -89,6 +89,14 @@ class LibraryServiceTest {
     }
 
     @Test
+    void theCatalogueSaysWhatCanBeSearchedWhenAppleIsAsked() {
+        LibraryService asking = new LibraryService(List.of(new AppleMusicProvider(true)), reports, names);
+
+        assertThat(asking.catalogue().providers()).containsExactly(new CatalogueBody.CatalogueProvider("apple-music",
+            List.of("playlist", "album", "track"), List.of("album", "track")));
+    }
+
+    @Test
     void anEntryLeftOutOfARightFileIsGoneAndOneThatReturnsReusesItsRegistration() {
         take(Lists.GOOD);
         reports.calls.clear();

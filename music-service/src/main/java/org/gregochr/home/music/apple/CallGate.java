@@ -71,8 +71,8 @@ final class CallGate {
                 if (!left.isPositive() || free.compareTo(left) > 0) {
                     return false;
                 }
-                // Busy is ended by a signal; a full budget ends by itself.
-                waiter.awaitUntil(changed, busy || free.isZero() ? deadline : Deadline.after(ticker, free));
+                // With room in the budget a call is running, whose end is signalled; a full budget ends by itself.
+                waiter.awaitUntil(changed, free.isZero() ? deadline : Deadline.after(ticker, free));
             }
             return false;
         } finally {
