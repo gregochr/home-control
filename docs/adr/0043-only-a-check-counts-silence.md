@@ -20,7 +20,8 @@ the next 60 s probe even when it is back within seconds.
 - Only a **check** (the probe of one player: transport, volume and mute) counts a timeout. It is silent if a call
   timed out and none was answered. Every other timeout, whoever's deadline ended it, only asks for a check.
 - Two silent checks started at least 10 s apart mark the player offline. Hard failures still do at once.
-- Results are ordered by when the call or check **started**, so a late failure cannot undo a newer answer.
+- Results are ordered by when the call **started** or the check was **claimed**, so a late failure cannot undo a newer
+  answer.
 - A check is ordered by its **claim**, for everything: one mark, of the player's counts and the ticker together, is
   taken when the check is claimed, though the executor may run it later. Evidence that arrives between the claim and
   the run outdates or voids its failures, and another check is asked for. That may cost one extra check, never a
