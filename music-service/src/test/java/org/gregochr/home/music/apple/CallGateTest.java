@@ -66,6 +66,15 @@ class CallGateTest {
     }
 
     @Test
+    void callsOlderThanAMinuteAreForgotten() throws Exception {
+        calls(CallGate.Use.SEARCH, 10);
+        clock.advance(CallGate.WINDOW.multipliedBy(2));
+
+        assertThat(gate.freeIn(CallGate.Use.SEARCH)).isZero();
+        assertThat(calls(CallGate.Use.SEARCH, 20)).isEqualTo(10);
+    }
+
+    @Test
     void roomThatComesExactlyAtTheEndOfTheTurnIsTaken() throws Exception {
         calls(CallGate.Use.SEARCH, 10);
         clock.advance(CallGate.WINDOW.minus(AppleSearcher.TURN));
