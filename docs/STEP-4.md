@@ -582,8 +582,10 @@ command's timeout used never to count, and a SUBSCRIBE's counted at once.)
   because a reload sends on that answer at once and noting it takes the health monitor.
 - **Offline by silence:** two silent checks in a row, started at least 10 s apart, mark the player offline and
   trigger one topology read. After a first silent check the second is asked for.
-- **Ordering:** results are ordered by when their call or check **started** (for a check, the same ticker reading its
-  spacing is measured from). Any answer since then (a per-player counter), a changed address, or the player being
+- **Ordering:** results are ordered by when their call **started** or their check was **claimed**, never by when they
+  ran or ended. A check takes one mark, of the player's counts and the ticker reading its spacing is measured from,
+  when it is claimed, though the executor may run it later: what is heard in between outdates or voids its failures
+  and another check is asked for (one extra check at worst, never a wrong offline). Any answer since the mark (a per-player counter), a changed address, or the player being
   dropped and tracked again makes a silence or a hard failure count for nothing, and a check is asked for instead. An
   answer that started before a counted silence or hard failure, or before the player was dropped and tracked again,
   does not set it online; again a check is asked for and decides. A command of several SOAP calls has one mark, taken

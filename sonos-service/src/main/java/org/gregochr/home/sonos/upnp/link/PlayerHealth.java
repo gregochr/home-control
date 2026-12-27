@@ -29,7 +29,8 @@ import org.slf4j.LoggerFactory;
  * marks it offline at once. A 401 or 403 sets {@code apiDisabled}, logged once at WARN, and the next success clears
  * it.
  *
- * <p>Results are ordered by when their call or check started ({@link #mark}), never by when they ended. A silence or
+ * <p>Results are ordered by when their call started or their check was claimed ({@link #mark}), never by when they
+ * ran or ended. A silence or
  * a hard failure that started before the latest answer from the player (or before its address changed, or before it
  * was forgotten and tracked again) counts for nothing, and a check is asked for instead. An answer that started
  * before a counted silence or hard failure, or before the player was forgotten and tracked again, does not bring it
@@ -66,7 +67,7 @@ final class PlayerHealth {
     }
 
     /**
-     * What a player had been heard to say when a call or a check of it started.
+     * What a player had been heard to say when a call of it started, or a check of it was claimed.
      *
      * @param of what was known about the player, or null if it was not tracked
      * @param answers how many times it had answered or moved
@@ -74,6 +75,11 @@ final class PlayerHealth {
      * @param started the ticker's reading
      */
     record Mark(Object of, long answers, long signs, long started) {
+    }
+
+    /** What a silent check comes to: nothing, another check now or in its turn, or the player offline. */
+    private enum Silence {
+        NOTHING, ASK, ASK_AT_ONCE, OFFLINE
     }
 
     private static final Logger LOG = LoggerFactory.getLogger(PlayerHealth.class);
@@ -171,7 +177,8 @@ final class PlayerHealth {
     }
 
     /**
-     * Takes the mark that orders the result of a call which is about to start. It takes no lock and never blocks.
+     * Takes the mark that orders the result of a call which is about to start, or of a check which has just been
+     * claimed: everything in it is of this one moment. It takes no lock and never blocks.
      *
      * @param player the player
      * @return the mark
@@ -180,18 +187,6 @@ final class PlayerHealth {
         PlayerState state = players.get(player);
         return state == null ? new Mark(null, 0, 0, ticker.getAsLong())
             : new Mark(state, state.answers.get(), state.signs.get(), ticker.getAsLong());
-    }
-
-    /**
-     * As {@link #mark(PlayerId)}, for a check, which is ordered by the start its spacing is measured from.
-     *
-     * @param player the player
-     * @param started the ticker's reading when the check was started
-     * @return the mark
-     */
-    Mark mark(PlayerId player, long started) {
-        Mark now = mark(player);
-        return new Mark(now.of(), now.answers(), now.signs(), started);
     }
 
     /**
@@ -315,44 +310,50 @@ final class PlayerHealth {
     /**
      * A check was silent: a call of it timed out and none was answered. The second one in a row, started at least
      * {@link #SILENCE_APART} after the first, marks the player offline; until then another check is asked for. A check
-     * that started before an answer, or before a sign of life that voids it, counts for nothing.
+     * claimed before an answer, or before a sign of life that voids it, counts for nothing, and another is asked for.
+     * The caller reports silence only for a check that had no answer of its own.
      *
      * @param player the player
-     * @param mark the mark taken when the check started
+     * @param mark the mark taken when the check was claimed
      * @return true if this marked the player offline
      */
     boolean silent(PlayerId player, Mark mark) {
-        boolean[] offline = {false};
-        boolean[] again = {false};
-        boolean[] atOnce = {false};
-        update(player, state -> {
-            if (state != mark.of() || state.answers.get() != mark.answers() || !state.online) {
-                return;
-            }
-            if (state.voids(mark)) {
-                atOnce[0] = true;
-                return;
-            }
-            state.doubt(mark.started());
-            if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
-                state.silent = false;
-                state.online = false;
-                offline[0] = true;
-            } else {
-                if (!state.silent) {
-                    state.silent = true;
-                    state.silentSince = mark.started();
-                }
-                again[0] = true;
-            }
-        });
-        if (atOnce[0]) {
+        Silence[] counted = {Silence.NOTHING};
+        update(player, state -> counted[0] = silence(state, mark));
+        if (counted[0] == Silence.ASK_AT_ONCE) {
             watcher.askAtOnce(player);
         }
-        if (again[0]) {
+        if (counted[0] == Silence.ASK) {
             watcher.ask(player);
         }
-        return offline[0];
+        return counted[0] == Silence.OFFLINE;
+    }
+
+    /** What a silent check comes to for a player, changing its state. */
+    private static Silence silence(PlayerState state, Mark mark) {
+        if (state != mark.of()) {
+            return Silence.NOTHING;
+        }
+        if (state.answers.get() != mark.answers()) {
+            return Silence.ASK;
+        }
+        if (!state.online) {
+            return Silence.NOTHING;
+        }
+        if (state.voids(mark)) {
+            return Silence.ASK_AT_ONCE;
+        }
+        state.doubt(mark.started());
+        if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
+            state.silent = false;
+            state.online = false;
+            return Silence.OFFLINE;
+        }
+        if (!state.silent) {
+            state.silent = true;
+            state.silentSince = mark.started();
+        }
+        return Silence.ASK;
     }
 
     /**

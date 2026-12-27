@@ -32,7 +32,7 @@ class SpeakerChecksTest {
     private final List<PlayerId> checked = new ArrayList<>();
     private Function<PlayerId, String> check = player -> "found";
     private final SpeakerChecks<String> checks = new SpeakerChecks<>(clock.ticker(), scheduler, executor,
-        tracked::contains, (player, started) -> {
+        tracked::contains, player -> null, (player, mark) -> {
             checked.add(player);
             return check.apply(player);
         });
@@ -301,7 +301,7 @@ class SpeakerChecksTest {
             }
         };
         SpeakerChecks<String> other = new SpeakerChecks<>(clock.ticker(), refusing, executor, tracked::contains,
-            (player, started) -> {
+            player -> null, (player, mark) -> {
                 checked.add(player);
                 return "found";
             });

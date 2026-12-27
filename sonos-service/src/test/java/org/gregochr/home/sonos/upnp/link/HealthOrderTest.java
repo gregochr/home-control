@@ -257,4 +257,20 @@ class HealthOrderTest extends HealthRig {
         assertThat(health.hardFailure(ONE, first)).isFalse();
         assertThat(health.hardFailure(ONE, second)).isTrue();
     }
+
+    @Test
+    void aMarkTakenBeforeAPlayerWasTrackedNeverCounts() {
+        PlayerHealth.Mark before = health.mark(ONE);
+        health.track(ONE);
+        // Nothing has been heard yet, so only the player the mark is of tells the two apart.
+        assertThat(health.hardFailure(ONE, before)).isFalse();
+        health.reachable(ONE, health.mark(ONE));
+        assertThat(health.hardFailure(ONE, before)).isFalse();
+        assertThat(health.silent(ONE, before)).isFalse();
+        assertThat(health.silent(ONE, before)).isFalse();
+        assertThat(online()).isTrue();
+        health.hardFailure(ONE, health.mark(ONE));
+        health.reachable(ONE, before);
+        assertThat(online()).isFalse();
+    }
 }

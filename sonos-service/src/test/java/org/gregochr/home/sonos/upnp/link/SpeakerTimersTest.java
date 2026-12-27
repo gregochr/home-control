@@ -27,10 +27,11 @@ class SpeakerTimersTest {
     private final List<PlayerId> checked = new ArrayList<>();
 
     private SpeakerChecks<String> on(Scheduler timers) {
-        return new SpeakerChecks<>(clock.ticker(), timers, Runnable::run, player -> true, (player, started) -> {
-            checked.add(player);
-            return "found";
-        });
+        return new SpeakerChecks<>(clock.ticker(), timers, Runnable::run, player -> true, player -> null,
+            (player, mark) -> {
+                checked.add(player);
+                return "found";
+            });
     }
 
     private void advance(long seconds) {

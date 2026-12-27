@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -65,14 +66,15 @@ final class SpeakerChecks<T> implements HealthWatcher {
     }
 
     /** A check to hand to the executor, once the monitor is released. */
-    private record Start<T>(PlayerId player, CompletableFuture<T> done, long started) {
+    private record Start<T>(PlayerId player, CompletableFuture<T> done, PlayerHealth.Mark mark) {
     }
 
     private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Executor executor;
     private final Predicate<PlayerId> tracked;
-    private final BiFunction<PlayerId, Long, T> check;
+    private final Function<PlayerId, PlayerHealth.Mark> marks;
+    private final BiFunction<PlayerId, PlayerHealth.Mark, T> check;
     private final Map<PlayerId, Entry> entries = new HashMap<>();
     private boolean stopped;
 
@@ -83,15 +85,19 @@ final class SpeakerChecks<T> implements HealthWatcher {
      * @param scheduler runs the trailing and quick checks
      * @param executor runs the checks
      * @param tracked whether the topology names a player
-     * @param check makes one check of a player, given the ticker reading it was started at; it blocks, and it runs
-     *              on the executor
+     * @param marks takes a player's mark when a check of it is claimed; it takes no lock, as it is called with this
+     *              one held
+     * @param check makes one check of a player, given the mark of its claim; it blocks, and it runs on the executor,
+     *              which may be some time after the claim. A check is ordered by its claim for everything: what is
+     *              heard from the player between the claim and the run outdates or voids its failures
      */
     SpeakerChecks(LongSupplier ticker, Scheduler scheduler, Executor executor, Predicate<PlayerId> tracked,
-                  BiFunction<PlayerId, Long, T> check) {
+                  Function<PlayerId, PlayerHealth.Mark> marks, BiFunction<PlayerId, PlayerHealth.Mark, T> check) {
         this.ticker = ticker;
         this.scheduler = scheduler;
         this.executor = executor;
         this.tracked = tracked;
+        this.marks = marks;
         this.check = check;
     }
 
@@ -234,10 +240,10 @@ final class SpeakerChecks<T> implements HealthWatcher {
             entry.due = null;
             entry.dueTimer = cancel(entry.dueTimer);
         }
-        // One reading orders the check and, taken before the spacing is, never lets the next one start too soon.
-        long started = ticker.getAsLong();
+        // The mark's reading orders the check and, taken before the spacing is, never lets the next start too soon.
+        PlayerHealth.Mark mark = marks.apply(player);
         entry.spaced = Deadline.after(ticker, SPACING);
-        return new Start<>(player, entry.running, started);
+        return new Start<>(player, entry.running, mark);
     }
 
     private void fired(PlayerId player, Entry entry, boolean atOnce) {
@@ -315,7 +321,7 @@ final class SpeakerChecks<T> implements HealthWatcher {
         T found = null;
         try {
             if (!isStopped()) {
-                found = check.apply(start.player(), start.started());
+                found = check.apply(start.player(), start.mark());
             }
         } catch (RuntimeException e) {
             LOG.warn("A check of a speaker failed: {}", e.getClass().getSimpleName());

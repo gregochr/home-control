@@ -21,6 +21,10 @@ the next 60 s probe even when it is back within seconds.
   timed out and none was answered. Every other timeout, whoever's deadline ended it, only asks for a check.
 - Two silent checks started at least 10 s apart mark the player offline. Hard failures still do at once.
 - Results are ordered by when the call or check **started**, so a late failure cannot undo a newer answer.
+- A check is ordered by its **claim**, for everything: one mark, of the player's counts and the ticker together, is
+  taken when the check is claimed, though the executor may run it later. Evidence that arrives between the claim and
+  the run outdates or voids its failures, and another check is asked for. That may cost one extra check, never a
+  wrong offline. A check that had an answer of its own reports no silence.
 - A newly tracked, newly offline or newly returned player is checked every 10 s for 2 minutes; then the 60 s probe.
 - A NOTIFY or a discovery reply never sets a player online. It asks for a check at once (at most one every 2 s), and
   voids a silence **or a hard failure** of what started before it, for one sign only until the player answers. A

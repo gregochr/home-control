@@ -39,11 +39,10 @@ abstract class HealthRig {
     Speaker speaker = Speaker.ANSWERS;
     Runnable during = () -> { };
     final SpeakerChecks<String> checks = new SpeakerChecks<>(clock.ticker(), scheduler, executor,
-        health::tracks, this::check);
+        health::tracks, health::mark, this::check);
 
-    String check(PlayerId player, long beganAt) {
+    String check(PlayerId player, PlayerHealth.Mark mark) {
         started.add(Duration.ofNanos(clock.ticker().getAsLong() - beginning).toSeconds());
-        PlayerHealth.Mark mark = health.mark(player, beganAt);
         Speaker says = speaker;
         during.run();
         switch (says) {

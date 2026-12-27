@@ -60,7 +60,7 @@ final class Recovery {
         this.timings = timings;
         this.throttle = new ResyncThrottle(clocks.ticker(), scheduler, executor,
             timings.reconcilePeriod().dividedBy(RESYNC_DIVISOR), this::resync);
-        this.checks = new SpeakerChecks<>(clocks.ticker(), scheduler, executor, health::tracks,
+        this.checks = new SpeakerChecks<>(clocks.ticker(), scheduler, executor, health::tracks, health::mark,
             new SpeakerCheck(transport, cache, health, told, this::requestUnlessStopped, executor, this::deadline));
         health.watch(checks);
     }

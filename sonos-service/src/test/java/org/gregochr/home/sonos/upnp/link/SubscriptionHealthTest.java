@@ -32,10 +32,10 @@ class SubscriptionHealthTest {
             h.health.reachable(PLAYER, h.health.mark(PLAYER));
             AtomicInteger checks = new AtomicInteger();
             SpeakerChecks<String> speakerChecks = new SpeakerChecks<>(h.clock.ticker(), h.scheduler, Runnable::run,
-                h.health::tracks, (player, started) -> {
+                h.health::tracks, h.health::mark, (player, mark) -> {
                     checks.incrementAndGet();
                     // The speaker does not answer the check either.
-                    h.health.silent(player, h.health.mark(player));
+                    h.health.silent(player, mark);
                     return "checked";
                 });
             h.health.watch(speakerChecks);

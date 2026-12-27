@@ -39,7 +39,7 @@ class SpeakerCheckTest {
             SpeakerCheck check = new SpeakerCheck(rig.transport, rig.cache, rig.health, rig.told, key -> { }, pool,
                 () -> Deadline.after(rig.ticker, TestPatience.SOCKET));
             CompletableFuture<SpeakerCheck.Found> done = CompletableFuture.supplyAsync(
-                () -> check.apply(rig.player(1), rig.ticker.getAsLong()), pool);
+                () -> check.apply(rig.player(1), rig.health.mark(rig.player(1))), pool);
             Eventually.await("every call to arrive",
                 () -> CHECK.stream().allMatch(action -> rig.count(action) == 1));
 

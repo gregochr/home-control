@@ -15,15 +15,14 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 
 /**
- * One check of a player (ADR-0043): its transport state, volume and mute, in parallel, each with its own deadline.
- * An answer counts as soon as it arrives. A timeout is not noted call by call: the check is silent if a call timed
- * out and none was answered, which is told to health once, with the mark from when the check started. A coordinator's
- * transport state, or a volume or mute, that differs from what the listeners were last told requests a full read of
- * that service. It asks for no topology read of its own unless it marks the player offline.
- *
- * <p>It blocks until all three calls have ended, so it runs on an executor that does not queue them behind it.
+ * One check of a player (ADR-0043): its transport state, volume and mute, in parallel, each with its own deadline. An
+ * answer counts as soon as it arrives. A timeout is not noted call by call: the check is silent if a call timed out and
+ * none was answered, which is told to health once. Everything a check finds carries the mark of its claim. A
+ * coordinator's transport state, or a volume or mute, that differs from what the listeners were last told requests a
+ * full read of that service. It asks for no topology read of its own unless it marks the player offline.  <p>It blocks
+ * until all three calls have ended, so it runs on an executor that does not queue them behind it.
  */
-final class SpeakerCheck implements BiFunction<PlayerId, Long, SpeakerCheck.Found> {
+final class SpeakerCheck implements BiFunction<PlayerId, PlayerHealth.Mark, SpeakerCheck.Found> {
 
     /** What a check found that its caller needs: whether a call could not reach the player. */
     record Found(boolean unreachable) {
@@ -49,8 +48,7 @@ final class SpeakerCheck implements BiFunction<PlayerId, Long, SpeakerCheck.Foun
     }
 
     @Override
-    public Found apply(PlayerId player, Long started) {
-        PlayerHealth.Mark mark = health.mark(player, started);
+    public Found apply(PlayerId player, PlayerHealth.Mark mark) {
         CompletableFuture<CallResult<TransportState>> state = ask(player, mark,
             limit -> transport.calls.transportInfo(player, limit));
         CompletableFuture<CallResult<Integer>> volume = ask(player, mark,
@@ -60,8 +58,11 @@ final class SpeakerCheck implements BiFunction<PlayerId, Long, SpeakerCheck.Foun
         List<CallResult<?>> results = List.of(state.join(), volume.join(), mute.join());
         compare(player, value(state.join()), value(volume.join()), value(mute.join()));
         boolean timedOut = results.stream().anyMatch(CallResult.TimedOut.class::isInstance);
-        // Every answer was noted as it arrived, so a check with one counts for nothing here.
-        if (timedOut && health.silent(player, mark)) {
+        // Every answer was noted as it arrived, so a check with one is not silence. One without one that still finds an
+        // answer noted since its claim is out of date, and health asks for another.
+        boolean answered = results.stream()
+            .anyMatch(result -> !(result instanceof CallResult.TimedOut || result instanceof CallResult.Unreachable));
+        if (timedOut && !answered && health.silent(player, mark)) {
             transport.readTopologyAgain();
         }
         return new Found(results.stream().anyMatch(CallResult.Unreachable.class::isInstance));
