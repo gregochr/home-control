@@ -32,8 +32,8 @@ test played by its address instead of the favourite.
 - **Expected to need no work:** the relay learns the address the speaker itself is given for the favourite, so the room
   should hear what the favourite plays.
 - **To check after the release:** play the favourite through the relay for a few hours and listen for adverts.
-- **Not known:** why the favourite has none. The speakers list Global Player as a service with no sign-in (read
-  2026-12-23), so it may not depend on the subscription.
+- **Not the subscription** (owner, 2026-12-26): Global Player on their Sonos is signed in to no account, so Plus plays no part there. Why there
+  are no adverts is not known. `docs/STEP-12B.md` section 7 checks whether the station's number alone sounds the same.
 - **Never** play Calm by its public address in place of the favourite, and never copy the phone app's login or tokens
   into a service. An address may carry a token: treat it as a secret, as step 11 does for every station address.
 
@@ -62,8 +62,8 @@ at the same time. After liminal (9g) and CineLight (9h).*
 speaker: a new player service, with the clients changing only which player a room uses.
 - The owner's list of things to play ("Calm", "Dinner playlist") moves to the music service. An entry names an item, and
   clients keep the entry's key instead of a Sonos favourite's.
-- A Sonos favourite becomes one way for sonos-service to play an entry, not the entry itself. For Global Player it is the only
-  one known that keeps Calm free of adverts, so on another make that station may be the hard part.
+- A Sonos favourite becomes one way for sonos-service to play an entry, not the entry itself. For Global Player's
+  stations `docs/STEP-12B.md` aims to need none. On another make of speaker they depend on Global supporting it.
 - What every player must do alike (play an item, pause, volume, ramps, groups, the media keys) is written down once, from
   what sonos-service does now. A player that can't do one says so in its catalogue.
 
@@ -132,12 +132,6 @@ for experiments with partitions, consumer groups, compaction, resume and duplica
 liminal first, soon after its go-live, then CineLight, goldenhour and the rest. Each needs a healthchecks.io check of
 its own, as `docs/STEP-7.md` section 2 says of the backup: a check that is already red hides the next failure that
 shares it.
-
-## A finished command can briefly still read as running
-
-*Seen 2026-12-26 while testing PR #194; older than it.* `CommandQueues.status` looks at the queue's published view
-before the outcome store, and an outcome is recorded before the view is republished. So a caller told by `await` that a
-command is final can, for a moment, read it as running.
 
 ## An alarm that sounds when the broadband is down
 

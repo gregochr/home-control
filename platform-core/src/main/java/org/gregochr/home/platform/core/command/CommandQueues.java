@@ -82,7 +82,8 @@ public final class CommandQueues {
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.deps = Objects.requireNonNull(deps, "deps");
         this.config = Objects.requireNonNull(config, "config");
-        this.outcomes = new OutcomeStore(deps.ticker(), deps.scheduler(), this::live, this::installed);
+        this.outcomes = new OutcomeStore(deps.ticker(), deps.scheduler(),
+            id -> live(id).or(() -> dropped(id)), this::installed);
     }
 
     /**
@@ -352,14 +353,25 @@ public final class CommandQueues {
     }
 
     /**
-     * Reports where a command is: queued or running from the queues themselves, else its final outcome.
+     * Reports where a command is: its final outcome once that is recorded, else queued or running from the queues
+     * themselves. It takes no queue lock.
+     *
+     * <p>An outcome is recorded before the queue republishes its view, so for a moment the view still shows a command
+     * that has finished; the recorded outcome wins, and a status never goes back from final. The one wait is for a
+     * merged or superseded command whose survivor cannot be read yet: it reads as it did until the survivor can.
      *
      * @param id the command
      * @return its status, or empty if unknown or expired
      */
     public Optional<CommandStatus> status(CommandId id) {
+        // The view first: a command that has left it was recorded before it left, so the store then has it.
         Optional<CommandStatus> current = live(id);
-        return current.isPresent() ? current : outcomes.find(id);
+        return outcomes.find(id)
+            .filter(recorded -> current.isEmpty() || survivorReadable(recorded))
+            .or(() -> current)
+            .or(() -> dropped(id))
+            // Recorded since the look above: the dropped view lets a command go only once it is.
+            .or(() -> outcomes.find(id));
     }
 
     /**
@@ -429,13 +441,19 @@ public final class CommandQueues {
         return allQueues().stream().anyMatch(queue -> queue.ramp().filter(ramp -> ramp.id().equals(id)).isPresent());
     }
 
+    /** True unless the outcome names a survivor that neither a queue nor the store can show yet. */
+    private boolean survivorReadable(CommandStatus recorded) {
+        return recorded.outcome().survivor()
+            .map(survivor -> live(survivor).isPresent() || outcomes.find(survivor).isPresent())
+            .orElse(true);
+    }
+
     private Optional<CommandStatus> live(CommandId id) {
-        for (ResourceQueue queue : allQueues()) {
-            Optional<CommandStatus> status = queue.live(id);
-            if (status.isPresent()) {
-                return status;
-            }
-        }
-        return Optional.empty();
+        return allQueues().stream().flatMap(queue -> queue.live(id).stream()).findFirst();
+    }
+
+    /** What an abandoned queue last showed of a command, for as long as the shutdown fallback has not recorded it. */
+    private Optional<CommandStatus> dropped(CommandId id) {
+        return allQueues().stream().flatMap(queue -> queue.droppedStatus(id).stream()).findFirst();
     }
 }

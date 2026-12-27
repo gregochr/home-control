@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.stream.Stream;
@@ -56,7 +57,8 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued, List<Queued
     /**
      * Finds a command that is queued or running in this view. The view is published after the outcome of a command
      * that leaves the queue has been recorded, so a command that is not found is already final (look in the outcome
-     * store next), and one that is found may have just finished.
+     * store next), and one that is found may have just finished (so look there even then). The one exception is an
+     * abandoned queue, which reads as empty before its commands are recorded (see {@link PublishedView#dropped}).
      */
     Optional<CommandStatus> status(CommandId commandId) {
         if (running != null && !running.internal() && running.command().id().equals(commandId)) {
@@ -66,6 +68,17 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued, List<Queued
             return Optional.of(ramp.status());
         }
         return find(commandId).map(QueuedCommand::queuedStatus);
+    }
+
+    /**
+     * Whether this view holds the command and whoever claimed it is over with recording its outcome. Such an entry of
+     * an abandoned queue's last view says nothing any more: the outcome history does, until it lets the outcome go.
+     */
+    boolean over(CommandId commandId) {
+        return Stream.concat(queued.stream(),
+                Stream.of(running == null ? null : running.command(), ramp == null ? null : ramp.command())
+                    .filter(Objects::nonNull))
+            .anyMatch(command -> command.id().equals(commandId) && command.settlement().isOver());
     }
 
     /** Finds the acceptance sequence of a command that is queued or running in this view. */
