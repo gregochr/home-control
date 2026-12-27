@@ -66,9 +66,9 @@ class CallGateTest {
     }
 
     @Test
-    void callsOlderThanAMinuteAreForgotten() throws Exception {
+    void callsAMinuteOldAreForgotten() throws Exception {
         calls(CallGate.Use.SEARCH, 10);
-        clock.advance(CallGate.WINDOW.multipliedBy(2));
+        clock.advance(CallGate.WINDOW);
 
         assertThat(gate.freeIn(CallGate.Use.SEARCH)).isZero();
         assertThat(calls(CallGate.Use.SEARCH, 20)).isEqualTo(10);
