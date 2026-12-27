@@ -16,7 +16,6 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.error.Mark;
 import org.yaml.snakeyaml.error.MarkedYAMLException;
-import org.yaml.snakeyaml.error.YAMLException;
 import org.yaml.snakeyaml.events.AliasEvent;
 import org.yaml.snakeyaml.events.CollectionEndEvent;
 import org.yaml.snakeyaml.events.CollectionStartEvent;
@@ -53,19 +52,23 @@ final class ListParser {
         } catch (CharacterCodingException e) {
             return ParsedList.failed(ListProblem.file(ProblemReason.NOT_UTF8));
         }
+        Node root;
         try {
             Optional<ListProblem> refused = refusal(text);
             if (refused.isPresent()) {
                 return ParsedList.failed(refused.get());
             }
-            return document(yaml().compose(new StringReader(text)));
+            root = yaml().compose(new StringReader(text));
         } catch (MarkedYAMLException e) {
             Mark mark = e.getProblemMark();
             Integer line = mark == null ? null : mark.getLine() + 1;
             return ParsedList.failed(ListProblem.of(line, null, ProblemReason.NOT_YAML));
-        } catch (YAMLException e) {
+        } catch (RuntimeException e) {
+            // SnakeYAML lets some mistakes out as other exceptions, a NumberFormatException for an escape such as
+            // \UFFFFFFFF among them. Only its own calls are inside this: whatever it throws, the file is wrong.
             return ParsedList.failed(ListProblem.file(ProblemReason.NOT_YAML));
         }
+        return document(root);
     }
 
     private static String decode(byte[] content) throws CharacterCodingException {

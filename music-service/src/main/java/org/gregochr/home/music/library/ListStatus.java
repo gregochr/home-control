@@ -7,7 +7,10 @@ public enum ListStatus {
     OK("ok"),
     /** The file is wrong, and the last good list is served. */
     STALE("stale"),
-    /** No good list has been read: the entries that are right are served, which may be none. */
+    /**
+     * No right file has been read since the start. The right entries of the latest wrong file are served, with any
+     * already served that it lacks or has wrong; no entry is removed.
+     */
     INCOMPLETE("incomplete");
 
     private final String label;

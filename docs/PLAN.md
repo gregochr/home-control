@@ -96,7 +96,8 @@ dimensions read from its header, never decoded; sonos-service's art fetch and ad
 `events` for admin-app's readers, 8a); and `…platform.core.http.BaseUrl` (the service-URL check, moved from
 deck-adapter, 8a). `media` and `json` are layers no other platform-core layer may use.
 Step 12.1a adds `…platform.core.media.MusicItem` and `ShareLink` (a music service's item and share link), for
-sonos-service and, next, the music service and deck-adapter.
+sonos-service, deck-adapter (12.2, which checks the item it is sent against the patterns) and, next, the music
+service.
 
 ## 3. The shared API shape (platform modules)
 
@@ -529,6 +530,8 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   - 3400/tcp from the speaker subnet only;
   - 8791/tcp (the radio relay, step 11) from the speaker subnet only. The server itself admits only the known
     speakers' addresses and serves nothing but the stations of favourites (ADR-0037);
+  - 8785 (music-service, step 12.3) listens on every interface like 8781 and 8782 and has no ufw rule until a client
+    off the box needs it, so ufw is what keeps it off the LAN;
   - 8783 (deck-adapter: `/actuator/health` and `GET /v1/variables`, names and push status, never values) is bound
     to `127.0.0.1` with `server.address`;
   - 8784 (admin-app, step 8) is bound to `127.0.0.1` only, fixed in its `application.yaml` and enforced at startup by
@@ -656,6 +659,11 @@ deck:
     hue-zones: []
     hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. lounge_relax
 
+music:                         # step 12.3 (STEP-12B); every key optional, with these defaults
+  server-port: 8785
+  file: /music/music.yaml      # the owner's list; a folder mounted read-only
+  read-period: 3s              # 1s to 60s; a change is used after two reads alike
+
 admin:                         # step 8 (STEP-8); every key optional, with these defaults
   server-port: 8784            # bound to 127.0.0.1, always (server.address is fixed; BindCheck)
   sonos-url: http://127.0.0.1:8781
@@ -700,7 +708,7 @@ admin:                         # step 8 (STEP-8); every key optional, with these
 | `POST /v1/rooms/{room}/group/toggle` | Join the default coordinator's group, or leave if already in it; 409 on the default coordinator's own room |
 | `POST /v1/rooms/{room}/favourites/{alias}` `{"members"?,"volume"?}` | Play a favourite (see 5.5); `members` and `volume` as for `stream` |
 | `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
-| `POST /v1/rooms/{room}/item` `{"item"\|"link","title"?,"members"?,"volume"?}` | Play a music service's playlist, album or track, replacing the queue (step 12.1a, `docs/STEP-12.md` §3); `members` and `volume` as for `stream` |
+| `POST /v1/rooms/{room}/item` `{"item"\|"link","title"?,"shuffle"?,"members"?,"volume"?}` | Play a music service's playlist, album or track, replacing the queue (step 12.1a, `docs/STEP-12.md` §3); `shuffle` sets the play mode and starts on a random track (12.1c, §5); `members` and `volume` as for `stream` |
 | `PUT /v1/rooms/{room}/group-volume` `{"volume":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed. Fixed-volume members are skipped; a failed member doesn't stop the rest, and the first failure is the outcome (STEP-4) |
 | `POST /v1/rooms/{room}/ramp` `{"rampKey","curve","from"?,"to","durationMs","startAt"?,"thenOff"?}` | A curved volume ramp on every room of the room's group, each capped at its own maximum, run by the service (step 9, `docs/STEP-9.md` 2.1); `volume` family; `from` defaults to the addressed room's volume; `thenOff` pauses the coordinator at the end; body required |
 | `DELETE /v1/rooms/{room}/ramp` `?rampKey=` | Cancel the room's ramp (`deleted`), synchronously, answering 200 with its outcome; 404 `not-found` with `reason: no-ramp` if there is none; 409 `conflict` with `reason: ramp-ending` once its end pause is committed; skips the 503 and 429 intake checks (step 9) |
@@ -724,9 +732,11 @@ player left the household; STEP-4),
 is loaded with a known favourite: matched by its own play, or by the favourite's address with Sonos's rewritten `flags`
 and `sn` ignored on `x-sonosapi-*` addresses, and null when two favourites share an address and the service did not
 play one), `streamTitle` (the caller's `title`, for a stream started by `stream`; never the URI,
-5.6), `art` (the art id of what the group is playing, or null; step 8.0, below) and `id` (3.1). STEP-4 moved the
-alias and title out of `source` into their own fields. A member's playback, track, source, favourite, stream title
-and art come from its coordinator.
+5.6), `item` (`{provider, type, id}` of the music service's item the coordinator is loaded with, or null; read
+from the speaker's reported address, so null after a restart until an event carries it; step 12.1b, ADR-0040),
+`art` (the art id of what the group is playing, or null; step 8.0, below) and `id` (3.1). STEP-4 moved the
+alias and title out of `source` into their own fields. A member's playback, track, source, favourite, item, stream
+title and art come from its coordinator.
 
 **Artwork** (step 8.0; `docs/STEP-8.md`, ADR-0030). The art endpoints are permanent `/v1` API for any client (owner,
 2026-12-11), and the one place a service fetches something for a client:
@@ -1273,6 +1283,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 | `sonos_room_<room>_track` | `Artist – Title`, the title alone or the stream title, cut to 40 characters (already sanitised by the service) |
 | `sonos_room_<room>_volume` | `0`–`100`, or empty (offline or fixed volume) |
 | `sonos_room_<room>_favourite` | The key of the favourite the room is loaded with, or empty (offline, gone, or nothing known loaded); a feedback compares it with a key, `$(custom:sonos_room_lounge_favourite) == 'radio_one'` |
+| `sonos_room_<room>_item` | `<provider>:<type>:<id>` of the music item the room is loaded with (`apple-music:album:1234567890`), or empty (offline, gone, not an item, or not yet known); eight variables a Sonos room, so at most 31 rooms in 256 variables |
 | `hue_room_<room>_on`, `hue_zone_<zone>_on` | `1` / `0` |
 | `hue_room_<room>_brightness`, `hue_zone_<zone>_brightness` | `0`–`100`, or empty when unknown |
 | `hue_scene_<scene>_active` | `1` / `0`: `1` when some room or zone that is on has this scene as its `activeScene`. Scene keys are unique per bridge and a scene has one group, so no catalogue read is needed |

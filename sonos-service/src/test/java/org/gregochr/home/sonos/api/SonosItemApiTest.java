@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
 import java.util.List;
 
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -14,6 +15,9 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
 import com.jayway.jsonpath.JsonPath;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.TrackState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -58,6 +62,24 @@ class SonosItemApiTest extends SonosApiTestBase {
 
         assertThat(answer).doesNotContain("secret").doesNotContain("spotify");
         assertThat(sonos.commandsSince(before)).isEmpty();
+    }
+
+    @Test
+    void theStateServedNamesTheItemARoomIsLoadedWith() throws Exception {
+        sonos.report(1, new PlayerReport(null, "x-rincon-queue:RINCON_00000000000101400#0", SourceKind.QUEUE, null,
+            null, null, TrackState.ABSENT, null, null, null, null, "song%3a4321?sid=204&sn=1"));
+
+        Eventually.await("the item", () -> served("/v1/rooms/room_1").contains("\"item\":{"));
+        assertThat(JsonPath.<Map<String, String>>read(served("/v1/rooms/room_1"), "$.reported.item"))
+            .isEqualTo(Map.of("provider", "apple-music", "type", "track", "id", "4321"));
+    }
+
+    private String served(String path) {
+        try {
+            return mvc.perform(get(path)).andReturn().getResponse().getContentAsString();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

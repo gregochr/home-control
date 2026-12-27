@@ -51,6 +51,8 @@ final class SonosApiSchemas {
             + "of item. The service never fetches it"),
         string("title").nullable().minLength(1).describe("What the speaker is given as the title. Control "
             + "characters are removed and it is cut to 200 characters; it must not be blank after that"),
+        bool("shuffle").nullable().describe("Shuffle on or off, keeping the repeat mode; absent leaves the "
+            + "play mode as it is"),
         members(), volume().nullable().describe("A volume to set on every room of the group before the audio "
             + "starts")).example(Map.of("item", Map.of("provider", "apple-music", "type", "playlist", "id",
         "pl.0123456789abcdef0123456789abcdef"), "title", "Dinner"));
@@ -131,6 +133,8 @@ final class SonosApiSchemas {
             string("source").nullable().oneOf("queue", "radio", "stream", "tv", "linein", "airplay", "connect",
                 "none", "other").describe("What the coordinator plays from"),
             string("favourite").nullable().describe("The key of the favourite the room is loaded with"),
+            object("item", MUSIC_ITEM).nullable().describe("The music item the room is loaded with, whichever app "
+                + "started it; null after a restart until the speaker's first event, so no proof that a play worked"),
             string("streamTitle").nullable().describe("The title given to a stream started through the service"),
             string("art").nullable().describe("An opaque id of the artwork, also its ETag"),
             bool("gone").describe("Only when true: the speaker has left the household"))

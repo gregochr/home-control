@@ -557,8 +557,14 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `Play`; a failed removal is logged and the command succeeds. The table of addresses and DIDL comes from SoCo and is
   not proven on this hardware until probe 12.0. The add alone may take 15 s (deadline and client both), is never
   repeated, and a timeout of it does not count against the speaker's health. `RemoveTrackRangeFromQueue` is sent with
-  `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. The
-  item is not in state yet (12.1b).
+  `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. State's
+  `item` (12.1b) is read from the reported address by a tolerant parser and built from type and id only; it is null
+  after a restart until an event carries the address, and is no proof that a play worked.
+- `shuffle` on an item play (12.1c, `docs/STEP-12.md` §5) reads and sets the play mode only when it is sent. A refused
+  or unreadable answer to either call, or an unknown mode, is logged and the item still plays and the command
+  succeeds; a speaker that does not answer (unreachable, timed out, API disabled) fails it at that step. With shuffle
+  on the seek is random whatever became of the mode. A favourite or stream play refuses `shuffle` with 400, the one
+  exception to "unknown fields are ignored".
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
 - A Sonos transport or play call refused with any fault (800, or 701 from a member) is retried once, after a
@@ -600,9 +606,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   that rule lives; only `StateProjector` and `Catalogue` use it.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
   flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
-  would need the room in its name. A room has seven variables (`_muted` joined them), so the most Sonos rooms a deck
-  can have fell from 49 to 41 and then to 35 (256 variables in all, and `_favourite` makes 53 characters the longest
-  name; `sonos_room_<32>_muted` is 49).
+  would need the room in its name. A room has eight variables (`_muted`, then `_item`, joined them), so the most
+  Sonos rooms a deck can have fell from 49 to 41, to 35 and then to 31 (256 variables in all, and `_favourite` makes
+  53 characters the longest name). `sonos_room_<room>_item` holds `<provider>:<type>:<id>` or empty: it is not a
+  resource key, so the adapter checks it against `MusicItem`'s patterns before sending it, and it is never logged.
 - Sonos mute (owner moved it into v1, 2026-12-11, so the deck has a mute key): `mute`, `unmute` and `mute/toggle` act
   on **one room's own speaker** (`SetMute`, channel Master), never the group; there is no group mute. They take **no
   household lock** and no coordinator check: the room's queue is the only writer of its mute, and the runner only

@@ -255,6 +255,10 @@
             "maxItems" : 32,
             "type" : [ "array", "null" ]
           },
+          "shuffle" : {
+            "description" : "Shuffle on or off, keeping the repeat mode; absent leaves the play mode as it is",
+            "type" : [ "boolean", "null" ]
+          },
           "title" : {
             "description" : "What the speaker is given as the title. Control characters are removed and it is cut to 200 characters; it must not be blank after that",
             "minLength" : 1,
@@ -578,6 +582,14 @@
           "id" : {
             "description" : "The room's hashed id",
             "type" : "string"
+          },
+          "item" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MusicItem"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The music item the room is loaded with, whichever app started it; null after a restart until the speaker's first event, so no proof that a play worked"
           },
           "members" : {
             "description" : "Every room of the group, including this one, sorted by key",

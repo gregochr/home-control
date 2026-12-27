@@ -70,6 +70,15 @@ class OpenApiDocumentTest {
     }
 
     @Test
+    void aGoneEntryIsAllowedByTheStateSchemas() throws Exception {
+        JsonNode entry = SORTED.readTree(generated()).path("components").path("schemas").path("EntryState");
+
+        assertThat(entry.path("required").valueStream().map(JsonNode::stringValue)).containsExactlyInAnyOrder("id",
+            "online");
+        assertThat(entry.path("properties").has("gone")).isTrue();
+    }
+
+    @Test
     void theDocumentDescribesEveryEndpointOfTheService() throws Exception {
         JsonNode paths = SORTED.readTree(generated()).path("paths");
         for (String path : new String[] {"/v1/catalogue", "/v1/entries/{key}", "/v1/state", "/v1/events",

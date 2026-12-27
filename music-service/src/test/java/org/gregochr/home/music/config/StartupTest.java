@@ -21,8 +21,9 @@ class StartupTest {
     Path directory;
 
     @Test
-    void aMissingListDoesNotStopTheServiceAndItListensOnLoopbackOnly() {
+    void aMissingListDoesNotStopTheService() {
         try (ConfigurableApplicationContext context = AppRunner.builder(directory.resolve("nothing")).run()) {
+            // The test resources bind loopback, as every module's do; in production it listens on every interface.
             LoopbackBinding.assertServerIsBoundToLoopback(
                 context.getEnvironment().getRequiredProperty("local.server.port", Integer.class));
         }

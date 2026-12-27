@@ -66,7 +66,7 @@ class DeckLayoutTest {
         assertThat(layout.resourcePaths(ServiceName.HUE)).containsExactly("rooms/lounge", "rooms/bed1",
             "zones/guest_room");
         assertThat(layout.resourcePaths(ServiceName.SONOS)).containsExactly("rooms/lounge");
-        assertThat(layout.variableCount()).isEqualTo(8 + 7 + 2 * 3 + 1);
+        assertThat(layout.variableCount()).isEqualTo(8 + 8 + 2 * 3 + 1);
     }
 
     @Test
@@ -151,13 +151,13 @@ class DeckLayoutTest {
     @Test
     void theNumberOfVariablesIsBounded() {
         List<String> many = new ArrayList<>();
-        for (int index = 0; index < 35; index++) {
+        for (int index = 0; index < 31; index++) {
             many.add("room" + index);
         }
 
-        DeckLayout atTheLimit = DeckLayout.parse(keys(many.subList(0, 35), List.of(), List.of(), List.of()));
-        assertThat(atTheLimit.variableCount()).isEqualTo(8 + 7 * 35);
-        rejects(keys(many.subList(0, 35), List.of("x", "y"), List.of(), List.of()), "deck.variables", "256");
+        DeckLayout atTheLimit = DeckLayout.parse(keys(many.subList(0, 31), List.of(), List.of(), List.of()));
+        assertThat(atTheLimit.variableCount()).isEqualTo(8 + 8 * 31);
+        rejects(keys(many.subList(0, 31), List.of("x", "y"), List.of(), List.of()), "deck.variables", "256");
         assertThat(DeckLayout.MAX_VARIABLES).isEqualTo(256);
     }
 
@@ -169,15 +169,13 @@ class DeckLayoutTest {
     @Test
     void exactlyTheMostVariablesIsAcceptedAndOneMoreIsNot() {
         List<String> sonos = new ArrayList<>();
-        for (int index = 0; index < 35; index++) {
+        for (int index = 0; index < 31; index++) {
             sonos.add("room" + index);
         }
-        List<String> scenes = List.of("a", "b", "c");
-
-        DeckLayout atTheLimit = DeckLayout.parse(keys(sonos, List.of(), List.of(), scenes));
+        DeckLayout atTheLimit = DeckLayout.parse(keys(sonos, List.of(), List.of(), List.of()));
 
         assertThat(atTheLimit.variableCount()).isEqualTo(DeckLayout.MAX_VARIABLES);
-        rejects(keys(sonos, List.of(), List.of(), List.of("a", "b", "c", "d")), "deck.variables", "257");
+        rejects(keys(sonos, List.of(), List.of(), List.of("a")), "deck.variables", "257");
     }
 
     @Test

@@ -18,6 +18,12 @@
     <dependencies>
         <!-- Validates real reported states against the envelope schema (EnvelopeSchemaTest). -->
         <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Validates real reported states against the envelope schema (EnvelopeSchemaTest). -->
+        <dependency>
             <groupId>org.gregochr.home</groupId>
             <artifactId>platform-core</artifactId>
         </dependency>
@@ -101,7 +107,6 @@
             <classifier>tests</classifier>
             <scope>test</scope>
         </dependency>
-        <!-- Generates the stand-in certificates for FakeBridge at run time; no key is committed. -->
         <!-- Run time for the service, and the tests name them (log capture): runtime scope keeps them in the fat jar. -->
         <dependency>
             <groupId>ch.qos.logback</groupId>

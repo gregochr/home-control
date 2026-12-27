@@ -1,9 +1,15 @@
 package org.gregochr.home.music.library;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.entry;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 
 import org.gregochr.home.music.provider.AppleMusicProvider;
 import org.gregochr.home.music.provider.GlobalPlayerProvider;
@@ -12,6 +18,8 @@ import org.gregochr.home.platform.core.naming.DeviceIds;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import ch.qos.logback.classic.Level;
 
@@ -129,31 +137,66 @@ class LibraryServiceTest {
         assertThat(reports.occurrences()).hasSize(1);
     }
 
+    private static String tracks(String... keys) {
+        StringBuilder text = new StringBuilder("entries:\n");
+        for (String key : keys) {
+            text.append("  ").append(key)
+                .append(": { name: N, item: { provider: apple-music, type: track, id: 1 } }\n");
+        }
+        return text.toString();
+    }
+
+    private static final String WRONG = "  wrong: { name: Wrong }\n";
+
     @Test
-    void aWrongFileAtTheStartServesWhatIsRightAndLaterWrongOnesChangeOnlyTheProblems() {
-        take(Lists.ONE_RIGHT_ONE_WRONG);
-
-        assertThat(reports.home().list()).isEqualTo("incomplete");
-        assertThat(reports.home().entries()).isEqualTo(1);
-        assertThat(served()).containsExactly("calm");
-        assertThat(reports.occurrences()).containsExactly(CHANGED);
-
+    void aMissingFileAtTheStartThenAFileWithOneWrongEntryServesTheOthers() {
         takeMissing();
-        take(Lists.GOOD + "extra: 1\n");
+        assertThat(served()).isEmpty();
+        String[] keys = IntStream.range(0, 11).mapToObj(i -> "k" + i).toArray(String[]::new);
+
+        take(tracks(keys) + WRONG);
 
         assertThat(reports.home().list()).isEqualTo("incomplete");
-        assertThat(reports.home().problems()).extracting(ListProblem::reason).containsExactly("unknown-key");
-        assertThat(served()).containsExactly("calm");
-        assertThat(reports.states).doesNotContainKey("entries/dinner");
+        assertThat(reports.home().entries()).isEqualTo(11);
+        assertThat(served()).containsExactly(keys);
     }
 
     @Test
-    void aMissingFileAtTheStartServesNothingEvenWhenALaterWrongOneHasRightEntries() {
-        takeMissing();
-        take(Lists.ONE_RIGHT_ONE_WRONG);
+    void whileIncompleteTheLatestRightEntriesAreServedAndNothingIsLost() {
+        take(tracks("a", "b") + WRONG);
+        assertThat(served()).containsExactly("a", "b");
+
+        // b is now wrong, a has a new name, c is new.
+        take("""
+            entries:
+              c: { name: C, item: { provider: apple-music, type: track, id: 1 } }
+              a: { name: New, item: { provider: apple-music, type: track, id: 1 } }
+              b: { name: B }
+            """);
 
         assertThat(reports.home().list()).isEqualTo("incomplete");
-        assertThat(served()).isEmpty();
+        assertThat(served()).containsExactly("c", "a", "b");
+        assertThat(((EntryState) reports.states.get("entries/a")).name()).isEqualTo("New");
+        assertThat(((EntryState) reports.states.get("entries/b")).name()).isEqualTo("N");
+        assertThat(reports.states.values()).noneMatch(GoneState.class::isInstance);
+        for (FileRead unusable : List.of(FileRead.failed(ProblemReason.MISSING),
+                FileRead.failed(ProblemReason.UNREADABLE), Lists.read("entries: {"))) {
+            service.accept(unusable);
+
+            assertThat(reports.home().list()).isEqualTo("incomplete");
+            assertThat(served()).containsExactly("c", "a", "b");
+        }
+        assertThat(reports.states.values()).noneMatch(GoneState.class::isInstance);
+    }
+
+    @Test
+    void whileIncompleteNoMoreThanTwoHundredAreEverServed() {
+        take(tracks(IntStream.range(0, 199).mapToObj(i -> "k" + i).toArray(String[]::new)) + WRONG);
+
+        take(tracks("new1", "new2", "k5") + WRONG);
+
+        assertThat(served()).hasSize(200).startsWith("new1", "k5").doesNotContain("new2").contains("k198");
+        assertThat(reports.home().entries()).isEqualTo(200);
     }
 
     @Test
@@ -193,6 +236,79 @@ class LibraryServiceTest {
     }
 
     @Test
+    void anEscapeSnakeYamlCannotReadMakesTheListStaleWithOneWarningAndNoneOfItsText() {
+        take(Lists.GOOD);
+        try (Logs logs = new Logs(LibraryService.class)) {
+            String broken = "entries:\n  k: { name: \"SECRET\\UFFFFFFFF\" }\n";
+
+            take(broken);
+            take(broken);
+
+            assertThat(reports.home().list()).isEqualTo("stale");
+            assertThat(reports.home().problems()).containsExactly(new ListProblem(null, null, "not-yaml"));
+            assertThat(served()).containsExactly("calm", "dinner");
+            assertThat(logs.at(Level.WARN)).singleElement(as(STRING)).doesNotContain("SECRET", "FFFF");
+            assertThat(logs.at(Level.ERROR)).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"report entries/calm", "report entries/dinner", "report library/home", "occurrence"})
+    void aPublicationThatStoppedPartWayIsMadeAgainWhole(String step) {
+        take(Lists.GOOD);
+        reports.calls.clear();
+        reports.failOn = step;
+        assertThatIllegalStateException().isThrownBy(() -> take(Lists.CALM_ONLY));
+        reports.calls.clear();
+
+        take(Lists.CALM_ONLY);
+
+        assertThat(reports.calls).containsExactly("report entries/calm", "report entries/dinner",
+            "report library/home", CHANGED);
+        assertThat(reports.states.get("entries/dinner")).isInstanceOf(GoneState.class);
+        assertThat(reports.home().entries()).isEqualTo(1);
+        reports.calls.clear();
+        take(Lists.CALM_ONLY);
+        assertThat(reports.calls).isEmpty();
+    }
+
+    @Test
+    void aPublicationThatStoppedPartWayIsMadeAgainEvenIfTheFileWentBack() {
+        take(Lists.CALM_ONLY);
+        reports.failOn = "report library/home";
+        assertThatIllegalStateException().isThrownBy(() -> take(Lists.GOOD));
+        reports.calls.clear();
+
+        take(Lists.CALM_ONLY);
+
+        assertThat(reports.states.get("entries/dinner")).isInstanceOf(GoneState.class);
+        assertThat(reports.occurrences()).containsExactly(CHANGED);
+    }
+
+    @Test
+    void theCatalogueChangesAfterTheLiveStatesAndBeforeTheGoneOnes() {
+        take(Lists.GOOD);
+        Map<String, List<String>> servedAt = new LinkedHashMap<>();
+        reports.onCall = call -> servedAt.put(call, served());
+
+        take(Lists.CALM_ONLY.replace("calm:", "other:"));
+
+        List<String> old = List.of("calm", "dinner");
+        List<String> now = List.of("other");
+        assertThat(servedAt).containsExactly(entry("register entries/other", old), entry("report entries/other", old),
+            entry("report entries/calm", now), entry("report entries/dinner", now),
+            entry("report library/home", now), entry(CHANGED, now));
+    }
+
+    @Test
+    void aNameHasNoSurrogateWithoutItsPair() {
+        take("entries:\n  k: { name: \"A\\ud83dB\\ude00 \\ud83d\\ude00\", item: "
+            + "{ provider: apple-music, type: track, id: 1 } }\n");
+
+        assertThat(((EntryState) reports.states.get("entries/k")).name()).isEqualTo("AB " + "\ud83d\ude00");
+    }
+
+    @Test
     void noRecordShowsAnItemsId() {
         take(Lists.GOOD);
         CatalogueBody body = service.catalogue();
@@ -203,15 +319,15 @@ class LibraryServiceTest {
     }
 
     @Test
-    void aReadingThatFailedToPublishIsTakenAsTheFirstAgain() {
+    void aGoodListThatFailedToPublishHasNotCountedAsOne() {
         RecordingReports broken = new RecordingReports();
         LibraryService first = new LibraryService(List.of(), broken);
-        broken.failOnce = true;
+        broken.failOn = "report entries/";
 
-        assertThatIllegalStateException().isThrownBy(() -> first.accept(Lists.read(Lists.ONE_RIGHT_ONE_WRONG)));
-        first.accept(Lists.read(Lists.ONE_RIGHT_ONE_WRONG));
+        assertThatIllegalStateException().isThrownBy(() -> first.accept(Lists.read(Lists.GOOD)));
+        first.accept(Lists.read("entries: {"));
 
-        assertThat(first.catalogue().entries()).hasSize(1);
+        assertThat(broken.home().list()).isEqualTo("incomplete");
     }
 
     @Test

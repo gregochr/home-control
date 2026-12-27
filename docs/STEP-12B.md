@@ -76,7 +76,8 @@ entries:
 - **A wrong file changes nothing while running**: missing, empty, no `entries`, a repeated or unknown key, or one wrong entry, and the last good
   list stays. An empty list is written `entries: {}`.
 - **`library/home` says how the list stands**: `list` is `ok`, `stale` (the file is wrong, the last good list is served) or `incomplete`
-  (started with a wrong file: the entries that are right are served, which may be none), with `problems: [{line, key, reason}]` from a fixed
+  (no right file since the start: the right entries of the latest wrong file, and any already served that it lacks or has wrong,
+  so nothing is removed; decided 2026-12-27), with `problems: [{line, key, reason}]` from a fixed
   list of reasons and never the file's text.
 - **A client treats an entry as removed only when `list` is `ok`.** Otherwise a missing entry means "not known", and it keeps its copy.
 - **A wrong file never makes the service unhealthy** (ADR-0016): that would roll back a whole release for a typing mistake. It shows in

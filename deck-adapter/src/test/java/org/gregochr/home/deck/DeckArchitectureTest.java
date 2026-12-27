@@ -14,6 +14,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.http.BaseUrl;
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 
 /**
@@ -33,12 +34,13 @@ class DeckArchitectureTest {
         ServiceRules.starterWebOnlyIn(BASE, "api", "config");
 
     @ArchTest
-    static final ArchRule EVENTS_USE_ONLY_THE_JDK_JACKSON_SLF4J_AND_FIVE_PARTS_OF_PLATFORM_CORE = classes()
+    static final ArchRule EVENTS_USE_ONLY_THE_JDK_JACKSON_SLF4J_AND_SIX_PARTS_OF_PLATFORM_CORE = classes()
         .that().resideInAPackage("org.gregochr.home.deck.events..")
         .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.events..", "java..",
             "tools.jackson..", "org.slf4j..", "org.gregochr.home.platform.core.time..",
             "org.gregochr.home.platform.core.sse..", "org.gregochr.home.platform.core.liveness..",
-            "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.json..")
+            "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.json..",
+            "org.gregochr.home.platform.core.media..")
             .or(equivalentTo(ResourceKey.class)))
         .because("the stream client is a plain reader of the wire; the module table lists exactly these");
 
@@ -64,11 +66,12 @@ class DeckArchitectureTest {
     };
 
     @ArchTest
-    static final ArchRule THE_DECK_PACKAGE_USES_ONLY_THE_JDK_SLF4J_THE_EVENT_VIEWS_AND_FOUR_PARTS_OF_CORE = classes()
+    static final ArchRule THE_DECK_PACKAGE_USES_ONLY_THE_JDK_SLF4J_THE_EVENT_VIEWS_AND_FIVE_PARTS_OF_CORE = classes()
         .that().resideInAPackage("org.gregochr.home.deck.deck..")
         .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.deck..", "java..",
             "org.slf4j..", "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.time..")
-            .or(READ_ONLY_PARTS_OF_EVENTS).or(equivalentTo(ResourceKey.class)).or(equivalentTo(BaseUrl.class)))
+            .or(READ_ONLY_PARTS_OF_EVENTS).or(equivalentTo(ResourceKey.class)).or(equivalentTo(BaseUrl.class))
+            .or(equivalentTo(MusicItem.class)))
         .because("the projection is pure Java over the mirror's read-only views; the module table lists these");
 
     @ArchTest

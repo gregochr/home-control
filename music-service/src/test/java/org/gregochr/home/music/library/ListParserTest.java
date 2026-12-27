@@ -110,6 +110,14 @@ class ListParserTest {
     }
 
     @Test
+    void anEscapeBeyondUnicodeIsNotYaml() {
+        for (String escape : new String[] {"\\UFFFFFFFF", "\\U00110000"}) {
+            assertThat(reasons(Lists.parse("entries:\n  k: { name: \"" + escape + "\" }\n"))).as(escape)
+                .containsExactly("not-yaml");
+        }
+    }
+
+    @Test
     void aSyntaxErrorHasItsLine() {
         ParsedList parsed = Lists.parse("entries:\n  a: { name: A\n  b: 1\n");
 

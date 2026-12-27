@@ -134,6 +134,11 @@ class SonosPactVerificationTest extends SonosApiTestBase {
         states.favouritesLoaded(PactHousehold.favourites());
     }
 
+    @State("room lounge is loaded with a music item that its speaker reports")
+    void itemLoaded() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+    }
+
     @State("room lounge plays and its speaker stops answering while a command runs")
     void speakerStopsAnswering() {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
@@ -235,6 +240,12 @@ class SonosPactVerificationTest extends SonosApiTestBase {
      * No ramp can be created yet (step 9b1), so the state carries a real {@code RampState} that the test puts in the
      * store, and the service's own codec writes it. The ramp is taken out again before the interaction ends.
      */
+    @PactVerifyProvider("a state event for a room that is loaded with a music item")
+    String musicItem() throws InterruptedException {
+        return codec.encode(EventProbe.firstMatching(store, () -> sonos.report(1, PactHousehold.playingItem()),
+            EventProbe.state(LOUNGE, PactHousehold.item())));
+    }
+
     @PactVerifyProvider("a state event for a room with a ramp")
     String ramping() throws InterruptedException {
         try {

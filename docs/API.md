@@ -30,7 +30,7 @@ every command.
 |---|---|
 | `X-Client-Id` | A short label for your app, such as `cinelight`. It is optional on every request except `GET /v1/events`, where a valid one is required (400 `invalid-request` without it). It must be shaped like a resource key (below). A missing header is logged as `unknown`, and a malformed one as `invalid`. It is a label for logs and for picking out your own commands in the outcome list. It is **not** authentication: any caller can send any value. |
 | `Content-Type` | `application/json` when you send a body to an endpoint that takes one. Another type there is 415 `unsupported-media-type`. An endpoint that takes no body (play, pause, playpause, next, previous, volume up and down, mute, unmute, mute/toggle, ungroup, group/toggle, and Hue snapshot) ignores any body and its `Content-Type`. |
-| Body | Commands that take an optional body also accept no body at all, or `{}`. A body whose `Content-Length` is 0 counts as no body whatever its `Content-Type`, so it is never 415. A required body that is missing is 400. Unknown fields are ignored. On an endpoint that takes a body, one that is not valid JSON, or not a JSON object, is 400 `invalid-request`. |
+| Body | Commands that take an optional body also accept no body at all, or `{}`. A body whose `Content-Length` is 0 counts as no body whatever its `Content-Type`, so it is never 415. A required body that is missing is 400. Unknown fields are ignored (the one exception: `shuffle` on a favourite or stream play is 400). On an endpoint that takes a body, one that is not valid JSON, or not a JSON object, is 400 `invalid-request`. |
 | Size | At most 16 KB (16,384 bytes). More is 413 `payload-too-large`. |
 | `Origin` | Must be absent. Any request with an `Origin` header, including `Origin: null`, is 403 `forbidden-origin`. No caller is a browser, and this stops web pages from sending commands. There is no CORS, ever. |
 | `Host` | Must be an IP address, `localhost`, or a name on the service's `home.allowed-hosts` list (for example a Tailscale name). Any other `Host` is 403 `forbidden-origin`. The port is ignored. This stops DNS-rebinding pages from reading state. |
@@ -46,12 +46,13 @@ Both services, and every device service to come, follow the same rules.
 ### Resources and keys
 
 A device is a **resource** at `/v1/{kind}/{key}`: `rooms/lounge` in Sonos, `rooms/lounge` and `zones/guest_room` in
-Hue, plus one status resource per service: `household/home` (Sonos) and `bridge/home` (Hue). `rooms/lounge` in Sonos
+Hue, plus one status resource per service: `household/home` (Sonos), `bridge/home` (Hue) and `library/home` (music). `rooms/lounge` in Sonos
 and in Hue are unrelated resources: the services never correlate names, and a client that combines them keeps its own
 mapping. Where a resource needs a name across services it is `{service}:{kind}/{key}`, such as `hue:rooms/lounge`.
 
 A **key** is a lowercase letter followed by up to 31 lowercase letters, digits or underscores (`[a-z][a-z0-9_]{0,31}`).
-Keys are derived from the device's own name (a room called "Guest Room" becomes `guest_room`) unless the owner pinned
+Keys of devices are derived from the device's own name (a room called "Guest Room" becomes `guest_room`; music's entry
+keys are the ones the owner writes in the list) unless the owner pinned
 a key in the service's configuration. A key that follows a name changes when the device is renamed, so a client that
 must survive renames either uses a pinned key or watches `catalogue-changed` events (below). Hue scenes are keyed
 `<group>_<scene>`, for example `lounge_relax` for the scene "Relax" in the room "Lounge".
@@ -125,7 +126,7 @@ Two members of `reported` mean the same in every service, so a client needs no p
   state until the service restarts. It returns to a normal state if the device comes back. A live state has no
   `gone` member.
 
-The status resource is always `<kind>/home`, with kind `household` (Sonos) or `bridge` (Hue). `home` is not a
+The status resource is always `<kind>/home`, with kind `household` (Sonos), `bridge` (Hue) or `library` (music). `home` is not a
 reserved key: a room called "Home" is `rooms/home`, beside the status resource. Identify the status resource by its
 kind as well as its key.
 
@@ -354,7 +355,7 @@ should reconnect.
 | Field | Meaning |
 |---|---|
 | `type` | `snapshot`, `state`, `occurrence` or `command`. |
-| `service` | `sonos` or `hue`. |
+| `service` | `sonos`, `hue` or `music`. |
 | `resource` | The resource path, such as `rooms/lounge`. Left out of a `snapshot`. |
 | `seq` | A whole number that increases per event, per service. A stream may skip numbers: a newer `state` event replaces an older pending one for the same resource, so a gap is not a loss. Only a `snapshot` after you asked to resume means events were missed. Ordering is guaranteed within one service only. |
 | `epoch` | A UUID that changes every time the service restarts. `seq` starts again with each epoch. |
@@ -369,7 +370,7 @@ The SSE `id` of an event is `<epoch>-<seq>`.
 |---|---|---|
 | `snapshot` | `{"resources":{"rooms/lounge":<state>, …}}`: every resource's state. It has the `seq` of the last event it includes. | Replaces all of its local state with it. |
 | `state` | One resource's full state (`reported`, `desired`, `pendingCommandId`, `ramp`), never a delta. | Replaces that resource's state. |
-| `occurrence` | Something that happened and must not be merged. Today only `{"name":"catalogue-changed"}`, on `household/home` (Sonos) or `bridge/home` (Hue). | Reacts: for `catalogue-changed`, reads `GET /v1/catalogue` again. Ignores names it does not know. |
+| `occurrence` | Something that happened and must not be merged. Today only `{"name":"catalogue-changed"}`, on `household/home` (Sonos), `bridge/home` (Hue) or `library/home` (music). | Reacts: for `catalogue-changed`, reads `GET /v1/catalogue` again. Ignores names it does not know. |
 | `command` | An outcome, in the shape under Commands. | Updates a progress display, or finds its own commands by `commandId` or `clientId`. |
 
 A `state` event is sent only when the resource's state really changes, with one exception: a resource's first
@@ -423,6 +424,7 @@ favourites, streams, items) act on it whichever room you name. Volume and mute c
 | `art` | An opaque id of the artwork of what the coordinator plays (the track's art, else the station's), or null when there is none or none the service will fetch (art on an outside host counts unless the service is set to `sonos.art.outside: off`, or to `listed` without that host). It changes when the art does. Fetch the image from `GET /v1/rooms/{room}/art`. The id is also that endpoint's `ETag`. It changes every time the service restarts. |
 | `source` | What the coordinator plays from: `queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `connect`, `none` or `other`. |
 | `favourite` | The key of the favourite the room is loaded with, or null. It is set whichever app started the favourite and whatever the transport state (playing, paused or stopped while still loaded). The service matches the favourite's address with the one the speaker reports, ignoring the `flags` and `sn` parameters a speaker rewrites on `x-sonosapi-*` addresses (every other address must match exactly; a favourite with no `res` is recognised by the container address it is queued under). It is null when anything else is loaded, when the favourite has no key (see `no-key` in the catalogue's unresolved list), and when two favourites share one address and this service did not play either (it cannot tell which). |
+| `item` | The music item the room is loaded with, `{"provider","type","id"}` as `POST /v1/rooms/{room}/item` takes it, or null. Like `favourite`, it is set whichever app loaded it and whatever the transport state, and it is null when anything else is loaded. A room playing an item names a `favourite` too only if the favourite's address is the same. A full read of a speaker does not carry the address, so after a restart `item` is null until the speaker's first event that has it, and after a lost event it can show the previous item until the next one: **do not take it as proof that a play worked**; the command's outcome says that. |
 | `streamTitle` | The `title` you gave a stream started through `stream`. The stream's URL is never shown. |
 | `gone` | Only when `true`; see the shared shape. |
 
@@ -968,6 +970,7 @@ unofficial local interface, so a speaker update can break it. Body (required):
 | `item` | object | `{"provider", "type", "id"}`. Give this or `link`, not both. |
 | `link` | string, at most 2,048 characters | A share link instead of `item`. |
 | `title` | string, optional | What the speaker is given as the title. Cleaned as a stream's is and cut to 200 characters; it must not be blank after that. It is not in state. |
+| `shuffle` | boolean, optional | Shuffle on or off. Left out, the play mode is neither read nor set. |
 | `members` | array of room keys, optional | As for favourites. |
 | `volume` | integer 0 to 100, optional | As for favourites. |
 
@@ -981,7 +984,7 @@ repeated `i` is refused. **The service never fetches a link**: nothing goes to A
 only once it is shared.
 
 A bad body is 400 `invalid-request`, with `reason` `unknown-provider`, `unknown-type`, `invalid-id` or
-`unsupported-link` where it applies. Nothing you sent is repeated in the problem.
+`unsupported-link` where it applies. Nothing you sent is repeated in the problem. A `shuffle` that is not `true`, `false` or `null` is also 400.
 
 The item is added at the end of the queue, the queue is loaded and played from the first added track, and then the
 tracks that were there before are removed. So:
@@ -991,8 +994,21 @@ tracks that were there before are removed. So:
 - A later failure, with its `failedStep`, leaves the old tracks in the queue.
 - If only the removing fails, the command still **succeeds**, as the music plays; the next item play clears what is
   left.
-- The play mode (shuffle, repeat) is left alone. With shuffle already on, the play may start on a different track
-  from the first of the item.
+- Without `shuffle`, the play mode (shuffle, repeat) is left alone. With shuffle already on, the play may start on a
+  different track from the first of the item, so a caller that cares sends it.
+
+With `shuffle`, the play mode is read once the queue is loaded and set to the mode with the same repeat and the asked
+shuffle (nothing is sent if it is that already). With `true` the play starts on a random track of the item; with
+`false`, on the first. The mode **stays** for later plays. This is not yet probed on this hardware.
+
+- A speaker that refuses either call, or answers it with something unreadable or with a mode the service does not
+  know, is logged and the item plays all the same, on the track chosen as above. The command **succeeds**, so success
+  does not prove the shuffle was set.
+- A speaker that does not answer fails the command, with `failedStep` `transport-settings` or `set-play-mode`. The old
+  tracks are still in the queue.
+
+`shuffle` belongs to this endpoint only: `favourites/{alias}` and `stream` answer 400 `invalid-request` to it (unless
+it is `null`), rather than ignore it.
 
 Adding a long playlist can take a while: that one call may take 15 seconds, and the whole command 30. An add that runs
 out of time ends `device-timeout` at `add-to-queue` and is **not** repeated, as it may have been applied. While it
@@ -1004,8 +1020,8 @@ the writer. A relative command that has already started to wait then ends `faile
 `reason: lock-wait`, not `dropped_stale`.
 
 A relative command: dropped as `dropped_stale` if it does not start within 5 seconds. Not safe to retry blindly. The
-command's outcome does not name the item; a failed one's problem has `room` and `item`. State does not yet say which
-item a room is loaded with.
+command's outcome does not name the item; a failed one's problem has `room` and `item`. The room's state names what it is
+loaded with: see `item` under "Rooms: reported state".
 
 ```bash
 curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
@@ -1463,7 +1479,8 @@ rejected what was sent) or `conflict` (`no-snapshot`; for a brightness step `no-
 ## music-service
 
 Holds the owner's list of things to play ([STEP-12B](STEP-12B.md), [ADR-0041](adr/0041-a-service-that-owns-a-source.md)).
-It listens on `http://127.0.0.1:8785` from the server itself. It plays nothing, calls no other service and takes no
+It listens on `http://127.0.0.1:8785` from the server itself; like the other services it listens on every interface,
+and the server's firewall, which has no rule for 8785 yet, is what keeps the LAN out. It plays nothing, calls no other service and takes no
 commands. **Nothing that plays needs it at that moment:** a client keeps the item beside the entry's key and sends it
 straight to the player (`POST /v1/rooms/{room}/item` on sonos-service; stations follow in step 12.3a).
 
@@ -1476,7 +1493,7 @@ The resources are `entries/{key}` and `library/home`.
 | Field | Meaning |
 |---|---|
 | `id` | A hash of the key. The key is the entry's identity: changing the item under a key moves every client. |
-| `online` | Always `true`: an entry is a record, not a device. |
+| `online` | `true` for an entry of the list (a record, not a device); `false` only for one that has gone. |
 | `name` | What the entry is called, at most 100 characters. |
 | `item` | `{provider, type, id}`, to be copied as it is into a play. |
 | `shuffle` | `true`, `false` or `null` when the list does not say. |
@@ -1497,10 +1514,15 @@ An entry taken out of the list reports `{id, online: false, gone: true}`.
 |---|---|
 | `ok` | The served list is what the file says. |
 | `stale` | The file is wrong; the last good list is served. |
-| `incomplete` | No good list has been read since the service started: the entries that are right are served, which may be none. |
+| `incomplete` | No right file has been read since the service started (below). |
 
-**A client treats an entry as removed only when `list` is `ok`.** Otherwise a missing entry means "not known", and it
-keeps its copy. A wrong file never makes the service unhealthy.
+While `incomplete`, the right entries of the latest wrong file are served, with any entry already served that the file
+lacks or has wrong; so a file that is missing, cannot be read or is not YAML leaves what was served, and no entry is
+reported `gone`. New entries are added only while no more than 200 are served.
+
+**An entry reported `gone: true` has been removed, whatever `list` says now:** only a right file produces it. An entry
+that is merely absent, for example from a snapshot, is removed only if `list` is `ok`; otherwise it is "not known" and a
+client keeps its copy. A wrong file never makes the service unhealthy.
 
 The reasons are: `missing`, `not-a-file`, `too-large` (over 64 KB), `unreadable`, `empty`, `not-utf8`, `not-yaml`,
 `multiple-documents`, `alias`, `too-deep` (over 10), `no-entries`, `entries-not-a-map`, `too-many-entries` (over 200),
@@ -1511,8 +1533,8 @@ The file is read every few seconds (`music.read-period`, 3 s), and new content i
 are the same, so a half-saved file is not taken. So for a few seconds after a start the list is `incomplete`, with no
 problems and no entries.
 
-A changed list sends a `state` event for each entry that changed, one for `library/home`, and a `catalogue-changed`
-occurrence on `library/home`.
+A change sends a `state` event for each entry that changed, one for `library/home` only if its status, problems or
+count changed, and a `catalogue-changed` occurrence on `library/home` if the served entries changed.
 
 ### GET /v1/state
 

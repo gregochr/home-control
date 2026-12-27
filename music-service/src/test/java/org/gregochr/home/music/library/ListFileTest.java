@@ -55,6 +55,17 @@ class ListFileTest {
     }
 
     @Test
+    void aSymbolicLinkIsReadAsWhatItPointsToAndADanglingOneIsMissing() throws IOException {
+        Path file = Files.writeString(directory.resolve("real.yaml"), Lists.GOOD);
+        Path link = Files.createSymbolicLink(directory.resolve("music.yaml"), file);
+        assertThat(read(link)).isEqualTo(Lists.read(Lists.GOOD));
+
+        Files.delete(file);
+
+        assertThat(read(link).failure()).isEqualTo(ProblemReason.MISSING);
+    }
+
+    @Test
     void aFileThatCannotBeReadIsUnreadable() throws IOException {
         Path file = Files.writeString(directory.resolve("music.yaml"), Lists.GOOD);
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("---------"));
