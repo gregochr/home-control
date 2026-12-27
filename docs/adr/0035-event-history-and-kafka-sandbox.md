@@ -6,6 +6,8 @@ Accepted, 2026-12-16, by the owner, in a planning conversation about Kafka as an
 Notes: this replaces the first version of this ADR, merged the same day, which planned a Kafka `event-bridge`
 module after v1. Nothing had been built. Neither the history client nor the sandbox exists. The history client is
 planned for after v1; the sandbox is optional (`docs/BACKLOG.md`).
+Amended 2026-12-27 (owner): the history client is built straight after music sources, before v1. The plan is
+`docs/STEP-13.md`.
 
 ## Context
 

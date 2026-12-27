@@ -1,0 +1,189 @@
+# Step 13: event history
+
+A record of what the house did and who asked for it, answerable with a query: "why did the lights come on at 3 a.m.?", "how often did the radio
+cut out last week?". The decision is ADR-0035: a table fed from the event streams, not a broker. The owner moved it up on 2026-12-27: it is planned
+now and **built straight after music sources** (`docs/STEP-12.md`), before v1 is tagged. Reviewed through two lenses before the first PR.
+
+## 1. The rules
+
+1. **Optional.** If it is down, nothing in the house stops, no client waits for it, and it can never fail a deploy or the configuration's backup.
+2. **A client like any other**: it follows `/v1/events` as `history`, sends no command, and no service calls it.
+3. **It never pretends to know.** A time it was not listening is a gap, a change found late is marked as one, a guess is called a guess, and every answer says so.
+4. **Private.** It is a record of when people are home and what they listen to: loopback only, never in the repo, a log or a test.
+
+## 2. What is known (2026-12-27)
+
+- About 400 Sonos and 100 Hue events on a day with little playing, read from the box; a state is 200 to 450 bytes, a stored row about 700. **Ramps are the bulk**: a Hue fade can report
+  every second for its room and for each zone sharing its lights, so 30 minutes can be 3,600 events. A real one is measured in 13b.1.
+- A service keeps its last 1,000 events for a client that resumes: hours on a quiet day, **about ten minutes during a fade**. A service's own restart starts a new `epoch`: what happened in between is a gap.
+- After its restart a service knows its rooms only once it has found its devices. So the first snapshot may lack them, and they then arrive as ordinary `state` events.
+- A `command` event is sent when the command **ends**, often after the state it caused, and does not carry its details (`recall` without the scene).
+- The box: x86_64, 15 GB of memory with 10 free, 16 GB of disk free at 84% full, no `sqlite3`.
+- The relay records nothing about a cut it hides. Only a rebuffer or a stop is logged.
+
+## 3. Following streams becomes shared (13a)
+
+deck-adapter's `events` package can't be moved as it is: it can't start from a saved position, drops `ts` and the raw data, moves its position before the caller has stored anything, and names the deck.
+
+**13a.1, inside deck-adapter.** The package is split, with no change in what the deck does:
+- **the follower**: `StreamLoop`, `StreamSession`, `StreamSink`, `LoopHttp`, `LoopProgress`, `IdleWatch`, `Freshness`, `LinkState`, `StreamSettings` (without `maxResources`), `StreamEnvironment`, and the ordering
+  half of `StreamApplier` (generation, epoch, `seq`, last id) under a lock of its own;
+- **the deck's half**: `ServiceName`, `Mirror`, `MirrorListener`, `ViewReader`, the views, `CommandOutcome`, and the half of the applier that fills the mirror.
+
+They meet at one interface. The follower hands over the header (type, epoch, `seq`, `ts`, resource, the event's id) and the raw `data`, for **every** type, unknown ones too. The service's name, the client id and
+the thread and liveness names are given to it. Three things are new, and the deck uses none of them:
+- **a starting position.** A replay with no snapshot is then accepted if its epoch matches;
+- **the position moves only when the handler returns normally.** If it throws, the connection ends and the next resumes from the last position the handler gave back;
+- **pause and resume.** A paused loop counts as alive.
+
+**13a.2, the move**: the follower and its tests go to a new library module, `platform-client`, with `git mv` and nothing else. It depends on `platform-core` only; its tests also use the starter. The fake event server
+and the rig become its test jar. The proof for the deck: **its pact files don't change by a byte**, and its projection and start-up tests pass.
+
+**The gates**: `platform-client` joins the enforcer's list of each client and `ClientRules` (ADR-0026 amended); it has its own layer, cycle and wall-clock rules and its own PIT shard, and deck-adapter's score is checked again,
+as it loses its best-covered classes. An ADR for the module.
+
+13a is in a release of its own, once the music release has run for a few days, so a fault on the deck has one possible cause.
+
+## 4. The history app (13b)
+
+A module `history` on port 8786, bound to `127.0.0.1`, on the starter's web part with no `ServiceDescriptor`, as admin-app is. It follows sonos-service, hue-service and music-service, each named in its
+configuration. **`BindCheck` is shared first (13b.0)**: the check moves to `platform-core`, its listeners to a public package of the starter, and admin-app uses them unchanged.
+
+### The table
+
+SQLite in WAL mode, one file, `/var/lib/home-control/history.db`. No Spring Data, Spring JDBC or migration tool: `java.sql` only, in one package (`store`, an ArchUnit rule), the driver in `runtime` scope at Spring Boot's
+version. Every statement is a compile-time constant with bound values.
+
+```sql
+event(id INTEGER PRIMARY KEY, service, epoch, seq INTEGER, ts, received, type, resource DEFAULT '', origin, not_before,
+      skipped INTEGER, thinned INTEGER, data, UNIQUE(service, epoch, seq, resource, type))      -- all but not_before NOT NULL
+latest(service, resource, event_id, reported)          -- the last non-null state of each resource
+stream(service, epoch, seq, last_heard, connected)     -- the position
+gap(id, service, from_ts, to_ts, reason)
+```
+
+- **`event`** holds each envelope received once, as it came; the unique key makes a replay harmless. `ts` is the service's UTC time, always with three decimals, so its text sorts. A service merges a room's waiting `state`
+  events for a client that is behind (ADR-0008), so `skipped` counts the `seq` numbers passed over since the last event: a query can say "sampled here". Commands and occurrences are never merged.
+- **The position is saved in the same transaction as the event**, so a crash replays and never skips. Each stream's thread writes its own event and returns only when it is committed: there is no queue in memory to lose.
+  `synchronous=FULL`, `busy_timeout` 5 s, `journal_size_limit` 64 MB. Reads have their own read-only connections, one short transaction each with a 5 s limit, as a reader left open stops the WAL being emptied.
+- **A snapshot is not stored whole.** Each resource in it is compared with `latest` and stored with `origin = 'snapshot'` only if it differs: a change that happened unseen, some time after `not_before`.
+  - Compared: `reported` without `art` (its id changes at every restart). Not `desired`, `pendingCommandId` or `ramp`.
+  - **In a new epoch the first non-null `reported` of each resource is treated the same way**, whether it comes in the snapshot or in a later `state` event. It is never stored as live.
+  - Missing from a snapshot means "not known", never "removed". Only `gone: true` says a resource left. A renamed room is one gone and one new.
+- **`gap`: every snapshot writes one, whatever the reason it came**, unless its epoch and `seq` equal the saved position. It runs from when the stream was last heard (any event or heartbeat, saved at most once a minute and at a
+  disconnect) to the snapshot's `ts`. Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `disk`, `file-replaced`. A gap still open has no row, so every answer also says how far each service has been followed.
+- **A running ramp is thinned**: a state whose only change from the last **stored** one is `brightness`, `mirek` or `volume`, with the same `ramp.commandId`, is stored at most every 30 s per resource. The first, the last and any other
+  change are always stored, and `thinned` says how many were left out. The one held back is written when the ramp ends and before a pause or shutdown. The position moves past a thinned event as past a stored one.
+- **Views**: `command` (the outcome's columns, read from `event` with `json_extract`, so there is nothing to keep in step) and `what_happened`.
+- **Order** is `ts`, then `id`. Within one service and epoch `seq` is the true order. Indexes on `(ts, id)`, `(service, resource, ts)`, the command's id, and `gap(service, from_ts)`.
+- **A day is a day at home**: `history.zone` (required), so two days a year have 23 or 25 hours.
+
+### Why it happened
+
+`what_happened` lists commands, and the states whose `reported` changed (without `art`). **A cause is judged for each kind of change in a state, never for the state as a whole**, since one state can carry a new track and a step of a
+volume ramp. The kinds: *source* (`favourite`, `item`, stream), *playing*, *track*, *volume* (with mute), *grouping*; *on*, *brightness*, *colour*, *scene*; *online*. A fixed table says which commands and ramps can change which kinds, with a test
+that every command in the services' API documents is in it. Each kind of change has a `cause` and a **`causeBasis`**, the first of these that fits:
+
+1. `unknown`: found by a snapshot, or in a gap.
+2. `itself`: no one asked and no one needed to: a track that follows another from the same source, and *online*.
+3. `running`: strong. A command, **one and only one**, that can change this kind on this resource and was at work when the change came: from `startedAt` to `finishedAt` plus 3 s, a ramp until it ends.
+4. `near`: a guess. A command that can change this kind, **started** before the change and finished no more than 5 s before it (60 s for Hue lighting) or after it, on the same resource, on the service's home (`all-off`), on a room of the same Sonos
+   group, or on any Hue group, as rooms and zones share lights. Two or more, here or in 3, are all listed; none is chosen.
+5. `none`: **"not asked through home control"**: an app, a wall switch, a routine, a power cut, or a request the service refused.
+
+**`pendingCommandId` and `ramp.commandId` say what is waiting or at work, not what caused a change**: the first can name a queued command while another runs, and the second stays on every report until the ramp ends. They only help to find the
+command. Nothing is called exact, as someone can turn a knob while a command runs. Until a command's outcome arrives, its times and client are not known and the answer reads "not settled yet".
+
+Only a command that can have had an effect counts: `succeeded`, `abandoned`, `cancelled`, or a `failed` one that had started. `merged` follows its survivor; a `noop` never counts. The service's own (`reload`) is shown as its own, and
+one with no client id as "a client that did not say".
+
+### The API
+
+- `GET /v1/history?resource=&service=&client=&type=&name=&from=&to=&limit=&before=`: `what_happened`, newest first, at most 500, with the gaps inside, how far each service is followed, and `keptFrom`. `name` is a command's or an
+  occurrence's. `from` and `to` need an offset, `before` is an opaque cursor. `raw=true` gives the stored events. No SQL over HTTP.
+- `GET /v1/history/days?name=&resource=&from=&to=`: counts a day, **each with the minutes of gap in it**, so a day not listened to never reads as a day with none.
+- `GET /v1/history/at?time=`: every resource's state at a moment, and whether that moment is in a gap or a thinned ramp.
+- `GET /v1/history/status`: `ok`, `disk-low`, `bad-file` or `schema-newer`; for each stream whether it is caught up and when last written; the last copy's time. No resource, name or path.
+
+Answers carry `Cache-Control: no-store`. A problem names the bad parameter, never its value; an SQL error is logged by its class and code only. It is not put behind `tailscale serve`: admin-app is the way to see it.
+
+### When something is wrong
+
+- **Disk full, or under 5 GB free** (`disk-low`): the transaction rolls back, the streams pause and a small write is tried every 30 s; then they resume from the saved position. What the services no longer hold is a gap.
+- **A corrupt file, or not ours** (`bad-file`): it stops, never retries, and never deletes or replaces the file.
+- **An older app on a newer schema** (`schema-newer`, after a roll-back): it leaves the file alone, reads no events and stays healthy.
+- One log line when it starts, one an hour, one when it ends. Process health stays UP (ADR-0016).
+
+**Schema changes** are numbered steps, each with its `PRAGMA user_version` in one transaction, run after the app is up with the streams paused, so a slow one can't roll a release back. They only add, and each records the oldest app that
+can still write.
+
+**Kept** 2 years (`history.keep-days: 730`), pruned nightly 1,000 rows at a time, never touching `latest`. Over `history.max-size` (1 GB) the oldest days go first, with one WARN and a later `keptFrom`. Size is pages **in use**, as
+a SQLite file doesn't shrink when rows are deleted.
+
+**Pruning by age or size keeps a baseline**: for each resource, the last state at or before the new `keptFrom` stays (`origin` and `ts` as they were), in the same transaction as the deletes, so `at` and the first change after `keptFrom` are
+right for all of the kept time. The one it replaces goes. Gaps go once they end before `keptFrom`. `at` for an earlier moment is a 404 that says from when it is kept, and `what_happened` never lists a baseline as a change.
+
+## 5. Running it (13b.3)
+
+- **The native library is in the image.** The driver unpacks one to `/tmp` and loads it from there, and `/tmp` is `noexec` here and stays so. The Docker build takes it out of the driver's jar for the image's platform to `/opt/sqlite` (root,
+  0555), and `org.sqlite.lib.path` names it. Native access is granted explicitly, so no warning breaks the JSON log. **A CI step runs the built image with compose's own restrictions** and writes and reads a row; nothing else would notice.
+- **A bind folder, `/opt/home-control/history`**, the platform's first writable mount, made once by the owner: `sudo install -d -m 2750 -o 10001 -g <deploy-user> /opt/home-control/history`. The database is 0640, so the deploy user can read it and
+  nobody else. `deploy.sh` stops before changing anything if it is missing or has another owner. `compose.test.sh` allows this one difference and checks that no other app has a writable mount. `history/` is ignored by git and Docker.
+- `history` joins `port_for` in `deploy.sh`, `watch.sh` and `release.sh`, and the apps an older tag may lack. The image package is made public once.
+- **Backup.** At 02:00 the app writes one copy: `VACUUM INTO` a new name in `history/copy/`, `quick_check`, renamed over the last, only if twice its size is free above the 5 GB. `backup.sh` treats it apart from the nightly archive, which it must
+  not hold up: on Sundays it compresses the copy into that **month's** file and keeps 2 on the box, so the off-box side, which is never pruned, gains 12 a year. It is sent after the archives, with a time limit of its own.
+- **Restore**: stop it, delete `history.db`, **`-wal` and `-shm`**, put the copy back, start it. Its position is old, so it writes a gap.
+- **The watch gets a third check of its own** (`secrets/hc-ping-url-history`; no file means not set up): alive, `ok`, both device streams caught up, and a copy under 2 days old. It stays out of the services check, where it could hide a dead service.
+  `TimeoutStartSec` becomes 120.
+- **Plain SQL on the box**: `sqlite3 -readonly` on the live file while the app runs, or on last night's copy at any time. `docs/HISTORY.md` has ready queries, and says to close the session after use.
+
+## 6. The radio's cuts (13c)
+
+New in sonos-service: the relay notes when a station's connection was cut, when its audio came back and whether a room ran dry.
+
+- An `occurrence` on `household/home`, once per cut, as the connection is one however many rooms listen: `{"name":"radio-cut","cutId":"…","rooms":["lounge"],"hidden":true,"durationMs":2140}`. `radio-stopped` names the room, and the `cutId` if known.
+- `household/home` also gains `radioCuts` (`count` since the service started, `lastAt`), as ADR-0008 asks for an occurrence that must not be missed. So a gap still shows how many were missed.
+- At most one a minute per station, with a `count`, so a flapping line can't push other events out of the 1,000.
+- **The relay sees a cut only while a room plays through it**, so a room's state also gains `relayed`, and the answer is always cuts **and** hours: "3 cuts in 21 hours; 6 hours played directly, where cuts are not seen".
+
+All of it is additive, with no address. The deck and admin-app don't change.
+
+## 7. Later
+
+- **The private stream logger** (owner, 2026-12-23). Its dated files lose nothing by waiting, and `docs/HISTORY.md` shows how to load them into a file of their own and `ATTACH` it, so one query covers both. An import is built only if that proves awkward.
+- **Why liminal and CineLight asked.** What they asked is in the `command` events already. The reason needs one small change in each repo, or for CineLight Plex's second webhook address: planned with each once it is live.
+
+## 8. The PRs
+
+| PR | What | Needs |
+|---|---|---|
+| 13a.1 | The follower split from the deck's half, inside deck-adapter | 12.3d released |
+| 13a.2 | The move to `platform-client`, and the gates | 13a.1 |
+| 13b.0 | `BindCheck` shared | |
+| 13b.1 | The module and its store: schema, positions, gaps, snapshots, thinning, pacts | 13a.2, 13b.0 |
+| 13b.2 | Causes, the API, retention, limits, status, the nightly copy | 13b.1 |
+| 13b.3 | Image, compose, scripts, backup, watch, SETUP. No Java | 13b.2, 12.3b.2 |
+| 13c | The radio's cuts in sonos-service | 12.3a |
+| 13d | A History page in admin-app: day, room and client (GET forms, as in 12.3e), the timeline with its gaps, cuts a day | 13b.2, 12.3e |
+
+13a.1, 13b.1 and 13c get two review lenses each. The history writes its own pacts for each service it follows, and 13d adds admin-app's with the history. 13b.1 brings an ADR (SQLite, the first writable mount, the schema and
+roll-back rule) and updates CLAUDE.md, PLAN and `AGENTS.md`.
+
+## 9. Tests that matter
+
+- **the two questions at the top**, through the API: a light on at 03:00 by a client, by all-off, by a ramp, by an app, and during a gap; a week of cuts with a gap in it;
+- killed between any two steps of a write: each event once and no silent loss; a handler that throws is given the same event again;
+- a restart that resumes with no snapshot; a snapshot at exactly the saved `seq` (no gap); one after an unreadable event, with the same epoch (a gap); an event at or below the saved `seq`; two services with the same numbers;
+- a service restart whose snapshot has only the home resource, then each room: nothing marked live, nothing removed, a room differing only in `art` not a change;
+- a 30-minute ramp on a room and its zone, the history restarted in the middle and cut off for 20 minutes;
+- the playlist moves on, playback is paused by hand, and the volume steps, all during a volume ramp, apart and in one state: only the volume is the ramp's;
+- a `command` that arrives after the state it caused; one command running with another queued: the change is the running one's, whatever `pendingCommandId` says; two possible causes; none; `merged`, `noop` and `failed`;
+- disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; pruned by age and by size with a resource last changed before the cut, which then changes: `at` is right on both sides, and just after the cut; a year's end, a clock step back, both clock changes;
+- a new app migrates, the old one starts, the new one returns; a restore from last night's copy with an old `-wal` beside it;
+- no resource, name or value in a log line, a problem or the status.
+
+## 10. For the owner
+
+1. How long to keep it: 2 years unless they say otherwise.
+2. Others live in the house, and it records which rooms were used and when, never who. Is that all right with them?
+3. Before the release with 13b.3: make the folder, install `sqlite3`, and add the third healthchecks.io check.
