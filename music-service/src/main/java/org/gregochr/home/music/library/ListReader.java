@@ -44,7 +44,7 @@ public final class ListReader {
     private volatile boolean running;
     private ScheduledHandle handle;
     /** Which start the running chain of reads belongs to, so that a read left over from an earlier one ends it. */
-    private int generation;
+    private Object current;
     private FileRead previous;
     private FileRead handedOn;
 
@@ -65,9 +65,8 @@ public final class ListReader {
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.ticker = Objects.requireNonNull(ticker, "ticker");
         this.period = Objects.requireNonNull(period, "period");
-        Duration stall = period.multipliedBy(STALLED_PERIODS);
-        Duration minimum = Duration.ofSeconds(MIN_STALL_SECONDS);
-        this.stallNanos = Ticker.nanos(stall.compareTo(minimum) < 0 ? minimum : stall);
+        this.stallNanos = Math.max(Ticker.nanos(period.multipliedBy(STALLED_PERIODS)),
+            Ticker.nanos(Duration.ofSeconds(MIN_STALL_SECONDS)));
         liveness.register(CHECK, this::liveness);
     }
 
@@ -78,7 +77,8 @@ public final class ListReader {
         }
         lastRead = ticker.getAsLong();
         running = true;
-        int chain = ++generation;
+        Object chain = new Object();
+        current = chain;
         handle = scheduler.schedule(() -> tick(chain), Duration.ZERO);
     }
 
@@ -91,7 +91,7 @@ public final class ListReader {
         }
     }
 
-    private void tick(int chain) {
+    private void tick(Object chain) {
         // The read is outside the lock, so that a read that hangs does not hold up stop().
         try {
             FileRead read = file.get();
@@ -104,8 +104,8 @@ public final class ListReader {
         }
     }
 
-    private synchronized void next(int chain) {
-        if (running && chain == generation) {
+    private synchronized void next(Object chain) {
+        if (running && chain == current) {
             handle = scheduler.schedule(() -> tick(chain), period);
         }
     }

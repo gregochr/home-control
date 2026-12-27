@@ -15,7 +15,7 @@ record ParsedList(List<Entry> entries, List<ListProblem> problems) {
 
     ParsedList {
         entries = List.copyOf(entries);
-        problems = List.copyOf(problems.size() > MAX_PROBLEMS ? problems.subList(0, MAX_PROBLEMS) : problems);
+        problems = problems.stream().limit(MAX_PROBLEMS).toList();
     }
 
     static ParsedList failed(ListProblem problem) {

@@ -12,9 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceKey;
-import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.error.Mark;
 import org.yaml.snakeyaml.error.MarkedYAMLException;
 import org.yaml.snakeyaml.events.AliasEvent;
 import org.yaml.snakeyaml.events.CollectionEndEvent;
@@ -58,10 +56,10 @@ final class ListParser {
             if (refused.isPresent()) {
                 return ParsedList.failed(refused.get());
             }
-            root = yaml().compose(new StringReader(text));
+            root = new Yaml().compose(new StringReader(text));
         } catch (MarkedYAMLException e) {
-            Mark mark = e.getProblemMark();
-            Integer line = mark == null ? null : mark.getLine() + 1;
+            // Everything that scans, parses or composes says where the problem is.
+            int line = e.getProblemMark().getLine() + 1;
             return ParsedList.failed(ListProblem.of(line, null, ProblemReason.NOT_YAML));
         } catch (RuntimeException e) {
             // SnakeYAML lets some mistakes out as other exceptions, a NumberFormatException for an escape such as
@@ -72,23 +70,17 @@ final class ListParser {
     }
 
     private static String decode(byte[] content) throws CharacterCodingException {
-        String text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        // A byte order mark is left in: SnakeYAML reads past it.
+        return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(content)).toString();
-        return text.startsWith("\uFEFF") ? text.substring(1) : text;
-    }
-
-    private static Yaml yaml() {
-        LoaderOptions options = new LoaderOptions();
-        options.setNestingDepthLimit(MAX_DEPTH + 1);
-        return new Yaml(options);
     }
 
     /** What the stream of events refuses before anything is composed: aliases, depth and a second document. */
     private static Optional<ListProblem> refusal(String text) {
         int depth = 0;
         int documents = 0;
-        for (Event event : yaml().parse(new StringReader(text))) {
-            int line = event.getStartMark() == null ? 1 : event.getStartMark().getLine() + 1;
+        for (Event event : new Yaml().parse(new StringReader(text))) {
+            int line = event.getStartMark().getLine() + 1;
             if (event instanceof AliasEvent) {
                 return Optional.of(ListProblem.of(line, null, ProblemReason.ALIAS));
             }
@@ -160,7 +152,7 @@ final class ListParser {
         Set<String> repeated = new HashSet<>();
         for (NodeTuple tuple : tuples) {
             String key = Nodes.text(tuple.getKeyNode());
-            if (key != null && !seen.add(key)) {
+            if (!seen.add(key)) {
                 repeated.add(key);
             }
         }
