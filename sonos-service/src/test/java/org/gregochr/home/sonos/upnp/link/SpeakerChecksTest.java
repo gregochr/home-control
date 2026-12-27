@@ -374,8 +374,10 @@ class SpeakerChecksTest {
 
     @Test
     void theProbeAfterStopChecksNothing() {
+        executor.hold();
         checks.stop();
         assertThat(checks.periodic(ONE)).isCompletedWithValue(null);
+        assertThat(executor.waiting()).isZero();
         assertThat(checked).isEmpty();
     }
 
@@ -493,5 +495,48 @@ class SpeakerChecksTest {
         advance(10);
         assertThat(checked).hasSize(1);
         assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    /** A timer that fires a millisecond before its time by the ticker the spacing is measured on. */
+    private SpeakerChecks<String> firingEarly() {
+        Scheduler early = new Scheduler() {
+            @Override
+            public ScheduledHandle schedule(Runnable task, Duration delay) {
+                // Not the millisecond that is left over, or it would fire again and again without the time moving.
+                Duration millisecond = Duration.ofMillis(1);
+                return scheduler.schedule(task, delay.compareTo(millisecond) > 0 ? delay.minus(millisecond) : delay);
+            }
+
+            @Override
+            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+                return scheduler.scheduleAtFixedRate(task, initialDelay, period);
+            }
+        };
+        return new SpeakerChecks<>(clock.ticker(), early, executor, tracked::contains, (player, started) -> {
+            checked.add(player);
+            return "found";
+        });
+    }
+
+    @Test
+    void aTrailingTimerThatFiresEarlyIsSetAgain() {
+        SpeakerChecks<String> early = firingEarly();
+        early.ask(ONE);
+        early.ask(ONE);
+        advanceMillis(9999);
+        assertThat(checked).hasSize(1);
+        advanceMillis(1);
+        assertThat(checked).hasSize(2);
+    }
+
+    @Test
+    void aTimerForACheckAtOnceThatFiresEarlyIsSetAgain() {
+        SpeakerChecks<String> early = firingEarly();
+        early.askAtOnce(ONE);
+        early.askAtOnce(ONE);
+        advanceMillis(1999);
+        assertThat(checked).hasSize(1);
+        advanceMillis(1);
+        assertThat(checked).hasSize(2);
     }
 }
