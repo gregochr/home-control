@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -94,12 +95,12 @@ class SubscriptionOrderTest {
 
     /** What happens to the entry while health is asking for a check, before the retry would be set. */
     private enum Moved {
-        DROPPED, BEGUN_AGAIN
+        DROPPED, BEGUN_AGAIN, CLOSED
     }
 
     @ParameterizedTest
     @EnumSource(Moved.class)
-    void anEntryThatHasMovedOnIsNotRetried(Moved moved) {
+    void anEntryThatHasMovedOnIsNeitherMarkedSilentNorRetried(Moved moved) throws InterruptedException {
         ManualClock clock = new ManualClock();
         AtomicBoolean arrives = new AtomicBoolean();
         PlayerHealth[] health = new PlayerHealth[1];
@@ -112,26 +113,36 @@ class SubscriptionOrderTest {
         health[0].track(PLAYER);
         health[0].reachable(PLAYER, health[0].mark(PLAYER));
         ManualScheduler scheduler = new ManualScheduler(clock);
+        AtomicInteger silences = new AtomicInteger();
         try (FakeSpeaker speaker = FakeSpeaker.start();
              GenaClient gena = new GenaClient(TestPatience.SOCKET, 1_000_000)) {
             SubscriptionManager manager = new SubscriptionManager(gena, new LinkClocks(clock, clock.ticker()),
-                scheduler, Runnable::run, TestTimings.normal(), health[0], owner(new AtomicInteger()));
+                scheduler, Runnable::run, TestTimings.normal(), health[0], owner(silences));
             InetSocketAddress address = speaker.address();
             speaker.close();
+            // On a thread of its own: it waits for the call that is under way, which is the one asking.
+            Thread closing = Thread.ofVirtual().unstarted(manager::closeAndUnsubscribe);
             RecordedAsks asked = new RecordedAsks();
             asked.whenAsked = () -> {
                 health[0].watch(HealthWatcher.NONE);
-                if (moved == Moved.DROPPED) {
-                    manager.sync(Map.of(), Set.of());
-                } else {
+                switch (moved) {
+                    case DROPPED -> manager.sync(Map.of(), Set.of());
                     // Begun again under a new generation, which fails in its turn and is left without a retry.
-                    manager.ensure(SubHarness.KEY, address, 2);
+                    case BEGUN_AGAIN -> manager.ensure(SubHarness.KEY, address, 2);
+                    case CLOSED -> {
+                        closing.start();
+                        Eventually.await("the manager to close", manager::closed);
+                    }
                 }
             };
             health[0].watch(asked);
             arrives.set(true);
             manager.ensure(SubHarness.KEY, address, 1);
+            if (moved == Moved.CLOSED) {
+                assertThat(closing.join(TestPatience.NETWORK)).isTrue();
+            }
             assertThat(scheduler.pendingTasks()).isZero();
+            assertThat(silences).hasValue(0);
         }
     }
 
