@@ -68,7 +68,7 @@ class ExecutorGroupVolumeTest {
     @Test
     void aFailureDoesNotStopTheRestAndTheFirstFailureIsTheOutcome() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2, 3)) {
-            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+            rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME));
             rig.sonos.failNext(Step.SET_VOLUME, 2, new CallResult.ApiDisabled<>(Step.SET_VOLUME));
 
             var problem = problem(rig.groupVolume(1, 40));

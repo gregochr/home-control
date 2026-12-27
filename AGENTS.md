@@ -60,6 +60,13 @@ Focus on:
 
 Where a decision has an architecture decision record, the entry links to it (`docs/adr/README.md`).
 
+- Sonos player health ([ADR-0043](docs/adr/0043-only-a-check-counts-silence.md), `docs/STEP-4.md` "Player
+  health"): only a check (the probe of a player) can count a timeout; every other timeout, a command's or a
+  SUBSCRIBE's, only asks for one. Two silent checks started 10 s apart mark offline; a hard failure still does at
+  once, so a 503 is honest. A NOTIFY or a discovery reply never sets a player online (they can be spoofed): it only
+  asks for a check, and voids a silence or a hard failure for one sign only until the player answers. A speaker that
+  accepts connections but stalls 15 to 30 s shows offline briefly. Quick checks trigger no topology read; the probe
+  does.
 - A Sonos player going offline, and coming back, is logged at INFO, not WARN: portables sleep and players reboot, so
   offline is normal, not a fault (H2c.1). A refused or unanswered GENA SUBSCRIBE stays WARN.
 - `online` and `gone` are reserved members of every resource's `reported`: `online` means "commands can work" and
@@ -400,11 +407,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
     on every call and are never final checks, which ArchUnit rules keep; `ReloadRunner` asks
     `ResourceReads.ramp` and `rampAccepted` only, and sends nothing to the relay for a group with a member it has no
     reads for. A read of what a speaker is playing is not noted in the link's player health at all, success or failure: its
-    monitor would otherwise lie between a reload's last read and its send, and noting failures alone would let two
-    timeouts add up across successes); then the send. A ramp's pause also asks,
+    monitor would otherwise lie between a reload's last read and its send); then the send. A ramp's pause also asks,
     as its last final check under C, whether a tracked member was written since the ramp's base (a set-volume that
-    landed while the end waited for C cannot cancel a committed ramp, so it ends done with no pause). **No wait of any kind, including a ledger queue lock, between the
-    final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or
+    landed while the end waited for C cannot cancel a committed ramp, so it ends done with no pause). **No wait of
+    any kind, including a ledger queue lock, between the final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or
     W, so this is the invariant, and a change that adds a lock, a queue call or a device call between them breaks it;
     a play-or-pause reads the speaker's state first, so it checks the group again after that read, **from the
     run's own source**: one decision never mixes the cache and a direct read, so a direct run's every check (the first,
@@ -560,8 +566,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   **replaces** the queue (a favourite still appends), adding at the end and removing the earlier tracks only after
   `Play`; a failed removal is logged and the command succeeds. The table of addresses and DIDL comes from SoCo and is
   not proven on this hardware until probe 12.0. The add alone may take 15 s (deadline and client both), is never
-  repeated, and a timeout of it does not count against the speaker's health. `RemoveTrackRangeFromQueue` is sent with
-  `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. State's
+  repeated. `RemoveTrackRangeFromQueue` is sent with `UpdateID` 0 and is never repeated. An id is not logged above debug, and no real `pl.u-` id is in the repo. State's
   `item` (12.1b) is read from the reported address by a tolerant parser and built from type and id only; it is null
   after a restart until an event carries the address, and is no proof that a play worked.
 - `shuffle` on an item play (12.1c, `docs/STEP-12.md` §5) reads and sets the play mode only when it is sent. A refused

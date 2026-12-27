@@ -166,7 +166,7 @@ class VolumeRampEdgesTest {
 
     @Test
     void aWriteThatFailsOnOneMemberDoesNotStopTheStepsButTheEndIsTriedAgainUntilItLands() throws Exception {
-        rig.sonos.failAlways(Step.SET_VOLUME, 2, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        rig.sonos.failAlways(Step.SET_VOLUME, 2, new CallResult.TimedOut<>(Step.SET_VOLUME));
         CommandId ramp = post(LINEAR);
         until(() -> view().isPresent());
 

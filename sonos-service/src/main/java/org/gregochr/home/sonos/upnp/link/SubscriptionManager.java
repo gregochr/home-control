@@ -240,17 +240,23 @@ final class SubscriptionManager {
     }
 
     /**
-     * Hands a checked NOTIFY to its subscription's lane. A NOTIFY clears the subscription's silence.
+     * Hands a checked NOTIFY to its subscription's lane. A NOTIFY clears the subscription's silence, and one that is
+     * accepted is a sign of life of its player.
      *
      * @param token the token from the NOTIFY's path
      * @param event the event
      */
     void deliver(String token, Lane.Event event) {
         Optional<Runnable> delivery;
+        Optional<TokenInfo> subscription;
         synchronized (book) {
+            subscription = book.lookup(token);
             delivery = book.deliveryOf(token, event, owner::silenceChanged);
         }
-        delivery.ifPresent(Runnable::run);
+        if (delivery.isPresent()) {
+            subscription.ifPresent(info -> health.signOfLife(info.key().player()));
+            delivery.get().run();
+        }
     }
 
     /** Re-subscribes what has expired on either clock (see {@link Lease}), and forgets lapsing SIDs that ended. */
@@ -328,7 +334,8 @@ final class SubscriptionManager {
     // ---- SUBSCRIBE ----
 
     private void subscribe(LinkKey key, long generation, String token, InetSocketAddress address, String callback) {
-        Sent sent = Sent.of(clocks, () -> gena.subscribe(address, key.service(), callback, timings.callTimeout()));
+        Sent sent = Sent.of(clocks, health.mark(key.player()),
+            () -> gena.subscribe(address, key.service(), callback, timings.callTimeout()));
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
@@ -351,7 +358,7 @@ final class SubscriptionManager {
                 Lane lane = entry.lane;
                 activate(entry, token, granted, sent);
                 entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
-                after.add(() -> health.reachable(key.player()));
+                after.add(() -> health.reachable(key.player(), sent.mark()));
                 entry.afterRefusal = book.silence().grant(key);
                 if (entry.afterRefusal) {
                     after.add(book.silence().grantedLine(key));
@@ -362,17 +369,21 @@ final class SubscriptionManager {
             }
             case DISABLED -> {
                 fail(entry, false, sent, after);
-                after.add(() -> health.apiDisabled(key.player()));
+                after.add(() -> health.apiDisabled(key.player(), sent.mark()));
             }
             case UNREACHABLE -> {
                 fail(entry, false, sent, after);
-                after.add(() -> health.hardFailure(key.player()));
+                after.add(() -> renewals.unreachable(key, generation, sent));
             }
             case TIMED_OUT -> {
                 fail(entry, true, sent, after);
                 after.add(() -> health.timedOut(key.player()));
             }
-            case PRECONDITION_FAILED, OTHER -> fail(entry, true, sent, after);
+            case PRECONDITION_FAILED -> {
+                fail(entry, true, sent, after);
+                after.add(() -> health.answered(key.player(), sent.mark()));
+            }
+            case OTHER -> fail(entry, true, sent, after);
         }
     }
 
@@ -399,20 +410,7 @@ final class SubscriptionManager {
         after.add(lane::discard);
         after.add(lane::close);
         if (retry) {
-            LinkKey failed = entry.key;
-            if (book.addSilent(failed)) {
-                after.add(owner::silenceChanged);
-            }
-            if (book.silence().refuse(failed)) {
-                after.add(book.silence().refusedLine(failed, answer.result()));
-            }
-            Duration wait = entry.backoff;
-            entry.retryAt = Deadline.after(clocks.ticker(), wait);
-            entry.backoff = wait.multipliedBy(2).compareTo(timings.subscribeBackoffMax()) > 0
-                ? timings.subscribeBackoffMax() : wait.multipliedBy(2);
-            LinkKey key = entry.key;
-            long generation = entry.generation;
-            entry.retryTimer = later(wait, () -> retry(key, generation));
+            renewals.retryLater(entry, answer, after);
         } else if (book.removeSilent(entry.key)) {
             // Not retried, so no refusal is waiting to be granted: player health reports why, not silence.
             after.add(book.silence().ended(entry.key));

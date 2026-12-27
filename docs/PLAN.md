@@ -986,9 +986,9 @@ tries AAC and FLAC) shows more (STEP-4 owner question 5).
   probe when mute commands came into v1, 2026-12-11, because a deck key shows it). Every 5 minutes a
   reconciliation re-reads `GetZoneGroupState` and every player's AVTransport and RenderingControl state, spread
   over the period, recovering a lost topology event and any lost metadata- or source-only event. A player is marked
-  offline on a refused or unroutable connection, a second reset or two
-  consecutive full-length timeouts (as Hue, STEP-3), and online again only on one of our own successful calls,
-  never on a NOTIFY. ZoneGroupTopology and ContentDirectory live on the online player with the lowest hashed id,
+  offline on a refused or unroutable connection, a second reset or two silent checks 10 s apart (only a check counts
+  a timeout; any other call's timeout just asks for one; ADR-0043), and online again only on one of our own
+  successful calls, never on a NOTIFY (a NOTIFY asks for a check). ZoneGroupTopology and ContentDirectory live on the online player with the lowest hashed id,
   and move when it goes.
 - A 401/403 from a speaker means the API is disabled or needs authentication: the room shows `apiDisabled` and
   `household/home` says to check the Sonos app's Connection Security settings.

@@ -38,8 +38,8 @@ class PlayerHealthTest {
         return new CallResult.Ok<>("x");
     }
 
-    private static CallResult<String> timeout(boolean own) {
-        return new CallResult.TimedOut<>(Step.PLAY, own);
+    private static CallResult<String> timeout() {
+        return new CallResult.TimedOut<>(Step.PLAY);
     }
 
     @Test
@@ -52,8 +52,8 @@ class PlayerHealthTest {
 
     @Test
     void anUnknownPlayerIsOfflineAndIgnored() {
-        health.record(TWO, ok());
-        health.reachable(TWO);
+        health.record(TWO, health.mark(TWO), ok());
+        health.reachable(TWO, health.mark(TWO));
         assertThat(health.status(TWO)).isEqualTo(new PlayerStatus(false, false));
         assertThat(changes).isEmpty();
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(0, 0, 0));
@@ -62,8 +62,8 @@ class PlayerHealthTest {
     @Test
     void aSuccessfulCallBringsAPlayerOnlineOnceAndIsToldOnce() {
         track();
-        health.record(ONE, ok());
-        health.record(ONE, ok());
+        health.record(ONE, health.mark(ONE), ok());
+        health.record(ONE, health.mark(ONE), ok());
         assertThat(health.status(ONE).online()).isTrue();
         assertThat(changes).containsExactly(ONE);
     }
@@ -71,7 +71,7 @@ class PlayerHealthTest {
     @Test
     void aRefusalMeansTheSpeakerAnswered() {
         track();
-        health.record(ONE, new CallResult.Refused<String>(Refusal.UNPLAYABLE, 714, Step.PLAY));
+        health.record(ONE, health.mark(ONE), new CallResult.Refused<String>(Refusal.UNPLAYABLE, 714, Step.PLAY));
         assertThat(health.status(ONE).online()).isTrue();
     }
 
@@ -80,57 +80,117 @@ class PlayerHealthTest {
         for (Reason reason : Reason.values()) {
             PlayerHealth local = new PlayerHealth(player -> { }, clock.ticker());
             local.track(ONE);
-            local.record(ONE, ok());
-            local.record(ONE, new CallResult.Unreachable<String>(reason, Step.PLAY));
+            local.record(ONE, local.mark(ONE), ok());
+            local.record(ONE, local.mark(ONE), new CallResult.Unreachable<String>(reason, Step.PLAY));
             assertThat(local.status(ONE).online()).as(reason.name()).isFalse();
         }
     }
 
+    private RecordedAsks watched() {
+        RecordedAsks asked = new RecordedAsks();
+        health.watch(asked);
+        return asked;
+    }
+
+    /** A check that was silent, started now. */
+    private boolean silentCheck() {
+        return health.silent(ONE, health.mark(ONE));
+    }
+
     @Test
-    void oneTimeoutIsNotOfflineButTwoInARowAre() {
+    void aTimeoutOfACallOnlyAsksForACheckHoweverOftenItComes() {
         track();
-        health.record(ONE, ok());
-        health.record(ONE, timeout(true));
+        health.record(ONE, health.mark(ONE), ok());
+        RecordedAsks asked = watched();
+        health.record(ONE, health.mark(ONE), timeout());
+        health.record(ONE, health.mark(ONE), timeout());
+        health.timedOut(ONE);
         assertThat(health.status(ONE).online()).isTrue();
-        health.record(ONE, timeout(true));
+        assertThat(asked.calls).containsExactly("ask", "ask", "ask");
+    }
+
+    @Test
+    void nothingIsAskedForAPlayerThatIsNotTracked() {
+        RecordedAsks asked = watched();
+        health.timedOut(ONE);
+        health.signOfLife(ONE);
+        health.record(ONE, health.mark(ONE), timeout());
+        assertThat(asked.calls).isEmpty();
+    }
+
+    @Test
+    void oneSilentCheckIsNotOfflineButTwoInARowAre() {
+        track();
+        health.record(ONE, health.mark(ONE), ok());
+        RecordedAsks asked = watched();
+        assertThat(silentCheck()).isFalse();
+        assertThat(health.status(ONE).online()).isTrue();
+        assertThat(asked.calls).containsExactly("ask");
+        clock.advance(PlayerHealth.SILENCE_APART);
+        assertThat(silentCheck()).isTrue();
         assertThat(health.status(ONE).online()).isFalse();
+        assertThat(asked.calls).containsExactly("ask", "turned");
         assertThat(changes).containsExactly(ONE, ONE);
     }
 
     @Test
-    void aSuccessBetweenTimeoutsResetsTheCount() {
+    void anOfflinePlayersSilentCheckAsksForNothing() {
         track();
-        health.record(ONE, ok());
-        health.record(ONE, timeout(true));
-        health.record(ONE, ok());
-        health.record(ONE, timeout(true));
+        RecordedAsks asked = watched();
+        assertThat(silentCheck()).isFalse();
+        assertThat(asked.calls).isEmpty();
+    }
+
+    @Test
+    void anAnswerBetweenSilentChecksStartsTheCountAgain() {
+        track();
+        health.record(ONE, health.mark(ONE), ok());
+        silentCheck();
+        health.record(ONE, health.mark(ONE), ok());
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         assertThat(health.status(ONE).online()).isTrue();
     }
 
     @Test
-    void aCallCutShortByACommandsDeadlineNeverCounts() {
+    void aBadAnswerIsNeutralButBreaksARunOfSilentChecks() {
         track();
-        health.record(ONE, ok());
-        health.record(ONE, timeout(false));
-        health.record(ONE, timeout(false));
-        health.record(ONE, timeout(false));
+        health.record(ONE, health.mark(ONE), ok());
+        silentCheck();
+        health.record(ONE, health.mark(ONE), new CallResult.BadAnswer<String>(Step.PLAY, BadReason.UNPARSEABLE));
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         assertThat(health.status(ONE).online()).isTrue();
     }
 
     @Test
-    void aBadAnswerIsNeutralButBreaksARunOfTimeouts() {
+    void retainingTellsTheChecksOfWhatWasForgotten() {
+        health.track(ONE);
+        health.track(TWO);
+        RecordedAsks asked = watched();
+        health.retain(Set.of(TWO));
+        assertThat(asked.calls).containsExactly("forgotten " + ONE.hashed());
+        assertThat(health.tracks(ONE)).isFalse();
+        assertThat(health.tracks(TWO)).isTrue();
+    }
+
+    @Test
+    void aSignOfLifeAsksAtOnceOnlyWhileInDoubt() {
         track();
-        health.record(ONE, ok());
-        health.record(ONE, timeout(true));
-        health.record(ONE, new CallResult.BadAnswer<String>(Step.PLAY, BadReason.UNPARSEABLE));
-        health.record(ONE, timeout(true));
+        RecordedAsks asked = watched();
+        health.signOfLife(ONE);
+        assertThat(asked.calls).containsExactly("at once");
+        health.reachable(ONE, health.mark(ONE));
+        asked.calls.clear();
+        health.signOfLife(ONE);
+        assertThat(asked.calls).isEmpty();
         assertThat(health.status(ONE).online()).isTrue();
     }
 
     @Test
     void aBadAnswerDoesNotBringAnOfflinePlayerOnline() {
         track();
-        health.record(ONE, new CallResult.BadAnswer<String>(Step.PLAY, BadReason.HTTP_STATUS));
+        health.record(ONE, health.mark(ONE), new CallResult.BadAnswer<String>(Step.PLAY, BadReason.HTTP_STATUS));
         assertThat(health.status(ONE).online()).isFalse();
     }
 
@@ -138,14 +198,14 @@ class PlayerHealthTest {
     void aDisabledApiIsSetLoggedOnceAndClearedByTheNextSuccess() {
         track();
         try (LogCapture log = new LogCapture()) {
-            health.record(ONE, new CallResult.ApiDisabled<String>(Step.PLAY));
-            health.record(ONE, new CallResult.ApiDisabled<String>(Step.PLAY));
+            health.record(ONE, health.mark(ONE), new CallResult.ApiDisabled<String>(Step.PLAY));
+            health.record(ONE, health.mark(ONE), new CallResult.ApiDisabled<String>(Step.PLAY));
             assertThat(health.status(ONE).apiDisabled()).isTrue();
             assertThat(log.messages()).filteredOn(message -> message.contains("401 or 403")).hasSize(1);
             assertThat(log.everything()).noneMatch(line -> line.contains(FakeIds.PLAYER_1));
         }
         assertThat(health.counts().apiDisabled()).isEqualTo(1);
-        health.record(ONE, ok());
+        health.record(ONE, health.mark(ONE), ok());
         assertThat(health.status(ONE).apiDisabled()).isFalse();
         assertThat(health.counts().apiDisabled()).isZero();
     }
@@ -153,8 +213,8 @@ class PlayerHealthTest {
     @Test
     void aSubscribeOrRenewalThatCouldNotConnectMarksThePlayerOffline() {
         track();
-        health.reachable(ONE);
-        health.hardFailure(ONE);
+        health.reachable(ONE, health.mark(ONE));
+        health.hardFailure(ONE, health.mark(ONE));
         assertThat(health.status(ONE).online()).isFalse();
     }
 
@@ -162,7 +222,7 @@ class PlayerHealthTest {
     void countsAndRetain() {
         health.track(ONE);
         health.track(TWO);
-        health.reachable(ONE);
+        health.reachable(ONE, health.mark(ONE));
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(2, 1, 0));
         health.retain(Set.of(TWO));
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(1, 0, 0));
@@ -170,16 +230,18 @@ class PlayerHealthTest {
     }
 
     @Test
-    void hardFailureAndApiDisabledClearTheTimeoutRun() {
+    void hardFailureAndApiDisabledClearTheCountedSilence() {
         track();
-        health.reachable(ONE);
-        health.timedOut(ONE);
-        health.apiDisabled(ONE);
-        health.timedOut(ONE);
+        health.reachable(ONE, health.mark(ONE));
+        silentCheck();
+        health.apiDisabled(ONE, health.mark(ONE));
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         assertThat(health.status(ONE).online()).isTrue();
-        health.hardFailure(ONE);
-        health.reachable(ONE);
-        health.timedOut(ONE);
+        health.hardFailure(ONE, health.mark(ONE));
+        health.reachable(ONE, health.mark(ONE));
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         assertThat(health.status(ONE).online()).isTrue();
     }
 
@@ -187,9 +249,9 @@ class PlayerHealthTest {
     void aPlayerIsUsableOnlyWhileOnlineAndNotApiDisabled() {
         track();
         assertThat(health.usable(ONE)).isFalse();
-        health.record(ONE, ok());
+        health.record(ONE, health.mark(ONE), ok());
         assertThat(health.usable(ONE)).isTrue();
-        health.record(ONE, new CallResult.ApiDisabled<String>(Step.PLAY));
+        health.record(ONE, health.mark(ONE), new CallResult.ApiDisabled<String>(Step.PLAY));
         assertThat(health.usable(ONE)).isFalse();
         assertThat(health.usable(TWO)).isFalse();
     }
@@ -202,15 +264,15 @@ class PlayerHealthTest {
     @Test
     void aPlayerGoingOfflineAndComingBackIsLoggedOnceEachAtInfoByItsHashedIdOnly() {
         track();
-        health.reachable(ONE);
+        health.reachable(ONE, health.mark(ONE));
         try (LogCapture log = new LogCapture()) {
-            health.hardFailure(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
             assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed());
-            health.hardFailure(ONE);
-            health.timedOut(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
+            silentCheck();
             assertThat(available(log)).as("still offline: nothing more").hasSize(1);
-            health.reachable(ONE);
-            health.reachable(ONE);
+            health.reachable(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
             assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed(),
                 "A speaker is back online player=" + ONE.hashed());
             assertThat(log.everything()).noneMatch(line -> line.contains(FakeIds.PLAYER_1));
@@ -221,20 +283,21 @@ class PlayerHealthTest {
     void aPlayerThatFirstComesOnlineAfterTrackingIsNotLoggedAsBackAndOneOfflineAtTheStartIsNotLoggedAsGone() {
         track();
         try (LogCapture log = new LogCapture()) {
-            health.hardFailure(ONE);
-            health.reachable(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
             assertThat(available(log)).isEmpty();
         }
     }
 
     @Test
-    void twoTimeoutsInARowAreLoggedAsOfflineToo() {
+    void twoSilentChecksInARowAreLoggedAsOfflineToo() {
         track();
-        health.reachable(ONE);
+        health.reachable(ONE, health.mark(ONE));
         try (LogCapture log = new LogCapture()) {
-            health.timedOut(ONE);
+            silentCheck();
             assertThat(available(log)).isEmpty();
-            health.timedOut(ONE);
+            clock.advance(PlayerHealth.SILENCE_APART);
+            silentCheck();
             assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed());
         }
     }
@@ -242,23 +305,23 @@ class PlayerHealthTest {
     @Test
     void aFlappingPlayerIsLoggedAtMostOncePerGapAndAReturnIsOnlyLoggedForAnOfflineThatWas() {
         track();
-        health.reachable(ONE);
+        health.reachable(ONE, health.mark(ONE));
         try (LogCapture log = new LogCapture()) {
-            health.hardFailure(ONE);
-            health.reachable(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
             assertThat(available(log)).hasSize(2);
 
             clock.advance(PlayerHealth.LOG_GAP.minusMillis(1));
-            health.hardFailure(ONE);
-            health.reachable(ONE);
-            health.hardFailure(ONE);
-            health.reachable(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
+            health.hardFailure(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
             assertThat(available(log)).as("inside the gap: nothing, and no stray 'back'").hasSize(2);
 
             clock.advance(Duration.ofMillis(1));
-            health.hardFailure(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
             assertThat(available(log)).hasSize(3);
-            health.reachable(ONE);
+            health.reachable(ONE, health.mark(ONE));
             assertThat(available(log)).hasSize(4);
             assertThat(health.status(ONE).online()).isTrue();
         }
@@ -267,23 +330,23 @@ class PlayerHealthTest {
     @Test
     void aFlapThatEndsOfflineIsCaughtUpByTheNextUpdateAfterTheGapSoTheLogNeverEndsOnBack() {
         track();
-        health.reachable(ONE);
+        health.reachable(ONE, health.mark(ONE));
         try (LogCapture log = new LogCapture()) {
-            health.hardFailure(ONE);
-            health.reachable(ONE);
-            health.hardFailure(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
+            health.hardFailure(ONE, health.mark(ONE));
             assertThat(available(log)).as("offline, back; the second offline is held back").hasSize(2);
 
-            health.hardFailure(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
             assertThat(available(log)).as("inside the gap").hasSize(2);
 
             clock.advance(PlayerHealth.LOG_GAP);
-            health.hardFailure(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
             assertThat(available(log)).hasSize(3);
             assertThat(available(log).get(2)).contains("still offline").contains("player=" + ONE.hashed());
 
             clock.advance(PlayerHealth.LOG_GAP);
-            health.hardFailure(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
             assertThat(available(log)).as("said once").hasSize(3);
         }
     }
@@ -291,15 +354,15 @@ class PlayerHealthTest {
     @Test
     void anOfflineHeldBackThatEndedBeforeTheGapDoesNotLeaveABackLineOrACatchUp() {
         track();
-        health.reachable(ONE);
+        health.reachable(ONE, health.mark(ONE));
         try (LogCapture log = new LogCapture()) {
-            health.hardFailure(ONE);
-            health.reachable(ONE);
-            health.hardFailure(ONE);
-            health.reachable(ONE);
+            health.hardFailure(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
+            health.hardFailure(ONE, health.mark(ONE));
+            health.reachable(ONE, health.mark(ONE));
             clock.advance(PlayerHealth.LOG_GAP);
-            health.reachable(ONE);
-            health.hardFailure(ONE);
+            health.reachable(ONE, health.mark(ONE));
+            health.hardFailure(ONE, health.mark(ONE));
             assertThat(available(log)).hasSize(3);
             assertThat(available(log).get(2)).contains("went offline");
         }
@@ -309,13 +372,22 @@ class PlayerHealthTest {
     void eachPlayerHasItsOwnGap() {
         track();
         health.track(TWO);
-        health.reachable(ONE);
-        health.reachable(TWO);
+        health.reachable(ONE, health.mark(ONE));
+        health.reachable(TWO, health.mark(TWO));
         try (LogCapture log = new LogCapture()) {
-            health.hardFailure(ONE);
-            health.hardFailure(TWO);
+            health.hardFailure(ONE, health.mark(ONE));
+            health.hardFailure(TWO, health.mark(TWO));
             assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed(),
                 "A speaker went offline player=" + TWO.hashed());
         }
+    }
+
+    @Test
+    void theListenerIsToldWhenOnlyTheApiBecomesDisabled() {
+        health.track(ONE);
+        health.reachable(ONE, health.mark(ONE));
+        changes.clear();
+        health.apiDisabled(ONE, health.mark(ONE));
+        assertThat(changes).containsExactly(ONE);
     }
 }

@@ -28,9 +28,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * An item's add that runs out of time does not count against the speaker. The ticker here moves 14.9 s at every
- * reading, so a call with a limit of 15 s has 100 ms left of it when it is sent, and runs out of its own limit, not
- * the command's: the kind of timeout that does count for any other call.
+ * A call that runs out of time, a long add included, only asks for a check: it never marks the speaker offline
+ * itself. The ticker here moves 14.9 s at every reading, so a call with a limit of 15 s has 100 ms left of it when it
+ * is sent.
  */
 class LinkedTransportItemTest {
 
@@ -52,7 +52,7 @@ class LinkedTransportItemTest {
             new TransportStates());
         transport = new LinkedTransport(calls, rig.health, rig.cache, rig.hub, key -> { }, () -> { }, Optional::empty,
             () -> null, () -> null);
-        rig.health.reachable(rig.player(1));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
     }
 
     @AfterEach
@@ -66,7 +66,9 @@ class LinkedTransportItemTest {
     }
 
     @Test
-    void twoItemAddsThatRunOutOfTimeLeaveTheSpeakerOnline() {
+    void twoItemAddsThatRunOutOfTimeOnlyAskForChecksAndLeaveTheSpeakerOnline() {
+        RecordedAsks asked = new RecordedAsks();
+        rig.health.watch(asked);
         rig.speaker(1).always("AddURIToQueue",
             new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
         ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
@@ -74,27 +76,28 @@ class LinkedTransportItemTest {
         for (int i = 0; i < 2; i++) {
             CallResult<Void> result = transport.playItem(rig.player(1), item, Deadlines.fixed(commandDeadline()),
                 Deadlines.fixed(commandDeadline()));
-            assertThat(result).isEqualTo(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE, true));
+            assertThat(result).isEqualTo(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE));
+        }
+
+        assertThat(asked.calls).containsExactly("ask", "ask");
+        assertThat(transport.status(rig.player(1)).online()).isTrue();
+    }
+
+    @Test
+    void twoPausesThatRunOutOfTimeInTheSameWayLeaveTheSpeakerOnline() {
+        rig.speaker(1).always("Pause", new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
+
+        for (int i = 0; i < 2; i++) {
+            assertThat(transport.pause(rig.player(1), commandDeadline()))
+                .isEqualTo(new CallResult.TimedOut<Void>(Step.PAUSE));
         }
 
         assertThat(transport.status(rig.player(1)).online()).isTrue();
     }
 
-    @Test
-    void twoPausesThatRunOutOfTimeInTheSameWayMarkTheSpeakerOffline() {
-        rig.speaker(1).always("Pause", new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
-
-        for (int i = 0; i < 2; i++) {
-            assertThat(transport.pause(rig.player(1), commandDeadline()))
-                .isEqualTo(new CallResult.TimedOut<Void>(Step.PAUSE, true));
-        }
-
-        assertThat(transport.status(rig.player(1)).online()).isFalse();
-    }
-
     /** The client's limit is one nanosecond: the add keeps its own 15 s, and the call after it times out. */
     @Test
-    void anItemThatRunsOutOfTimeAfterItsAddCountsAgainstTheSpeaker() {
+    void anItemThatRunsOutOfTimeAfterItsAddLeavesTheSpeakerOnline() {
         rig.speaker(1).answer("AddURIToQueue", SoapAnswers.response("AddURIToQueue", "AVTransport",
             "<FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued><NumTracksAdded>1</NumTracksAdded>"));
         ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
@@ -108,11 +111,11 @@ class LinkedTransportItemTest {
                 key -> { }, () -> { }, Optional::empty, () -> null, () -> null);
             for (int i = 0; i < 2; i++) {
                 assertThat(impatient.playItem(rig.player(1), item, later, later))
-                    .isEqualTo(new CallResult.TimedOut<Void>(Step.SET_URI, true));
+                    .isEqualTo(new CallResult.TimedOut<Void>(Step.SET_URI));
             }
         }
 
-        assertThat(transport.status(rig.player(1)).online()).isFalse();
+        assertThat(transport.status(rig.player(1)).online()).isTrue();
     }
 
     @Test
@@ -122,7 +125,7 @@ class LinkedTransportItemTest {
             "<FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued><NumTracksAdded>1</NumTracksAdded>"));
         speaker.answer("SetAVTransportURI", Fixtures.text("soap/set-av-transport-uri-response.xml"));
         speaker.answer("Seek", Fixtures.text("soap/seek-response.xml"));
-        rig.health.hardFailure(rig.player(1));
+        rig.health.hardFailure(rig.player(1), rig.health.mark(rig.player(1)));
         ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
         Deadlines later = Deadlines.fixed(rig.later());
 

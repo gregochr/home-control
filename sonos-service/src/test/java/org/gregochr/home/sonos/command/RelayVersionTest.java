@@ -86,7 +86,7 @@ class RelayVersionTest {
             relay.reportsBack(1);
             RoomState before = relay.reported(1);
             if (refused) {
-                relay.rig.sonos.failNext(Step.SET_URI, 2, new CallResult.TimedOut<>(Step.SET_URI, false));
+                relay.rig.sonos.failNext(Step.SET_URI, 2, new CallResult.TimedOut<>(Step.SET_URI));
             }
 
             relay.tick();
@@ -116,7 +116,7 @@ class RelayVersionTest {
     void aRoomOwedItsMusicIsGivenTheVersionItHolds() throws Exception {
         try (RelayRig relay = oneOnTheRelay()) {
             bothOnTheRelay(relay);
-            relay.rig.sonos.failAlways(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failAlways(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY));
             relay.stations.get(0).silence = Duration.ofSeconds(10);
             relay.tick();
             relay.reportsBack(1);

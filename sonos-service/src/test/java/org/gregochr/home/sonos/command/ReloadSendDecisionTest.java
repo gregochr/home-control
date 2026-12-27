@@ -26,7 +26,7 @@ class ReloadSendDecisionTest {
 
     private static final CallResult.Refused<Object> REFUSED =
         new CallResult.Refused<>(Refusal.OTHER, 800, Step.PLAY);
-    private static final CallResult.TimedOut<Object> TIMED_OUT = new CallResult.TimedOut<>(Step.PLAY, false);
+    private static final CallResult.TimedOut<Object> TIMED_OUT = new CallResult.TimedOut<>(Step.PLAY);
     private static final String QUEUE = "x-rincon-queue:1";
 
     private final List<ReloadSpec.Result> results = new CopyOnWriteArrayList<>();

@@ -180,8 +180,8 @@ class RelayRoomStationTest {
     @Test
     void aPlayWhoseRelayLoadTookEffectButTimedOutStillKeepsTheCopy() throws Exception {
         try (RelayRig relay = onTheRelay(1)) {
-            relay.rig.sonos.failAfterApplying(Step.SET_URI, 2, new CallResult.TimedOut<>(Step.SET_URI, false));
-            relay.rig.sonos.failAlways(Step.PLAY, 2, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failAfterApplying(Step.SET_URI, 2, new CallResult.TimedOut<>(Step.SET_URI));
+            relay.rig.sonos.failAlways(Step.PLAY, 2, new CallResult.TimedOut<>(Step.PLAY));
             relay.directory.hold(RelayKeys.listed(), null);
 
             relay.rig.runQueued(2, relay.spec());

@@ -12,7 +12,7 @@ class CallResultTest {
     private static final List<CallResult.Failure<String>> FAILURES = List.of(
         new CallResult.Refused<>(Refusal.UNPLAYABLE, 714, Step.PLAY),
         new CallResult.Unreachable<>(Reason.RESET, Step.PAUSE),
-        new CallResult.TimedOut<>(Step.NEXT, true),
+        new CallResult.TimedOut<>(Step.NEXT),
         new CallResult.ApiDisabled<>(Step.BROWSE),
         new CallResult.BadAnswer<>(Step.GET_VOLUME, BadReason.TOO_LARGE));
 
@@ -31,9 +31,9 @@ class CallResultTest {
     @Test
     void flatMapFollowsASuccessAndKeepsAFailureAsItWas() {
         CallResult<Integer> followed = new CallResult.Ok<>("abc")
-            .flatMap(text -> new CallResult.TimedOut<Integer>(Step.MEDIA_INFO, false));
+            .flatMap(text -> new CallResult.TimedOut<Integer>(Step.MEDIA_INFO));
 
-        assertThat(followed).isEqualTo(new CallResult.TimedOut<Integer>(Step.MEDIA_INFO, false));
+        assertThat(followed).isEqualTo(new CallResult.TimedOut<Integer>(Step.MEDIA_INFO));
         assertThat(new CallResult.Ok<>("abc").flatMap(text -> new CallResult.Ok<>(text + "d")))
             .isEqualTo(new CallResult.Ok<>("abcd"));
         for (CallResult.Failure<String> failure : FAILURES) {
@@ -65,11 +65,10 @@ class CallResultTest {
     @Test
     void retypingKeepsEveryField() {
         CallResult.Refused<String> refused = new CallResult.Refused<>(Refusal.OTHER, 501, Step.PLAY);
-        CallResult.TimedOut<String> timedOut = new CallResult.TimedOut<>(Step.PLAY, true);
+        CallResult.TimedOut<String> timedOut = new CallResult.TimedOut<>(Step.PLAY);
 
         assertThat(refused.<Integer>retype()).isEqualTo(new CallResult.Refused<Integer>(Refusal.OTHER, 501, Step.PLAY));
-        assertThat(timedOut.<Integer>retype()).isEqualTo(new CallResult.TimedOut<Integer>(Step.PLAY, true));
-        assertThat(timedOut.<Integer>retype()).isNotEqualTo(new CallResult.TimedOut<Integer>(Step.PLAY, false));
+        assertThat(timedOut.<Integer>retype()).isEqualTo(new CallResult.TimedOut<Integer>(Step.PLAY));
     }
 
     @Test
@@ -82,7 +81,7 @@ class CallResultTest {
             .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new CallResult.Unreachable<String>(Reason.RESET, null))
             .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new CallResult.TimedOut<String>(null, true))
+        assertThatThrownBy(() -> new CallResult.TimedOut<String>(null))
             .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new CallResult.ApiDisabled<String>(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new CallResult.BadAnswer<String>(null, BadReason.TOO_LARGE))

@@ -128,7 +128,7 @@ class SpeakerClientTest {
         speaker.always("Play", new Stall());
         try (SpeakerClient client = client(SHORT, BIG)) {
             assertThat(soap(client, Action.PLAY, later())).isEqualTo(new CallResult.TimedOut<Map<String, String>>(
-                Step.PLAY, true));
+                Step.PLAY));
         }
     }
 
@@ -138,7 +138,7 @@ class SpeakerClientTest {
         speaker.answer("Play", Fixtures.text("soap/play-response.xml"));
         try (SpeakerClient client = client(SHORT, BIG)) {
             assertThat(soap(client, Action.PLAY, later())).isEqualTo(
-                new CallResult.TimedOut<Map<String, String>>(Step.PLAY, true));
+                new CallResult.TimedOut<Map<String, String>>(Step.PLAY));
             assertThat(soap(client, Action.PLAY, later())).isEqualTo(new CallResult.Ok<>(Map.of()));
         }
         assertThat(speaker.requests()).extracting(FakeSpeaker.Recorded::remotePort).hasSize(2).doesNotHaveDuplicates();
@@ -149,7 +149,7 @@ class SpeakerClientTest {
         speaker.always("Play", new Stall());
         try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(soap(client, Action.PLAY, Deadline.after(ticker, SHORT)))
-                .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
+                .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY));
         }
     }
 
@@ -157,7 +157,7 @@ class SpeakerClientTest {
     void aDeadlineThatHasPassedSendsNothing() throws Exception {
         try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(soap(client, Action.PLAY, Deadline.after(ticker, Duration.ofSeconds(-1))))
-                .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
+                .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY));
         }
         assertThat(speaker.requests()).isEmpty();
     }
@@ -213,7 +213,7 @@ class SpeakerClientTest {
             CallResult<Map<String, String>> result = soap(client, Action.PLAY, later());
 
             assertThat(Thread.interrupted()).isTrue();
-            assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
+            assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY));
         }
     }
 }

@@ -41,7 +41,7 @@ class VolumeRampKeylessTest {
         {"rampKey":"sleep-1","curve":"linear","from":20,"to":60,"durationMs":20000}""";
     private static final String SLEEP = """
         {"rampKey":"sleep-1","curve":"linear","from":20,"to":60,"durationMs":20000,"thenOff":true}""";
-    private static final CallResult.Failure<Void> TIMEOUT = new CallResult.TimedOut<>(Step.SET_VOLUME, true);
+    private static final CallResult.Failure<Void> TIMEOUT = new CallResult.TimedOut<>(Step.SET_VOLUME);
 
     private SonosRig rig;
     private RampRunners runners;

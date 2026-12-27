@@ -28,7 +28,7 @@ class RelayReviewTest {
     private static final PlayerId ONE = FakeIds.player(1);
 
     private static CallResult.Failure<?> timedOut(Step step) {
-        return new CallResult.TimedOut<>(step, false);
+        return new CallResult.TimedOut<>(step);
     }
 
     private static List<String> sends(RelayRig relay) {

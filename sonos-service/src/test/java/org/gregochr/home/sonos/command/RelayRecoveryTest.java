@@ -30,7 +30,7 @@ class RelayRecoveryTest {
     private static final PlayerId ONE = FakeIds.player(1);
 
     private static CallResult.Failure<?> timedOut(Step step) {
-        return new CallResult.TimedOut<>(step, false);
+        return new CallResult.TimedOut<>(step);
     }
 
     private static RelayRig quiet() throws Exception {

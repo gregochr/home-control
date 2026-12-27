@@ -46,7 +46,7 @@ class ItemClearingTimeoutTest {
         when(stubbed.seek(PLAYER, 7, deadline)).thenReturn(new CallResult.Ok<>(null));
         when(stubbed.play(PLAYER, deadline)).thenReturn(new CallResult.Ok<>(null));
         when(stubbedQueue.removeTracks(PLAYER, 1, 6, deadline))
-            .thenReturn(new CallResult.TimedOut<>(Step.REMOVE_TRACKS, false));
+            .thenReturn(new CallResult.TimedOut<>(Step.REMOVE_TRACKS));
 
         try (LogCapture log = new LogCapture(ItemPlays.class)) {
             assertThat(new ItemPlays(stubbed, stubbedQueue, bound -> 0).play(PLAYER, target, deadlines, deadlines))
