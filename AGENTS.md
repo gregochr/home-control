@@ -161,6 +161,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   list of things to play, takes no commands, and a wrong list file is state, never ill health. The list is a file on
   the box because there is no login, so no write API. Don't ask for a write endpoint or a health failure for a bad
   file. [ADR-0041](docs/adr/0041-a-service-that-owns-a-source.md)
+- Compose mounts the folder `./music` into music-service, never `music.yaml` (a single-file mount keeps the old file
+  after an editor replaces it). `deploy.sh` checks only that the folder exists, and only when music-service is being
+  deployed; `release.sh`'s host part checks the same before it removes or replaces anything, since `deploy.sh` would
+  stop only after the files are swapped. Neither reads or checks the list. `release.sh --redeploy` of an older tag removes the containers of the
+  apps that tag's `compose.yaml` lacks and drops them from `release.json`. [ADR-0023](docs/adr/0023-release-as-one-unit.md)
 - Pact plus a committed OpenAPI document: OpenAPI is the published contract, Pact checks what each consumer
   relies on. The overlap inside this repo is accepted. [ADR-0018](docs/adr/0018-openapi-plus-pact-contracts.md)
 - PIT runs on every PR in its own parallel job, not weekly only. [ADR-0017](docs/adr/0017-hard-gates-from-day-one.md)

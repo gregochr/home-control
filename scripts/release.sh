@@ -13,13 +13,13 @@
 #      the text that is running (the fast-forward replaced it, say), the checkout's one is started in its place, once,
 #      with the same arguments and environment, before anything else happens;
 #   2. creates the annotated tag vX.Y.Z on origin/main's commit and pushes that one tag;
-#   3. watches the Image workflow's four Publish jobs for the tag (the tag's run URL is printed first);
+#   3. watches the Image workflow's Publish jobs, one for each app, for the tag (the tag's run URL is printed first);
 #   4. creates the GitHub Release, its notes built from the changelog.d entries added since the previous tag;
 #   5. checks that ghcr.io/gregochr/home-control-<module>:vX.Y.Z is public, with an anonymous query to GHCR (curl);
 #   6. over ssh, fetches compose.yaml, deploy.sh and config.example.yaml of that tag into /opt/home-control, and
 #      watch.sh, backup.sh and their systemd units (into systemd/) when the tag has them (decided here, from the tag,
 #      file by file), and runs ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json, probes
-#      ports 8781-8784 and says when an installed unit differs from the fetched one or a ping address is missing.
+#      ports 8781-8785 and says when an installed unit differs from the fetched one or a ping address is missing.
 # The exit status of deploy.sh is this script's exit status for the deploy. It never runs sudo, never deletes or
 # moves a tag, and puts no secret on a command line or into the ssh payload.
 #
@@ -40,13 +40,15 @@
 #
 # Environment: HC_DEPLOY_HOST (default dockermacmini; an ssh destination), HC_MODULES (only if set: passed to
 # deploy.sh, and then only those packages are checked), HC_POLL_INTERVAL (seconds between polls, default 5),
-# HC_RUN_WAIT_TRIES (polls for the tag's Image run to appear, default 36). Redeploying a tag from before admin-app
-# (--redeploy): that tag's compose.yaml and deploy.sh know no admin-app, so this script first stops and removes the
-# admin-app container on the host (docker compose rm -sf admin-app, against the host's current files), takes admin-app
-# out of release.json, and then deploys, checks and probes only the other three modules. It says so in its output.
+# HC_RUN_WAIT_TRIES (polls for the tag's Image run to appear, default 36). Redeploying a tag from before an app existed
+# (--redeploy), such as admin-app or music-service: the apps a tag lacks are those with no service in its compose.yaml.
+# Its compose.yaml and deploy.sh know nothing of them, so this script first stops and removes their containers on the
+# host (docker compose rm -sf, against the host's current files), takes them out of release.json, and then deploys,
+# checks and probes only the other apps. It says so in its output.
 # Exit statuses of the deploy step: deploy.sh's own; 90 (the host's /opt/home-control is missing or not writable),
 # 91 (fetching a file of the tag failed, nothing was replaced), 92 (a bad argument reached the host), 93 (another
-# deploy holds the lock), 94 (a step of replacing the files failed; the message says what changed), 255 (ssh).
+# deploy holds the lock), 94 (a step of replacing the files failed, or the music folder that the tag's music-service
+# mounts is missing and nothing was replaced; the message says what changed), 255 (ssh).
 # ============================================================================
 
 set -euo pipefail
@@ -72,7 +74,7 @@ registry="ghcr.io/gregochr"
 optional_files="scripts/watch.sh scripts/systemd/home-control-watch@.service scripts/systemd/home-control-watch@.timer
 scripts/backup.sh scripts/systemd/home-control-backup@.service scripts/systemd/home-control-backup@.timer
 scripts/systemd/home-control-backup-copy@.service scripts/systemd/home-control-backup-copy@.timer"
-all_modules="sonos-service hue-service deck-adapter admin-app"
+all_modules="sonos-service hue-service deck-adapter admin-app music-service"
 
 no_deploy=0
 assume_yes=0
@@ -98,7 +100,7 @@ on_exit() {
         printf '\nrelease: the tag %s stays: it is never deleted or moved.\n' "$tag_created" >&2
         case "$stage" in
             push) printf 'release: it is only a local tag so far: the push failed. Fix the cause, then run this, which pushes it and carries on:\n' >&2 ;;
-            publish) printf 'release: the Image workflow did not publish all four images. Re-run its failed jobs on GitHub, then run this, which carries on from there:\n' >&2 ;;
+            publish) printf 'release: the Image workflow did not publish all the images. Re-run its failed jobs on GitHub, then run this, which carries on from there:\n' >&2 ;;
             release) printf 'release: the images are published but the GitHub Release is not made. Run this, which makes it and carries on:\n' >&2 ;;
             packages) printf 'release: the images are not all public. Fix that, then run this, which carries on from there:\n' >&2 ;;
             *) printf 'release: fix what failed (deploy.sh left the host as its output above says), then re-run only the rest, which is safe to repeat:\n' >&2 ;;
@@ -143,8 +145,10 @@ fi
 
 # Only if the owner set HC_MODULES: the names are checked against the known modules, so they hold only [a-z-] words.
 module_args=()
-drop_admin_app=0
-publish_expected=4
+# The apps the tag being redeployed lacks, and how many Publish jobs its Image run has: one for each app it has.
+lacking=()
+read -ra every_module <<< "$all_modules"
+publish_expected=${#every_module[@]}
 if [ -n "${HC_MODULES:-}" ]; then
     for module in $HC_MODULES; do
         case " $all_modules " in
@@ -395,12 +399,14 @@ fail() { echo "release: $2" >&2; exit "$1"; }
 version="$1"
 shift
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 92 "bad version argument"
-drop_admin_app=0
+# The apps the tag lacks.
+drop=()
 # The files the tag has besides the three it always has, each by its path in the repository.
 extras=()
 while [[ "${1:-}" == --* ]]; do
     case "$1" in
-        --drop-admin-app) drop_admin_app=1 ;;
+        --drop=sonos-service|--drop=hue-service|--drop=deck-adapter|--drop=admin-app|--drop=music-service)
+            drop+=("${1#--drop=}") ;;
         --file=scripts/watch.sh|--file=scripts/systemd/home-control-watch@.service|--file=scripts/systemd/home-control-watch@.timer|\
         --file=scripts/backup.sh|--file=scripts/systemd/home-control-backup@.service|--file=scripts/systemd/home-control-backup@.timer|\
         --file=scripts/systemd/home-control-backup-copy@.service|--file=scripts/systemd/home-control-backup-copy@.timer)
@@ -439,17 +445,31 @@ for file in watch.sh backup.sh; do
         chmod 0755 "$tmp/$file" || fail 94 "could not make the fetched $file executable: nothing was replaced"
     fi
 done
-if [ "$drop_admin_app" -eq 1 ]; then
-    # The tag is from before admin-app: its compose.yaml and deploy.sh know no such service, so the container is
-    # stopped and removed here, against the files that are still the current ones, and admin-app leaves release.json.
-    echo "release: $version has no admin-app: stopping and removing the admin-app container, and dropping it from release.json"
-    if [ -f compose.yaml ] && grep -Eq '^  admin-app:' compose.yaml; then
+# The tag's music-service mounts the folder ./music. Its deploy.sh stops without it, but only after the files here have
+# been replaced, so it is looked for now, before anything is removed or replaced. It is deployed when the tag has it and
+# the modules passed here, if any, name it.
+if grep -Eq '^  music-service:' "$tmp/compose.yaml" \
+    && { [ "$#" -eq 0 ] || [[ " $* " == *" music-service "* ]]; } && [ ! -d "$root/music" ]; then
+    fail 94 "$root/music is missing or not a folder, and $version's music-service mounts it: nothing was replaced, deploy.sh was not run. Make it first: mkdir -m 0755 $root/music (docs/SETUP.md, 'The music list')"
+fi
+if [ "${#drop[@]}" -gt 0 ]; then
+    # The tag is from before these apps: its compose.yaml and deploy.sh know no such services, so their containers are
+    # stopped and removed here, against the files that are still the current ones, and they leave release.json.
+    echo "release: $version has no ${drop[*]}: stopping and removing what runs of them, and dropping them from release.json"
+    present=()
+    if [ -f compose.yaml ]; then
+        for module in "${drop[@]}"; do
+            if grep -Eq "^  $module:" compose.yaml; then present+=("$module"); fi
+        done
+    fi
+    if [ "${#present[@]}" -gt 0 ]; then
         compose_args=(--project-directory "$root" -f compose.yaml)
         if [ -f compose.images.yaml ]; then compose_args+=(-f compose.images.yaml); fi
-        docker compose "${compose_args[@]}" rm -sf admin-app </dev/null || fail 94 "could not stop and remove the admin-app container: nothing was replaced, deploy.sh was not run"
+        docker compose "${compose_args[@]}" rm -sf "${present[@]}" </dev/null || fail 94 "could not stop and remove the containers of ${present[*]}: nothing was replaced, deploy.sh was not run"
     fi
     if [ -f release.json ]; then
-        jq 'del(.current.images["admin-app"], .current.versions["admin-app"], .previous.images["admin-app"], .previous.versions["admin-app"])' release.json > "$tmp/release.json" </dev/null || fail 94 "could not drop admin-app from release.json: nothing was replaced, deploy.sh was not run"
+        names=$(printf '%s\n' "${drop[@]}" | jq -R . | jq -c -s .) || fail 94 "could not list the apps to drop from release.json: nothing was replaced, deploy.sh was not run"
+        jq --argjson drop "$names" 'reduce $drop[] as $m (.; del(.current.images[$m], .current.versions[$m], .previous.images[$m], .previous.versions[$m]))' release.json > "$tmp/release.json" </dev/null || fail 94 "could not drop ${drop[*]} from release.json: nothing was replaced, deploy.sh was not run"
         cp -p release.json release.json.previous || fail 94 "could not keep release.json as release.json.previous: nothing was replaced, deploy.sh was not run"
         mv -f "$tmp/release.json" release.json || fail 94 "could not replace release.json: deploy.sh was not run"
     fi
@@ -546,13 +566,14 @@ if [ -f "$root/backup.sh" ]; then
 fi
 status=0
 modules="$*"
-[ -n "$modules" ] || modules="sonos-service hue-service deck-adapter admin-app"
+[ -n "$modules" ] || modules="sonos-service hue-service deck-adapter admin-app music-service"
 for m in $modules; do
     case "$m" in
         sonos-service) port=8781 ;;
         hue-service) port=8782 ;;
         deck-adapter) port=8783 ;;
         admin-app) port=8784 ;;
+        music-service) port=8785 ;;
         *) echo "$m: unknown module"; status=1; continue ;;
     esac
     if curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$port/actuator/health" </dev/null; then
@@ -573,8 +594,10 @@ deploy_over_ssh() {
     stage="deploy"
     [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "internal error: '$tag' is not a version tag"
     log "deploying $tag on $host (output below is the host's)"
-    local option_args=() path
-    [ "$drop_admin_app" -eq 0 ] || option_args=(--drop-admin-app)
+    local option_args=() path module
+    for module in ${lacking[@]+"${lacking[@]}"}; do
+        option_args+=("--drop=$module")
+    done
     # Which of the optional files the tag has is decided here, from the tag: on the host a failed download cannot be
     # told from a file that never existed.
     for path in $optional_files; do
@@ -604,7 +627,7 @@ deploy_over_ssh() {
 
 # --- the rest of a release --------------------------------------------------
 
-# await_publish TAG SHA: the tag's Image run must have run all four Publish jobs to success.
+# await_publish TAG SHA: the tag's Image run must have run every Publish job to success.
 await_publish() {
     local tag="$1" sha="$2" run_id run_url run_json publish_total publish_ok
     stage="publish"
@@ -690,24 +713,29 @@ if [ -n "$redeploy" ]; then
     if ! git rev-parse -q --verify "refs/tags/$redeploy^{commit}" >/dev/null; then
         die "the tag $redeploy exists neither here nor on origin, so there is nothing to finish. A release is made with scripts/release.sh and no arguments"
     fi
-    tag_created="$redeploy"
     tag_sha=$(git rev-parse "refs/tags/$redeploy^{commit}")
-    # A tag whose compose.yaml has no admin-app service is from before admin-app: its deploy.sh cannot deploy, check or
-    # remove it. The host stops and removes the container first, and only the other modules are deployed and checked.
-    if tag_compose=$(git show "refs/tags/$redeploy:compose.yaml" 2>/dev/null) \
-        && ! grep -Eq '^  admin-app:' <<< "$tag_compose"; then
-        drop_admin_app=1
-        publish_expected=3
+    # An app with no service in the tag's compose.yaml is from after the tag: the tag's deploy.sh cannot deploy, check or
+    # remove it. The host stops and removes its container first, and only the other apps are deployed and checked.
+    if tag_compose=$(git show "refs/tags/$redeploy:compose.yaml" 2>/dev/null); then
+        for module in $all_modules; do
+            grep -Eq "^  $module:" <<< "$tag_compose" || lacking+=("$module")
+        done
+    fi
+    if [ "${#lacking[@]}" -gt 0 ]; then
+        publish_expected=$((publish_expected - ${#lacking[@]}))
         kept=()
         if [ "${#module_args[@]}" -eq 0 ]; then
             read -ra module_args <<< "$all_modules"
         fi
         for module in "${module_args[@]}"; do
-            [ "$module" = admin-app ] || kept+=("$module")
+            [[ " ${lacking[*]} " == *" $module "* ]] || kept+=("$module")
         done
+        # An empty list would reach the tag's deploy.sh as "everything".
+        [ "${#kept[@]}" -gt 0 ] || die "HC_MODULES names only apps that $redeploy does not have (${lacking[*]}). Nothing was done"
         module_args=("${kept[@]}")
-        log "$redeploy is from before admin-app (its compose.yaml has no such service): the host will stop and remove the admin-app container and drop it from release.json first, and only ${module_args[*]} are deployed and checked"
+        log "$redeploy has no ${lacking[*]} in its compose.yaml: the host will stop and remove their containers and drop them from release.json first, and only ${module_args[*]} are deployed and checked"
     fi
+    tag_created="$redeploy"
     if ! tag_on_origin "$redeploy"; then
         git merge-base --is-ancestor "$tag_sha" origin/main \
             || die "the tag $redeploy exists only here, and its commit is not on origin/main, so it is not pushed. This script never moves a tag: look at it by hand"
