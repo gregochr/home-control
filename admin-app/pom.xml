@@ -48,15 +48,17 @@
             <artifactId>spring-boot-mustache</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- Run time for the app (the starter's bind listeners need them), and the tests name them: runtime scope keeps
+             them in the fat jar. A test scope here overrides the starter's compile scope and leaves them out. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-tomcat</artifactId>
-            <scope>test</scope>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-web-server</artifactId>
-            <scope>test</scope>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>com.samskivert</groupId>

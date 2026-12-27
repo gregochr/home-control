@@ -32,6 +32,7 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
 | CodeQL | Java and Actions, default queries | `codeql.yml` |
 | Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
+| Every image starts | each built image becomes healthy under the limits `compose.yaml` sets, with a config made from `config.example.yaml` and no device; on a PR, and again before a publish pushes it. Locally: `docker build --build-arg MODULE=<m> --build-arg PORT=<p> -t <tag> .`, then `bash scripts/image-healthy.sh <tag> <m>` | `image.yml`, `scripts/image-healthy.sh` |
 | OpenAPI contract | `openapi-diff` of each `*/openapi.json` against the newest release: from `v1.0.0` a breaking change or a deleted spec fails. While no `v1.0.0` or later release exists it is advisory (the change log is printed), but a deleted spec still fails; it enforces from `v1.0.0` | `scripts/ci-openapi-diff.sh`, run by the `ci.yml` "Lint" job |
 
 **Pacts.** `pacts/*.json` is written by two consumers' tests and committed: deck-adapter's, and admin-app's
