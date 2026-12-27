@@ -109,6 +109,70 @@ class ListReaderTest {
     }
 
     @Test
+    void afterAStalledReadTheNextIsStillAPeriodLaterSoAHalfSavedFileIsNotTaken() {
+        List<Long> startedAt = new ArrayList<>();
+        List<Long> endedAt = new ArrayList<>();
+        long[] saveEnds = new long[1];
+        file = () -> {
+            long now = clock.ticker().getAsLong();
+            startedAt.add(now);
+            if (startedAt.size() == 1) {
+                // Held up for ten periods, then half of a save is read; the save ends half a period later.
+                clock.advance(PERIOD.multipliedBy(10));
+                long end = clock.ticker().getAsLong();
+                saveEnds[0] = end + PERIOD.dividedBy(2).toNanos();
+                endedAt.add(end);
+                return Lists.read("half");
+            }
+            endedAt.add(now);
+            return Lists.read(now < saveEnds[0] ? "half" : "whole");
+        };
+        reader().start();
+
+        scheduler.advance(PERIOD.multipliedBy(20));
+
+        assertThat(settled).containsExactly(Lists.read("whole"));
+        for (int read = 1; read < startedAt.size(); read++) {
+            assertThat(Duration.ofNanos(startedAt.get(read) - endedAt.get(read - 1))).isGreaterThanOrEqualTo(PERIOD);
+        }
+    }
+
+    @Test
+    void aReadingThatCouldNotBeHandedOnIsOfferedAgain() {
+        script("a");
+        List<FileRead> offered = new ArrayList<>();
+        ListReader reader = new ListReader(() -> file.get(), read -> {
+            offered.add(read);
+            if (offered.size() == 1) {
+                throw new IllegalStateException("not now");
+            }
+        }, scheduler, clock.ticker(), PERIOD, liveness);
+        reader.start();
+
+        scheduler.advance(PERIOD.multipliedBy(5));
+
+        assertThat(offered).containsExactly(Lists.read("a"), Lists.read("a"));
+    }
+
+    @Test
+    void aReadLeftOverFromBeforeAStopDoesNotMakeASecondLoop() {
+        ListReader reader = reader();
+        file = () -> {
+            readCount++;
+            if (readCount == 1) {
+                reader.stop();
+                reader.start();
+            }
+            return Lists.read("a");
+        };
+        reader.start();
+
+        scheduler.advance(Duration.ZERO);
+
+        assertThat(scheduler.pendingTasks()).isEqualTo(1);
+    }
+
+    @Test
     void aReadInHandWhenStopIsCalledIsNotUsed() {
         script("a");
         ListReader reader = reader();
@@ -133,7 +197,7 @@ class ListReaderTest {
         file = () -> {
             readCount++;
             if (readCount == 2) {
-                throw new IllegalStateException("broken");
+                throw new IllegalStateException("SECRET broken");
             }
             return Lists.read("a");
         };
@@ -142,7 +206,9 @@ class ListReaderTest {
 
             scheduler.advance(PERIOD.multipliedBy(3));
 
-            assertThat(logs.at(Level.ERROR)).containsExactly("Reading the list failed");
+            assertThat(logs.at(Level.ERROR))
+                .containsExactly("Reading the list failed error=java.lang.IllegalStateException");
+            assertThat(logs.throwables()).isEmpty();
         }
         assertThat(scheduler.failures()).isEmpty();
         assertThat(settled).containsExactly(Lists.read("a"));

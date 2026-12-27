@@ -26,6 +26,10 @@ subscribe to or to command. There is no login yet, so no write API (CLAUDE.md, o
   only when two reads running are the same. A wrong file changes nothing while running and is state (`stale`,
   `incomplete`, `problems` with line, key and a fixed reason), never ill health (ADR-0016): that would roll back a
   whole release for a typing mistake. A client treats an entry as removed only while the list is `ok`.
+- **Until a right file has been read since the start the list is `incomplete`:** the right entries of the latest wrong
+  file are served, with any entry already served that it lacks or has wrong, so a file that is missing, unreadable or
+  not YAML leaves what was served and nothing goes `gone`. New entries are added only up to 200 served. `stale` (a wrong
+  file after a right one) serves the last right list unchanged.
 - The file is read with SnakeYAML's `compose` into nodes, never objects, which gives each mistake its line.
 
 ## Options considered

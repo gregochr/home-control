@@ -46,12 +46,13 @@ Both services, and every device service to come, follow the same rules.
 ### Resources and keys
 
 A device is a **resource** at `/v1/{kind}/{key}`: `rooms/lounge` in Sonos, `rooms/lounge` and `zones/guest_room` in
-Hue, plus one status resource per service: `household/home` (Sonos) and `bridge/home` (Hue). `rooms/lounge` in Sonos
+Hue, plus one status resource per service: `household/home` (Sonos), `bridge/home` (Hue) and `library/home` (music). `rooms/lounge` in Sonos
 and in Hue are unrelated resources: the services never correlate names, and a client that combines them keeps its own
 mapping. Where a resource needs a name across services it is `{service}:{kind}/{key}`, such as `hue:rooms/lounge`.
 
 A **key** is a lowercase letter followed by up to 31 lowercase letters, digits or underscores (`[a-z][a-z0-9_]{0,31}`).
-Keys are derived from the device's own name (a room called "Guest Room" becomes `guest_room`) unless the owner pinned
+Keys of devices are derived from the device's own name (a room called "Guest Room" becomes `guest_room`; music's entry
+keys are the ones the owner writes in the list) unless the owner pinned
 a key in the service's configuration. A key that follows a name changes when the device is renamed, so a client that
 must survive renames either uses a pinned key or watches `catalogue-changed` events (below). Hue scenes are keyed
 `<group>_<scene>`, for example `lounge_relax` for the scene "Relax" in the room "Lounge".
@@ -125,7 +126,7 @@ Two members of `reported` mean the same in every service, so a client needs no p
   state until the service restarts. It returns to a normal state if the device comes back. A live state has no
   `gone` member.
 
-The status resource is always `<kind>/home`, with kind `household` (Sonos) or `bridge` (Hue). `home` is not a
+The status resource is always `<kind>/home`, with kind `household` (Sonos), `bridge` (Hue) or `library` (music). `home` is not a
 reserved key: a room called "Home" is `rooms/home`, beside the status resource. Identify the status resource by its
 kind as well as its key.
 
@@ -354,7 +355,7 @@ should reconnect.
 | Field | Meaning |
 |---|---|
 | `type` | `snapshot`, `state`, `occurrence` or `command`. |
-| `service` | `sonos` or `hue`. |
+| `service` | `sonos`, `hue` or `music`. |
 | `resource` | The resource path, such as `rooms/lounge`. Left out of a `snapshot`. |
 | `seq` | A whole number that increases per event, per service. A stream may skip numbers: a newer `state` event replaces an older pending one for the same resource, so a gap is not a loss. Only a `snapshot` after you asked to resume means events were missed. Ordering is guaranteed within one service only. |
 | `epoch` | A UUID that changes every time the service restarts. `seq` starts again with each epoch. |
@@ -369,7 +370,7 @@ The SSE `id` of an event is `<epoch>-<seq>`.
 |---|---|---|
 | `snapshot` | `{"resources":{"rooms/lounge":<state>, …}}`: every resource's state. It has the `seq` of the last event it includes. | Replaces all of its local state with it. |
 | `state` | One resource's full state (`reported`, `desired`, `pendingCommandId`, `ramp`), never a delta. | Replaces that resource's state. |
-| `occurrence` | Something that happened and must not be merged. Today only `{"name":"catalogue-changed"}`, on `household/home` (Sonos) or `bridge/home` (Hue). | Reacts: for `catalogue-changed`, reads `GET /v1/catalogue` again. Ignores names it does not know. |
+| `occurrence` | Something that happened and must not be merged. Today only `{"name":"catalogue-changed"}`, on `household/home` (Sonos), `bridge/home` (Hue) or `library/home` (music). | Reacts: for `catalogue-changed`, reads `GET /v1/catalogue` again. Ignores names it does not know. |
 | `command` | An outcome, in the shape under Commands. | Updates a progress display, or finds its own commands by `commandId` or `clientId`. |
 
 A `state` event is sent only when the resource's state really changes, with one exception: a resource's first
@@ -1464,7 +1465,8 @@ rejected what was sent) or `conflict` (`no-snapshot`; for a brightness step `no-
 ## music-service
 
 Holds the owner's list of things to play ([STEP-12B](STEP-12B.md), [ADR-0041](adr/0041-a-service-that-owns-a-source.md)).
-It listens on `http://127.0.0.1:8785` from the server itself. It plays nothing, calls no other service and takes no
+It listens on `http://127.0.0.1:8785` from the server itself; like the other services it listens on every interface,
+and the server's firewall, which has no rule for 8785 yet, is what keeps the LAN out. It plays nothing, calls no other service and takes no
 commands. **Nothing that plays needs it at that moment:** a client keeps the item beside the entry's key and sends it
 straight to the player (`POST /v1/rooms/{room}/item` on sonos-service; stations follow in step 12.3a).
 
@@ -1477,7 +1479,7 @@ The resources are `entries/{key}` and `library/home`.
 | Field | Meaning |
 |---|---|
 | `id` | A hash of the key. The key is the entry's identity: changing the item under a key moves every client. |
-| `online` | Always `true`: an entry is a record, not a device. |
+| `online` | `true` for an entry of the list (a record, not a device); `false` only for one that has gone. |
 | `name` | What the entry is called, at most 100 characters. |
 | `item` | `{provider, type, id}`, to be copied as it is into a play. |
 | `shuffle` | `true`, `false` or `null` when the list does not say. |
@@ -1498,10 +1500,15 @@ An entry taken out of the list reports `{id, online: false, gone: true}`.
 |---|---|
 | `ok` | The served list is what the file says. |
 | `stale` | The file is wrong; the last good list is served. |
-| `incomplete` | No good list has been read since the service started: the entries that are right are served, which may be none. |
+| `incomplete` | No right file has been read since the service started (below). |
 
-**A client treats an entry as removed only when `list` is `ok`.** Otherwise a missing entry means "not known", and it
-keeps its copy. A wrong file never makes the service unhealthy.
+While `incomplete`, the right entries of the latest wrong file are served, with any entry already served that the file
+lacks or has wrong; so a file that is missing, cannot be read or is not YAML leaves what was served, and no entry is
+reported `gone`. New entries are added only while no more than 200 are served.
+
+**An entry reported `gone: true` has been removed, whatever `list` says now:** only a right file produces it. An entry
+that is merely absent, for example from a snapshot, is removed only if `list` is `ok`; otherwise it is "not known" and a
+client keeps its copy. A wrong file never makes the service unhealthy.
 
 The reasons are: `missing`, `not-a-file`, `too-large` (over 64 KB), `unreadable`, `empty`, `not-utf8`, `not-yaml`,
 `multiple-documents`, `alias`, `too-deep` (over 10), `no-entries`, `entries-not-a-map`, `too-many-entries` (over 200),
@@ -1512,8 +1519,8 @@ The file is read every few seconds (`music.read-period`, 3 s), and new content i
 are the same, so a half-saved file is not taken. So for a few seconds after a start the list is `incomplete`, with no
 problems and no entries.
 
-A changed list sends a `state` event for each entry that changed, one for `library/home`, and a `catalogue-changed`
-occurrence on `library/home`.
+A change sends a `state` event for each entry that changed, one for `library/home` only if its status, problems or
+count changed, and a `catalogue-changed` occurrence on `library/home` if the served entries changed.
 
 ### GET /v1/state
 

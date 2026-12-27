@@ -2,9 +2,12 @@ package org.gregochr.home.music.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 
+import org.gregochr.home.music.library.LibraryService;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -19,7 +22,7 @@ class ListLifecycleTest {
     Path directory;
 
     @Test
-    void theReaderRunsWhileTheApplicationDoesAndDependsOnTheQueuesLifecycle() {
+    void theReaderRunsWhileTheApplicationDoesAndDependsOnTheQueuesLifecycle() throws IOException {
         ManualScheduler scheduler;
         try (ConfigurableApplicationContext context = AppRunner.builder(directory.resolve("none")).run()) {
             scheduler = context.getBean(ManualScheduler.class);
@@ -30,9 +33,11 @@ class ListLifecycleTest {
             assertThat(lifecycle.getPhase()).isEqualTo(Integer.MAX_VALUE);
 
             lifecycle.stop();
+            Files.writeString(directory.resolve("none"), MusicFiles.GOOD);
+            scheduler.advance(Duration.ofSeconds(30));
 
             assertThat(lifecycle.isRunning()).isFalse();
-            scheduler.advance(Duration.ofSeconds(30));
+            assertThat(context.getBean(LibraryService.class).catalogue().entries()).isEmpty();
             assertThat(scheduler.failures()).isEmpty();
         }
     }

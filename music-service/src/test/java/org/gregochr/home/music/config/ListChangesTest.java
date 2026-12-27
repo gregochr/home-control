@@ -161,6 +161,64 @@ class ListChangesTest {
         }
     }
 
+    @Test
+    void anotherItemUnderAKeyIsThatEntrysStateAndACatalogueChange() throws IOException {
+        try (Running app = loaded()) {
+            save(MusicFiles.GOOD.replace("global_svc_374", "global_svc_375"));
+
+            app.settle();
+
+            // library/home has the same status, problems and count, so it says nothing.
+            assertThat(app.sent()).containsExactly("state entries/calm", "changed library/home");
+            assertThat(((EntryState) app.entry("calm")).item().id()).isEqualTo("global_svc_375");
+        }
+    }
+
+    @Test
+    void anEditedNameOrShuffleIsThatEntrysStateAndACatalogueChange() throws IOException {
+        try (Running app = loaded()) {
+            save(MusicFiles.GOOD.replace("name: Calm", "name: Calmer"));
+            app.settle();
+            assertThat(app.sent()).containsExactly("state entries/calm", "changed library/home");
+            assertThat(((EntryState) app.entry("calm")).name()).isEqualTo("Calmer");
+
+            save(MusicFiles.GOOD.replace("name: Calm", "name: Calmer").replace("shuffle: true", "shuffle: false"));
+            app.settle();
+            assertThat(app.sent()).containsExactly("state entries/dinner", "changed library/home");
+            assertThat(((EntryState) app.entry("dinner")).shuffle()).isFalse();
+        }
+    }
+
+    @Test
+    void aReorderedListIsACatalogueChangeAndNoState() throws IOException {
+        try (Running app = loaded()) {
+            String[] lines = MusicFiles.GOOD.split("\n");
+            save(String.join("\n", lines[0], lines[2], lines[1]) + "\n");
+
+            app.settle();
+
+            assertThat(app.sent()).containsExactly("changed library/home");
+            assertThat(app.served()).containsExactly("dinner", "calm");
+        }
+    }
+
+    @Test
+    void anEntryRemovedByTheFileThatPutsAStaleListRightIsGoneThenTheStatusThenTheCatalogue() throws IOException {
+        try (Running app = loaded()) {
+            save("entries: {");
+            app.settle();
+            app.sent();
+
+            save(MusicFiles.CALM_ONLY);
+            app.settle();
+
+            assertThat(app.sent()).containsExactly("state entries/dinner", "state library/home",
+                "changed library/home");
+            assertThat(app.entry("dinner")).isInstanceOf(GoneState.class);
+            assertThat(app.home().list()).isEqualTo("ok");
+        }
+    }
+
     /** A wrong file while running: stale, the last good list, nothing gone; after a restart, incomplete. */
     private void brokenBy(String text, String reason, List<String> servedAfterRestart) throws IOException {
         try (Running app = loaded()) {

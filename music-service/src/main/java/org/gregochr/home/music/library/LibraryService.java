@@ -2,6 +2,7 @@ package org.gregochr.home.music.library;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,8 +24,10 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>a right file replaces the list, and the list is {@code ok};
  *   <li>a wrong file after a right one changes nothing: the last good list is served and is {@code stale};
- *   <li>a wrong file at the start gives the entries that are right, and the list is {@code incomplete}; later wrong
- *       files change only the problems.
+ *   <li>until a right file has been read since the start, the list is {@code incomplete}: the right entries of the
+ *       latest wrong file are served, with any entry already served that it lacks or has wrong, so a file that cannot
+ *       be read or is not YAML leaves what was served. New entries are added only while there are at most
+ *       {@value ListParser#MAX_ENTRIES}.
  * </ul>
  *
  * <p>An entry is reported {@code gone} only when a right file leaves it out. Publication follows the platform's order:
@@ -41,8 +44,12 @@ public final class LibraryService implements Consumer<FileRead> {
     private final DeviceReports reports;
     private final Map<ResourceKey, String> registered = new HashMap<>();
     private volatile Publication published = new Publication(List.of(), ListStatus.INCOMPLETE, List.of());
-    private boolean applied;
     private boolean everGood;
+    /** The last publication that went out whole. */
+    private Publication announced = published;
+    /** Whether a publication stopped part way, so that the next reading publishes again whatever it says. */
+    private boolean unfinished;
+    private boolean catalogueOwed;
 
     /** What is served, read as one. */
     private record Publication(List<Entry> entries, ListStatus status, List<ListProblem> problems) {
@@ -78,14 +85,13 @@ public final class LibraryService implements Consumer<FileRead> {
     public synchronized void accept(FileRead read) {
         ParsedList parsed = read.failure() != null
             ? ParsedList.failed(ListProblem.file(read.failure())) : ListParser.parse(read.bytes());
-        Publication before = published;
-        Publication next = next(before, parsed);
-        if (!next.equals(before)) {
-            publish(before, next);
-            log(before, next);
+        Publication next = next(published, parsed);
+        if (unfinished || !next.equals(published)) {
+            publish(next);
+            log(announced, next);
+            announced = next;
         }
-        // Only once it is published, so that a reading that failed to publish is taken again as it was.
-        applied = true;
+        // Only once it is published, so that a reading that failed to publish has not counted as a good list.
         everGood |= parsed.right();
     }
 
@@ -96,8 +102,25 @@ public final class LibraryService implements Consumer<FileRead> {
         if (everGood) {
             return new Publication(before.entries(), ListStatus.STALE, parsed.problems());
         }
-        return new Publication(applied ? before.entries() : parsed.entries(), ListStatus.INCOMPLETE,
-            parsed.problems());
+        return new Publication(merged(before.entries(), parsed.entries()), ListStatus.INCOMPLETE, parsed.problems());
+    }
+
+    /** The latest file's right entries in its order, then what was served that it has not got: nothing is lost. */
+    private static List<Entry> merged(List<Entry> served, List<Entry> latest) {
+        Map<ResourceKey, Entry> kept = new LinkedHashMap<>();
+        served.forEach(entry -> kept.put(entry.key(), entry));
+        int room = ListParser.MAX_ENTRIES - served.size();
+        List<Entry> merged = new ArrayList<>();
+        for (Entry entry : latest) {
+            if (kept.remove(entry.key()) != null) {
+                merged.add(entry);
+            } else if (room > 0) {
+                merged.add(entry);
+                room--;
+            }
+        }
+        merged.addAll(kept.values());
+        return merged;
     }
 
     /**
@@ -119,7 +142,9 @@ public final class LibraryService implements Consumer<FileRead> {
         return published.entries().stream().filter(entry -> entry.key().equals(key)).findFirst();
     }
 
-    private void publish(Publication before, Publication next) {
+    private void publish(Publication next) {
+        catalogueOwed |= !next.entries().equals(published.entries());
+        unfinished = true;
         List<ResourceKey> live = new ArrayList<>();
         for (Entry entry : next.entries()) {
             ResourceId resource = LibraryKinds.entry(entry.key());
@@ -137,9 +162,11 @@ public final class LibraryService implements Consumer<FileRead> {
             }
         });
         reportHome(next);
-        if (!next.entries().equals(before.entries())) {
+        if (catalogueOwed) {
             reports.occurrence(LibraryKinds.HOME, CATALOGUE_CHANGED);
+            catalogueOwed = false;
         }
+        unfinished = false;
     }
 
     private void reportHome(Publication publication) {

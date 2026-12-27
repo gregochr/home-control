@@ -27,7 +27,8 @@ final class MusicApiSchemas {
         return new ApiSummaries(Map.of(
             "GET /v1/catalogue", "The entries of the owner's list, and the providers with what each can search",
             "GET /v1/entries/{key}", "One entry's state"), Map.of(),
-            List.of(StateSpec.reportedOnly(entry()), StateSpec.reportedOnly(library())));
+            // The status resource's state first; a state that has gone matches the entry's.
+            List.of(StateSpec.reportedOnly(library()), StateSpec.reportedOnly(entry())));
     }
 
     private static ObjectSpec entry() {
@@ -37,13 +38,15 @@ final class MusicApiSchemas {
             string("id").required().describe("The service's id"));
         return ObjectSpec.of("EntryState",
             string("id").required().describe("A hash of the key"),
-            bool("online").required().describe("Always true: an entry is a record, not a device"),
-            string("name").required().describe("What the entry is called"),
-            object("item", item).required().describe("What it plays, to be copied into a play"),
+            bool("online").required().describe("True for an entry of the list (a record, not a device); false only for "
+                + "one that has gone"),
+            string("name").describe("What the entry is called"),
+            object("item", item).describe("What it plays, to be copied into a play"),
             bool("shuffle").nullable().describe("Whether to shuffle; null when the list does not say"),
             string("artist").nullable().describe("The artist; always null until names are looked up"),
-            string("art").nullable().describe("The picture; always null until art is served"))
-            .describe("One entry of the list");
+            string("art").nullable().describe("The picture; always null until art is served"),
+            bool("gone").describe("Only when true: the entry has been taken out of the list"))
+            .describe("One entry's reported state; an entry that has gone is exactly id, online false and gone true");
     }
 
     private static ObjectSpec library() {

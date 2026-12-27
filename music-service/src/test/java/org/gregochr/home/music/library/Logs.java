@@ -26,6 +26,12 @@ final class Logs implements AutoCloseable {
             .map(ILoggingEvent::getFormattedMessage).toList();
     }
 
+    /** The messages of the exceptions logged with any event, which would print their stack traces. */
+    List<String> throwables() {
+        return appender.list.stream().filter(event -> event.getThrowableProxy() != null)
+            .map(event -> event.getThrowableProxy().getMessage()).toList();
+    }
+
     @Override
     public void close() {
         logger.detachAppender(appender);

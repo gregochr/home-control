@@ -128,7 +128,7 @@
         "type" : "object"
       },
       "EntryState" : {
-        "description" : "One entry of the list",
+        "description" : "One entry's reported state; an entry that has gone is exactly id, online false and gone true",
         "properties" : {
           "art" : {
             "description" : "The picture; always null until art is served",
@@ -137,6 +137,10 @@
           "artist" : {
             "description" : "The artist; always null until names are looked up",
             "type" : [ "string", "null" ]
+          },
+          "gone" : {
+            "description" : "Only when true: the entry has been taken out of the list",
+            "type" : "boolean"
           },
           "id" : {
             "description" : "A hash of the key",
@@ -151,7 +155,7 @@
             "type" : "string"
           },
           "online" : {
-            "description" : "Always true: an entry is a record, not a device",
+            "description" : "True for an entry of the list (a record, not a device); false only for one that has gone",
             "type" : "boolean"
           },
           "shuffle" : {
@@ -159,7 +163,7 @@
             "type" : [ "boolean", "null" ]
           }
         },
-        "required" : [ "id", "item", "name", "online" ],
+        "required" : [ "id", "online" ],
         "type" : "object"
       },
       "ItemBody" : {
@@ -448,9 +452,9 @@
           },
           "reported" : {
             "anyOf" : [ {
-              "$ref" : "#/components/schemas/EntryState"
-            }, {
               "$ref" : "#/components/schemas/LibraryState"
+            }, {
+              "$ref" : "#/components/schemas/EntryState"
             }, {
               "type" : "null"
             } ],

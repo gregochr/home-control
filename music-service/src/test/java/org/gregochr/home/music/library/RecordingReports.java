@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.DeviceReports;
@@ -15,27 +16,35 @@ final class RecordingReports implements DeviceReports {
     final List<String> calls = new ArrayList<>();
     final Map<String, ReportsOnline> states = new LinkedHashMap<>();
 
-    /** Makes the next report of an entry throw. */
-    boolean failOnce;
+    /** The next call whose line starts with this throws, once. */
+    String failOn;
+
+    /** Told of each call as it is made, after it is recorded. */
+    Consumer<String> onCall = call -> { };
+
+    private void record(String call) {
+        if (failOn != null && call.startsWith(failOn)) {
+            failOn = null;
+            throw new IllegalStateException("not now");
+        }
+        calls.add(call);
+        onCall.accept(call);
+    }
 
     @Override
     public void register(ResourceId resource) {
-        calls.add("register " + resource.path());
+        record("register " + resource.path());
     }
 
     @Override
     public void report(ResourceId resource, ReportsOnline reported) {
-        if (failOnce && resource.path().startsWith("entries/")) {
-            failOnce = false;
-            throw new IllegalStateException("not now");
-        }
-        calls.add("report " + resource.path());
+        record("report " + resource.path());
         states.put(resource.path(), reported);
     }
 
     @Override
     public void occurrence(ResourceId resource, Object data) {
-        calls.add("occurrence " + resource.path() + " " + data);
+        record("occurrence " + resource.path() + " " + data);
     }
 
     LibraryState home() {
