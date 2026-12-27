@@ -2,10 +2,13 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +40,8 @@ import org.junit.jupiter.api.Test;
  */
 class CheckMarkTest {
 
+    /** The limit of a silent check. */
+    private static final Duration LIMIT = Duration.ofSeconds(1);
     private static final List<String> CHECK = List.of("GetTransportInfo", "GetVolume", "GetMute");
 
     private final LinkRig rig = new LinkRig(true, 1);
@@ -98,6 +103,36 @@ class CheckMarkTest {
             return true;
         });
         assertThat(online()).isTrue();
+    }
+
+    @Test
+    void theSecondSilentCheckCountsThoughTheFirstRanLaterThanItWasStarted() {
+        FakeSpeaker speaker = rig.speaker(1);
+        for (String action : CHECK) {
+            speaker.always(action, new Held(speaker.gate(), new FakeSpeaker.Answer(200, "")));
+        }
+        ManualScheduler scheduler = new ManualScheduler(rig.clock);
+        List<Runnable> first = new ArrayList<>();
+        // The first task is kept back; what comes after it runs at once.
+        Executor late = task -> {
+            if (first.isEmpty()) {
+                first.add(task);
+            } else {
+                task.run();
+            }
+        };
+        try (SpeakerClient quick = new SpeakerClient(rig.ticker, LIMIT, LIMIT, 1_000_000)) {
+            Recovery recovery = new Recovery(transport(quick), rig.cache, rig.health, new Anchors(), rig.told,
+                key -> { }, late, scheduler, rig.clocks, TestTimings.probing(LIMIT));
+            recovery.probeNew(rig.player(1));
+            rig.clock.advance(Duration.ofMillis(5));
+            first.get(0).run();
+
+            scheduler.advance(Duration.ofSeconds(10).minusMillis(5));
+
+            assertThat(online()).isFalse();
+            recovery.stop();
+        }
     }
 
     private LinkedTransport transport(SpeakerClient speakers) {

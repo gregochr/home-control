@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetSocketAddress;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
@@ -63,33 +64,26 @@ class SubscriptionOrderTest {
              GenaClient gena = new GenaClient(TestPatience.SOCKET, 1_000_000)) {
             SubscriptionManager manager = new SubscriptionManager(gena, new LinkClocks(clock, clock.ticker()),
                 scheduler, Runnable::run, TestTimings.normal(), health[0], owner());
+            InetSocketAddress address = speaker.address();
             if (renewal) {
                 speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), SubHarness.granted(SID, 1800));
-                manager.ensure(SubHarness.KEY, speaker.address(), 1);
+                manager.ensure(SubHarness.KEY, address, 1);
             }
-            speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), new FakeSpeaker.Reset());
+            speaker.close();
             arrives.set(true);
             if (renewal) {
                 manager.renew(SubHarness.KEY, manager.generationOf(SubHarness.KEY));
             } else {
-                manager.ensure(SubHarness.KEY, speaker.address(), 1);
+                manager.ensure(SubHarness.KEY, address, 1);
             }
             assertThat(arrives).isFalse();
             assertThat(health[0].status(PLAYER).online()).isTrue();
-            speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), SubHarness.granted(SID, 1800));
-            long before = newSubscribes(speaker);
 
+            // The retry is a new SUBSCRIBE: nothing outdates its failure to connect, so it counts.
             scheduler.advance(TestTimings.normal().subscribeBackoffMin());
 
-            assertThat(newSubscribes(speaker)).isEqualTo(before + 1);
+            assertThat(health[0].status(PLAYER).online()).isFalse();
         }
-    }
-
-    /** The SUBSCRIBEs that ask for a new subscription (a renewal carries the SID it renews). */
-    private static long newSubscribes(FakeSpeaker speaker) {
-        return speaker.requests().stream()
-            .filter(request -> "SUBSCRIBE".equals(request.method()) && !request.headers().containsKey("sid"))
-            .count();
     }
 
     private static SubscriptionManager.Owner owner() {

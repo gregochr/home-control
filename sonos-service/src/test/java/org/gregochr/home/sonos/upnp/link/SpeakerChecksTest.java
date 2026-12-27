@@ -362,4 +362,13 @@ class SpeakerChecksTest {
         check = player -> "found";
         assertThat(checks.periodic(ONE)).isCompletedWithValue("found");
     }
+
+    @Test
+    void aPlayerThatTurnsOrAppearsAfterStopSetsNoTimer() {
+        checks.stop();
+        checks.turned(ONE);
+        checks.appeared(TWO);
+        assertThat(scheduler.pendingTasks()).isZero();
+        assertThat(checked).isEmpty();
+    }
 }

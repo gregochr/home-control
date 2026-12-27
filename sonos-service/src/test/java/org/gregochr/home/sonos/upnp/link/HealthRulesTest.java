@@ -18,6 +18,16 @@ import org.junit.jupiter.api.Test;
 class HealthRulesTest extends HealthRig {
 
     @Test
+    void timeoutsOfOtherCallsNeverCountHoweverFarApartTheyAre() {
+        unwired();
+        for (int i = 0; i < 3; i++) {
+            health.record(ONE, health.mark(ONE), timedOut());
+            clock.advance(Duration.ofSeconds(11));
+        }
+        assertThat(online()).isTrue();
+    }
+
+    @Test
     void oneStallSeenByTwoCallsAsksForOneCheckAndNeverMarksOffline() {
         settled();
         executor.hold();
