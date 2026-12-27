@@ -19,9 +19,9 @@ import java.util.function.UnaryOperator;
 record StreamFields(String title, String artist, String album) {
 
     private static final String SONG = "TYPE=SNG";
-    private static final String TITLE = "TITLE";
-    private static final String ARTIST = "ARTIST";
-    private static final String ALBUM = "ALBUM";
+    private static final String TITLE_FIELD = "TITLE";
+    private static final String ARTIST_FIELD = "ARTIST";
+    private static final String ALBUM_FIELD = "ALBUM";
 
     /**
      * Reads a now-playing text as fields.
@@ -32,11 +32,12 @@ record StreamFields(String title, String artist, String album) {
      */
     static Optional<StreamFields> read(String text, UnaryOperator<String> clean) {
         List<String> fields = Arrays.asList(text.split("\\|", -1));
-        if (!fields.contains(SONG) || fields.stream().noneMatch(field -> is(field, TITLE) || is(field, ARTIST))) {
+        if (!fields.contains(SONG)
+            || fields.stream().noneMatch(field -> is(field, TITLE_FIELD) || is(field, ARTIST_FIELD))) {
             return Optional.empty();
         }
-        return Optional.of(new StreamFields(value(fields, TITLE, clean), value(fields, ARTIST, clean),
-            value(fields, ALBUM, clean)));
+        return Optional.of(new StreamFields(value(fields, TITLE_FIELD, clean), value(fields, ARTIST_FIELD, clean),
+            value(fields, ALBUM_FIELD, clean)));
     }
 
     private static boolean is(String field, String name) {
