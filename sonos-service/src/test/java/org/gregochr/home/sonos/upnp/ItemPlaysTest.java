@@ -1,6 +1,9 @@
 package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -16,6 +19,7 @@ import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Refusal;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.CallsHarness;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
@@ -236,20 +240,33 @@ class ItemPlaysTest {
         }
     }
 
+    /**
+     * The calls are stubbed: a real exchange times out only on real time, and a deadline short enough for a test can
+     * end before a loaded speaker has seen the request.
+     */
     @Test
     void aClearingThatTimesOutIsLoggedAndThePlayStillSucceeds() {
-        speaker.always("RemoveTrackRangeFromQueue",
-            new FakeSpeaker.Held(speaker.gate(), new FakeSpeaker.Reset()));
-        Deadlines other = () -> actions().contains("Play")
-            ? Deadline.after(Ticker.system(), Duration.ofMillis(200)) : harness.later();
+        SonosCalls stubbed = mock(SonosCalls.class);
+        ItemTarget target = playlist();
+        SpeakerItem entry = SpeakerItem.of(target.item());
+        Deadline deadline = harness.later();
+        Deadlines deadlines = Deadlines.fixed(deadline);
+        String queue = "x-rincon-queue:" + PLAYER.uuid() + "#0";
+        when(stubbed.addItemToQueue(PLAYER, entry.uri(), DidlWriter.item(entry, target.title()), deadline))
+            .thenReturn(new CallResult.Ok<>(7));
+        when(stubbed.setUri(PLAYER, queue, "", deadline)).thenReturn(new CallResult.Ok<>(null));
+        when(stubbed.seek(PLAYER, 7, deadline)).thenReturn(new CallResult.Ok<>(null));
+        when(stubbed.play(PLAYER, deadline)).thenReturn(new CallResult.Ok<>(null));
+        when(stubbed.removeTracks(PLAYER, 1, 6, deadline))
+            .thenReturn(new CallResult.TimedOut<>(Step.REMOVE_TRACKS, false));
 
         try (LogCapture log = new LogCapture(ItemPlays.class)) {
-            assertThat(calls.playItem(PLAYER, playlist(), Deadlines.fixed(harness.later()), other))
+            assertThat(new ItemPlays(stubbed).play(PLAYER, target, deadlines, deadlines))
                 .isEqualTo(new CallResult.Ok<Void>(null));
 
-            assertThat(actions()).endsWith("Play", "RemoveTrackRangeFromQueue");
             assertThat(log.messages()).singleElement().asString().contains("not cleared").contains("timed-out");
         }
+        verify(stubbed).removeTracks(PLAYER, 1, 6, deadline);
     }
 
     @Test
