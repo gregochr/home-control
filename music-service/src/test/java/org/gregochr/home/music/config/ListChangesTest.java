@@ -20,6 +20,7 @@ import org.gregochr.home.platform.core.state.Event;
 import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.platform.core.state.Subscriber;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
@@ -48,20 +49,23 @@ class ListChangesTest {
         Files.writeString(file(), text);
     }
 
-    /** A running service and the events it has sent. */
+    /**
+     * A running service and the events it has published. They are read by resuming the stream from a mark: a replay
+     * holds every event since then, while events waiting for a live subscriber are replaced by newer state of the
+     * same resource, so what a live one receives depends on how fast it is.
+     */
     private static final class Running implements AutoCloseable {
 
         private final ConfigurableApplicationContext context;
         private final ManualScheduler scheduler;
         private final StateStore store;
-        private final RecordingSubscriber events = new RecordingSubscriber();
-        private int seen;
+        private long mark;
 
         Running(Path file) {
             context = AppRunner.builder(file).run();
             scheduler = context.getBean(ManualScheduler.class);
             store = context.getBean(StateStore.class);
-            store.subscribe(null, events);
+            mark = store.seq();
         }
 
         /** Two reads, after which a settled change has been taken. */
@@ -74,21 +78,24 @@ class ListChangesTest {
             scheduler.advance(PERIOD.multipliedBy(count));
         }
 
-        /** The events sent since the last call, the opening snapshot excluded. */
+        /** The events published since the last call, in order. */
         List<String> sent() {
-            long last = store.seq();
-            Eventually.await("the events", () -> {
-                List<Event> delivered = events.events();
-                return !delivered.isEmpty() && delivered.get(delivered.size() - 1).seq() >= last;
-            });
-            List<Event> all = events.events();
-            List<String> fresh = all.subList(seen, all.size()).stream()
-                .filter(event -> event.type() != EventType.SNAPSHOT)
-                .map(event -> event.type() == EventType.STATE ? "state " + event.resource()
-                    : "changed " + event.resource())
-                .toList();
-            seen = all.size();
-            return fresh;
+            RecordingSubscriber replay = new RecordingSubscriber();
+            Subscriber subscriber = store.subscribe(store.epoch() + "-" + mark, replay);
+            try {
+                // The heartbeat that follows the replay says all of it has arrived.
+                Eventually.await("the replay", () -> replay.heartbeats() > 0);
+                List<Event> events = replay.events();
+                mark += events.size();
+                return events.stream().map(Running::described).toList();
+            } finally {
+                subscriber.close();
+            }
+        }
+
+        private static String described(Event event) {
+            assertThat(event.type()).as("a replay, not a snapshot").isIn(EventType.STATE, EventType.OCCURRENCE);
+            return (event.type() == EventType.STATE ? "state " : "changed ") + event.resource();
         }
 
         LibraryState home() {
@@ -114,7 +121,7 @@ class ListChangesTest {
         }
     }
 
-    // A new resource is two events, as in every service: its registration, with nothing reported, then its state.
+    // A new resource is published twice, as in every service: its registration, with nothing reported, then its state.
     private static final List<String> LOADED = List.of("state entries/calm", "state entries/calm",
         "state entries/dinner", "state entries/dinner", "state library/home", "changed library/home");
 
