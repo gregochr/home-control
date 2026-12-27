@@ -272,6 +272,94 @@ new_case
 OUT=$(PATH="$BIN:$PATH" HC_ROOT="$ROOT" STATE_DIRECTORY="$BASE" "$BASH" "$SCRIPT" 2>&1)
 assert_file_exists "systemd's STATE_DIRECTORY holds the backups" "$STORE/$TONIGHT"
 
+# --- the owner's music list -------------------------------------------------
+
+echo "-- the music list"
+# members: the names in tonight's archive, on one line.
+members() { tar -tzf "$STORE/$TONIGHT" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
+FIVE="companion-version.txt compose.images.yaml config.yaml home-control.companionconfig release.json"
+SIX="companion-version.txt compose.images.yaml config.yaml home-control.companionconfig music.yaml release.json"
+
+new_case
+mkdir "$ROOT/music"
+printf 'entries:\n  canary-entry: {name: canary-name}\n' > "$ROOT/music/music.yaml"
+: > "$ROOT/deploy.lock"
+run
+assert_eq "with a list: exit status 0" "0" "$RC"
+assert_eq "with a list: it is in the archive, by its bare name" "$SIX" "$(members)"
+mkdir "$CASE/open"
+tar -xzf "$STORE/$TONIGHT" -C "$CASE/open"
+assert_eq "with a list: as it is on the host" "" "$(cmp "$ROOT/music/music.yaml" "$CASE/open/music.yaml" 2>&1)"
+assert_not_contains "with a list: nothing of it is in the output" "$OUT" "canary-entry"
+assert_eq "with a list: copied under the deploy lock too" \
+    "export free cp held cp held cp held cp held tar free" "$(tr '\n' ' ' < "$STUB_DIR/probes" | sed 's/ $//')"
+
+new_case
+mkdir "$ROOT/music"
+printf ': not : yaml [\n' > "$ROOT/music/music.yaml"
+run
+assert_eq "a wrong list is backed up as it is" "0 $SIX" "$RC $(members)"
+
+new_case
+run
+assert_eq "no music folder: a backup without it" "0 $FIVE" "$RC $(members)"
+new_case
+mkdir "$ROOT/music"
+echo "another file" > "$ROOT/music/notes.txt"
+run
+assert_eq "no music.yaml: nothing else of the folder is taken" "0 $FIVE" "$RC $(members)"
+
+new_case
+earlier
+mkdir "$ROOT/music"
+ln -s ../secrets/gh-token "$ROOT/music/music.yaml"
+run
+untouched "a list that is a link"
+assert_contains "a list that is a link: says so" "$OUT" "music.yaml is a link, not a file or unreadable"
+
+new_case
+earlier
+mkdir "$ROOT/music"
+ln -s nowhere "$ROOT/music/music.yaml"
+run
+untouched "a list that is a dangling link"
+
+new_case
+earlier
+mkdir -p "$ROOT/music/music.yaml"
+run
+untouched "a folder where the list goes"
+
+# Root reads and enters anything, so these two cannot be made to fail as root.
+if [ "$(id -u)" -ne 0 ]; then
+    new_case
+    earlier
+    mkdir "$ROOT/music"
+    echo "entries: {}" > "$ROOT/music/music.yaml"
+    chmod 000 "$ROOT/music/music.yaml"
+    run
+    untouched "a list that cannot be read"
+
+    new_case
+    earlier
+    mkdir "$ROOT/music"
+    echo "entries: {}" > "$ROOT/music/music.yaml"
+    chmod 600 "$ROOT/music"
+    run
+    chmod 700 "$ROOT/music"
+    untouched "a music folder that cannot be entered"
+    assert_contains "a music folder that cannot be entered: says so" "$OUT" "the music folder cannot be entered"
+fi
+
+new_case
+earlier
+mkdir "$ROOT/music"
+echo "entries: {}" > "$ROOT/music/music.yaml"
+export 'STUB_FAIL=cp:*/music.yaml'
+run
+untouched "a list that cannot be copied"
+assert_contains "a list that cannot be copied: says so" "$OUT" "cannot copy music.yaml"
+
 # --- the check of the export --------------------------------------------------
 
 echo "-- the export"

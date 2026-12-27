@@ -1,6 +1,6 @@
 # All services run on the host network: Sonos discovery uses SSDP multicast, and speakers call the event
 # listener back on the host's own address. Each service reads its section of the shared config.yaml.
-# All four apps are here: sonos-service, hue-service, deck-adapter and admin-app.
+# All five apps are here: sonos-service, hue-service, deck-adapter, admin-app and music-service.
 #
 # Images are digests, never tags. scripts/deploy.sh verifies each image's attestation, then writes the digests into a
 # compose override file (compose.images.yaml, next to this file on the host) and runs
@@ -17,10 +17,21 @@
 #       image: ghcr.io/gregochr/home-control-deck-adapter@sha256:<64 hex digits>
 #     admin-app:
 #       image: ghcr.io/gregochr/home-control-admin-app@sha256:<64 hex digits>
+#     music-service:
+#       image: ghcr.io/gregochr/home-control-music-service@sha256:<64 hex digits>
 #
 # Security: no shared env_file. The Hue app key is a compose secret given to hue-service only (sonos-service,
-# deck-adapter and admin-app get no secret), so it never appears in `docker inspect` or /proc/<pid>/environ. The key
-# file is mode 0400, owned by uid 10001 (docs/SETUP.md).
+# deck-adapter, admin-app and music-service get no secret), so it never appears in `docker inspect` or
+# /proc/<pid>/environ. The key file is mode 0400, owned by uid 10001 (docs/SETUP.md).
+
+# Long syntax: with the short form, Docker creates a *directory* when config.yaml is missing.
+x-config: &config
+  type: bind
+  source: ./config.yaml
+  target: /config/config.yaml
+  read_only: true
+  bind:
+    create_host_path: false
 
 x-service: &service
   network_mode: host
@@ -43,14 +54,8 @@ x-service: &service
     options:
       max-size: 10m
       max-file: "5"
-  # Long syntax: with the short form, Docker creates a *directory* when config.yaml is missing.
   volumes:
-    - type: bind
-      source: ./config.yaml
-      target: /config/config.yaml
-      read_only: true
-      bind:
-        create_host_path: false
+    - *config
   environment:
     # Not `optional:`: a missing or unreadable config.yaml must stop the service.
     SPRING_CONFIG_IMPORT: file:/config/config.yaml
@@ -90,6 +95,22 @@ services:
   admin-app:
     <<: *service
     image: ghcr.io/gregochr/home-control-admin-app:set-by-deploy-sh
+
+  # Port 8785, with no ufw rule until a client off the box needs one (docs/STEP-12B.md section 4). No secret and no
+  # depends_on. It serves the owner's list from ./music/music.yaml. The FOLDER is mounted, never the file: a mount of
+  # the file itself keeps the old one after an editor replaces it. A missing folder is never created by Docker;
+  # deploy.sh stops before changing anything without it. A merge replaces a list, so config.yaml is named again.
+  music-service:
+    <<: *service
+    image: ghcr.io/gregochr/home-control-music-service:set-by-deploy-sh
+    volumes:
+      - *config
+      - type: bind
+        source: ./music
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false
 
 secrets:
   hue.app-key:

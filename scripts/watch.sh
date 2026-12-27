@@ -81,6 +81,7 @@ port_for() {
         hue-service) echo 8782 ;;
         deck-adapter) echo 8783 ;;
         admin-app) echo 8784 ;;
+        music-service) echo 8785 ;;
         *) return 1 ;;
     esac
 }
@@ -116,8 +117,8 @@ check_liveness() {
 # --- restarts ---------------------------------------------------------------
 
 # The most each of the two docker calls may take, so that a slow docker cannot run the unit past its start timeout
-# (90 s) before the reasons are sent. With every call at its bound: 4 probes x 5 s, 2 docker calls x 10 s, 3 variables
-# x 5 s and 2 sends x 10 s are 75 s.
+# (90 s) before the reasons are sent. With every call at its bound: 5 probes x 5 s, 2 docker calls x 10 s, 3 variables
+# x 5 s and 2 sends x 10 s are 80 s.
 compose_args=()
 containers=""
 # One line for each container: service|oneoff|id|RestartCount|created.

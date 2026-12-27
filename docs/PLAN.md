@@ -1441,9 +1441,19 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   `HC_MODULES="sonos-service hue-service deck-adapter"`, since that tag has no admin-app image. Its GHCR package is
   private when first published; the owner makes it public before the first deploy that includes it, since
   `release.sh` refuses a private image (`docs/SETUP.md`).
+- **music-service is the fifth module** (step 12.3b.2, STEP-12B): it joins the image matrices (port 8785),
+  `compose.yaml` (no secret, no `depends_on`), `deploy.sh`'s module list and health wait, `release.sh`'s list and
+  probes (8781 to 8785) and the watch. It alone mounts a second path, the folder `./music`, read-only; the folder and
+  never the file, so that an editor's replace is seen. `release.sh`'s host part stops before removing or replacing
+  anything, and `deploy.sh` before changing anything, when music-service is being deployed and the folder is missing, since `up -d` would otherwise fail and roll the whole release back; a
+  missing or wrong `music.yaml` never fails a deploy or health. `backup.sh` takes `music.yaml` when there is one.
+  Five apps at 512 MB are a 2.5 GB ceiling. It gets no firewall rule until a client off the box needs one. A tag from
+  before it (or before admin-app) still redeploys: `release.sh` works out the apps the tag's `compose.yaml` lacks,
+  removes their containers and takes them out of `release.json`.
 - **Host layout** (`/opt/home-control`): `compose.yaml` and `deploy.sh` (copied from the tag being deployed),
   `config.yaml`, `compose.images.yaml` and `release.json` (both written by `deploy.sh`), `secrets/hue.app-key`
-  (0400, uid 10001), `secrets/gh-token` (0400, the deploy user), and `deploy.lock` while a deploy runs. Step 7 adds
+  (0400, uid 10001), `secrets/gh-token` (0400, the deploy user), `music/music.yaml` (the owner's list; step 12.3b.2), and `deploy.lock`
+  while a deploy runs. Step 7 adds
   `watch.sh` and `backup.sh` with their units under `systemd/`, `backup.env` and the two ping addresses in `secrets/`.
   The backups and their markers are in `/var/lib/home-control-backup`.
 - **Deploy** (owner, 2026-12-05): **no self-hosted runner is registered to this repo.** It is public, and a fork PR
@@ -1485,7 +1495,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   (10 MB × 5). Transitions are logged once each (H6a): a failed command at INFO (command, resource, problem type URI
   and client, never a value); the adapter's event stream down at WARN and back at INFO; the Hue key rejection and the
   Hue TLS rejection at ERROR when they start and INFO when they clear, with no key, certificate, bridge id or address.
-- **Backups:** nightly, Companion's own full export with the host's `config.yaml` and release files, checked, kept on the
+- **Backups:** nightly, Companion's own full export with the host's `config.yaml`, release files and `music.yaml`
+  (if there is one), checked, kept on the
   box and copied off it (`docs/STEP-7.md` §3). They **exclude** `secrets/`. Re-creating the Hue key takes a minute with
   the link button; `docs/SETUP.md` explains that and how to revoke the old key. The export holds the deck's
   serial and connection passwords, so it never enters this repo.

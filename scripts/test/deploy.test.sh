@@ -14,7 +14,7 @@ NEW_HEX=$(printf 'a%.0s' $(seq 1 64))
 OLD_HEX=$(printf 'b%.0s' $(seq 1 64))
 TOKEN_VALUE="stub-token-value-0123"
 IMAGE="ghcr.io/gregochr/home-control-hue-service"
-ALL_MODULES="sonos-service hue-service deck-adapter admin-app"
+ALL_MODULES="sonos-service hue-service deck-adapter admin-app music-service"
 read -ra ALL_MODULE_LIST <<< "$ALL_MODULES"
 
 # --- stubs ------------------------------------------------------------------
@@ -113,7 +113,7 @@ fi
 new_case() {
     CASE=$(mktemp -d "$WORK/case.XXXXXX")
     export HC_ROOT="$CASE/root"
-    mkdir -p "$HC_ROOT/secrets"
+    mkdir -p "$HC_ROOT/secrets" "$HC_ROOT/music"
     echo "services: {}" > "$HC_ROOT/compose.yaml"
     echo "home: {}" > "$HC_ROOT/config.yaml"
     printf '%s\n' "$TOKEN_VALUE" > "$HC_ROOT/secrets/gh-token"
@@ -158,7 +158,7 @@ last_up() { grep ' up -d' "$STUB_LOG" | tail -n 1 | sed 's/.* up -d//'; }
 
 # --- happy path -------------------------------------------------------------
 
-echo "happy path, all four modules (the default)"
+echo "happy path, all five modules (the default)"
 new_case_all
 release_with_current v0.9.0 "$OLD_HEX"
 run_deploy v1.0.0
@@ -171,15 +171,15 @@ for module in $ALL_MODULES; do
     assert_file_has "the override pins $module by digest" "$HC_ROOT/compose.images.yaml" "image: $ref"
     assert_eq "release.json current has $module's digest" "$ref" "$(jq -r --arg m "$module" '.current.images[$m]' "$HC_ROOT/release.json")"
 done
-assert_eq "release.json current holds exactly four images" "4" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
-assert_eq "the override holds exactly four images" "4" "$(grep -c 'image:' "$HC_ROOT/compose.images.yaml")"
-assert_eq "the one up -d names all four modules" " $ALL_MODULES" "$(last_up)"
+assert_eq "release.json current holds exactly five images" "5" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
+assert_eq "the override holds exactly five images" "5" "$(grep -c 'image:' "$HC_ROOT/compose.images.yaml")"
+assert_eq "the one up -d names all five modules" " $ALL_MODULES" "$(last_up)"
 assert_file_lacks "the override has no tag" "$HC_ROOT/compose.images.yaml" ":v1.0.0"
 assert_file_has "it brings the stack up" "$STUB_LOG" "up -d"
 assert_eq "release.json current is the new version" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 assert_eq "release.json previous is the old version" "v0.9.0" "$(jq -r .previous.version "$HC_ROOT/release.json")"
 assert_file_has "it recorded the RestartCount" "$STUB_LOG" "docker inspect"
-for port in 8781 8782 8783 8784; do
+for port in 8781 8782 8783 8784 8785; do
     assert_file_has "it probed the liveness endpoint on $port" "$STUB_LOG" "http://127.0.0.1:$port/actuator/health/liveness"
 done
 if flock -n "$HC_ROOT/deploy.lock" true; then ok "the lock is released"; else bad "the lock is still held"; fi
@@ -300,21 +300,23 @@ export STUB_BAD_STATE="running starting 0"
 run_deploy v1.0.0
 assert_eq "the failed release exits non-zero" "1" "$RC"
 assert_contains "it rolls back" "$OUT" "rolling back to v0.9.0"
-assert_contains "it says what it removed" "$OUT" "removed sonos-service deck-adapter admin-app: not in the previous release"
+assert_contains "it says what it removed" "$OUT" "removed sonos-service deck-adapter admin-app music-service: not in the previous release"
 assert_contains "it says what it restored" "$OUT" "restoring hue-service"
 assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
-assert_file_has "the new modules' containers are removed" "$STUB_LOG" " rm -sf sonos-service deck-adapter admin-app"
+assert_file_has "the new modules' containers are removed" "$STUB_LOG" " rm -sf sonos-service deck-adapter admin-app music-service"
 assert_eq "only the restored module is brought up" " hue-service" "$(last_up)"
 assert_eq "up -d ran twice: the release and the rollback" "2" "$(up_lines)"
 assert_file_has "the override restores hue-service's old digest" "$HC_ROOT/compose.images.yaml" "sha256:$OLD_HEX"
 assert_file_lacks "the override has no sonos-service line" "$HC_ROOT/compose.images.yaml" "sonos-service"
 assert_file_lacks "the override has no deck-adapter line" "$HC_ROOT/compose.images.yaml" "deck-adapter"
 assert_file_lacks "the override has no admin-app line" "$HC_ROOT/compose.images.yaml" "admin-app"
+assert_file_lacks "the override has no music-service line" "$HC_ROOT/compose.images.yaml" "music-service"
 assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 
 echo "a release adding admin-app to the three older modules fails health and rolls back without it"
 new_case_all
 release_with_current v0.9.0 "$OLD_HEX" sonos-service hue-service deck-adapter
+export HC_MODULES="sonos-service hue-service deck-adapter admin-app"
 export STUB_BAD_HEX="$NEW_HEX"
 export STUB_BAD_STATE="running starting 0"
 run_deploy v1.0.0
@@ -330,7 +332,20 @@ for module in sonos-service hue-service deck-adapter; do
 done
 assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 
-echo "a release of all four rolls back to all four"
+echo "a release adding music-service to the four older modules fails health and rolls back without it"
+new_case_all
+release_with_current v0.9.0 "$OLD_HEX" sonos-service hue-service deck-adapter admin-app
+export STUB_BAD_HEX="$NEW_HEX"
+export STUB_BAD_STATE="running starting 0"
+run_deploy v1.0.0
+assert_eq "the failed release exits non-zero" "1" "$RC"
+assert_contains "it says it removed music-service alone" "$OUT" "removed music-service: not in the previous release"
+assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
+assert_file_has "music-service's container is removed" "$STUB_LOG" " rm -sf music-service"
+assert_eq "the four older modules are brought up again" " sonos-service hue-service deck-adapter admin-app" "$(last_up)"
+assert_file_lacks "the override has no music-service line" "$HC_ROOT/compose.images.yaml" "music-service"
+
+echo "a release of all five rolls back to all five"
 new_case_all
 release_with_current v0.9.0 "$OLD_HEX" "${ALL_MODULE_LIST[@]}"
 export STUB_BAD_HEX="$NEW_HEX"
@@ -340,7 +355,7 @@ assert_eq "the failed release exits non-zero" "1" "$RC"
 assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
 assert_file_lacks "nothing is removed" "$STUB_LOG" " rm "
 assert_not_contains "it says nothing was removed" "$OUT" "removed "
-assert_eq "all four are brought up again" " $ALL_MODULES" "$(last_up)"
+assert_eq "all five are brought up again" " $ALL_MODULES" "$(last_up)"
 assert_eq "up -d ran twice" "2" "$(up_lines)"
 for module in $ALL_MODULES; do
     assert_file_has "the override restores $module" "$HC_ROOT/compose.images.yaml" "home-control-$module@sha256:$OLD_HEX"
@@ -358,6 +373,55 @@ assert_contains "it says nothing was restored" "$OUT" "nothing was restored"
 assert_file_has "it removes the new module" "$STUB_LOG" " rm -sf hue-service"
 assert_eq "no bare up -d follows the failure" "1" "$(up_lines)"
 
+# --- the music folder ---------------------------------------------------------
+
+# refused_for_the_folder DESCRIPTION: the last run stopped at the folder, before it changed or looked up anything.
+refused_for_the_folder() {
+    assert_eq "$1: exit status 1" "1" "$RC"
+    assert_contains "$1: says what is missing" "$OUT" "$HC_ROOT/music is missing or not a folder"
+    assert_contains "$1: says how to make it" "$OUT" "mkdir -m 0755 $HC_ROOT/music"
+    assert_contains "$1: says nothing was changed" "$OUT" "nothing was changed"
+    assert_file_missing "$1: no override is written" "$HC_ROOT/compose.images.yaml"
+    assert_eq "$1: release.json is as it was" "$(cat "$CASE/release.before")" "$(cat "$HC_ROOT/release.json")"
+    assert_file_lacks "$1: nothing was looked up" "$STUB_LOG" "imagetools"
+    assert_file_lacks "$1: compose never ran" "$STUB_LOG" "docker compose"
+}
+
+echo "no music folder"
+new_case_all
+release_with_current v0.9.0 "$OLD_HEX" sonos-service hue-service deck-adapter admin-app
+cp "$HC_ROOT/release.json" "$CASE/release.before"
+rmdir "$HC_ROOT/music"
+run_deploy v1.0.0
+refused_for_the_folder "no music folder"
+assert_file_missing "the script did not make the folder" "$HC_ROOT/music"
+
+echo "a file where the music folder goes"
+new_case_all
+release_with_current v0.9.0 "$OLD_HEX"
+cp "$HC_ROOT/release.json" "$CASE/release.before"
+rmdir "$HC_ROOT/music"
+echo "entries: {}" > "$HC_ROOT/music"
+run_deploy v1.0.0
+refused_for_the_folder "a file, not a folder"
+
+echo "no music folder, but music-service is not being deployed"
+new_case
+export HC_MODULES="sonos-service hue-service deck-adapter admin-app"
+rmdir "$HC_ROOT/music"
+run_deploy v1.0.0
+assert_eq "a deploy without music-service needs no folder" "0" "$RC"
+
+echo "what is in the folder is not the deploy's business"
+new_case_all
+run_deploy v1.0.0
+assert_eq "an empty folder, with no music.yaml, deploys" "0" "$RC"
+new_case_all
+printf ': not : yaml [\n' > "$HC_ROOT/music/music.yaml"
+run_deploy v1.0.0
+assert_eq "a wrong music.yaml deploys" "0" "$RC"
+assert_eq "and is left as it was" ": not : yaml [" "$(cat "$HC_ROOT/music/music.yaml")"
+
 # --- a subset deploy leaves the other modules alone ----------------------------
 
 echo "a subset after a full deploy carries the other modules"
@@ -366,14 +430,14 @@ release_with_current v0.9.0 "$OLD_HEX" "${ALL_MODULE_LIST[@]}"
 run_deploy v1.0.0
 assert_eq "the subset deploy exits 0" "0" "$RC"
 assert_eq "up -d names only the subset" " hue-service" "$(last_up)"
-for module in sonos-service deck-adapter admin-app; do
+for module in sonos-service deck-adapter admin-app music-service; do
     assert_file_has "the override carries $module's old digest" "$HC_ROOT/compose.images.yaml" "home-control-$module@sha256:$OLD_HEX"
     assert_eq "release.json carries $module's old digest" "ghcr.io/gregochr/home-control-$module@sha256:$OLD_HEX" \
         "$(jq -r --arg m "$module" '.current.images[$m]' "$HC_ROOT/release.json")"
     assert_eq "release.json keeps $module's old tag" "v0.9.0" "$(jq -r --arg m "$module" '.current.versions[$m]' "$HC_ROOT/release.json")"
 done
 assert_file_has "the override has hue-service's new digest" "$HC_ROOT/compose.images.yaml" "home-control-hue-service@sha256:$NEW_HEX"
-assert_eq "release.json holds all four images" "4" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
+assert_eq "release.json holds all five images" "5" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
 assert_eq "hue-service is at the new tag" "v1.0.0" "$(jq -r '.current.versions["hue-service"]' "$HC_ROOT/release.json")"
 assert_file_lacks "nothing was removed" "$STUB_LOG" " rm "
 assert_file_lacks "the carried modules were not probed" "$STUB_LOG" ":8781/"
@@ -395,7 +459,7 @@ for module in "${ALL_MODULE_LIST[@]}"; do
 done
 assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 
-echo "a full deploy after a subset updates all four"
+echo "a full deploy after a subset updates all five"
 new_case
 release_with_current v0.9.0 "$OLD_HEX" "${ALL_MODULE_LIST[@]}"
 run_deploy v1.0.0
@@ -404,7 +468,7 @@ unset HC_MODULES
 export STUB_DIGEST_HEX="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 run_deploy v1.0.1
 assert_eq "the full deploy exits 0" "0" "$RC"
-assert_eq "up -d names all four" " $ALL_MODULES" "$(last_up)"
+assert_eq "up -d names all five" " $ALL_MODULES" "$(last_up)"
 for module in "${ALL_MODULE_LIST[@]}"; do
     assert_eq "$module is at the newest digest" "ghcr.io/gregochr/home-control-$module@sha256:$STUB_DIGEST_HEX" \
         "$(jq -r --arg m "$module" '.current.images[$m]' "$HC_ROOT/release.json")"
@@ -421,6 +485,15 @@ assert_eq "it exits non-zero" "1" "$RC"
 assert_contains "it names the module" "$OUT" "unrecorded running module sonos-service"
 assert_file_lacks "nothing was looked up" "$STUB_LOG" "imagetools"
 assert_file_missing "no override is written" "$HC_ROOT/compose.images.yaml"
+
+echo "a running music-service that is in neither list stops the deploy"
+new_case
+release_with_current v0.9.0 "$OLD_HEX" hue-service
+export STUB_RUNNING="music-service"
+run_deploy v1.0.0
+assert_eq "it exits non-zero" "1" "$RC"
+assert_contains "it names the module" "$OUT" "unrecorded running module music-service"
+assert_file_lacks "nothing was looked up" "$STUB_LOG" "imagetools"
 
 echo "a failed staged first deploy stops only its own modules"
 new_case
