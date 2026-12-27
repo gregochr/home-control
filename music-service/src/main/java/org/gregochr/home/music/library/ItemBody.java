@@ -11,7 +11,13 @@ import org.gregochr.home.platform.core.media.MusicItem;
  */
 public record ItemBody(String provider, String type, String id) {
 
-    static ItemBody of(MusicItem item) {
+    /**
+     * An item as the API writes it.
+     *
+     * @param item the item
+     * @return the body
+     */
+    public static ItemBody of(MusicItem item) {
         return new ItemBody(item.provider().label(), item.type().label(), item.id());
     }
 

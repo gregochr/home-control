@@ -22,7 +22,6 @@
             <artifactId>json-schema-validator</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Validates real reported states against the envelope schema (EnvelopeSchemaTest). -->
         <dependency>
             <groupId>org.gregochr.home</groupId>
             <artifactId>platform-core</artifactId>
@@ -41,8 +40,11 @@
         </dependency>
         <dependency>
             <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <scope>test</scope>
         </dependency>
 
         <dependency>

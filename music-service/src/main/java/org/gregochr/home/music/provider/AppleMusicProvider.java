@@ -4,8 +4,22 @@ import java.util.List;
 
 import org.gregochr.home.platform.core.media.MusicItem;
 
-/** Apple Music: playlists, albums and tracks, named by their ids or share links. Nothing is searched yet. */
+/**
+ * Apple Music: playlists, albums and tracks, named by their ids or share links. Albums and tracks can be searched
+ * when the service is set up to ask Apple ({@code music.country}); Apple has no search for playlists.
+ */
 public final class AppleMusicProvider implements MusicProvider {
+
+    private final boolean searchable;
+
+    /**
+     * Describes Apple Music.
+     *
+     * @param searchable whether Apple is asked at all
+     */
+    public AppleMusicProvider(boolean searchable) {
+        this.searchable = searchable;
+    }
 
     @Override
     public MusicItem.Provider provider() {
@@ -19,6 +33,6 @@ public final class AppleMusicProvider implements MusicProvider {
 
     @Override
     public List<MusicItem.Type> searches() {
-        return List.of();
+        return searchable ? List.of(MusicItem.Type.ALBUM, MusicItem.Type.TRACK) : List.of();
     }
 }

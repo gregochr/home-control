@@ -4,7 +4,7 @@
 
 Accepted, 2026-12-27, by the owner (planned and reviewed in `docs/STEP-12B.md`, 2026-12-26).
 Notes: built in 12.3b.1 (the module, the file, the list, state, events, catalogue). It is not in `compose.yaml` yet
-(12.3b.2), and does not yet search Apple Music or serve art (12.3c).
+(12.3b.2). Search and artists came with 12.3c.1 ([ADR-0042](0042-apples-public-search.md)); art is not built (ADR-0042).
 
 ## Context
 

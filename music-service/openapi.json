@@ -131,11 +131,11 @@
         "description" : "One entry's reported state; an entry that has gone is exactly id, online false and gone true",
         "properties" : {
           "art" : {
-            "description" : "The picture; always null until art is served",
+            "description" : "The picture; always null, as no art is served",
             "type" : [ "string", "null" ]
           },
           "artist" : {
-            "description" : "The artist; always null until names are looked up",
+            "description" : "The artist of an album or track; null when it is not known",
             "type" : [ "string", "null" ]
           },
           "gone" : {
@@ -407,6 +407,31 @@
           }
         },
         "required" : [ "commandId", "curve", "durationMs", "endAt", "failures", "from", "lastProblem", "mirekFrom", "mirekTo", "rampKey", "startAt", "state", "thenOff", "to" ],
+        "type" : "object"
+      },
+      "Result" : {
+        "properties" : {
+          "artist" : {
+            "type" : "string"
+          },
+          "item" : {
+            "$ref" : "#/components/schemas/ItemBody"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SearchBody" : {
+        "properties" : {
+          "results" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Result"
+            },
+            "type" : "array"
+          }
+        },
         "type" : "object"
       },
       "SseEmitter" : {
@@ -690,6 +715,64 @@
         },
         "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
         "tags" : [ "events-controller" ]
+      }
+    },
+    "/v1/search" : {
+      "get" : {
+        "operationId" : "search",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "X-Client-Id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "type",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "q",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SearchBody"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Searches Apple Music for albums or tracks, or answers a share link with its item; needs X-Client-Id",
+        "tags" : [ "search-controller" ]
       }
     },
     "/v1/state" : {

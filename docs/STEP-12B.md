@@ -94,22 +94,25 @@ deck-adapter. How an item becomes a speaker's address stays in sonos-service.
 
 | Endpoint | What |
 |---|---|
-| `GET /v1/state`, `/v1/events`, `/v1/entries/{key}` | `entries/{key}`: `{id, online, name, item, shuffle, artist, art}`. `id` is made from the key, `online` is true, the last three may be null; one taken out is `gone`. `library/home`: `{id, online, list, problems, entries}`. A changed list also sends `catalogue-changed` |
+| `GET /v1/state`, `/v1/events`, `/v1/entries/{key}` | `entries/{key}`: `{id, online, name, item, shuffle, artist, art}`. `id` is made from the key, `online` is true, the last three may be null (`art` always: no art, below); one taken out is `gone`. `library/home`: `{id, online, list, problems, entries}`. A changed list also sends `catalogue-changed` |
 | `GET /v1/catalogue` | the entries, and the providers with what each can search |
-| `GET /v1/entries/{key}/art` | the picture, or 404 `no-art` |
 | `GET /v1/search?provider=&type=&q=` | `album` or `track`, at most 25, each with its item, name and artist. A share link as `q` answers with its item |
 
+- **No artwork** (decided 2026-12-27; the owner can reopen it). Apple's terms do not clearly allow our use
+  (ADR-0042), so step 12.3c.2 is not built: `art` stays null and music-service has no art endpoint. The picture of
+  what a room is playing still comes from the speaker, through sonos-service.
 - **No commands.** The starter is not changed: the service supplies an executor and a projection that refuse everything, and an ArchUnit rule
   keeps `CommandQueues` out of everything but `config`.
-- **`music.country`** (two letters, required, `gb` here) goes on every call. A link's own country is ignored.
+- **`music.country`** (two letters, `gb` here) goes on every call. A link's own country is ignored. It is **optional**
+  (corrected 2026-12-27: a new required key would stop the service at a release, ADR-0023). Without it nothing calls
+  Apple: the catalogue offers no searchable type, `artist` stays null, and search answers 503 `source-unavailable` with
+  a detail that names the key.
 - **Apple's limit is protected.** `search` needs a valid `X-Client-Id`, as the event stream does, or any web page open on the LAN could spend it.
-  At most 15 calls a minute, one at a time, 5 s and 1 MB each: 10 for searches, 5 for the list's own names and art, which are asked for many ids at a
+  At most 15 calls a minute, one at a time, 5 s and 1 MB each: 10 for searches, 5 for the list's own names, which are asked for many ids at a
   time. A search waits at most 2 s for its turn, then 503 `busy`. Equal searches share an answer kept for a day; 200 are kept. When Apple doesn't answer it
   is 503 `source-unavailable`, a new problem type; nothing else is touched by it. What Apple said is kept in memory only.
-- **Only compiled-in hosts are called**: `itunes.apple.com`, and for art a host matching exactly `is[1-9]-ssl\.mzstatic\.com`, HTTPS on 443, no
-  redirects, no proxy. A link chooses neither host nor path. The client is the JDK's through platform-core's `DeadlineExchange`. sonos-service's
-  outside-art code is not copied or moved: it guards hosts that a device chooses, and here none is. Art is checked with `ImageType`, at most 1 MB, and
-  carries ADR-0014's three headers on every answer.
+- **Only a compiled-in host is called**: `itunes.apple.com`, HTTPS, no redirects, no proxy. A link chooses neither
+  host nor path. The client is the JDK's through platform-core's `DeadlineExchange`.
 - `q` is 1 to 100 characters, trimmed, no control characters. It is the owner's private business: no term, link or id is logged above debug.
 
 Packages: `library` (the file and the list), `provider` (the interface: which types, whether it can search, look up by id), `apple` (the only one that
@@ -151,7 +154,7 @@ Companion straight away (or the nightly backup fails), and an adapter restart.
 - Three variables an entry and three fixed ones count towards the 256 (`DeckLayout`). `ServiceName` is used as a two-way choice in five places; those
   become exhaustive switches.
 
-**admin-app (12.3e)** gets a Music page: the list with pictures, what is wrong with the file, the stations sonos-service can play, and a search box.
+**admin-app (12.3e)** gets a Music page: the list (with no pictures of its own, section 4), what is wrong with the file, the stations sonos-service can play, and a search box.
 Stations and results show the lines to copy into `music.yaml`. The box is a GET form, no script: the CSP becomes `form-action 'self'`, the template rule
 allows exactly that one form, and ADR-0022, ADR-0029 and `AGENTS.md` are amended with it.
 
@@ -166,7 +169,7 @@ allows exactly that one form, and ADR-0022, ADR-0029 and `AGENTS.md` are amended
 | 12.3b.2 | The image, compose, the four scripts and their tests, SETUP. No Java | 12.3b.1 |
 | 12.3d | The deck follows the list | 12.1c, 12.2, 12.3a, 12.3b.1, the Companion checks |
 | 12.3c.1 | Apple's search and names | 12.3b.1 |
-| 12.3c.2 | Art | 12.3c.1 |
+| 12.3c.2 | Art: **not built** (decided 2026-12-27, section 4; the owner can reopen it) | 12.3c.1 |
 | 12.3e | The admin page | 12.3c |
 
 12.3b.1 is foundational: two review lenses before it opens. In `<modules>` music-service comes after deck-adapter and admin-app, whose pacts it verifies.

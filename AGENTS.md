@@ -161,6 +161,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   list of things to play, takes no commands, and a wrong list file is state, never ill health. The list is a file on
   the box because there is no login, so no write API. Don't ask for a write endpoint or a health failure for a bad
   file. [ADR-0041](docs/adr/0041-a-service-that-owns-a-source.md)
+- music-service asks Apple's public search and lookup only with `music.country` set (optional on purpose), from the
+  `apple` package alone, to the compiled-in host, within 10 searches and 5 lookups a minute. A name once known is kept
+  when Apple stops answering. A share link searched for is answered without a call, so without a name.
+  [ADR-0042](docs/adr/0042-apples-public-search.md)
 - Compose mounts the folder `./music` into music-service, never `music.yaml` (a single-file mount keeps the old file
   after an editor replaces it). `deploy.sh` checks only that the folder exists, and only when music-service is being
   deployed; `release.sh`'s host part checks the same before it removes or replaces anything, since `deploy.sh` would

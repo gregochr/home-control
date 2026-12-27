@@ -3,12 +3,15 @@ package org.gregochr.home.music.config;
 import java.util.List;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.music.apple.AppleMusic;
+import org.gregochr.home.music.apple.AppleSeams;
 import org.gregochr.home.music.library.LibraryKinds;
 import org.gregochr.home.music.library.LibraryService;
 import org.gregochr.home.music.library.ListFile;
 import org.gregochr.home.music.library.ListReader;
 import org.gregochr.home.music.provider.AppleMusicProvider;
 import org.gregochr.home.music.provider.GlobalPlayerProvider;
+import org.gregochr.home.music.provider.Searcher;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -48,14 +51,48 @@ public class MusicBeans {
     }
 
     /**
+     * How Apple is called, which a test replaces.
+     *
+     * @return the real calls
+     */
+    @Bean
+    AppleSeams appleSeams() {
+        return AppleSeams.real();
+    }
+
+    /**
+     * Apple's search and names, off without {@code music.country}.
+     *
+     * @return the set-up
+     */
+    @Bean
+    AppleMusic appleMusic(MusicProperties properties, AppleSeams seams, Scheduler scheduler,
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
+        return AppleMusic.open(properties.country(), seams, scheduler, ticker);
+    }
+
+    @Bean
+    Searcher searcher(AppleMusic apple) {
+        return apple.searcher();
+    }
+
+    /**
      * The served list.
      *
      * @param reports where its work goes
+     * @param apple the artists
      * @return the service
      */
     @Bean
-    LibraryService libraryService(DeviceReports reports) {
-        return new LibraryService(List.of(new AppleMusicProvider(), new GlobalPlayerProvider()), reports);
+    LibraryService libraryService(DeviceReports reports, AppleMusic apple, MusicProperties properties) {
+        return new LibraryService(List.of(new AppleMusicProvider(properties.country() != null),
+            new GlobalPlayerProvider()), reports, apple.names());
+    }
+
+    @Bean
+    @DependsOn("serviceLifecycle")
+    AppleLifecycle appleLifecycle(AppleMusic apple, LibraryService library) {
+        return new AppleLifecycle(apple, library::namesChanged);
     }
 
     /**

@@ -25,6 +25,7 @@ class ProblemTypeTest {
         EXPECTED.put(ProblemType.STALE, "stale 409");
         EXPECTED.put(ProblemType.QUEUE_FULL, "queue-full 429");
         EXPECTED.put(ProblemType.DEVICE_OFFLINE, "device-offline 503");
+        EXPECTED.put(ProblemType.SOURCE_UNAVAILABLE, "source-unavailable 503");
         EXPECTED.put(ProblemType.API_DISABLED, "api-disabled 503");
         EXPECTED.put(ProblemType.RATE_LIMITED, "rate-limited 503");
         EXPECTED.put(ProblemType.BUSY, "busy 503");

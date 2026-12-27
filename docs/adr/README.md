@@ -100,6 +100,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0039](0039-a-pause-may-wait-and-a-later-play-wins.md) | A pause may wait 30 s, and a later play wins | Accepted | 2026-12-26 |
 | [0040](0040-an-item-is-provider-type-and-id.md) | An item is a provider, a type and an id, apart from what plays it | Accepted | 2026-12-26 |
 | [0041](0041-a-service-that-owns-a-source.md) | A service that owns a source, not a device, keeping its list in a file | Accepted | 2026-12-27 |
+| [0042](0042-apples-public-search.md) | music-service uses Apple's public search and lookup, within its limit, with no account | Accepted | 2026-12-27 |
 | [0043](0043-only-a-check-counts-silence.md) | Only a check counts silence against a speaker | Accepted | 2026-12-27 |
 
 ## Adding an ADR
