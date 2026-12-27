@@ -36,7 +36,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A real command and a real check are marked when they start: an answer that arrives while their calls are held
- * outdates the failure those calls then end in. Both clients are in no hurry, so a held call ends only when let go.
+ * outdates the failure those calls then end in. Everything is ordered by events: the speaker lets a call go only when
+ * the test opens its gate, which it does once every call has arrived and the answer has been noted. Every limit
+ * handed to the code is {@link TestPatience#SOCKET}, which only ends a hang and never decides the result.
  */
 class CheckMarkTest {
 
@@ -68,18 +70,21 @@ class CheckMarkTest {
         return gate;
     }
 
-    /** A transport and a recovery that are in no hurry, so that a held call ends only when it is let go. */
-    private <T> CompletableFuture<T> whileAnswering(CountDownLatch gate, String action,
+    /**
+     * Makes the call with a client of no hurry, waits until the speaker has every one of its requests, notes an
+     * answer, and only then lets the requests go.
+     */
+    private <T> CompletableFuture<T> whileAnswering(CountDownLatch gate, List<String> actions,
                                                     Function<LinkedTransport, T> call)
             throws Exception {
-        try (SpeakerClient patient = new SpeakerClient(rig.ticker, TestPatience.NETWORK, TestPatience.NETWORK,
+        try (SpeakerClient patient = new SpeakerClient(rig.ticker, TestPatience.SOCKET, TestPatience.SOCKET,
                 1_000_000)) {
             LinkedTransport slow = transport(patient);
             CompletableFuture<T> done = CompletableFuture.supplyAsync(() -> call.apply(slow), pool);
-            Eventually.await("the call to arrive", () -> seen(action) == 1);
+            Eventually.await("every call to arrive", () -> actions.stream().allMatch(action -> seen(action) == 1));
             rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
             gate.countDown();
-            done.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+            done.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
             return done;
         }
     }
@@ -87,8 +92,8 @@ class CheckMarkTest {
     @Test
     void aCommandIsMarkedWhenItStartsSoAnAnswerDuringItOutdatesItsFailure() throws Exception {
         CountDownLatch gate = dropsWhenOpened("Pause");
-        CompletableFuture<CallResult<Void>> pause = whileAnswering(gate, "Pause",
-            slow -> slow.pause(rig.player(1), Deadline.after(rig.ticker, TestPatience.NETWORK)));
+        CompletableFuture<CallResult<Void>> pause = whileAnswering(gate, List.of("Pause"),
+            slow -> slow.pause(rig.player(1), Deadline.after(rig.ticker, TestPatience.SOCKET)));
         assertThat(pause.join()).isInstanceOf(CallResult.Unreachable.class);
         assertThat(online()).isTrue();
     }
@@ -96,9 +101,9 @@ class CheckMarkTest {
     @Test
     void aCheckIsMarkedWhenItStartsSoAnAnswerDuringItOutdatesItsFailures() throws Exception {
         CountDownLatch gate = dropsWhenOpened(CHECK.toArray(String[]::new));
-        whileAnswering(gate, "GetMute", slow -> {
+        whileAnswering(gate, CHECK, slow -> {
             Recovery patient = new Recovery(slow, rig.cache, rig.health, new Anchors(), rig.told, key -> { },
-                pool, new ManualScheduler(rig.clock), rig.clocks, TestTimings.probing(TestPatience.NETWORK));
+                pool, new ManualScheduler(rig.clock), rig.clocks, TestTimings.probing(TestPatience.SOCKET));
             patient.probe();
             return true;
         });
