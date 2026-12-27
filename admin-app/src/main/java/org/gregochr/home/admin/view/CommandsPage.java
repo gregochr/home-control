@@ -54,7 +54,8 @@ public record CommandsPage(Frame frame, List<Banner> banners, List<FilterLink> s
      */
     public static CommandsPage of(CommandsReads reads, int refreshSeconds) {
         CommandsQuery query = reads.query();
-        List<Dot> dots = Dots.of(reads.sonos().state(), reads.hue().state(), reads.deckConfigured(), reads.deck());
+        List<Dot> dots = Dots.of(reads.sonos().state(), reads.hue().state(), reads.deckConfigured(), reads.deck(),
+            reads.music().health());
         return new CommandsPage(Frame.of("Commands", Links.COMMANDS_PATH, refreshSeconds, dots), banners(reads),
             CommandFilters.services(query), CommandFilters.statuses(query), CommandFilters.active(query),
             DetailPanels.of(reads), CommandSections.of(reads), HealthCards.of(reads));
@@ -87,6 +88,9 @@ public record CommandsPage(Frame frame, List<Banner> banners, List<FilterLink> s
         if (reads.query().shows(CommandsQuery.SONOS)) {
             banner(banners, "Sonos commands", reads.sonos().outcomes());
             banner(banners, "Sonos state", reads.sonos().state());
+        }
+        if (reads.music().health().configured()) {
+            banner(banners, "Music list", reads.music().library());
         }
         return banners;
     }

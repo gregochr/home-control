@@ -158,6 +158,16 @@ Companion straight away (or the nightly backup fails), and an adapter restart.
 Stations and results show the lines to copy into `music.yaml`. The box is a GET form, no script: the CSP becomes `form-action 'self'`, the template rule
 allows exactly that one form, and ADR-0022, ADR-0029 and `AGENTS.md` are amended with it.
 
+**As built (12.3e, `/music`).** **Stations are left out**: sonos-service offers none until 12.3a, and 12.3a adds them to this page. The third service is
+`admin.music-url`, `http://127.0.0.1:8785` unless set, and blank turns it off (no page content, dot or card); it has a dot and a card from its health, as
+the deck adapter has. **Only the owner's own page spends Apple's budget:** the search runs only when `Sec-Fetch-Site` is absent, `same-origin` or `none`;
+otherwise the box is filled in and nothing is searched, so another website's image or frame costs nothing. With `music.country` unset (the catalogue's
+`apple-music` provider offers no search) the page says that is why, a share link included, and asks for no search. The search has 8 s, longer than
+music-service's 2 s turn and 5 s call together; every other read keeps 2 s. The lines to copy are one entry each, every value double-quoted, under a
+suggested key that clashes with none served, faulted or already suggested; a share link's name is left empty for the owner to write. Music-service's
+problems are told apart by the problem `type` alone, and the term is in no log above DEBUG, in no exception message and in no request but
+music-service's own.
+
 **liminal** later offers the list as its sounds, and rings from its own copy. That is a change in its repo after its go-live, not part of this step.
 
 ## 6. The PRs

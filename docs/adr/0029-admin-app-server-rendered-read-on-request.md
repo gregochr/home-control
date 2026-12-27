@@ -26,7 +26,8 @@ is deck-adapter's: a loop, session, resume and applier that are merged, concurre
   view models that the gates already measure.
 - **No JavaScript.** The pages carry a `Content-Security-Policy` with no `script-src`, no inline styles and no
   external resources, and every handler is `GET`. A template-rules test fails on unescaped output, `<script`, an
-  event attribute, a `style=` attribute, a form, an external URL or a URL built in a template.
+  event attribute, a `style=` attribute, a form (but the one of the amendment below), an external URL or a URL built
+  in a template.
 - **Reads on request, not from the event streams.** Each page makes two to six loopback GETs in parallel, each with a
   2 s deadline, all served from the services' caches, so a page never causes device traffic. The app holds no
   mirror, no threads and no subscriber slot.
@@ -65,3 +66,17 @@ is deck-adapter's: a loop, session, resume and applier that are merged, concurre
 - `docs/STEP-8.md` (decisions 1 to 3, "Module layout", "Testing rules for every PR"); `docs/PLAN.md` §10 step 8 and
   the hardening tail (D31).
 - ADR-0014, ADR-0017, ADR-0022, ADR-0026, ADR-0030.
+
+## Amendment, 2026-12-27: one search form (step 12.3e)
+
+The Music page (`docs/STEP-12B.md` section 5) needs a search box, and without script that is a form.
+- The CSP's `form-action` is `'self'` instead of `'none'`: a form may send to the admin app and nowhere else. There is
+  still no `script-src`.
+- The template rule allows exactly one form, `<form method="get" action="/music" role="search">` in
+  `music.mustache`, once, and bans the `form…=` attributes that would let a button send it elsewhere. Every handler is
+  still `GET`.
+- A `GET` that spends something needs more than being a `GET`: another website can make a browser load it. The search
+  runs only when `Sec-Fetch-Site` is absent, `same-origin` or `none`; otherwise the page shows the box filled in.
+- The third service, music-service, is read as the others are, on request. Its search alone has a longer deadline,
+  8 s, since the service waits for its turn and then for Apple.
+

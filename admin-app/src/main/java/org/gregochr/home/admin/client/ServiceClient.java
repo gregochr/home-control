@@ -8,11 +8,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.regex.Pattern;
 
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.settings.AdminSettings;
 import org.gregochr.home.platform.core.http.DeadlineExchange;
 import org.gregochr.home.platform.core.http.Exchange;
+import org.gregochr.home.platform.core.json.Fields;
 import org.gregochr.home.platform.core.json.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code X-Client-Id: admin} and {@code Accept: application/json} and never an {@code Origin}.
  *
  * <p>A read never throws for a service that is down, slow or wrong: it answers a {@link Read.Missing} whose reason is
- * {@code unreachable}, {@code timeout}, {@code too-large}, {@code bad-json} or {@code status <n>}. Logs name the
+ * {@code unreachable}, {@code timeout}, {@code too-large}, {@code bad-json}, {@code status <n>} or, from
+ * {@link #getNamingProblems}, {@code problem <slug>}. Logs name the
  * service and the kind of the read and the reason, never a body or an address. A failed read is logged at DEBUG; it
  * is logged at INFO only when a service's kind of read changes between working and failing, in either direction, so
  * a service that stays down is one INFO line and not one per refresh.
@@ -43,6 +46,12 @@ public final class ServiceClient {
     private static final Logger LOG = LoggerFactory.getLogger(ServiceClient.class);
 
     private static final Set<Integer> OK = Set.of(200);
+
+    /** The start of a problem's {@code type}, the platform's; this layer may not use its problem types. */
+    static final String PROBLEM_PREFIX = "urn:home-control:problem:";
+
+    /** The slug of a problem type, short and plain so that it is safe in a log line. */
+    private static final Pattern SLUG = Pattern.compile("[a-z][a-z-]{0,39}");
 
     private static final JsonMapper MAPPER = Json.mapper(MAX_BODY_BYTES, MAX_DEPTH);
 
@@ -91,6 +100,18 @@ public final class ServiceClient {
     }
 
     /**
+     * Reads a JSON document, if the service answers {@code 200}, and says which problem it answered with if it does
+     * not: the reason is {@code problem <slug>}, from the problem's {@code type}. Nothing else of the body is kept.
+     *
+     * @param path the path and query
+     * @param kind what is being read, for the logs
+     * @return the parsed document, or why there is none
+     */
+    public Read<JsonNode> getNamingProblems(String path, String kind) {
+        return record(kind, answer(request(path), OK, true));
+    }
+
+    /**
      * Reads a health document: Spring's actuator answers {@code 503} with a JSON body when the service is down, and
      * that body is the answer.
      *
@@ -124,9 +145,12 @@ public final class ServiceClient {
     }
 
     private Read<JsonNode> send(String path, Set<Integer> accepted) {
-        HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path)).GET()
+        return answer(request(path), accepted, false);
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(base.resolve(path)).GET()
             .header("X-Client-Id", AdminSettings.CLIENT_ID).header("Accept", "application/json");
-        return answer(request, accepted);
     }
 
     private Read<JsonNode> record(String kind, Read<JsonNode> result) {
@@ -140,7 +164,7 @@ public final class ServiceClient {
         return result;
     }
 
-    private Read<JsonNode> answer(HttpRequest.Builder request, Set<Integer> accepted) {
+    private Read<JsonNode> answer(HttpRequest.Builder request, Set<Integer> accepted, boolean namingProblems) {
         Exchange outcome;
         try {
             outcome = exchange.send(request, deadline);
@@ -150,11 +174,24 @@ public final class ServiceClient {
         }
         return switch (outcome) {
             case Exchange.Answered answered -> accepted.contains(answered.status()) ? parse(answered.body())
-                : new Read.Missing<>(Read.statusWhy(answered.status()));
+                : new Read.Missing<>(why(answered, namingProblems));
             case Exchange.TooLarge _ -> new Read.Missing<>(Read.TOO_LARGE);
             case Exchange.TimedOut _ -> new Read.Missing<>(Read.TIMEOUT);
             case Exchange.Failed _ -> new Read.Missing<>(Read.UNREACHABLE);
         };
+    }
+
+    private static String why(Exchange.Answered answered, boolean namingProblems) {
+        if (namingProblems && parse(answered.body()) instanceof Read.Got<JsonNode> problem) {
+            String type = Fields.text(problem.value(), "type");
+            if (type != null && type.startsWith(PROBLEM_PREFIX)) {
+                String slug = type.substring(PROBLEM_PREFIX.length());
+                if (SLUG.matcher(slug).matches()) {
+                    return "problem " + slug;
+                }
+            }
+        }
+        return Read.statusWhy(answered.status());
     }
 
     private static Read<JsonNode> parse(byte[] body) {

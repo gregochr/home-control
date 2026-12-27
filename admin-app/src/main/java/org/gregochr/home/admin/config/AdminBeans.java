@@ -14,6 +14,7 @@ import org.gregochr.home.admin.api.ArtServlet;
 import org.gregochr.home.admin.api.SecurityHeadersFilter;
 import org.gregochr.home.admin.client.ArtRelay;
 import org.gregochr.home.admin.client.HttpServiceSource;
+import org.gregochr.home.admin.client.MusicClients;
 import org.gregochr.home.admin.client.ServiceClient;
 import org.gregochr.home.admin.client.ServiceSource;
 import org.gregochr.home.admin.settings.AdminSettings;
@@ -34,6 +35,12 @@ class AdminBeans {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(1);
     private static final Duration READ_DEADLINE = Duration.ofSeconds(2);
 
+    /**
+     * How long a search may take: music-service lets it wait 2 s for its turn and then gives Apple 5 s, and this must
+     * outlast both so that the page shows music-service's own answer and not a timeout.
+     */
+    static final Duration SEARCH_DEADLINE = Duration.ofSeconds(8);
+
     @Bean
     AdminSettings adminSettings(AdminProperties properties) {
         return properties.settings();
@@ -50,7 +57,9 @@ class AdminBeans {
         ServiceClient sonos = client("sonos", settings.sonosUrl(), readExecutor);
         ServiceClient hue = client("hue", settings.hueUrl(), readExecutor);
         Optional<ServiceClient> deck = settings.deck().map(url -> client("deck", url, readExecutor));
-        return new HttpServiceSource(sonos, hue, deck, readExecutor);
+        Optional<MusicClients> music = settings.music().map(url -> new MusicClients(
+            client("music", url, readExecutor), client("music", url, readExecutor, SEARCH_DEADLINE)));
+        return new HttpServiceSource(sonos, hue, deck, music, readExecutor);
     }
 
     /** What fetches art from sonos-service for the browser: one HTTP client, four slots, a deadline of its own. */
@@ -97,6 +106,10 @@ class AdminBeans {
     }
 
     private static ServiceClient client(String name, URI base, ExecutorService executor) {
-        return new ServiceClient(name, base, ServiceClient.httpClient(executor, CONNECT_TIMEOUT), READ_DEADLINE);
+        return client(name, base, executor, READ_DEADLINE);
+    }
+
+    private static ServiceClient client(String name, URI base, ExecutorService executor, Duration deadline) {
+        return new ServiceClient(name, base, ServiceClient.httpClient(executor, CONNECT_TIMEOUT), deadline);
     }
 }

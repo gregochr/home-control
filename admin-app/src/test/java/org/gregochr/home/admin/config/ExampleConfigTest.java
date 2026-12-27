@@ -38,6 +38,7 @@ class ExampleConfigTest {
         assertThat(settings.sonosUrl()).isEqualTo(URI.create("http://127.0.0.1:8781"));
         assertThat(settings.hueUrl()).isEqualTo(URI.create("http://127.0.0.1:8782"));
         assertThat(settings.deck()).contains(URI.create("http://127.0.0.1:8783"));
+        assertThat(settings.music()).contains(URI.create("http://127.0.0.1:8785"));
         assertThat(settings.refresh()).isEqualTo(Duration.ofSeconds(15));
     }
 

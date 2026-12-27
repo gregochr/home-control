@@ -130,3 +130,6 @@ h3.group { margin: 1.25rem 0 0.5rem; }
   body { flex-direction: column; }
   .sidebar { flex: none; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+form[role="search"] label { margin-right: 0.25rem; color: var(--muted); }
+form[role="search"] input, form[role="search"] select, form[role="search"] button { margin-right: 0.75rem; padding: 0.25rem 0.5rem; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 0.4rem; }
+form[role="search"] input { width: min(24rem, 100%); }

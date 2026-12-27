@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import org.gregochr.home.admin.config.AdminApplication;
 import org.gregochr.home.admin.read.CommandsReads;
 import org.gregochr.home.admin.read.Health;
+import org.gregochr.home.admin.read.MusicStatusReads;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.read.ServiceCommands;
 import org.gregochr.home.admin.read.StatusReader;
@@ -186,7 +187,7 @@ class HostileTextTest {
             new ServiceCommands<>(Reads.outcomes(outcomes), Reads.sonosState(sonosState),
                 StatusReader.sonos(Bodies.tree(sonosState)), new Read.Got<>(new Health(hostile))),
             Reads.hueCommands(outcomes, "{\"resources\":{}}"), true, new Read.Got<>(new Health(hostile)),
-            Reads.outcome(outcome)));
+            Reads.outcome(outcome), MusicStatusReads.NONE));
         String html = mvc.perform(get("/commands").param("service", "sonos").param("id", DETAIL_ID)).andReturn()
             .getResponse().getContentAsString(StandardCharsets.UTF_8);
         return Jsoup.parse(html);

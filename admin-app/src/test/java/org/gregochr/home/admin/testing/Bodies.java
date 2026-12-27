@@ -116,6 +116,28 @@ public final class Bodies {
         }}
         """;
 
+    /** music-service's state: a list that stands {@code ok}, with its two entries. */
+    public static final String MUSIC_STATE = """
+        {"service":"music","resources":{
+          "library/home":{"reported":{"online":true,"list":"ok","problems":[],"entries":2},"desired":null},
+          "entries/calm":{"reported":{"online":true,"name":"Calm"},"desired":null}
+        }}
+        """;
+
+    /** music-service's catalogue: a station and a shuffled playlist (a made-up id), with search possible. */
+    public static final String MUSIC_CATALOGUE = """
+        {"entries":[
+          {"key":"calm","id":"0123456789abcdef","name":"Calm",
+           "item":{"provider":"global-player","type":"station","id":"global_svc_374"},"shuffle":null,"artist":null,
+           "art":null},
+          {"key":"dinner","id":"0123456789abcde0","name":"Dinner",
+           "item":{"provider":"apple-music","type":"playlist","id":"pl.0123456789abcdef0123456789abcdef"},
+           "shuffle":true,"artist":null,"art":null}
+        ],"providers":[
+          {"provider":"apple-music","types":["playlist","album","track"],"search":["album","track"]},
+          {"provider":"global-player","types":["station"],"search":[]}]}
+        """;
+
     private Bodies() {
     }
 

@@ -76,3 +76,11 @@ decisions" 2).
   fetches it from sonos-service's art endpoints (ADR-0030) and serves it only if the bytes are a JPEG or PNG of
   bounded size and dimensions, so nothing but an image is served from its origin.
 - The pages themselves (server-rendered, no JavaScript, read on request) are ADR-0029.
+
+## Amendment, 2026-12-27: a search box that changes nothing (step 12.3e)
+
+The app reads a third service, music-service, and its Music page searches Apple Music through it with a GET form
+(ADR-0029's amendment). It stays read-only: nothing is written, and the page shows the lines to copy into
+`music.yaml`, as it shows YAML for pins. A search does spend a shared limit (ADR-0042), so it runs only for a request
+the browser does not mark as coming from another site.
+

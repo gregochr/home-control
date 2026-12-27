@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.gregochr.home.admin.config.AdminApplication;
 import org.gregochr.home.admin.read.DevicesReads;
+import org.gregochr.home.admin.read.MusicHealth;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSource;
 import org.gregochr.home.admin.testing.StubSourceConfig;
@@ -77,9 +78,9 @@ class DevicesControllerTest {
     void theSidebarHasTheLinksWithDevicesCurrentAndTheDots() throws Exception {
         Document document = page();
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/commands",
-            "/discovery");
-        assertThat(document.select("nav a").text()).isEqualTo("Devices Favourites and scenes Commands Discovery");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/music",
+            "/commands", "/discovery");
+        assertThat(document.select("nav a").text()).isEqualTo("Devices Favourites and scenes Music Commands Discovery");
         assertThat(document.select("nav a[aria-current]").eachText()).containsExactly("Devices");
         assertThat(document.select("nav .dots li").eachText()).containsExactly("Sonos Online", "Hue Online",
             "Deck Up");
@@ -157,7 +158,7 @@ class DevicesControllerTest {
     void aServiceThatCouldNotBeReadShowsABannerAndThePageIsStill200() throws Exception {
         DevicesReads well = Reads.allWell();
         source.set(new DevicesReads(Reads.missing("timeout"), Reads.missing("timeout"), well.hueState(),
-            well.hueCatalogue(), true, well.deck()));
+            well.hueCatalogue(), true, well.deck(), MusicHealth.NONE));
 
         Document document = page();
 

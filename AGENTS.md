@@ -756,10 +756,16 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - admin-app (STEP-8, step 8) is a client, not a device service, and a **GET-only web app with no JavaScript**: pages
   are rendered on the server with Mustache (an explicit compiler: escaping on, strict sections, no default or null
   value, no Spring environment), every handler is `GET`, and every response carries a CSP with no `script-src`. There
-  are no forms, no POST and no config write; actions are shown as the request or the YAML to copy. Don't flag the
-  missing buttons, and don't add a script, a form or an inline style. The services still have no browser clients:
+  is no POST and no config write; actions are shown as the request or the YAML to copy. Don't flag the
+  missing buttons, and don't add a script, a form or an inline style. **The one form** is the Music page's GET search
+  box (step 12.3e): the CSP is `form-action 'self'` and the template rule allows exactly that one. The services still have no browser clients:
   the browser talks only to the admin app, which reads the services server-side.
   [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md)
+- The Music page searches only when `Sec-Fetch-Site` is absent, `same-origin` or `none` (another website must not
+  spend Apple's limit through the owner's browser); absent is allowed on purpose, for a client that does not send it.
+  Stations are not on the page until 12.3a. `admin.music-url` defaults to `http://127.0.0.1:8785`, so an existing
+  `config.yaml` gets the page; blank turns it off. The search's deadline is 8 s, the one read longer than 2 s.
+  [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md) (amended 2026-12-27)
 - admin-app reads the services **on request, not from the event streams**: each page makes a few parallel loopback
   GETs with a 2 s deadline, and the Devices and Commands pages refresh themselves (15 s by default). It holds no
   mirror and no subscriber slot. Don't copy deck-adapter's stream follower into it; extracting the follower into a

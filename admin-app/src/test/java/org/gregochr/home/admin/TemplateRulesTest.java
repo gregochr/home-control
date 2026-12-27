@@ -31,7 +31,7 @@ class TemplateRulesTest {
         try (var files = Files.list(TEMPLATES)) {
             assertThat(files.map(file -> file.getFileName().toString()).sorted().toList())
                 .containsExactly("bad-request.mustache", "catalogue.mustache", "commands.mustache", "devices.mustache",
-                    "discovery.mustache", "foot.mustache", "head.mustache");
+                    "discovery.mustache", "foot.mustache", "head.mustache", "music.mustache");
         }
     }
 
@@ -45,6 +45,11 @@ class TemplateRulesTest {
         event handler|<a href="/" onclick="x()">a</a>|event handler attribute
         style attribute|<p style="color: red">a</p>|style attribute
         form|<form action="/x"></form>|form element
+        post form|<form method="post" action="/music" role="search"></form>|form element
+        form to elsewhere|<form method="get" action="/elsewhere" role="search"></form>|form element
+        second form|<form method="get" action="/music" role="search"></form><form></form>|form element
+        form attribute of a button|<button formaction="/x">a</button>|form override attribute
+        form method of a button|<input formmethod="post">|form override attribute
         iframe|<iframe src="/x"></iframe>|iframe element
         http address|<img src="/a.png"> http://example.com|http or https address (no external resource)
         https address|<link href="https://example.com/a.css">|http or https address (no external resource)
@@ -69,7 +74,35 @@ class TemplateRulesTest {
 
     @Test
     void everyRuleHasAPlantedSampleAbove() {
-        assertThat(TemplateRules.names()).hasSize(11);
+        assertThat(TemplateRules.names()).hasSize(12);
+    }
+
+    private static final String THE_FORM = "<form method=\"get\" action=\"/music\" role=\"search\">";
+
+    @Test
+    void theOneSearchFormOfTheMusicPageIsAllowedOnceAndNowhereElse(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("music.mustache"), "<p>a</p>" + THE_FORM + "</form>");
+        assertThat(TemplateRules.scan(dir)).isEmpty();
+
+        Files.writeString(dir.resolve("music.mustache"), THE_FORM + "</form>" + THE_FORM + "</form>");
+        assertThat(TemplateRules.scan(dir)).containsExactly("music.mustache: form element");
+
+        Files.writeString(dir.resolve("music.mustache"), "<p>a</p>");
+        Files.writeString(dir.resolve("other.mustache"), THE_FORM + "</form>");
+        assertThat(TemplateRules.scan(dir)).containsExactly("other.mustache: form element");
+    }
+
+    @Test
+    void theAppHasExactlyThatForm() throws IOException {
+        StringBuilder all = new StringBuilder();
+        try (var files = Files.list(TEMPLATES)) {
+            for (Path file : files.sorted().toList()) {
+                all.append(Files.readString(file));
+            }
+        }
+
+        assertThat(all.toString().split("<form", -1)).hasSize(2);
+        assertThat(Files.readString(TEMPLATES.resolve("music.mustache"))).containsOnlyOnce(THE_FORM);
     }
 
     @Test

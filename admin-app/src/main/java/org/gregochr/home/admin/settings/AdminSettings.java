@@ -9,15 +9,16 @@ import org.gregochr.home.platform.core.http.BaseUrl;
 
 /**
  * What the owner configured for the admin app (PLAN 4, STEP-8 8a "Configuration"), checked: the two service URLs, the
- * optional deck adapter's, and how often the pages refresh. Every rule lives in {@link #parse}, which names the
- * property that breaks it and never the value of a URL, since a URL in a message can carry a secret.
+ * optional deck adapter's and music service's, and how often the pages refresh. Every rule lives in {@link #parse},
+ * which names the property that breaks it and never the value of a URL, since a URL in a message can carry a secret.
  *
  * @param sonosUrl sonos-service's base URL
  * @param hueUrl hue-service's base URL
  * @param deckUrl deck-adapter's base URL (health only), or null when the owner left it blank to hide the deck card
+ * @param musicUrl music-service's base URL, or null when the owner left it blank
  * @param refresh how often the Devices and Commands pages reload themselves, zero for never
  */
-public record AdminSettings(URI sonosUrl, URI hueUrl, URI deckUrl, Duration refresh) {
+public record AdminSettings(URI sonosUrl, URI hueUrl, URI deckUrl, URI musicUrl, Duration refresh) {
 
     /** The {@code X-Client-Id} the app labels every read with. It is fixed, not configuration. */
     public static final String CLIENT_ID = "admin";
@@ -36,9 +37,10 @@ public record AdminSettings(URI sonosUrl, URI hueUrl, URI deckUrl, Duration refr
      * @param sonosUrl {@code admin.sonos-url}
      * @param hueUrl {@code admin.hue-url}
      * @param deckUrl {@code admin.deck-url}
+     * @param musicUrl {@code admin.music-url}
      * @param refresh {@code admin.refresh}
      */
-    public record Raw(String sonosUrl, String hueUrl, String deckUrl, Duration refresh) {
+    public record Raw(String sonosUrl, String hueUrl, String deckUrl, String musicUrl, Duration refresh) {
     }
 
     /**
@@ -51,10 +53,10 @@ public record AdminSettings(URI sonosUrl, URI hueUrl, URI deckUrl, Duration refr
     public static AdminSettings parse(Raw raw) {
         URI sonos = serviceUrl("admin.sonos-url", raw.sonosUrl());
         URI hue = serviceUrl("admin.hue-url", raw.hueUrl());
-        boolean deckHidden = raw.deckUrl() == null || raw.deckUrl().isBlank();
-        URI deck = deckHidden ? null : serviceUrl("admin.deck-url", raw.deckUrl());
+        URI deck = optionalUrl("admin.deck-url", raw.deckUrl());
+        URI music = optionalUrl("admin.music-url", raw.musicUrl());
         checkRefresh(raw.refresh());
-        return new AdminSettings(sonos, hue, deck, raw.refresh());
+        return new AdminSettings(sonos, hue, deck, music, raw.refresh());
     }
 
     /**
@@ -64,6 +66,15 @@ public record AdminSettings(URI sonosUrl, URI hueUrl, URI deckUrl, Duration refr
      */
     public Optional<URI> deck() {
         return Optional.ofNullable(deckUrl);
+    }
+
+    /**
+     * Gives the music service's URL, if the owner set one.
+     *
+     * @return the URL, or empty when the Music page has nothing to read
+     */
+    public Optional<URI> music() {
+        return Optional.ofNullable(musicUrl);
     }
 
     /**
@@ -86,6 +97,10 @@ public record AdminSettings(URI sonosUrl, URI hueUrl, URI deckUrl, Duration refr
             throw new IllegalArgumentException("admin.refresh must be 0s (off) or between " + REFRESH_MIN + " and "
                 + REFRESH_MAX);
         }
+    }
+
+    private static URI optionalUrl(String property, String text) {
+        return text == null || text.isBlank() ? null : serviceUrl(property, text);
     }
 
     private static URI serviceUrl(String property, String text) {

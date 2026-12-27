@@ -50,7 +50,8 @@ public record CataloguePage(Frame frame, List<Banner> banners, List<FavouriteRow
         banner(banners, "Hue catalogue", "", reads.hueCatalogue());
         banner(banners, "Hue state", " The active scene is not shown.", reads.hueState());
         List<HueGroup> groups = reads.hueState() instanceof Read.Got<HueState> got ? got.value().groups() : List.of();
-        List<Dot> dots = Dots.of(reads.sonosState(), reads.hueState(), reads.deckConfigured(), reads.deck());
+        List<Dot> dots = Dots.of(reads.sonosState(), reads.hueState(), reads.deckConfigured(), reads.deck(),
+            reads.music());
         return new CataloguePage(Frame.of("Favourites and scenes", Links.CATALOGUE_PATH, 0, dots),
             banners, FavouriteRows.of(catalogue(reads.sonosCatalogue())),
             SceneGroups.of(catalogue(reads.hueCatalogue()), groups));

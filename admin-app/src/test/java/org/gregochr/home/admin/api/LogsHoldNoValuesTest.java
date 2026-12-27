@@ -16,6 +16,7 @@ import ch.qos.logback.core.read.ListAppender;
 import org.gregochr.home.admin.client.ServiceClient;
 import org.gregochr.home.admin.config.AdminApplication;
 import org.gregochr.home.admin.read.StateReader;
+import org.gregochr.home.admin.testing.Bodies;
 import org.gregochr.home.admin.testing.FakeService;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSource;
@@ -135,6 +136,20 @@ class LogsHoldNoValuesTest {
         HEADERS.forEach(header -> request.header(header, SECRET));
 
         mvc.perform(request).andReturn();
+
+        assertNoSecretLogged();
+    }
+
+    @Test
+    void theMusicPageLogsNoTermNameOrIdItShows() throws Exception {
+        source.setMusic(query -> Reads.music(query, Bodies.MUSIC_STATE, Bodies.MUSIC_CATALOGUE, Reads.search("""
+            {"results":[{"item":{"provider":"apple-music","type":"album","id":"%1$s"},"name":"%1$s",
+              "artist":"%1$s"}]}
+            """.formatted(SECRET))));
+
+        var request = get("/music").param("q", SECRET);
+        mvc.perform(request).andReturn();
+        mvc.perform(get("/music").param("q", SECRET).header("Sec-Fetch-Site", "cross-site")).andReturn();
 
         assertNoSecretLogged();
     }

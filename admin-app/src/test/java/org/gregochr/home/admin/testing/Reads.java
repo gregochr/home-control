@@ -10,6 +10,13 @@ import org.gregochr.home.admin.read.DevicesReads;
 import org.gregochr.home.admin.read.Health;
 import org.gregochr.home.admin.read.HueState;
 import org.gregochr.home.admin.read.HueStatus;
+import org.gregochr.home.admin.read.MusicData;
+import org.gregochr.home.admin.read.MusicHealth;
+import org.gregochr.home.admin.read.MusicPageReads;
+import org.gregochr.home.admin.read.MusicQuery;
+import org.gregochr.home.admin.read.MusicReader;
+import org.gregochr.home.admin.read.MusicResult;
+import org.gregochr.home.admin.read.MusicStatusReads;
 import org.gregochr.home.admin.read.Outcome;
 import org.gregochr.home.admin.read.OutcomeReader;
 import org.gregochr.home.admin.read.Read;
@@ -45,7 +52,7 @@ public final class Reads {
      */
     public static DevicesReads of(String sonosState, String sonosCatalogue, String hueState, String hueCatalogue) {
         return new DevicesReads(sonosState(sonosState), catalogue(sonosCatalogue, true), hueState(hueState),
-            catalogue(hueCatalogue, false), true, new Read.Got<>(new Health("UP")));
+            catalogue(hueCatalogue, false), true, new Read.Got<>(new Health("UP")), MusicHealth.NONE);
     }
 
     /**
@@ -102,7 +109,8 @@ public final class Reads {
      */
     public static CommandsReads commands(CommandsQuery query, ServiceCommands<SonosState, SonosStatus> sonos,
             ServiceCommands<HueState, HueStatus> hue, Read<Outcome> detail) {
-        return new CommandsReads(query, sonos, hue, true, new Read.Got<>(new Health("UP")), detail);
+        return new CommandsReads(query, sonos, hue, true, new Read.Got<>(new Health("UP")), detail,
+            MusicStatusReads.NONE);
     }
 
     /**
@@ -147,6 +155,44 @@ public final class Reads {
      */
     public static Read<Outcome> outcome(String body) {
         return OutcomeReader.one(Bodies.tree(body));
+    }
+
+    /**
+     * Everything the Music page reads, well: a list of two entries that stands {@code ok}, searching possible, and no
+     * search made.
+     *
+     * @param query what the box was asked for
+     * @return the reads
+     */
+    public static MusicPageReads musicAllWell(MusicQuery query) {
+        return music(query, Bodies.MUSIC_STATE, Bodies.MUSIC_CATALOGUE, missing(CommandsReads.NOT_READ));
+    }
+
+    /**
+     * Assembles the Music page's reads from music-service's bodies, with everything else well.
+     *
+     * @param query what the box was asked for
+     * @param state the body of {@code GET /v1/state}
+     * @param catalogue the body of {@code GET /v1/catalogue}
+     * @param search the search's read
+     * @return the reads
+     */
+    public static MusicPageReads music(MusicQuery query, String state, String catalogue,
+            Read<List<MusicResult>> search) {
+        return new MusicPageReads(query, sonosState(Bodies.SONOS_STATE), hueState(Bodies.HUE_STATE), true,
+            new Read.Got<>(new Health("UP")), new MusicHealth(true, new Read.Got<>(new Health("UP"))),
+            new MusicData(MusicReader.library(Bodies.tree(state)), MusicReader.catalogue(Bodies.tree(catalogue)),
+                search));
+    }
+
+    /**
+     * Reads a search's body.
+     *
+     * @param body the body
+     * @return the read
+     */
+    public static Read<List<MusicResult>> search(String body) {
+        return MusicReader.search(Bodies.tree(body));
     }
 
     /**

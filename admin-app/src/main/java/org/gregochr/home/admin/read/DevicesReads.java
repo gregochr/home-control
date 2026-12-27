@@ -11,9 +11,10 @@ import java.util.Objects;
  * @param hueCatalogue hue-service's catalogue, for names
  * @param deckConfigured whether the owner set {@code admin.deck-url}
  * @param deck deck-adapter's health; ignored when {@code deckConfigured} is false
+ * @param music music-service's health, for its dot
  */
 public record DevicesReads(Read<SonosState> sonosState, Read<Catalogue> sonosCatalogue, Read<HueState> hueState,
-        Read<Catalogue> hueCatalogue, boolean deckConfigured, Read<Health> deck) {
+        Read<Catalogue> hueCatalogue, boolean deckConfigured, Read<Health> deck, MusicHealth music) {
 
     /**
      * Checks the parts.
@@ -26,5 +27,6 @@ public record DevicesReads(Read<SonosState> sonosState, Read<Catalogue> sonosCat
         Objects.requireNonNull(hueState, "hueState");
         Objects.requireNonNull(hueCatalogue, "hueCatalogue");
         Objects.requireNonNull(deck, "deck");
+        Objects.requireNonNull(music, "music");
     }
 }

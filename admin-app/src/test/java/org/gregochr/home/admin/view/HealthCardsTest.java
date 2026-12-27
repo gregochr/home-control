@@ -9,6 +9,10 @@ import org.gregochr.home.admin.read.CommandsReads;
 import org.gregochr.home.admin.read.Health;
 import org.gregochr.home.admin.read.HueState;
 import org.gregochr.home.admin.read.HueStatus;
+import org.gregochr.home.admin.read.MusicHealth;
+import org.gregochr.home.admin.read.MusicLibrary;
+import org.gregochr.home.admin.read.MusicProblem;
+import org.gregochr.home.admin.read.MusicStatusReads;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.read.ServiceCommands;
 import org.gregochr.home.admin.read.SonosState;
@@ -36,7 +40,47 @@ class HealthCardsTest {
 
     private static CommandsReads reads(ServiceCommands<SonosState, SonosStatus> sonos,
             ServiceCommands<HueState, HueStatus> hue, boolean deckConfigured, Read<Health> deck) {
-        return new CommandsReads(CommandsQuery.NONE, sonos, hue, deckConfigured, deck, Reads.missing("not read"));
+        return new CommandsReads(CommandsQuery.NONE, sonos, hue, deckConfigured, deck, Reads.missing("not read"),
+            MusicStatusReads.NONE);
+    }
+
+    private static CommandsReads music(Read<Health> health, Read<MusicLibrary> library) {
+        CommandsReads well = Reads.commandsAllWell(CommandsQuery.NONE);
+        return new CommandsReads(well.query(), well.sonos(), well.hue(), true, well.deck(), well.detail(),
+            new MusicStatusReads(new MusicHealth(true, health), library));
+    }
+
+    @Test
+    void theMusicCardShowsItsHealthAndHowTheListStands() {
+        HealthCard card = card(cards(music(new Read.Got<>(new Health("UP")),
+            new Read.Got<>(new MusicLibrary("stale", List.of(new MusicProblem(1, "a", "no-name")))))), "Music");
+
+        assertThat(values(card)).containsExactly("Health=UP", "Health read=ok", "State read=ok", "List=stale",
+            "Problems=1");
+        assertThat(card.cardFacts()).extracting(Fact::factTone).containsExactly("", "", "", "warn", "warn");
+        assertThat(card.cardStatus()).isEqualTo("Up");
+    }
+
+    @Test
+    void aGoodListHasNoProblemsAndNoWarning() {
+        HealthCard card = card(cards(music(new Read.Got<>(new Health("UP")),
+            new Read.Got<>(new MusicLibrary("ok", List.of())))), "Music");
+
+        assertThat(values(card)).endsWith("List=ok", "Problems=0");
+        assertThat(card.cardFacts()).extracting(Fact::factTone).endsWith("good", "");
+    }
+
+    @Test
+    void aMusicServiceThatIsDownHasACardThatSaysSo() {
+        HealthCard card = card(cards(music(Reads.missing("unreachable"), Reads.missing("unreachable"))), "Music");
+
+        assertThat(values(card)).containsExactly("Health=-", "Health read=unreachable", "State read=unreachable");
+    }
+
+    @Test
+    void thereIsNoMusicCardWhenTheServiceIsNotSetUp() {
+        assertThat(cards(Reads.commandsAllWell(CommandsQuery.NONE))).extracting(HealthCard::cardName)
+            .containsExactly("Hue", "Sonos", "Deck");
     }
 
     private static ServiceCommands<SonosState, SonosStatus> sonos(String state, Read<Health> health) {

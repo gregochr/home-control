@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.gregochr.home.admin.config.AdminApplication;
 import org.gregochr.home.admin.read.DevicesReads;
+import org.gregochr.home.admin.read.MusicHealth;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSource;
 import org.gregochr.home.admin.testing.StubSourceConfig;
@@ -73,8 +74,8 @@ class CatalogueControllerTest {
     void theSidebarMarksThePageCurrent() throws Exception {
         Document document = page();
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/commands",
-            "/discovery");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/music",
+            "/commands", "/discovery");
         assertThat(document.select("nav a[aria-current]").eachText()).containsExactly("Favourites and scenes");
         assertThat(document.select("nav .dots li").eachText()).containsExactly("Sonos Online", "Hue Online",
             "Deck Up");
@@ -113,7 +114,7 @@ class CatalogueControllerTest {
 
         assertThat(document.select("button, form, input, select, script, iframe, svg, [style], [onclick]")).isEmpty();
         assertThat(document.select("a[href]").eachAttr("href")).containsExactlyInAnyOrder("/", "/catalogue",
-            "/commands", "/discovery", "/catalogue");
+            "/commands", "/discovery", "/catalogue", "/music");
         assertThat(document.select("img").eachAttr("src")).containsExactly(
             "/art/sonos/favourites/radio_one?v=0f1e2d3c4b5a6978");
     }
@@ -132,7 +133,7 @@ class CatalogueControllerTest {
     void aFailedReadIsABannerAndThePageIsStillOk() throws Exception {
         DevicesReads well = Reads.allWell();
         source.set(new DevicesReads(well.sonosState(), Reads.missing("timeout"), well.hueState(), well.hueCatalogue(),
-            true, well.deck()));
+            true, well.deck(), MusicHealth.NONE));
 
         Document document = page();
 

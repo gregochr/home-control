@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import org.gregochr.home.admin.config.AdminApplication;
 import org.gregochr.home.admin.read.CommandsQuery;
 import org.gregochr.home.admin.read.CommandsReads;
+import org.gregochr.home.admin.read.MusicStatusReads;
 import org.gregochr.home.admin.read.ServiceCommands;
 import org.gregochr.home.admin.testing.Bodies;
 import org.gregochr.home.admin.testing.Reads;
@@ -86,8 +87,8 @@ class CommandsControllerTest {
     void theSidebarMarksCommandsAsTheCurrentPage() throws Exception {
         Document document = page(get("/commands"));
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/commands",
-            "/discovery");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/music",
+            "/commands", "/discovery");
         assertThat(document.select("nav a[aria-current]").eachText()).containsExactly("Commands");
     }
 
@@ -212,7 +213,7 @@ class CommandsControllerTest {
             new ServiceCommands<>(Reads.missing("timeout"), Reads.missing("timeout"),
                 Reads.missing("timeout"), Reads.missing("timeout")),
             Reads.hueCommands(Bodies.HUE_COMMANDS, Bodies.HUE_STATE_WITH_STATUS), true, Reads.missing("timeout"),
-            Reads.missing("not read")));
+            Reads.missing("not read"), MusicStatusReads.NONE));
 
         Document document = page(get("/commands"));
 

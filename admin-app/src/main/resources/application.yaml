@@ -41,6 +41,9 @@ logging:
     org.springframework.boot.mustache.servlet.view: INFO
     # Tomcat prints each raw request, query string included, at TRACE; an art id is in the query (STEP-8 8d).
     org.apache.coyote: INFO
+    # Tomcat logs a request it cannot read at INFO, with the text in it, and that can be a search term.
+    org.apache.tomcat.util.http.Parameters: WARN
+    org.apache.coyote.http11.Http11Processor: WARN
 
 management:
   endpoints:

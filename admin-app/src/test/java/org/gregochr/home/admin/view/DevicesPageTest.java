@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.gregochr.home.admin.read.DevicesReads;
 import org.gregochr.home.admin.read.Health;
+import org.gregochr.home.admin.read.MusicHealth;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.testing.Bodies;
 import org.gregochr.home.admin.testing.Reads;
@@ -86,7 +87,7 @@ class DevicesPageTest {
         DevicesReads reads = sonosRooms("\"rooms/a\":{\"reported\":{}},\"rooms/b\":{\"reported\":{}}");
         String names = "{\"rooms\":[{\"key\":\"a\",\"name\":\"Zed\"},{\"key\":\"b\",\"name\":\"Alpha\"}]}";
         DevicesReads named = new DevicesReads(reads.sonosState(), Reads.catalogue(names, true), reads.hueState(),
-            reads.hueCatalogue(), true, reads.deck());
+            reads.hueCatalogue(), true, reads.deck(), MusicHealth.NONE);
 
         assertThat(page(named).rooms()).extracting(RoomCard::roomName).containsExactly("Alpha", "Zed");
     }
@@ -96,7 +97,7 @@ class DevicesPageTest {
         DevicesReads reads = sonosRooms("\"rooms/b\":{\"reported\":{}},\"rooms/a\":{\"reported\":{}}");
         DevicesReads same = new DevicesReads(reads.sonosState(),
             Reads.catalogue("{\"rooms\":[{\"key\":\"a\",\"name\":\"Same\"},{\"key\":\"b\",\"name\":\"Same\"}]}", true),
-            reads.hueState(), reads.hueCatalogue(), true, reads.deck());
+            reads.hueState(), reads.hueCatalogue(), true, reads.deck(), MusicHealth.NONE);
 
         assertThat(page(same).rooms()).extracting(RoomCard::roomPath).containsExactly("/v1/rooms/a", "/v1/rooms/b");
     }
@@ -345,7 +346,7 @@ class DevicesPageTest {
     void aServiceThatCouldNotBeReadIsUnreachableAndItsSectionsAreEmpty() {
         DevicesReads reads = new DevicesReads(Reads.missing("timeout"), Reads.missing("timeout"),
             Reads.hueState(Bodies.HUE_STATE), Reads.catalogue(Bodies.HUE_CATALOGUE, false), true,
-            new Read.Got<>(new Health("UP")));
+            new Read.Got<>(new Health("UP")), MusicHealth.NONE);
 
         DevicesPage page = page(reads);
 
@@ -361,7 +362,8 @@ class DevicesPageTest {
     @Test
     void whenNeitherServiceCanBeReadNoCountIsMadeUp() {
         DevicesReads reads = new DevicesReads(Reads.missing("refused"), Reads.missing("refused"),
-            Reads.missing("status 503"), Reads.missing("status 503"), false, Reads.missing("not configured"));
+            Reads.missing("status 503"), Reads.missing("status 503"), false, Reads.missing("not configured"),
+            MusicHealth.NONE);
 
         DevicesPage page = page(reads);
 
@@ -378,7 +380,7 @@ class DevicesPageTest {
     void whenOnlyHueCanBeReadTheCommonCountsAreThatServicesAlone() {
         DevicesReads reads = new DevicesReads(Reads.missing("refused"), Reads.missing("refused"),
             Reads.hueState(Bodies.HUE_STATE), Reads.catalogue(Bodies.HUE_CATALOGUE, false), false,
-            Reads.missing("x"));
+            Reads.missing("x"), MusicHealth.NONE);
 
         assertThat(page(reads).stats()).contains(new Stat("Commands in flight", "1"), new Stat("Offline", "0"));
     }
@@ -387,7 +389,7 @@ class DevicesPageTest {
     void whenOnlySonosCanBeReadTheCommonCountsAreThatServicesAlone() {
         DevicesReads reads = new DevicesReads(Reads.sonosState(Bodies.SONOS_STATE),
             Reads.catalogue(Bodies.SONOS_CATALOGUE, true), Reads.missing("refused"), Reads.missing("refused"),
-            false, Reads.missing("x"));
+            false, Reads.missing("x"), MusicHealth.NONE);
 
         assertThat(page(reads).stats()).containsExactly(new Stat("Rooms playing", "2"),
             new Stat("Light groups on", "-"),
@@ -397,7 +399,8 @@ class DevicesPageTest {
     @Test
     void theDeckCardIsHiddenWhenNotConfiguredAndShowsDownOrUnreachable() {
         DevicesReads hidden = new DevicesReads(Reads.sonosState(Bodies.SONOS_STATE), Reads.missing("x"),
-            Reads.hueState(Bodies.HUE_STATE), Reads.missing("x"), false, Reads.missing("not configured"));
+            Reads.hueState(Bodies.HUE_STATE), Reads.missing("x"), false, Reads.missing("not configured"),
+            MusicHealth.NONE);
         DevicesReads down = withDeck(new Read.Got<>(new Health("DOWN")));
         DevicesReads unreachable = withDeck(Reads.missing("timeout"));
 
@@ -414,14 +417,14 @@ class DevicesPageTest {
     private static DevicesReads withDeck(Read<Health> deck) {
         DevicesReads well = Reads.allWell();
         return new DevicesReads(well.sonosState(), well.sonosCatalogue(), well.hueState(), well.hueCatalogue(), true,
-            deck);
+            deck, MusicHealth.NONE);
     }
 
     @Test
     void aMissingCatalogueShowsKeysAndSaysSo() {
         DevicesReads well = Reads.allWell();
         DevicesReads reads = new DevicesReads(well.sonosState(), Reads.missing("status 503"), well.hueState(),
-            Reads.missing("status 503"), true, well.deck());
+            Reads.missing("status 503"), true, well.deck(), MusicHealth.NONE);
 
         DevicesPage page = page(reads);
 
@@ -458,7 +461,7 @@ class DevicesPageTest {
         assertThat(off.frameRefreshSeconds()).isZero();
         assertThat(on.frameTitle()).isEqualTo("Devices");
         assertThat(on.frameNav()).containsExactly(new Frame.Nav("Devices", "", true),
-            new Frame.Nav("Favourites and scenes", "catalogue", false),
+            new Frame.Nav("Favourites and scenes", "catalogue", false), new Frame.Nav("Music", "music", false),
             new Frame.Nav("Commands", "commands", false), new Frame.Nav("Discovery", "discovery", false));
     }
 

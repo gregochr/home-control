@@ -11,9 +11,11 @@ import java.util.Objects;
  * @param deckConfigured whether the owner set {@code admin.deck-url}
  * @param deck deck-adapter's health; ignored when {@code deckConfigured} is false
  * @param detail the one command asked for by id, from the service the query names; missing when none was asked for
+ * @param music what music-service's card and dot show
  */
 public record CommandsReads(CommandsQuery query, ServiceCommands<SonosState, SonosStatus> sonos,
-        ServiceCommands<HueState, HueStatus> hue, boolean deckConfigured, Read<Health> deck, Read<Outcome> detail) {
+        ServiceCommands<HueState, HueStatus> hue, boolean deckConfigured, Read<Health> deck, Read<Outcome> detail,
+        MusicStatusReads music) {
 
     /** The reason of a read the page did not ask for. */
     public static final String NOT_READ = "not read";
@@ -29,5 +31,6 @@ public record CommandsReads(CommandsQuery query, ServiceCommands<SonosState, Son
         Objects.requireNonNull(hue, "hue");
         Objects.requireNonNull(deck, "deck");
         Objects.requireNonNull(detail, "detail");
+        Objects.requireNonNull(music, "music");
     }
 }

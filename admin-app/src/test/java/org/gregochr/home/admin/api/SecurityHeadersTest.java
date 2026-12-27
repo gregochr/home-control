@@ -58,7 +58,7 @@ class SecurityHeadersTest {
         String csp = SecurityHeaders.CONTENT_SECURITY_POLICY;
 
         assertThat(csp).isEqualTo("default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; "
-            + "form-action 'none'; frame-ancestors 'none'");
+            + "form-action 'self'; frame-ancestors 'none'");
         assertThat(csp).doesNotContain("script-src").doesNotContain("unsafe").doesNotContain("http");
     }
 
@@ -68,6 +68,15 @@ class SecurityHeadersTest {
 
         assertThat(response.getStatus()).isEqualTo(200);
         assertHeaders(response, "no-store");
+    }
+
+    @Test
+    void theMusicPageWithASearchHasEveryHeaderOnceSoNoReferrerLeavesIt() throws Exception {
+        HttpServletResponse response = respond(get("/music").param("q", "some words"));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertHeaders(response, "no-store");
+        assertThat(response.getHeaders("Referrer-Policy")).containsExactly("no-referrer");
     }
 
     @Test

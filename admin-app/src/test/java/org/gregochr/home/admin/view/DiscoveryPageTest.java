@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import org.gregochr.home.admin.read.DevicesReads;
+import org.gregochr.home.admin.read.MusicHealth;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.SpringYaml;
 import org.junit.jupiter.api.Test;
@@ -349,7 +350,7 @@ class DiscoveryPageTest {
     void oneServiceThatCouldNotBeReadIsABannerAndTheOtherStillShows() {
         DevicesReads well = Reads.allWell();
         DiscoveryPage page = DiscoveryPage.of(new DevicesReads(well.sonosState(), Reads.missing("timeout"),
-            well.hueState(), well.hueCatalogue(), true, well.deck()));
+            well.hueState(), well.hueCatalogue(), true, well.deck(), MusicHealth.NONE));
 
         assertThat(page.banners()).containsExactly(new Banner("Sonos catalogue could not be read (timeout)."));
         assertThat(page.sections()).extracting(DiscoverySection::sectionId).containsExactly("hue-discovery");
@@ -361,7 +362,7 @@ class DiscoveryPageTest {
     void hueNotYetReadIsABannerWithItsStatus() {
         DevicesReads well = Reads.allWell();
         DiscoveryPage page = DiscoveryPage.of(new DevicesReads(well.sonosState(), well.sonosCatalogue(),
-            well.hueState(), Reads.missing("status 503"), true, well.deck()));
+            well.hueState(), Reads.missing("status 503"), true, well.deck(), MusicHealth.NONE));
 
         assertThat(page.banners()).containsExactly(new Banner("Hue catalogue could not be read (status 503)."));
         assertThat(page.sections()).extracting(DiscoverySection::sectionId).containsExactly("sonos-discovery");
@@ -371,7 +372,7 @@ class DiscoveryPageTest {
     void whenNeitherCatalogueCanBeReadThereAreTwoBannersNoSectionsAndNoCounts() {
         DevicesReads well = Reads.allWell();
         DiscoveryPage page = DiscoveryPage.of(new DevicesReads(well.sonosState(), Reads.missing("unreachable"),
-            well.hueState(), Reads.missing("bad-json"), true, well.deck()));
+            well.hueState(), Reads.missing("bad-json"), true, well.deck(), MusicHealth.NONE));
 
         assertThat(page.banners()).extracting(Banner::bannerText).containsExactly(
             "Sonos catalogue could not be read (unreachable).", "Hue catalogue could not be read (bad-json).");
@@ -415,6 +416,7 @@ class DiscoveryPageTest {
         assertThat(frame.frameTitle()).isEqualTo("Discovery");
         assertThat(frame.frameNav()).containsExactly(new Frame.Nav("Devices", "", false),
             new Frame.Nav("Favourites and scenes", "catalogue", false),
+            new Frame.Nav("Music", "music", false),
             new Frame.Nav("Commands", "commands", false), new Frame.Nav("Discovery", "discovery", true));
         assertThat(frame.frameDots()).extracting(Dot::dotName).containsExactly("Sonos", "Hue", "Deck");
     }

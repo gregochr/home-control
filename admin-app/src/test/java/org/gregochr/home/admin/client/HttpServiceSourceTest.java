@@ -64,7 +64,8 @@ class HttpServiceSourceTest {
     private HttpServiceSource source(boolean withDeck, Duration deadline, Duration hueDeadline) {
         return new HttpServiceSource(client("sonos", sonos.base(), deadline),
             client("hue", hue.base(), hueDeadline),
-            withDeck ? Optional.of(client("deck", deck.base(), deadline)) : Optional.empty(), executor);
+            withDeck ? Optional.of(client("deck", deck.base(), deadline)) : Optional.empty(), Optional.empty(),
+            executor);
     }
 
     private void scriptAllWell() {

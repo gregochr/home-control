@@ -15,10 +15,11 @@ class AdminSettingsTest {
     private static final String SONOS = "http://127.0.0.1:8781";
     private static final String HUE = "http://127.0.0.1:8782";
     private static final String DECK = "http://127.0.0.1:8783";
+    private static final String MUSIC = "http://127.0.0.1:8785";
     private static final Duration REFRESH = Duration.ofSeconds(15);
 
     private static AdminSettings parse(String sonos, String hue, String deck, Duration refresh) {
-        return AdminSettings.parse(new AdminSettings.Raw(sonos, hue, deck, refresh));
+        return AdminSettings.parse(new AdminSettings.Raw(sonos, hue, deck, MUSIC, refresh));
     }
 
     @Test
@@ -36,6 +37,7 @@ class AdminSettingsTest {
         assertThat(settings.sonosUrl()).isEqualTo(URI.create(SONOS));
         assertThat(settings.hueUrl()).isEqualTo(URI.create(HUE));
         assertThat(settings.deck()).contains(URI.create(DECK));
+        assertThat(settings.music()).contains(URI.create(MUSIC));
         assertThat(settings.refresh()).isEqualTo(REFRESH);
         assertThat(settings.refreshSeconds()).isEqualTo(15);
     }
@@ -54,6 +56,22 @@ class AdminSettingsTest {
     @Test
     void aMissingDeckUrlHidesTheDeckCardToo() {
         assertThat(parse(SONOS, HUE, null, REFRESH).deck()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void aBlankMusicUrlTurnsTheMusicPageOffAndAMissingOneDoesToo(String blank) {
+        assertThat(AdminSettings.parse(new AdminSettings.Raw(SONOS, HUE, DECK, blank, REFRESH)).music()).isEmpty();
+        assertThat(AdminSettings.parse(new AdminSettings.Raw(SONOS, HUE, DECK, null, REFRESH)).music()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://music.example:8785", "http://user:secret@127.0.0.1:8785",
+        "http://127.0.0.1:8785/v1"})
+    void aBadMusicUrlIsRefusedByItsPropertyWithoutItsValue(String url) {
+        assertThatThrownBy(() -> AdminSettings.parse(new AdminSettings.Raw(SONOS, HUE, DECK, url, REFRESH)))
+            .hasMessageContaining("admin.music-url").hasMessageNotContaining("secret")
+            .hasMessageNotContaining("example");
     }
 
     @ParameterizedTest

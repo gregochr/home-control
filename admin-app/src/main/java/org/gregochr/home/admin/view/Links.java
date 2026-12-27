@@ -17,6 +17,9 @@ public final class Links {
     /** The Favourites and scenes page's path, without its leading slash. */
     public static final String CATALOGUE_PATH = "catalogue";
 
+    /** The Music page's path, without its leading slash. */
+    public static final String MUSIC_PATH = "music";
+
     private Links() {
     }
 
