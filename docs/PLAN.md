@@ -1475,6 +1475,8 @@ house network showed SSDP finding no speaker. It is built before step 9 (owner, 
 Step 12 (music sources, Apple Music first, `docs/STEP-12.md`) was brought forward on 2026-12-26: it is built before
 liminal goes live and before CineLight (9h).
 
+Step 13 (event history, `docs/STEP-13.md`) follows it, also before v1 (owner, 2026-12-27).
+
 1. Parent POM, every gate, CI, Docker and compose skeleton, `platform-common` with `ResourceKey`. *(PR #1)*
 1b. **Fixes from both reviews and SonarCloud, on PR #1 before it merges:**
    - **pom:** Pact provider artifact `spring7`; PIT in a `-Ppit` profile with targets and exclusions (8), and the
