@@ -133,6 +133,8 @@ final class SonosApiSchemas {
             string("source").nullable().oneOf("queue", "radio", "stream", "tv", "linein", "airplay", "connect",
                 "none", "other").describe("What the coordinator plays from"),
             string("favourite").nullable().describe("The key of the favourite the room is loaded with"),
+            object("item", MUSIC_ITEM).nullable().describe("The music item the room is loaded with, whichever app "
+                + "started it; null after a restart until the speaker's first event, so no proof that a play worked"),
             string("streamTitle").nullable().describe("The title given to a stream started through the service"),
             string("art").nullable().describe("An opaque id of the artwork, also its ETag"),
             bool("gone").describe("Only when true: the speaker has left the household"))
