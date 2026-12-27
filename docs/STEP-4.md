@@ -214,7 +214,7 @@ public interface SonosTransport {
   - `Ok(T value)`;
   - `Refused(Refusal refusal, int code, Step step)`: the speaker answered with a UPnP fault;
   - `Unreachable(Reason reason, Step step)`: `CONNECT_REFUSED`, `NO_ROUTE` or `RESET`;
-  - `TimedOut(Step step)`: which deadline ran out makes no difference to the speaker's health (ADR-0042);
+  - `TimedOut(Step step)`: which deadline ran out makes no difference to the speaker's health (ADR-0043);
   - `ApiDisabled(Step step)`: HTTP 401 or 403;
   - `BadAnswer(Step step)`: another status without a fault, a body over the cap, unparseable or rejected XML.
 - **`Refusal`** is the neutral meaning of a fault, so the command layer never sees UPnP codes:
@@ -572,7 +572,7 @@ fake (tests).
 ### Player health
 
 `PlayerHealth` holds each player's `online` and `apiDisabled`, fed by **every** call to that player, command calls
-included (as hue's `BridgeHealth`). `SpeakerChecks` says when a player is checked. (Rewritten by ADR-0042: a
+included (as hue's `BridgeHealth`). `SpeakerChecks` says when a player is checked. (Rewritten by ADR-0043: a
 command's timeout used never to count, and a SUBSCRIBE's counted at once.)
 - **A check** is the probe of one tracked player: transport state, volume and mute, in parallel. It is **silent** if
   at least one call timed out and none was answered. `Ok` and `Refused` bring the player online; 401, 403 and
@@ -587,7 +587,7 @@ command's timeout used never to count, and a SUBSCRIBE's counted at once.)
   dropped and tracked again makes a silence or a hard failure count for nothing, and a check is asked for instead. An
   answer that started before a counted silence or hard failure, or before the player was dropped and tracked again,
   does not set it online; again a check is asked for and decides. A command of several SOAP calls has one mark, taken
-  at its start (ADR-0042 says why).
+  at its start (ADR-0043 says why).
 - **A SUBSCRIBE or renewal whose failure to connect does not count** leaves the player as it was, so it is retried
   with the SUBSCRIBE backoff; one that counts waits for the player's return.
 - **Hard failures** (`CONNECT_REFUSED`, `NO_ROUTE`, a second `RESET`, a SUBSCRIBE or renewal that fails to connect)

@@ -99,7 +99,8 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0038](0038-restart-after-a-speaker-rejoins.md) | A room stopped by a speaker rejoining its pair is started again | Proposed (on hold) | 2026-12-24 |
 | [0039](0039-a-pause-may-wait-and-a-later-play-wins.md) | A pause may wait 30 s, and a later play wins | Accepted | 2026-12-26 |
 | [0040](0040-an-item-is-provider-type-and-id.md) | An item is a provider, a type and an id, apart from what plays it | Accepted | 2026-12-26 |
-| [0042](0042-only-a-check-counts-silence.md) | Only a check counts silence against a speaker | Accepted | 2026-12-27 |
+| [0041](0041-a-service-that-owns-a-source.md) | A service that owns a source, not a device, keeping its list in a file | Accepted | 2026-12-27 |
+| [0043](0043-only-a-check-counts-silence.md) | Only a check counts silence against a speaker | Accepted | 2026-12-27 |
 
 ## Adding an ADR
 

@@ -56,7 +56,8 @@ One job cannot hold the whole PIT run, so CI runs it as parallel shards (`PIT â€
 `pit` profile (mutators, 85% threshold, exclusions, threads) and its own threshold check. A final job named exactly
 `Mutation testing (PIT)` (the required check) fails unless every shard succeeded, or the change was docs-only.
 Today there is one shard per module, except `hue-service` and `sonos-service`, which are split (hue in two, sonos in three):
-`platform-core`, `platform-spring-boot-starter`, `deck-adapter` (one shard, since step 5a), `admin-app` (one shard, since 8a), `hue-service-bridge`, `hue-service-rest`, `sonos-service-upnp`,
+`platform-core`, `platform-spring-boot-starter`, `deck-adapter` (one shard, since step 5a), `admin-app` (one shard, since 8a),
+`music-service` (one shard, since 12.3b.1), `hue-service-bridge`, `hue-service-rest`, `sonos-service-upnp`,
 `sonos-service-link` and `sonos-service-rest`. Each runs
 `./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
 `./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.

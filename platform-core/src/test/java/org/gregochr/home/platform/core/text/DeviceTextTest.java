@@ -154,4 +154,9 @@ class DeviceTextTest {
             .withMessage("maxLength must not be negative: -1");
         assertThat(DeviceText.sanitize("", 0)).isEmpty();
     }
+
+    @Test
+    void aSurrogateWithoutItsPairIsStrippedAndAPairIsKept() {
+        assertThat(DeviceText.sanitize("a\ud83db\ude00c\ud83d\ude00$\ud83d(x", 20)).isEqualTo("abc\ud83d\ude00x");
+    }
 }

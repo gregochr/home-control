@@ -170,7 +170,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
     private static void register(Components components, ObjectSpec spec) {
         components.addSchemas(spec.schema(), objectSchema(spec));
         for (FieldSpec field : spec.fields()) {
-            if (field.kind() == FieldSpec.Kind.OBJECT) {
+            if (field.object() != null) {
                 register(components, field.object());
             }
         }
@@ -251,7 +251,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
             types.add(NULL);
         }
         schema.types(types);
-        formatAndItems(schema, field.kind());
+        formatAndItems(schema, field);
         limits(schema, field.limits());
         allowed(schema, field, nullable);
         String text = description(field);
@@ -284,18 +284,21 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
             case INTEGER -> INTEGER;
             case NUMBER -> "number";
             case BOOLEAN -> "boolean";
-            case STRING_ARRAY -> "array";
+            case STRING_ARRAY, OBJECT_ARRAY -> "array";
             case OBJECT -> OBJECT;
         };
     }
 
-    private static void formatAndItems(Schema<Object> schema, FieldSpec.Kind kind) {
+    private static void formatAndItems(Schema<Object> schema, FieldSpec field) {
+        FieldSpec.Kind kind = field.kind();
         if (kind == FieldSpec.Kind.INTEGER) {
             schema.setFormat(INT32);
         } else if (kind == FieldSpec.Kind.DATE_TIME) {
             schema.setFormat("date-time");
         } else if (kind == FieldSpec.Kind.STRING_ARRAY) {
             schema.setItems(new StringSchema());
+        } else if (kind == FieldSpec.Kind.OBJECT_ARRAY) {
+            schema.setItems(ref(field.object().schema()));
         }
     }
 

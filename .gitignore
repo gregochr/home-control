@@ -9,6 +9,7 @@ target/
 
 # Local config and secrets
 config.yaml
+/music/
 .env
 .env.*
 !.env.example

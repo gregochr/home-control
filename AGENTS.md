@@ -60,7 +60,7 @@ Focus on:
 
 Where a decision has an architecture decision record, the entry links to it (`docs/adr/README.md`).
 
-- Sonos player health ([ADR-0042](docs/adr/0042-only-a-check-counts-silence.md), `docs/STEP-4.md` "Player
+- Sonos player health ([ADR-0043](docs/adr/0043-only-a-check-counts-silence.md), `docs/STEP-4.md` "Player
   health"): only a check (the probe of a player) can count a timeout; every other timeout, a command's or a
   SUBSCRIBE's, only asks for one. Two silent checks started 10 s apart mark offline; a hard failure still does at
   once, so a 503 is honest. A NOTIFY or a discovery reply never sets a player online (they can be spoofed): it only
@@ -157,6 +157,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service
   boundaries from the start, and the cross-process cost is accepted (owner, 2026-12-05).
   [ADR-0002](docs/adr/0002-three-apps-one-maven-repo.md)
+- `music-service` is a fifth app with the shape of a device service although it has no device: it owns the owner's
+  list of things to play, takes no commands, and a wrong list file is state, never ill health. The list is a file on
+  the box because there is no login, so no write API. Don't ask for a write endpoint or a health failure for a bad
+  file. [ADR-0041](docs/adr/0041-a-service-that-owns-a-source.md)
 - Pact plus a committed OpenAPI document: OpenAPI is the published contract, Pact checks what each consumer
   relies on. The overlap inside this repo is accepted. [ADR-0018](docs/adr/0018-openapi-plus-pact-contracts.md)
 - PIT runs on every PR in its own parallel job, not weekly only. [ADR-0017](docs/adr/0017-hard-gates-from-day-one.md)

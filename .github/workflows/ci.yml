@@ -255,6 +255,9 @@ jobs:
           - shard: admin-app
             module: admin-app
             extra: ''
+          - shard: music-service
+            module: music-service
+            extra: ''
           - shard: hue-service-bridge
             module: hue-service
             extra: '-Dpit.targetClasses=org.gregochr.home.hue.bridge.*'

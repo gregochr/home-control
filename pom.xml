@@ -24,6 +24,7 @@
         <module>platform-spring-boot-starter</module>
         <module>deck-adapter</module>
         <module>admin-app</module>
+        <module>music-service</module>
         <module>hue-service</module>
         <module>sonos-service</module>
     </modules>

@@ -12,9 +12,9 @@ public final class DeviceText {
     }
 
     /**
-     * Strips control characters, bidirectional overrides and isolates, and every {@code $(} sequence (Companion
-     * expands it inside variable values), then cuts the result to at most {@code maxLength} code points, never
-     * splitting a surrogate pair.
+     * Strips control characters, surrogates without their pair, bidirectional overrides and isolates, and every
+     * {@code $(} sequence (Companion expands it inside variable values), then cuts the result to at most
+     * {@code maxLength} code points, never splitting a surrogate pair.
      *
      * @param text the device's text; null is treated as empty
      * @param maxLength the most code points to keep, zero or more
@@ -51,7 +51,9 @@ public final class DeviceText {
     }
 
     private static boolean isStripped(int codePoint) {
-        return Character.getType(codePoint) == Character.CONTROL || isBidiControl(codePoint);
+        int type = Character.getType(codePoint);
+        // A pair is read as one code point of its own, so what is a surrogate here has no pair.
+        return type == Character.CONTROL || type == Character.SURROGATE || isBidiControl(codePoint);
     }
 
     private static boolean isBidiControl(int codePoint) {

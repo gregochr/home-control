@@ -14,7 +14,7 @@ import java.util.Objects;
  * @param presence whether it must be present, and whether it may be JSON null
  * @param limits the bounds on its value
  * @param values the only values a string field takes, or none to allow any
- * @param object the schema of an {@link Kind#OBJECT} field, otherwise null
+ * @param object the schema of an {@link Kind#OBJECT} or {@link Kind#OBJECT_ARRAY} field, otherwise null
  * @param description what the field means, or blank for none
  */
 public record FieldSpec(String name, Kind kind, Presence presence, Limits limits, List<String> values,
@@ -35,7 +35,9 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
         /** A string holding an ISO-8601 instant. */
         DATE_TIME,
         /** An object described by another {@link ObjectSpec}. */
-        OBJECT
+        OBJECT,
+        /** An array of objects described by another {@link ObjectSpec}. */
+        OBJECT_ARRAY
     }
 
     /** Whether a field must be present and whether it may be JSON null. */
@@ -96,7 +98,7 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
         if (Objects.requireNonNull(name, "name").isBlank()) {
             throw new IllegalArgumentException("A field needs a name");
         }
-        if (kind == Kind.OBJECT) {
+        if (kind == Kind.OBJECT || kind == Kind.OBJECT_ARRAY) {
             Objects.requireNonNull(object, "object");
         } else if (object != null) {
             throw new IllegalArgumentException("Only an object field has a schema");
@@ -176,6 +178,17 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      */
     public static FieldSpec object(String name, ObjectSpec schema) {
         return new FieldSpec(name, Kind.OBJECT, Presence.OPTIONAL, Limits.NONE, List.of(), schema, "");
+    }
+
+    /**
+     * An optional field holding an array of objects of another schema.
+     *
+     * @param name the field's name
+     * @param schema the schema of each object
+     * @return the field
+     */
+    public static FieldSpec objects(String name, ObjectSpec schema) {
+        return new FieldSpec(name, Kind.OBJECT_ARRAY, Presence.OPTIONAL, Limits.NONE, List.of(), schema, "");
     }
 
     /**

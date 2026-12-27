@@ -59,10 +59,15 @@ sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.lin
 hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
+music-service/                  library/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
 ```
+
+Step 12.3 adds `music-service` as a fifth process: a service that owns a source of things to play rather than a
+device, with the shared shape, no commands and no calls to other services (STEP-12B, ADR-0041). It joins
+`compose.yaml` in 12.3b.2.
 
 `ResourceKey` moves from `platform-common` to `platform-core` (the module is renamed in step 1b).
 
@@ -525,6 +530,8 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   - 3400/tcp from the speaker subnet only;
   - 8791/tcp (the radio relay, step 11) from the speaker subnet only. The server itself admits only the known
     speakers' addresses and serves nothing but the stations of favourites (ADR-0037);
+  - 8785 (music-service, step 12.3) listens on every interface like 8781 and 8782 and has no ufw rule until a client
+    off the box needs it, so ufw is what keeps it off the LAN;
   - 8783 (deck-adapter: `/actuator/health` and `GET /v1/variables`, names and push status, never values) is bound
     to `127.0.0.1` with `server.address`;
   - 8784 (admin-app, step 8) is bound to `127.0.0.1` only, fixed in its `application.yaml` and enforced at startup by
@@ -651,6 +658,11 @@ deck:
     hue-rooms: [lounge]
     hue-zones: []
     hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. lounge_relax
+
+music:                         # step 12.3 (STEP-12B); every key optional, with these defaults
+  server-port: 8785
+  file: /music/music.yaml      # the owner's list; a folder mounted read-only
+  read-period: 3s              # 1s to 60s; a change is used after two reads alike
 
 admin:                         # step 8 (STEP-8); every key optional, with these defaults
   server-port: 8784            # bound to 127.0.0.1, always (server.address is fixed; BindCheck)
@@ -970,7 +982,7 @@ tries AAC and FLAC) shows more (STEP-4 owner question 5).
   reconciliation re-reads `GetZoneGroupState` and every player's AVTransport and RenderingControl state, spread
   over the period, recovering a lost topology event and any lost metadata- or source-only event. A player is marked
   offline on a refused or unroutable connection, a second reset or two silent checks 10 s apart (only a check counts
-  a timeout; any other call's timeout just asks for one; ADR-0042), and online again only on one of our own
+  a timeout; any other call's timeout just asks for one; ADR-0043), and online again only on one of our own
   successful calls, never on a NOTIFY (a NOTIFY asks for a check). ZoneGroupTopology and ContentDirectory live on the online player with the lowest hashed id,
   and move when it goes.
 - A 401/403 from a speaker means the API is disabled or needs authentication: the room shows `apiDisabled` and
