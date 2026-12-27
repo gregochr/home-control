@@ -81,7 +81,7 @@ class MusicControllerTest {
         assertThat(document.select("table tbody tr td:first-child").eachText()).containsExactly("Calm", "Dinner");
         assertThat(document.select("form")).hasSize(1);
         assertThat(document.select("form").attr("method")).isEqualTo("get");
-        assertThat(document.select("form").attr("action")).isEqualTo("/music");
+        assertThat(document.select("form").attr("action")).isEqualTo("/music#search");
         assertThat(document.select("input[name=q]").attr("value")).isEmpty();
         assertThat(document.select("select[name=type] option[selected]").attr("value")).isEqualTo("album");
         assertThat(document.select("select[name=provider] option").eachAttr("value")).containsExactly("apple-music");
@@ -196,6 +196,40 @@ class MusicControllerTest {
         assertThat(document.select("main").text()).contains("not set up").contains("admin.music-url");
         assertThat(document.select("form")).isEmpty();
         assertThat(document.select(".banner")).isEmpty();
+    }
+
+    /** The form sends the browser to the search section, so whatever is said of the search is in that section. */
+    @ParameterizedTest
+    @ValueSource(strings = {"cross-site", "same-origin"})
+    void theBoxItsMessageAndItsResultsAreAllInTheSectionTheFormSendsTheBrowserTo(String fetchSite) throws Exception {
+        source.setMusic(query -> Reads.music(query, Bodies.MUSIC_STATE, Bodies.MUSIC_CATALOGUE,
+            query.searches() ? Reads.missing("problem busy") : Reads.missing(CommandsReads.NOT_READ)));
+
+        Document document = page(get("/music").param("q", "x").header("Sec-Fetch-Site", fetchSite));
+
+        assertThat(document.select("section#search form")).hasSize(1);
+        assertThat(document.select("section#search .banner")).hasSize(1);
+        assertThat(document.select(".banner")).hasSize(1);
+    }
+
+    @Test
+    void anUnsetCountryIsSaidInThatSectionTooAndResultsAreThere() throws Exception {
+        source.setMusic(query -> Reads.music(query, Bodies.MUSIC_STATE,
+            "{\"providers\":[{\"provider\":\"apple-music\",\"search\":[]}]}", Reads.missing("not read")));
+        assertThat(page(get("/music")).select("section#search .banner").text()).contains("music.country");
+
+        answering(new MusicResult("apple-music", "album", "12", "An album", "Ann"));
+        assertThat(page(get("/music").param("q", "x")).select("section#search ul.results > li")).hasSize(1);
+    }
+
+    @Test
+    void theListsTableScrollsByItselfAndOnlyKeysAndIdsBreakAnywhere() throws Exception {
+        Document document = page(get("/music"));
+
+        assertThat(document.select("div.scroll > table.list")).hasSize(1);
+        assertThat(document.select("table")).hasSize(1);
+        assertThat(document.select("table.list .breaks").eachText()).containsExactly("calm", "global_svc_374",
+            "dinner", "pl.0123456789abcdef0123456789abcdef");
     }
 
     @Test

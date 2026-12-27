@@ -118,9 +118,9 @@ public record MusicPage(Frame frame, List<Banner> banners, boolean configured, b
     }
 
     private static MusicEntryRow row(MusicEntry entry) {
-        String item = entry.provider() + " / " + entry.type() + " / " + entry.id();
         String shuffle = entry.shuffle() == null ? NONE : entry.shuffle() ? "Yes" : "No";
-        return new MusicEntryRow(entry.name(), entry.key(), item, shuffle,
+        String kind = entry.provider() + " / " + entry.type();
+        return new MusicEntryRow(entry.name(), entry.key(), kind, entry.id(), shuffle,
             entry.artist().isEmpty() ? NONE : entry.artist());
     }
 }

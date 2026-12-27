@@ -56,9 +56,9 @@ class MusicPageTest {
         MusicPage page = MusicPage.of(Reads.musicAllWell(query(null)));
 
         assertThat(page.entries()).containsExactly(
-            new MusicEntryRow("Calm", "calm", "global-player / station / global_svc_374", "-", "-"),
-            new MusicEntryRow("Dinner", "dinner",
-                "apple-music / playlist / pl.0123456789abcdef0123456789abcdef", "Yes", "-"));
+            new MusicEntryRow("Calm", "calm", "global-player / station", "global_svc_374", "-", "-"),
+            new MusicEntryRow("Dinner", "dinner", "apple-music / playlist",
+                "pl.0123456789abcdef0123456789abcdef", "Yes", "-"));
         assertThat(page.statusRead()).isTrue();
         assertThat(page.statusName()).isEqualTo("ok");
         assertThat(page.statusTone()).isEqualTo("good");
@@ -79,7 +79,7 @@ class MusicPageTest {
               "artist":"Ann"}]}
             """, Reads.missing("x"));
 
-        assertThat(page.entries()).containsExactly(new MusicEntryRow("A", "a", "p / t / i", "No", "Ann"));
+        assertThat(page.entries()).containsExactly(new MusicEntryRow("A", "a", "p / t", "i", "No", "Ann"));
     }
 
     static Stream<Arguments> statuses() {

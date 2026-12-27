@@ -7,12 +7,13 @@ import java.util.Objects;
  *
  * @param entryName its name
  * @param entryKey its key
- * @param entryItem its provider, type and id
+ * @param entryKind its provider and type
+ * @param entryId its id
  * @param entryShuffle whether it is shuffled, in words
  * @param entryArtist the artist, or a dash
  */
-public record MusicEntryRow(String entryName, String entryKey, String entryItem, String entryShuffle,
-        String entryArtist) {
+public record MusicEntryRow(String entryName, String entryKey, String entryKind, String entryId,
+        String entryShuffle, String entryArtist) {
 
     /**
      * Checks the parts.
@@ -22,7 +23,8 @@ public record MusicEntryRow(String entryName, String entryKey, String entryItem,
     public MusicEntryRow {
         Objects.requireNonNull(entryName, "entryName");
         Objects.requireNonNull(entryKey, "entryKey");
-        Objects.requireNonNull(entryItem, "entryItem");
+        Objects.requireNonNull(entryKind, "entryKind");
+        Objects.requireNonNull(entryId, "entryId");
         Objects.requireNonNull(entryShuffle, "entryShuffle");
         Objects.requireNonNull(entryArtist, "entryArtist");
     }

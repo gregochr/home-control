@@ -72,11 +72,11 @@ is deck-adapter's: a loop, session, resume and applier that are merged, concurre
 The Music page (`docs/STEP-12B.md` section 5) needs a search box, and without script that is a form.
 - The CSP's `form-action` is `'self'` instead of `'none'`: a form may send to the admin app and nowhere else. There is
   still no `script-src`.
-- The template rule allows exactly one form, `<form method="get" action="/music" role="search">` in
+- The template rule allows exactly one form, `<form method="get" action="/music#search" role="search">` in
   `music.mustache`, once, and bans the `form…=` attributes that would let a button send it elsewhere. Every handler is
   still `GET`.
 - A `GET` that spends something needs more than being a `GET`: another website can make a browser load it. The search
   runs only when `Sec-Fetch-Site` is absent, `same-origin` or `none`; otherwise the page shows the box filled in.
 - The third service, music-service, is read as the others are, on request. Its search alone has a longer deadline,
   8 s, since the service waits for its turn and then for Apple.
-
+- The action's fragment opens the answered page at the search section, below the list, with no script.

@@ -22,7 +22,7 @@ public final class TemplateRules {
      * The one form there is (STEP-12B section 5): the Music page's search, a GET to the app itself. It is taken out of
      * {@code music.mustache} once before the rules run, so a second one, another one or one elsewhere breaks a rule.
      */
-    private static final String SEARCH_FORM = "<form method=\"get\" action=\"/music\" role=\"search\">";
+    private static final String SEARCH_FORM = "<form method=\"get\" action=\"/music#search\" role=\"search\">";
 
     private static final String SEARCH_TEMPLATE = "music.mustache";
 

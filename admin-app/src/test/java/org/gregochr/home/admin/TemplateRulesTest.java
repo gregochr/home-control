@@ -45,9 +45,10 @@ class TemplateRulesTest {
         event handler|<a href="/" onclick="x()">a</a>|event handler attribute
         style attribute|<p style="color: red">a</p>|style attribute
         form|<form action="/x"></form>|form element
-        post form|<form method="post" action="/music" role="search"></form>|form element
+        post form|<form method="post" action="/music#search" role="search"></form>|form element
+        form without the fragment|<form method="get" action="/music" role="search"></form>|form element
         form to elsewhere|<form method="get" action="/elsewhere" role="search"></form>|form element
-        second form|<form method="get" action="/music" role="search"></form><form></form>|form element
+        second form|<form method="get" action="/music#search" role="search"></form><form></form>|form element
         form attribute of a button|<button formaction="/x">a</button>|form override attribute
         form method of a button|<input formmethod="post">|form override attribute
         iframe|<iframe src="/x"></iframe>|iframe element
@@ -77,7 +78,7 @@ class TemplateRulesTest {
         assertThat(TemplateRules.names()).hasSize(12);
     }
 
-    private static final String THE_FORM = "<form method=\"get\" action=\"/music\" role=\"search\">";
+    private static final String THE_FORM = "<form method=\"get\" action=\"/music#search\" role=\"search\">";
 
     @Test
     void theOneSearchFormOfTheMusicPageIsAllowedOnceAndNowhereElse(@TempDir Path dir) throws IOException {

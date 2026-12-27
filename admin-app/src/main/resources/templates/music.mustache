@@ -7,24 +7,24 @@
 <h2 id="list-heading">The list</h2>
 {{#statusRead}}<p>Status: <span class="pill {{statusTone}}">{{statusName}}</span> {{statusText}}</p>
 {{/statusRead}}{{#hasProblems}}<h3>Problems in the file</h3>
-<table class="keys">
+<div class="scroll"><table class="keys list">
 <thead><tr><th scope="col">Where</th><th scope="col">Entry</th><th scope="col">What is wrong</th></tr></thead>
 <tbody>
-{{#problems}}<tr><td>{{probWhere}}</td><td><code>{{probKey}}</code></td><td>{{probText}}</td></tr>
+{{#problems}}<tr><td>{{probWhere}}</td><td class="breaks"><code>{{probKey}}</code></td><td>{{probText}}</td></tr>
 {{/problems}}</tbody>
-</table>
+</table></div>
 {{/hasProblems}}{{#listEmpty}}<p class="empty">The list is empty.</p>
-{{/listEmpty}}{{^listEmpty}}{{#listRead}}<table class="keys">
+{{/listEmpty}}{{^listEmpty}}{{#listRead}}<div class="scroll"><table class="keys list">
 <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Provider / type / id</th><th scope="col">Shuffle</th><th scope="col">Artist</th></tr></thead>
 <tbody>
-{{#entries}}<tr><td>{{entryName}}</td><td><code>{{entryKey}}</code></td><td><code>{{entryItem}}</code></td><td>{{entryShuffle}}</td><td>{{entryArtist}}</td></tr>
+{{#entries}}<tr><td>{{entryName}}</td><td class="breaks"><code>{{entryKey}}</code></td><td><code>{{entryKind}} / <span class="breaks">{{entryId}}</span></code></td><td>{{entryShuffle}}</td><td>{{entryArtist}}</td></tr>
 {{/entries}}</tbody>
-</table>
+</table></div>
 {{/listRead}}{{/listEmpty}}</section>
-{{#panel}}<section aria-labelledby="search-heading">
+{{#panel}}<section id="search" aria-labelledby="search-heading">
 <h2 id="search-heading">Search Apple Music</h2>
 <p class="detail">Albums and tracks can be searched. Playlists can't: paste a playlist's share link into the box instead. The answer to a link has no name, so give it one in the copied lines.</p>
-<form method="get" action="/music" role="search">
+<form method="get" action="/music#search" role="search">
 <p><label for="provider">From</label> <select id="provider" name="provider"><option value="apple-music">Apple Music</option></select>
 <label for="type">Kind</label> <select id="type" name="type"><option value="album"{{#typeAlbum}} selected{{/typeAlbum}}>Albums</option><option value="track"{{#typeTrack}} selected{{/typeTrack}}>Tracks</option></select>
 <label for="q">Words or a share link</label> <input id="q" type="text" name="q" value="{{searchTerm}}" maxlength="2048">
@@ -32,7 +32,7 @@
 </form>
 {{#searchHasMessage}}<p class="banner" role="status">{{searchMessage}}</p>
 {{/searchHasMessage}}{{#searchNoResults}}<p class="empty">No results.</p>
-{{/searchNoResults}}<ul class="cards">
+{{/searchNoResults}}<ul class="cards results">
 {{#results}}<li class="card">
 <div class="card-body">
 <h3>{{resultName}}</h3>
