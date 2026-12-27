@@ -45,7 +45,7 @@ class CommandTimeoutCheckTest {
                 key -> { }, () -> { }, Optional::empty, FakeIds::household, () -> new DeviceStatus(0, 0, 0, 0, false));
             new Recovery(transport, rig.cache, health, new Anchors(), rig.told, key -> { }, Runnable::run,
                 new ManualScheduler(clock), new LinkClocks(clock, ticker), TestTimings.probing(LIMIT));
-            health.reachable(rig.player(1));
+            health.reachable(rig.player(1), health.mark(rig.player(1)));
             rig.speaker(1).always("Play", new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
 
             Outcome.Executed outcome = RoomPlay.play(rig, transport, clock, ticker, LIMIT);

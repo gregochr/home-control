@@ -29,10 +29,10 @@ class SubscriptionHealthTest {
     @Test
     void twoSubscribesStalledTogetherAskForOneCheckAndCountOnce() {
         try (SubHarness h = new SubHarness(quick(), true)) {
-            h.health.reachable(PLAYER);
+            h.health.reachable(PLAYER, h.health.mark(PLAYER));
             AtomicInteger checks = new AtomicInteger();
             SpeakerChecks<String> speakerChecks = new SpeakerChecks<>(h.clock.ticker(), h.scheduler, Runnable::run,
-                h.health::tracks, player -> {
+                h.health::tracks, (player, started) -> {
                     checks.incrementAndGet();
                     // The speaker does not answer the check either.
                     h.health.silent(player, h.health.mark(player));
@@ -78,7 +78,7 @@ class SubscriptionHealthTest {
     @Test
     void aSubscribeRefusedWithPreconditionFailedIsAnAnswer() {
         try (SubHarness h = new SubHarness(TestTimings.normal(), false)) {
-            h.health.reachable(PLAYER);
+            h.health.reachable(PLAYER, h.health.mark(PLAYER));
             assertAnswered(h, h::ensure);
         }
     }
@@ -98,7 +98,7 @@ class SubscriptionHealthTest {
         try (SubHarness h = new SubHarness(TestTimings.normal(), false)) {
             h.grant(SID, 1800);
             h.ensure();
-            h.health.hardFailure(PLAYER);
+            h.health.hardFailure(PLAYER, h.health.mark(PLAYER));
             RecordedAsks asked = new RecordedAsks();
             h.health.watch(asked);
             h.manager.deliver(h.token(0), SubHarness.event("uuid:FAKE-SID-OTHER", 0));

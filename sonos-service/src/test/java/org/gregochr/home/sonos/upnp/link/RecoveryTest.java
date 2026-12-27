@@ -186,8 +186,8 @@ class RecoveryTest {
 
     @Test
     void reconciliationReadsTheTopologyEveryCoordinatorAndEveryPlayerSpreadOverThePeriod() {
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
         // Past the quick checks of two players that have just come online, which compare and ask for reads too.
         scheduler.advance(SpeakerChecks.QUICK_WINDOW.plus(SpeakerChecks.QUICK_PERIOD));
         requested.clear();
@@ -212,8 +212,8 @@ class RecoveryTest {
 
     @Test
     void aResyncRequestsEveryReadAtOnceIncludingTheAnchorsFavourites() {
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
         PlayerId anchor = rig.player(1).hashed().compareTo(rig.player(2).hashed()) < 0 ? rig.player(1)
             : rig.player(2);
         int waiting = scheduler.pendingTasks();
@@ -236,7 +236,7 @@ class RecoveryTest {
         new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, new Anchors(), rig.told,
             requested::add, Runnable::run, scheduler, rig.clocks, TestTimings.normal()).resync();
         assertThat(requested).isEmpty();
-        rig.health.reachable(rig.player(1));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
         recovery.stop();
         recovery.resync();
         assertThat(requested).isEmpty();
@@ -329,8 +329,8 @@ class RecoveryTest {
             rig.speaker(player).fail("GetMute", 500, "");
         }
 
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
 
         for (int i = 0; i < 4; i++) {
             recovery.probe();

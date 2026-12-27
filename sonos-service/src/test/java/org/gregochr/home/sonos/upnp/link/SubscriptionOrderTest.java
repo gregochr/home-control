@@ -2,7 +2,6 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.InetSocketAddress;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
@@ -12,59 +11,85 @@ import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
-/** A SUBSCRIBE or a renewal that cannot connect counts for nothing if the speaker answered after it started. */
+/**
+ * A SUBSCRIBE or a renewal that cannot connect counts for nothing if the speaker answered after it started, or a
+ * sign of life voids it. The player then stays online, so nothing would subscribe it again but a retry.
+ */
 class SubscriptionOrderTest {
 
     private static final PlayerId PLAYER = SubHarness.PLAYER;
     private static final String SID = "uuid:FAKE-SID-1";
 
-    /** The speaker refuses the connection, but has answered something else since the call started. */
-    @Test
-    void aSubscribeThatCannotConnectButStartedBeforeTheLastAnswerLeavesThePlayerOnline() {
-        assertLateRefusalIgnored(false);
+    /** What arrives from the speaker while the call that then fails is under way. */
+    private enum Since {
+        ANSWER, SIGN_OF_LIFE
     }
 
-    @Test
-    void aRenewalThatCannotConnectButStartedBeforeTheLastAnswerLeavesThePlayerOnline() {
-        assertLateRefusalIgnored(true);
+    @ParameterizedTest
+    @EnumSource(Since.class)
+    void aSubscribeThatCannotConnectButIsOutdatedLeavesThePlayerOnlineAndIsTriedAgain(Since since) {
+        assertIgnoredAndRetried(false, since);
     }
 
-    private static void assertLateRefusalIgnored(boolean renewal) {
+    @ParameterizedTest
+    @EnumSource(Since.class)
+    void aRenewalThatCannotConnectButIsOutdatedLeavesThePlayerOnlineAndIsSubscribedAgain(Since since) {
+        assertIgnoredAndRetried(true, since);
+    }
+
+    private static void assertIgnoredAndRetried(boolean renewal, Since since) {
         ManualClock clock = new ManualClock();
-        AtomicBoolean answerNext = new AtomicBoolean();
+        AtomicBoolean arrives = new AtomicBoolean();
         PlayerHealth[] health = new PlayerHealth[1];
-        // The mark reads the ticker after it has read the answers: an answer arriving here is after the call's start.
+        // The mark reads the ticker after it has read the counts: what arrives here is after the call's start.
         LongSupplier ticker = () -> {
-            if (answerNext.compareAndSet(true, false)) {
-                health[0].answered(PLAYER);
+            if (arrives.compareAndSet(true, false)) {
+                if (since == Since.ANSWER) {
+                    health[0].answered(PLAYER, health[0].mark(PLAYER));
+                } else {
+                    health[0].signOfLife(PLAYER);
+                }
             }
             return clock.ticker().getAsLong();
         };
         health[0] = new PlayerHealth(player -> { }, ticker);
         health[0].track(PLAYER);
-        health[0].reachable(PLAYER);
+        health[0].reachable(PLAYER, health[0].mark(PLAYER));
         ManualScheduler scheduler = new ManualScheduler(clock);
         try (FakeSpeaker speaker = FakeSpeaker.start();
              GenaClient gena = new GenaClient(TestPatience.SOCKET, 1_000_000)) {
-            speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), SubHarness.granted(SID, 1800));
             SubscriptionManager manager = new SubscriptionManager(gena, new LinkClocks(clock, clock.ticker()),
                 scheduler, Runnable::run, TestTimings.normal(), health[0], owner());
-            InetSocketAddress address = speaker.address();
             if (renewal) {
-                manager.ensure(SubHarness.KEY, address, 1);
+                speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), SubHarness.granted(SID, 1800));
+                manager.ensure(SubHarness.KEY, speaker.address(), 1);
             }
-            speaker.close();
-            answerNext.set(true);
+            speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), new FakeSpeaker.Reset());
+            arrives.set(true);
             if (renewal) {
                 manager.renew(SubHarness.KEY, manager.generationOf(SubHarness.KEY));
             } else {
-                manager.ensure(SubHarness.KEY, address, 1);
+                manager.ensure(SubHarness.KEY, speaker.address(), 1);
             }
-            assertThat(answerNext).isFalse();
+            assertThat(arrives).isFalse();
             assertThat(health[0].status(PLAYER).online()).isTrue();
+            speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), SubHarness.granted(SID, 1800));
+            long before = newSubscribes(speaker);
+
+            scheduler.advance(TestTimings.normal().subscribeBackoffMin());
+
+            assertThat(newSubscribes(speaker)).isEqualTo(before + 1);
         }
+    }
+
+    /** The SUBSCRIBEs that ask for a new subscription (a renewal carries the SID it renews). */
+    private static long newSubscribes(FakeSpeaker speaker) {
+        return speaker.requests().stream()
+            .filter(request -> "SUBSCRIBE".equals(request.method()) && !request.headers().containsKey("sid"))
+            .count();
     }
 
     private static SubscriptionManager.Owner owner() {

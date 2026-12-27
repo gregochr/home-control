@@ -141,7 +141,7 @@ hue ids in its fixtures are byte-for-byte the same.
   - `DeadlineExchange`: `sendAsync`, then `get(remaining)` on the **original** future, `cancel(true)` on that
     future at the deadline, a capped body. It makes **one attempt** and returns a sealed `Exchange`:
     `Answered(status, headers, body)`, `TooLarge(int status, long limit)`,
-    `Failed(FailureKind kind, Throwable cause, boolean responseStarted)`, `TimedOut(stage, ownDeadline)`. The
+    `Failed(FailureKind kind, Throwable cause, boolean responseStarted)`, `TimedOut()`. The
     cause and `responseStarted` are kept because hue needs them: TLS is classified from the cause, and a reset after
     the response began must not be retried;
   - `FailureKind`: `CONNECT_REFUSED`, `NO_ROUTE`, `RESET`, `OTHER`, from the cause chain as hue's `FailureMapper`
@@ -582,9 +582,14 @@ command's timeout used never to count, and a SUBSCRIBE's counted at once.)
   because a reload sends on that answer at once and noting it takes the health monitor.
 - **Offline by silence:** two silent checks in a row, started at least 10 s apart, mark the player offline and
   trigger one topology read. After a first silent check the second is asked for.
-- **Ordering:** results are ordered by when their call or check **started**. Any answer since then (a per-player
-  counter), a changed address, or the player being dropped and tracked again makes a silence count for nothing, and
-  a hard failure from a call that started before the latest answer does not mark the player offline.
+- **Ordering:** results are ordered by when their call or check **started** (for a check, the same ticker reading its
+  spacing is measured from). Any answer since then (a per-player counter), a changed address, or the player being
+  dropped and tracked again makes a silence or a hard failure count for nothing, and a check is asked for instead. An
+  answer that started before a counted silence or hard failure, or before the player was dropped and tracked again,
+  does not set it online; again a check is asked for and decides. A command of several SOAP calls has one mark, taken
+  at its start (ADR-0042 says why).
+- **A SUBSCRIBE or renewal whose failure to connect does not count** leaves the player as it was, so it is retried
+  with the SUBSCRIBE backoff; one that counts waits for the player's return.
 - **Hard failures** (`CONNECT_REFUSED`, `NO_ROUTE`, a second `RESET`, a SUBSCRIBE or renewal that fails to connect)
   mark offline at once: an honest 503 beats a 202 that fails, and coming back is what resubscribes.
 - **How often:** one check at a time per player. A request within 10 s of the last start becomes one trailing check
@@ -594,8 +599,13 @@ command's timeout used never to count, and a SUBSCRIBE's counted at once.)
   checks, and every other check but the probe's, trigger no topology read of their own.
 - **Signs of life:** a NOTIFY accepted for a live subscription, or a discovery reply naming the player, never sets it
   online (both can be spoofed). If the player is offline or has a silent check counted, it asks for a check **at
-  once**, past the 10 s spacing, at most one every 2 s with one trailing. A sign of life after a check started voids
-  that check's silence, but at most once until the player next answers, and the check asked for decides instead.
+  once**, past the 10 s spacing, at most one every 2 s with one trailing. A sign of life after a call or check started
+  voids its silence or hard failure (and that of all else started before that sign), and the check asked for decides
+  instead. Only one sign voids anything until the player next answers.
+- **Which signs there are:** a NOTIFY needs a live subscription, which an offline player does not have, and a search
+  runs only while **no** player is online. So one lost speaker among several is found by the checks: within about
+  10 s in the first 2 minutes, then within 60 s. An offline player whose address or boot number changes in the
+  topology is checked at once.
 - **Asking** only enqueues: outside the health monitor, no command lock, never throws, nothing after stop or once
   the player has gone. Taking the mark that orders a result takes no lock.
 - **Back online** only on our own successful call to that player (a SOAP answer, or a SUBSCRIBE or renewal accepted).

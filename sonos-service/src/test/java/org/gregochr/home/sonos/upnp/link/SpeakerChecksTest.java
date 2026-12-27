@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ class SpeakerChecksTest {
     private final List<PlayerId> checked = new ArrayList<>();
     private Function<PlayerId, String> check = player -> "found";
     private final SpeakerChecks<String> checks = new SpeakerChecks<>(clock.ticker(), scheduler, executor,
-        tracked::contains, player -> {
+        tracked::contains, (player, started) -> {
             checked.add(player);
             return check.apply(player);
         });
@@ -300,7 +301,7 @@ class SpeakerChecksTest {
             }
         };
         SpeakerChecks<String> other = new SpeakerChecks<>(clock.ticker(), refusing, executor, tracked::contains,
-            player -> {
+            (player, started) -> {
                 checked.add(player);
                 return "found";
             });
@@ -318,6 +319,46 @@ class SpeakerChecksTest {
             throw new IllegalStateException("broken");
         };
         assertThat(checks.periodic(ONE)).isCompletedWithValue(null);
+        check = player -> "found";
+        assertThat(checks.periodic(ONE)).isCompletedWithValue("found");
+    }
+
+    @Test
+    void aQuickTimerWhoseCheckIsRefusedDoesNotStopTheLaterOnes() {
+        checks.appeared(ONE);
+        executor.refuse(true);
+        advance(10);
+        executor.refuse(false);
+        advance(10);
+        assertThat(checked).hasSize(2);
+    }
+
+    @Test
+    void aTrailingCheckThatIsRefusedDoesNotStopTheLaterOnes() {
+        checks.ask(ONE);
+        checks.ask(ONE);
+        executor.refuse(true);
+        advance(10);
+        executor.refuse(false);
+        checks.ask(ONE);
+        advance(10);
+        assertThat(checked).hasSize(2);
+    }
+
+    @Test
+    void anErrorWhileACheckIsHandedOverIsThrownOnAndLeavesNoCheckRunning() {
+        executor.fail(new LinkageError("broken"));
+        assertThatThrownBy(() -> checks.periodic(ONE)).isInstanceOf(LinkageError.class);
+        executor.fail(null);
+        assertThat(checks.periodic(ONE)).isCompletedWithValue("found");
+    }
+
+    @Test
+    void anErrorThrownByACheckIsThrownOnAndLeavesNoCheckRunning() {
+        check = player -> {
+            throw new LinkageError("broken");
+        };
+        assertThatThrownBy(() -> checks.periodic(ONE)).isInstanceOf(LinkageError.class);
         check = player -> "found";
         assertThat(checks.periodic(ONE)).isCompletedWithValue("found");
     }

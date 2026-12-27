@@ -52,7 +52,7 @@ class LinkedTransportItemTest {
             new TransportStates());
         transport = new LinkedTransport(calls, rig.health, rig.cache, rig.hub, key -> { }, () -> { }, Optional::empty,
             () -> null, () -> null);
-        rig.health.reachable(rig.player(1));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
     }
 
     @AfterEach
@@ -125,7 +125,7 @@ class LinkedTransportItemTest {
             "<FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued><NumTracksAdded>1</NumTracksAdded>"));
         speaker.answer("SetAVTransportURI", Fixtures.text("soap/set-av-transport-uri-response.xml"));
         speaker.answer("Seek", Fixtures.text("soap/seek-response.xml"));
-        rig.health.hardFailure(rig.player(1));
+        rig.health.hardFailure(rig.player(1), rig.health.mark(rig.player(1)));
         ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
         Deadlines later = Deadlines.fixed(rig.later());
 

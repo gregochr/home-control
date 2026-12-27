@@ -174,7 +174,7 @@ class SubscriptionSidTest {
         h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_2, 1800));
         h.ensure();
         String token = h.token(0);
-        h.health.hardFailure(SubHarness.PLAYER);
+        h.health.hardFailure(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         // The renewal's own result tells health the player is reachable again: that is the first thing done once
         // the new SID is active, so the NOTIFY arrives where it would arrive in the middle of the hand-over.
         h.onHealthChange = () -> h.manager.deliver(token, event(SID_2, 0));
@@ -275,7 +275,7 @@ class SubscriptionSidTest {
             reads::add, player -> { });
         Topology topology = Topologies.of(1, Map.of(1, h.address().getPort()), 1);
         cache.offer(topology);
-        h.health.reachable(SubHarness.PLAYER);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         for (int i = 0; i < 20; i++) {
             reactions.topologyChanged(topology);
         }

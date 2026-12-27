@@ -49,7 +49,7 @@ final class LinkReactions implements DeviceListener {
         health.retain(topology.players().stream().map(Player::id).collect(Collectors.toSet()));
         for (Player player : topology.players()) {
             boolean appeared = health.track(player.id());
-            health.address(player.id(), player.address());
+            health.located(player.id(), player.address(), player.bootSeq());
             if (appeared) {
                 probeNew.accept(player.id());
             }

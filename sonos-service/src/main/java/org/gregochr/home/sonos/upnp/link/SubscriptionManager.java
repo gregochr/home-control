@@ -334,8 +334,8 @@ final class SubscriptionManager {
     // ---- SUBSCRIBE ----
 
     private void subscribe(LinkKey key, long generation, String token, InetSocketAddress address, String callback) {
-        Runnable unreachable = health.unreachableFrom(key.player());
-        Sent sent = Sent.of(clocks, () -> gena.subscribe(address, key.service(), callback, timings.callTimeout()));
+        Sent sent = Sent.of(clocks, health.mark(key.player()),
+            () -> gena.subscribe(address, key.service(), callback, timings.callTimeout()));
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
@@ -343,13 +343,13 @@ final class SubscriptionManager {
                 || !entry.subscribing()) {
                 unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                subscribed(entry, token, sent, unreachable, after);
+                subscribed(entry, token, sent, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void subscribed(Entry entry, String token, Sent sent, Runnable unreachable, List<Runnable> after) {
+    private void subscribed(Entry entry, String token, Sent sent, List<Runnable> after) {
         LinkKey key = entry.key;
         long generation = entry.generation;
         switch (sent.result().kind()) {
@@ -358,7 +358,7 @@ final class SubscriptionManager {
                 Lane lane = entry.lane;
                 activate(entry, token, granted, sent);
                 entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
-                after.add(() -> health.reachable(key.player()));
+                after.add(() -> health.reachable(key.player(), sent.mark()));
                 entry.afterRefusal = book.silence().grant(key);
                 if (entry.afterRefusal) {
                     after.add(book.silence().grantedLine(key));
@@ -369,11 +369,11 @@ final class SubscriptionManager {
             }
             case DISABLED -> {
                 fail(entry, false, sent, after);
-                after.add(() -> health.apiDisabled(key.player()));
+                after.add(() -> health.apiDisabled(key.player(), sent.mark()));
             }
             case UNREACHABLE -> {
                 fail(entry, false, sent, after);
-                after.add(unreachable);
+                after.add(() -> renewals.unreachable(key, generation, sent));
             }
             case TIMED_OUT -> {
                 fail(entry, true, sent, after);
@@ -381,7 +381,7 @@ final class SubscriptionManager {
             }
             case PRECONDITION_FAILED -> {
                 fail(entry, true, sent, after);
-                after.add(() -> health.answered(key.player()));
+                after.add(() -> health.answered(key.player(), sent.mark()));
             }
             case OTHER -> fail(entry, true, sent, after);
         }
@@ -410,20 +410,7 @@ final class SubscriptionManager {
         after.add(lane::discard);
         after.add(lane::close);
         if (retry) {
-            LinkKey failed = entry.key;
-            if (book.addSilent(failed)) {
-                after.add(owner::silenceChanged);
-            }
-            if (book.silence().refuse(failed)) {
-                after.add(book.silence().refusedLine(failed, answer.result()));
-            }
-            Duration wait = entry.backoff;
-            entry.retryAt = Deadline.after(clocks.ticker(), wait);
-            entry.backoff = wait.multipliedBy(2).compareTo(timings.subscribeBackoffMax()) > 0
-                ? timings.subscribeBackoffMax() : wait.multipliedBy(2);
-            LinkKey key = entry.key;
-            long generation = entry.generation;
-            entry.retryTimer = later(wait, () -> retry(key, generation));
+            renewals.retryLater(entry, answer, after);
         } else if (book.removeSilent(entry.key)) {
             // Not retried, so no refusal is waiting to be granted: player health reports why, not silence.
             after.add(book.silence().ended(entry.key));

@@ -5,7 +5,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -65,14 +65,14 @@ final class SpeakerChecks<T> implements HealthWatcher {
     }
 
     /** A check to hand to the executor, once the monitor is released. */
-    private record Start<T>(PlayerId player, CompletableFuture<T> done) {
+    private record Start<T>(PlayerId player, CompletableFuture<T> done, long started) {
     }
 
     private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Executor executor;
     private final Predicate<PlayerId> tracked;
-    private final Function<PlayerId, T> check;
+    private final BiFunction<PlayerId, Long, T> check;
     private final Map<PlayerId, Entry> entries = new HashMap<>();
     private boolean stopped;
 
@@ -83,10 +83,11 @@ final class SpeakerChecks<T> implements HealthWatcher {
      * @param scheduler runs the trailing and quick checks
      * @param executor runs the checks
      * @param tracked whether the topology names a player
-     * @param check makes one check of a player; it blocks, and it runs on the executor
+     * @param check makes one check of a player, given the ticker reading it was started at; it blocks, and it runs
+     *              on the executor
      */
     SpeakerChecks(LongSupplier ticker, Scheduler scheduler, Executor executor, Predicate<PlayerId> tracked,
-                  Function<PlayerId, T> check) {
+                  BiFunction<PlayerId, Long, T> check) {
         this.ticker = ticker;
         this.scheduler = scheduler;
         this.executor = executor;
@@ -233,8 +234,10 @@ final class SpeakerChecks<T> implements HealthWatcher {
             entry.due = null;
             entry.dueTimer = cancel(entry.dueTimer);
         }
+        // One reading orders the check and, taken before the spacing is, never lets the next one start too soon.
+        long started = ticker.getAsLong();
         entry.spaced = Deadline.after(ticker, SPACING);
-        return new Start<>(player, entry.running);
+        return new Start<>(player, entry.running, started);
     }
 
     private void fired(PlayerId player, Entry entry, boolean atOnce) {
@@ -287,16 +290,24 @@ final class SpeakerChecks<T> implements HealthWatcher {
         run(start);
     }
 
-    /** Hands a check to the executor, outside the monitor. A rejected one is dropped. */
+    /**
+     * Hands a check to the executor, outside the monitor. One that is not taken is dropped, whatever was thrown: left
+     * as running it would end every later check of the player, and the probe would wait for it for ever.
+     */
     private void run(Start<T> start) {
         if (start == null) {
             return;
         }
+        boolean taken = false;
         try {
             executor.execute(() -> make(start));
+            taken = true;
         } catch (RuntimeException e) {
             LOG.debug("A check was not run: {}", e.getClass().getSimpleName());
-            finish(start, null);
+        } finally {
+            if (!taken) {
+                finish(start, null);
+            }
         }
     }
 
@@ -304,7 +315,7 @@ final class SpeakerChecks<T> implements HealthWatcher {
         T found = null;
         try {
             if (!isStopped()) {
-                found = check.apply(start.player());
+                found = check.apply(start.player(), start.started());
             }
         } catch (RuntimeException e) {
             LOG.warn("A check of a speaker failed: {}", e.getClass().getSimpleName());
@@ -330,9 +341,13 @@ final class SpeakerChecks<T> implements HealthWatcher {
         run(next);
     }
 
+    /**
+     * Sets a timer. Its task runs on the scheduler's own thread, as it only takes this monitor and hands the check
+     * on: handed to the executor first, a rejected timer would be lost and its field left set for ever.
+     */
     private ScheduledHandle later(Duration delay, Runnable task) {
         try {
-            return scheduler.schedule(() -> executor.execute(task), delay);
+            return scheduler.schedule(task, delay);
         } catch (RuntimeException e) {
             LOG.debug("A check was not scheduled: {}", e.getClass().getSimpleName());
             return null;

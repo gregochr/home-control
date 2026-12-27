@@ -49,17 +49,17 @@ class AnchorReadersTest {
         Recovery recovery = new Recovery(rig.transport, rig.cache, rig.health, anchors, rig.told, requested::add,
             Runnable::run, new ManualScheduler(rig.clock), rig.clocks, TestTimings.normal());
         Topology topology = rig.cache.current().orElseThrow();
-        topology.players().forEach(player -> rig.health.reachable(player.id()));
+        topology.players().forEach(player -> rig.health.reachable(player.id(), rig.health.mark(player.id())));
         PlayerId anchor = anchors.of(topology, rig.health::usable).orElseThrow().id();
         PlayerId other = topology.players().stream().map(player -> player.id())
             .filter(id -> !id.equals(anchor)).findFirst().orElseThrow();
-        rig.health.hardFailure(anchor);
+        rig.health.hardFailure(anchor, rig.health.mark(anchor));
 
         recovery.resync();
 
         assertThat(requested).as("the sweep read the replacement").contains(
             new LinkKey(other, EventService.ZONE_GROUP_TOPOLOGY));
-        rig.health.reachable(anchor);
+        rig.health.reachable(anchor, rig.health.mark(anchor));
         assertThat(anchors.of(topology, rig.health::usable).orElseThrow().id())
             .as("the read did not move the anchor").isEqualTo(anchor);
     }
@@ -80,14 +80,14 @@ class AnchorReadersTest {
         core.cache.offer(topology);
         topology.players().forEach(player -> {
             core.health.track(player.id());
-            core.health.reachable(player.id());
+            core.health.reachable(player.id(), core.health.mark(player.id()));
         });
         PlayerId anchor = core.anchors.of(topology, core.health::usable).orElseThrow().id();
-        core.health.hardFailure(anchor);
+        core.health.hardFailure(anchor, core.health.mark(anchor));
 
         core.transport.favourites(Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
 
-        core.health.reachable(anchor);
+        core.health.reachable(anchor, core.health.mark(anchor));
         assertThat(core.anchors.of(topology, core.health::usable).orElseThrow().id())
             .as("the read did not move the anchor").isEqualTo(anchor);
     }

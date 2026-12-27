@@ -59,7 +59,10 @@ class SonosLinkSignOfLifeTest {
             new SpeakerAddresses(), address -> address.getPort() == speaker.address().getPort());
     }
 
-    /** The player is checked as soon as a search hears it, before the search has confirmed anything. */
+    /**
+     * While no player is online a search runs, and the player its reply names is checked as soon as the reply is
+     * heard, before the search has confirmed anything.
+     */
     @Test
     void aSearchReplyNamingAnOfflinePlayerHasItCheckedAtOnce() {
         try (FakeSpeaker speaker = FakeSpeaker.start()) {
@@ -94,5 +97,48 @@ class SonosLinkSignOfLifeTest {
                 link.close();
             }
         }
+    }
+
+    /** Long past the quick checks, the probe goes on visiting an offline player, and finds it when it is back. */
+    @Test
+    void anOfflinePlayerIsStillProbedAfterTheQuickChecksAndComesBackWhenItAnswers() {
+        try (FakeSpeaker speaker = FakeSpeaker.start()) {
+            answering(speaker);
+            replyAt(speaker, Duration.ofMillis(100));
+            SonosLink link = link(speaker);
+            try {
+                link.start();
+                PlayerId player = FakeIds.player(1);
+                // The pause cannot connect. The checks are answered, but with nothing usable, which never sets it
+                // online. (Not by dropping their connections: the fake speaker's server takes only so many of those.)
+                speaker.always("Pause", new FakeSpeaker.Reset());
+                for (String action : List.of("GetTransportInfo", "GetVolume", "GetMute")) {
+                    speaker.fail(action, 500, "");
+                }
+                scheduler.advance(Duration.ofSeconds(5));
+                link.transport().pause(player, Deadline.after(clock.ticker(), TestPatience.SOCKET));
+                scheduler.advance(Duration.ofMinutes(5));
+                long probes = seen(speaker, "#GetMute");
+                scheduler.advance(TestTimings.normal().probePeriod());
+                assertThat(seen(speaker, "#GetMute")).isGreaterThan(probes);
+                assertThat(link.transport().status(player).online()).isFalse();
+                for (String action : List.of("GetTransportInfo", "GetVolume", "GetMute")) {
+                    speaker.always(action, new FakeSpeaker.Answer(200, Fixtures.text(
+                        "soap/" + Map.of("GetTransportInfo", "transport-info", "GetVolume", "volume",
+                            "GetMute", "mute").get(action) + ".xml")));
+                }
+
+                scheduler.advance(TestTimings.normal().probePeriod());
+
+                assertThat(link.transport().status(player).online()).isTrue();
+            } finally {
+                link.close();
+            }
+        }
+    }
+
+    private static long seen(FakeSpeaker speaker, String action) {
+        return speaker.requests().stream().map(FakeSpeaker.Recorded::soapAction)
+            .filter(soap -> soap != null && soap.contains(action)).count();
     }
 }

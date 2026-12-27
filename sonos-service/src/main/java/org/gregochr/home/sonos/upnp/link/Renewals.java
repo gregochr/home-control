@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Entry;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Lapsing;
@@ -121,14 +122,12 @@ final class Renewals {
             done = calls.begin();
         }
         calls.submit(done, () -> {
-            Runnable unreachable = health.unreachableFrom(key.player());
-            renewed(key, generation, address,
-                Sent.of(clocks, () -> gena.renew(address, key.service(), sid, timings.callTimeout())), unreachable);
+            renewed(key, generation, address, Sent.of(clocks, health.mark(key.player()),
+                () -> gena.renew(address, key.service(), sid, timings.callTimeout())));
         });
     }
 
-    private void renewed(LinkKey key, long generation, InetSocketAddress address, Sent sent,
-                         Runnable unreachable) {
+    private void renewed(LinkKey key, long generation, InetSocketAddress address, Sent sent) {
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
@@ -136,21 +135,20 @@ final class Renewals {
                 || !(entry.state instanceof SubState.Renewing renewing)) {
                 unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                renewal(entry, renewing, sent, unreachable, after);
+                renewal(entry, renewing, sent, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, Runnable unreachable,
-                         List<Runnable> after) {
+    private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, List<Runnable> after) {
         LinkKey key = entry.key;
         switch (sent.result().kind()) {
             case GRANTED -> {
                 GenaResult.Granted granted = (GenaResult.Granted) sent.result();
                 Lane lane = entry.lane;
                 steps.activate(entry, renewing.token(), granted, sent);
-                after.add(() -> health.reachable(key.player()));
+                after.add(() -> health.reachable(key.player(), sent.mark()));
                 if (granted.sid().equals(renewing.sid())) {
                     after.add(lane::releaseHeld);
                 } else {
@@ -160,12 +158,13 @@ final class Renewals {
             case PRECONDITION_FAILED -> {
                 long generation = entry.generation;
                 steps.fail(entry, false, sent, after);
-                after.add(() -> health.answered(key.player()));
+                after.add(() -> health.answered(key.player(), sent.mark()));
                 after.add(() -> steps.restart(key, generation));
             }
             case UNREACHABLE -> {
                 lapse(entry, renewing, false, sent, after);
-                after.add(unreachable);
+                long generation = entry.generation;
+                after.add(() -> unreachable(key, generation, sent));
             }
             case TIMED_OUT -> {
                 after.add(() -> health.timedOut(key.player()));
@@ -179,7 +178,7 @@ final class Renewals {
             }
             case DISABLED -> {
                 lapse(entry, renewing, false, sent, after);
-                after.add(() -> health.apiDisabled(key.player()));
+                after.add(() -> health.apiDisabled(key.player(), sent.mark()));
             }
             case OTHER -> lapse(entry, renewing, true, sent, after);
         }
@@ -207,5 +206,41 @@ final class Renewals {
                        List<Runnable> after) {
         book.addLapsing(new Lapsing(entry.key, entry.address, renewing.sid(), renewing.lease()));
         steps.fail(entry, retry, answer, after);
+    }
+
+    /** Marks an {@code Absent} entry's key silent and sets its retry; the book's lock is held. */
+    void retryLater(Entry entry, Sent answer, List<Runnable> after) {
+        LinkKey failed = entry.key;
+        if (book.addSilent(failed)) {
+            after.add(owner::silenceChanged);
+        }
+        if (book.silence().refuse(failed)) {
+            after.add(book.silence().refusedLine(failed, answer.result()));
+        }
+        Duration wait = entry.backoff;
+        entry.retryAt = Deadline.after(clocks.ticker(), wait);
+        entry.backoff = wait.multipliedBy(2).compareTo(timings.subscribeBackoffMax()) > 0
+            ? timings.subscribeBackoffMax() : wait.multipliedBy(2);
+        long generation = entry.generation;
+        entry.retryTimer = steps.later(wait, () -> steps.restart(failed, generation));
+    }
+
+    /**
+     * A SUBSCRIBE or renewal could not connect, and its entry was left without a retry, for the player's return to
+     * subscribe it again. If health did not count the failure the player may stay online and never return, so the
+     * entry is retried with the backoff, if nothing has moved it on since. Called with no lock held.
+     */
+    void unreachable(LinkKey key, long generation, Sent answer) {
+        if (health.hardFailure(key.player(), answer.mark())) {
+            return;
+        }
+        List<Runnable> after = new ArrayList<>();
+        synchronized (book) {
+            Entry entry = book.get(key);
+            if (!book.closed() && entry != null && entry.generation == generation && entry.absent()) {
+                retryLater(entry, answer, after);
+            }
+        }
+        after.forEach(Runnable::run);
     }
 }

@@ -6,11 +6,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
@@ -36,7 +33,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A real check against a fake speaker: what it makes of each answer. A silent call is one the speaker holds, so it
- * runs out the client's own limit; the clock is manual, so the spacing between checks is exact.
+ * runs out the client's own limit; the clock is manual, so the spacing between checks is exact. The checks run on the
+ * test's own thread, so each is over when the call that made it returns.
  */
 class RecoveryCheckTest {
 
@@ -46,7 +44,6 @@ class RecoveryCheckTest {
 
     private final LinkRig rig = new LinkRig(true, 1, 2);
     private final ManualScheduler scheduler = new ManualScheduler(rig.clock);
-    private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
     private final SpeakerClient client = new SpeakerClient(rig.ticker, LIMIT, LIMIT, 1_000_000);
     private final AtomicInteger topologyTriggers = new AtomicInteger();
     private final List<LinkKey> requested = new CopyOnWriteArrayList<>();
@@ -55,24 +52,27 @@ class RecoveryCheckTest {
 
     @BeforeEach
     void start() {
-        SonosCalls calls = new SonosCalls(client, rig.cache, new ZoneGroupStateParser(address -> true),
+        transport = transport(client);
+        // Online before the checks are wired, so that no quick period starts.
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
+        recovery = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, requested::add,
+            Runnable::run, scheduler, rig.clocks, TestTimings.probing(LIMIT));
+    }
+
+    private LinkedTransport transport(SpeakerClient speakers) {
+        SonosCalls calls = new SonosCalls(speakers, rig.cache, new ZoneGroupStateParser(address -> true),
             new TransportStates());
-        transport = new LinkedTransport(calls, rig.health, rig.cache, rig.hub, key -> { },
+        return new LinkedTransport(calls, rig.health, rig.cache, rig.hub, key -> { },
             topologyTriggers::incrementAndGet, Optional::empty,
             () -> new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), null, 0, false, false),
             () -> new DeviceStatus(0, 0, 0, 0, false));
-        // Online before the checks are wired, so that no quick period starts.
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
-        recovery = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, requested::add, pool,
-            scheduler, rig.clocks, TestTimings.probing(LIMIT));
     }
 
     @AfterEach
     void stop() {
         recovery.stop();
         rig.close();
-        pool.close();
         client.close();
     }
 
@@ -104,8 +104,8 @@ class RecoveryCheckTest {
         assertThat(topologyTriggers).hasValue(0);
         assertThat(seen("GetMute")).isEqualTo(1);
         scheduler.advance(Duration.ofSeconds(10));
-        Eventually.await("the second check to end", () -> !one().online());
-        Eventually.await("the topology to be asked for", () -> topologyTriggers.get() == 1);
+        assertThat(one().online()).isFalse();
+        assertThat(topologyTriggers).hasValue(1);
         assertThat(rig.health.status(rig.player(2)).online()).isTrue();
     }
 
@@ -120,7 +120,7 @@ class RecoveryCheckTest {
 
     @Test
     void aRefusedAnswerBesideTimeoutsBringsThePlayerOnline() {
-        rig.health.hardFailure(rig.player(1));
+        rig.health.hardFailure(rig.player(1), rig.health.mark(rig.player(1)));
         rig.speaker(1).fail("GetTransportInfo", 500, Fixtures.text("soap/fault-701.xml"));
         silent("GetVolume", "GetMute");
         recovery.probe();
@@ -142,7 +142,7 @@ class RecoveryCheckTest {
 
     @Test
     void aBadAnswerBesideTimeoutsDoesNotBringAPlayerOnline() {
-        rig.health.hardFailure(rig.player(1));
+        rig.health.hardFailure(rig.player(1), rig.health.mark(rig.player(1)));
         rig.speaker(1).fail("GetTransportInfo", 500, "");
         silent("GetVolume", "GetMute");
         recovery.probe();
@@ -164,13 +164,9 @@ class RecoveryCheckTest {
         for (String action : CHECK) {
             rig.speaker(1).always(action, new Reset());
         }
-        // Inline, so the whole check is over when the call returns.
-        Recovery inline = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, requested::add,
-            Runnable::run, scheduler, rig.clocks, TestTimings.probing(LIMIT));
-        inline.probeNew(rig.player(1));
+        recovery.probeNew(rig.player(1));
         assertThat(one().online()).isFalse();
         assertThat(topologyTriggers).hasValue(0);
-        inline.stop();
     }
 
     @Test
@@ -185,8 +181,7 @@ class RecoveryCheckTest {
     @Test
     void theCheckOfAPlayerThatAppearsComparesWhatItFindsWithWhatTheListenersWereTold() {
         recovery.probeNew(rig.player(1));
-        Eventually.await("the full reads to be asked for", () -> requested.contains(
-            new LinkKey(rig.player(1), EventService.RENDERING_CONTROL)));
+        assertThat(requested).contains(new LinkKey(rig.player(1), EventService.RENDERING_CONTROL));
     }
 
     @Test
@@ -194,7 +189,7 @@ class RecoveryCheckTest {
         silent("Pause");
         CallResult<Void> result = transport.pause(rig.player(1), Deadline.after(rig.ticker, LIMIT));
         assertThat(result).isInstanceOf(CallResult.TimedOut.class);
-        Eventually.await("the check", () -> seen("GetMute") == 1);
+        assertThat(seen("GetMute")).isEqualTo(1);
         assertThat(one().online()).isTrue();
     }
 

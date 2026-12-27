@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -30,12 +29,16 @@ import org.slf4j.LoggerFactory;
  * marks it offline at once. A 401 or 403 sets {@code apiDisabled}, logged once at WARN, and the next success clears
  * it.
  *
- * <p>Results are ordered by when their call or check started ({@link #mark}), never by when they ended: a silence or
+ * <p>Results are ordered by when their call or check started ({@link #mark}), never by when they ended. A silence or
  * a hard failure that started before the latest answer from the player (or before its address changed, or before it
- * was forgotten and tracked again) counts for nothing. A sign of life that is not our own answer (a NOTIFY accepted
- * for a live subscription, a discovery reply naming the player, {@link #signOfLife}) never brings a player online,
- * because it can be spoofed. It asks for a check at once, and it voids a silence of a check that started before it,
- * but at most once until the player answers, so repeated signs cannot hold a dead speaker online.
+ * was forgotten and tracked again) counts for nothing, and a check is asked for instead. An answer that started
+ * before a counted silence or hard failure, or before the player was forgotten and tracked again, does not bring it
+ * online either; again a check is asked for, and it decides.
+ *
+ * <p>A sign of life that is not our own answer (a NOTIFY accepted for a live subscription, a discovery reply naming
+ * the player, {@link #signOfLife}) never brings a player online, because it can be spoofed. It asks for a check at
+ * once, and it voids a silence or a hard failure of what started before it, but only for one sign until the player
+ * answers, so repeated signs cannot hold a dead speaker online.
  *
  * <p>A player comes back online only on our own successful call (a SOAP answer, or a SUBSCRIBE or renewal accepted).
  * Only players the topology names are tracked; a call to any other is ignored.
@@ -81,37 +84,7 @@ final class PlayerHealth {
     private static final String STILL_OFFLINE = "A speaker is still offline; a change in the last "
         + LOG_GAP.toSeconds() + " s was not logged player={}";
 
-    /** What is known about one player. */
-    private static final class State {
-        private boolean online;
-        private boolean apiDisabled;
-        /** Read without the lock by {@code mark}: how many answers and address changes there have been. */
-        private final AtomicLong answers = new AtomicLong();
-        /** Read without the lock by {@code mark}: how many signs of life there have been. */
-        private final AtomicLong signs = new AtomicLong();
-        /** Whether a silent check has been counted and the next one may mark the player offline. */
-        private boolean silent;
-        /** When the check that was counted started (the ticker's reading). */
-        private long silentSince;
-        /** Whether a sign of life has already voided a silence since the player last answered. */
-        private boolean voided;
-        private InetSocketAddress address;
-
-        /** The player answered, or moved: what was started before counts for nothing. */
-        private void heard() {
-            answers.incrementAndGet();
-            silent = false;
-            voided = false;
-        }
-        /** Whether the log last said this player is offline, so that its return is worth a line. */
-        private boolean loggedOffline;
-        /** Whether the player went offline and no line has said so yet (the gap was still running). */
-        private boolean unloggedOffline;
-        /** The end of the gap after an "offline" line; null until one has been written. */
-        private Deadline quietUntil;
-    }
-
-    private final Map<PlayerId, State> players = new ConcurrentHashMap<>();
+    private final Map<PlayerId, PlayerState> players = new ConcurrentHashMap<>();
     private final Consumer<PlayerId> changed;
     private final LongSupplier ticker;
     private volatile HealthWatcher watcher = HealthWatcher.NONE;
@@ -129,7 +102,7 @@ final class PlayerHealth {
      */
     boolean track(PlayerId player) {
         synchronized (this) {
-            return players.putIfAbsent(player, new State()) == null;
+            return players.putIfAbsent(player, new PlayerState()) == null;
         }
     }
 
@@ -167,47 +140,58 @@ final class PlayerHealth {
     }
 
     /**
-     * Notes where a player is. A change of address clears the silence counted at the old one, and voids what was
-     * started there.
+     * Notes where a player is and how often it has started. A change of address clears the silence counted at the old
+     * one, and voids what was started there. A player that is offline and has moved or restarted is checked at once:
+     * its subscriptions are gone, so it can give no sign of life.
      *
      * @param player the player
      * @param address the address the topology gives it
+     * @param bootSeq the boot sequence number the topology gives it
      */
-    void address(PlayerId player, InetSocketAddress address) {
+    void located(PlayerId player, InetSocketAddress address, long bootSeq) {
+        boolean lost = false;
         synchronized (this) {
-            State state = players.get(player);
+            PlayerState state = players.get(player);
             if (state == null) {
                 return;
             }
-            if (state.address != null && !state.address.equals(address)) {
-                state.heard();
+            if (state.address != null) {
+                boolean moved = !state.address.equals(address);
+                if (moved) {
+                    state.heard();
+                }
+                lost = !state.online && (moved || state.bootSeq != bootSeq);
             }
             state.address = address;
+            state.bootSeq = bootSeq;
+        }
+        if (lost) {
+            watcher.askAtOnce(player);
         }
     }
 
     /**
-     * Takes the mark that orders the result of a call or check which is about to start. It takes no lock and never
-     * blocks.
+     * Takes the mark that orders the result of a call which is about to start. It takes no lock and never blocks.
      *
      * @param player the player
      * @return the mark
      */
     Mark mark(PlayerId player) {
-        State state = players.get(player);
+        PlayerState state = players.get(player);
         return state == null ? new Mark(null, 0, 0, ticker.getAsLong())
             : new Mark(state, state.answers.get(), state.signs.get(), ticker.getAsLong());
     }
 
     /**
-     * Takes the mark for a call that is about to start and that only tells health if it cannot connect.
+     * As {@link #mark(PlayerId)}, for a check, which is ordered by the start its spacing is measured from.
      *
      * @param player the player
-     * @return what to run if it cannot: {@link #hardFailure(PlayerId, Mark)} with that mark
+     * @param started the ticker's reading when the check was started
+     * @return the mark
      */
-    Runnable unreachableFrom(PlayerId player) {
-        Mark mark = mark(player);
-        return () -> hardFailure(player, mark);
+    Mark mark(PlayerId player, long started) {
+        Mark now = mark(player);
+        return new Mark(now.of(), now.answers(), now.signs(), started);
     }
 
     /**
@@ -219,34 +203,24 @@ final class PlayerHealth {
      */
     void record(PlayerId player, Mark mark, CallResult<?> result) {
         switch (result) {
-            case CallResult.Ok<?> ok -> reachable(player);
-            case CallResult.Refused<?> refused -> reachable(player);
-            case CallResult.BadAnswer<?> bad -> answered(player);
-            case CallResult.ApiDisabled<?> disabled -> apiDisabled(player);
+            case CallResult.Ok<?> ok -> reachable(player, mark);
+            case CallResult.Refused<?> refused -> reachable(player, mark);
+            case CallResult.BadAnswer<?> bad -> answered(player, mark);
+            case CallResult.ApiDisabled<?> disabled -> apiDisabled(player, mark);
             case CallResult.Unreachable<?> unreachable -> hardFailure(player, mark);
             case CallResult.TimedOut<?> timedOut -> timedOut(player);
         }
     }
 
     /**
-     * As {@link #record(PlayerId, Mark, CallResult)}, for a call that has only just ended and nothing else is known
-     * of.
+     * Our own call, SUBSCRIBE or renewal was answered: the player is online and its API is not disabled. An answer
+     * that is out of date changes nothing and asks for a check.
      *
      * @param player the player
-     * @param result what the call came to
+     * @param mark the mark taken before the call
      */
-    void record(PlayerId player, CallResult<?> result) {
-        record(player, mark(player), result);
-    }
-
-    /**
-     * Our own call, SUBSCRIBE or renewal was answered: the player is online and its API is not disabled.
-     *
-     * @param player the player
-     */
-    void reachable(PlayerId player) {
-        update(player, state -> {
-            state.heard();
+    void reachable(PlayerId player, Mark mark) {
+        answer(player, mark, state -> {
             state.online = true;
             state.apiDisabled = false;
         });
@@ -256,50 +230,75 @@ final class PlayerHealth {
      * The player answered with nothing that says it is usable.
      *
      * @param player the player
-     */
-    void answered(PlayerId player) {
-        update(player, State::heard);
-    }
-
-    /**
-     * A call, SUBSCRIBE or renewal could not connect. It counts for nothing if the player answered after it
-     * started.
-     *
-     * @param player the player
      * @param mark the mark taken before the call
      */
-    void hardFailure(PlayerId player, Mark mark) {
-        update(player, state -> {
-            if (state == mark.of() && state.answers.get() == mark.answers()) {
-                state.online = false;
-                state.silent = false;
-            }
-        });
-    }
-
-    /**
-     * As {@link #hardFailure(PlayerId, Mark)}, for a call that has only just ended.
-     *
-     * @param player the player
-     */
-    void hardFailure(PlayerId player) {
-        hardFailure(player, mark(player));
+    void answered(PlayerId player, Mark mark) {
+        answer(player, mark, state -> { });
     }
 
     /**
      * A call, SUBSCRIBE or renewal answered 401 or 403.
      *
      * @param player the player
+     * @param mark the mark taken before the call
      */
-    void apiDisabled(PlayerId player) {
+    void apiDisabled(PlayerId player, Mark mark) {
         update(player, state -> {
             if (!state.apiDisabled) {
                 LOG.warn("A speaker answered 401 or 403; check Connection Security in the Sonos app "
                     + "(docs/SETUP.md) player={}", player.hashed());
             }
             state.apiDisabled = true;
-            state.heard();
         });
+        answered(player, mark);
+    }
+
+    private void answer(PlayerId player, Mark mark, Consumer<PlayerState> rule) {
+        boolean[] outdated = {false};
+        update(player, state -> {
+            if (state.outdates(mark)) {
+                outdated[0] = true;
+            } else {
+                state.heard();
+                rule.accept(state);
+            }
+        });
+        if (outdated[0]) {
+            watcher.ask(player);
+        }
+    }
+
+    /**
+     * A call, SUBSCRIBE or renewal could not connect: the player is offline, unless it answered after the call
+     * started, or a sign of life voids the failure. Either way a check is then asked for.
+     *
+     * @param player the player
+     * @param mark the mark taken before the call
+     * @return true if the failure counted
+     */
+    boolean hardFailure(PlayerId player, Mark mark) {
+        boolean[] counted = {false};
+        boolean[] outdated = {false};
+        boolean[] voided = {false};
+        update(player, state -> {
+            if (state != mark.of() || state.answers.get() != mark.answers()) {
+                outdated[0] = true;
+            } else if (state.voids(mark)) {
+                voided[0] = true;
+            } else {
+                state.online = false;
+                state.silent = false;
+                state.doubt(mark.started());
+                counted[0] = true;
+            }
+        });
+        if (voided[0]) {
+            watcher.askAtOnce(player);
+        }
+        if (outdated[0]) {
+            watcher.ask(player);
+        }
+        return counted[0];
     }
 
     /**
@@ -316,7 +315,7 @@ final class PlayerHealth {
     /**
      * A check was silent: a call of it timed out and none was answered. The second one in a row, started at least
      * {@link #SILENCE_APART} after the first, marks the player offline; until then another check is asked for. A check
-     * that started before an answer, or before a sign of life (once until an answer), counts for nothing.
+     * that started before an answer, or before a sign of life that voids it, counts for nothing.
      *
      * @param player the player
      * @param mark the mark taken when the check started
@@ -330,10 +329,12 @@ final class PlayerHealth {
             if (state != mark.of() || state.answers.get() != mark.answers() || !state.online) {
                 return;
             }
-            if (state.signs.get() != mark.signs() && !state.voided) {
-                state.voided = true;
+            if (state.voids(mark)) {
                 atOnce[0] = true;
-            } else if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
+                return;
+            }
+            state.doubt(mark.started());
+            if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
                 state.silent = false;
                 state.online = false;
                 offline[0] = true;
@@ -364,7 +365,7 @@ final class PlayerHealth {
     void signOfLife(PlayerId player) {
         boolean doubted;
         synchronized (this) {
-            State state = players.get(player);
+            PlayerState state = players.get(player);
             if (state == null) {
                 return;
             }
@@ -384,7 +385,7 @@ final class PlayerHealth {
      */
     PlayerStatus status(PlayerId player) {
         synchronized (this) {
-            State state = players.get(player);
+            PlayerState state = players.get(player);
             return state == null ? new PlayerStatus(false, false) : new PlayerStatus(state.online, state.apiDisabled);
         }
     }
@@ -409,7 +410,7 @@ final class PlayerHealth {
         synchronized (this) {
             int online = 0;
             int disabled = 0;
-            for (State state : players.values()) {
+            for (PlayerState state : players.values()) {
                 online += state.online ? 1 : 0;
                 disabled += state.apiDisabled ? 1 : 0;
             }
@@ -417,12 +418,12 @@ final class PlayerHealth {
         }
     }
 
-    private void update(PlayerId player, Consumer<State> rule) {
+    private void update(PlayerId player, Consumer<PlayerState> rule) {
         boolean notify;
         boolean turned;
         String line = null;
         synchronized (this) {
-            State state = players.get(player);
+            PlayerState state = players.get(player);
             if (state == null) {
                 return;
             }
@@ -445,7 +446,7 @@ final class PlayerHealth {
     }
 
     /** What to log about a player after an update, and the bookkeeping that goes with it (the lock is held). */
-    private String logLine(State state, boolean wasOnline) {
+    private String logLine(PlayerState state, boolean wasOnline) {
         if (state.online) {
             state.unloggedOffline = false;
             if (state.loggedOffline) {

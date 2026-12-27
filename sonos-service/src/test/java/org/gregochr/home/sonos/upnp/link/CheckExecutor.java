@@ -16,11 +16,15 @@ final class CheckExecutor implements Executor {
     private boolean held;
     private boolean draining;
     private boolean refusing;
+    private Error failure;
 
     @Override
     public void execute(Runnable task) {
         if (refusing) {
             throw new RejectedExecutionException("refused");
+        }
+        if (failure != null) {
+            throw failure;
         }
         tasks.add(task);
         if (!held) {
@@ -36,6 +40,11 @@ final class CheckExecutor implements Executor {
     /** Refuses every task from now on, or not. */
     void refuse(boolean refuse) {
         refusing = refuse;
+    }
+
+    /** Throws this for every task from now on; null to stop. */
+    void fail(Error error) {
+        failure = error;
     }
 
     /** How many tasks are waiting. */

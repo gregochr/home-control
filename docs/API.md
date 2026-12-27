@@ -409,7 +409,7 @@ favourites, streams, items) act on it whichever room you name. Volume and mute c
 | Field | Meaning |
 |---|---|
 | `id` | The room's hashed id. |
-| `online` | Commands to this room can work: the speaker answers and does not refuse the service. A speaker that does not answer is checked, and goes offline at once if it refuses the connection or cannot be reached, or after two silent checks 10 s apart if it accepts connections and says nothing (so one that stalls for 15 to 30 s may show offline briefly). One that returns is found within about 10 s for the first 2 minutes, then within a minute, or at once when it is heard from. |
+| `online` | Commands to this room can work: the speaker answers and does not refuse the service. A speaker that does not answer is checked, and goes offline at once if it refuses the connection or cannot be reached, or after two silent checks 10 s apart if it accepts connections and says nothing (so one that stalls for 15 to 30 s may show offline briefly). One that returns is found within about 10 s for the first 2 minutes, then within a minute. If no speaker at all was online, it is also checked as soon as a search hears from it. |
 | `apiDisabled` | The speaker refuses the service (a diagnostic already folded into `online`). |
 | `coordinator` | The key of the group's coordinator. |
 | `members` | Every room of the group, **including this one**, sorted by key. A room on its own has just itself (except a sleeping one, below). |

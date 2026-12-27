@@ -23,7 +23,19 @@ the next 60 s probe even when it is back within seconds.
 - Results are ordered by when the call or check **started**, so a late failure cannot undo a newer answer.
 - A newly tracked, newly offline or newly returned player is checked every 10 s for 2 minutes; then the 60 s probe.
 - A NOTIFY or a discovery reply never sets a player online. It asks for a check at once (at most one every 2 s), and
-  voids a silence of a check that started before it, at most once until the player answers.
+  voids a silence **or a hard failure** of what started before it, for one sign only until the player answers. A
+  voided SUBSCRIBE or renewal failure is retried with the usual backoff.
+- A hard failure that a later answer outdates does not count; a check is asked for, and a SUBSCRIBE or renewal is
+  retried.
+- An answer that started before a counted silence or hard failure, or before the player was forgotten and tracked
+  again, does not set it online; a check is asked for.
+- A check is ordered by the same ticker reading its spacing is measured from.
+- An offline player whose address or boot number changes in the topology is checked at once.
+- A search runs only while no player is online, and no search is added for this. So one lost speaker among several
+  is found by the checks alone: within 10 s in the first 2 minutes, then within 60 s.
+- A compound command takes one mark at its start, not one for each SOAP call: the calls are made below the layer that
+  knows health, and noting inside the sequence would put the health monitor between the sends of a reload
+  (`AGENTS.md`, final checks). What an early mark costs is answered by the check asked for.
 - The detail is in `docs/STEP-4.md`.
 
 ## Options considered

@@ -62,7 +62,7 @@ class LinkReactionsTest {
     @Test
     void anOnlinePlayerIsSubscribedToItsServicesAndTheAnchorToTheTwoMore() {
         publish();
-        h.health.reachable(SubHarness.PLAYER);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         reactions.statusChanged(SubHarness.PLAYER);
         assertThat(h.seen("SUBSCRIBE")).extracting(FakeSpeaker.Recorded::path).containsExactlyInAnyOrder(
             GenaClient.path(EventService.AV_TRANSPORT), GenaClient.path(EventService.RENDERING_CONTROL),
@@ -72,7 +72,7 @@ class LinkReactionsTest {
     @Test
     void aPlayerThatComesBackOnlineGetsAFullReadOfEachServiceItHolds() {
         publish();
-        h.health.reachable(SubHarness.PLAYER);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         reactions.statusChanged(SubHarness.PLAYER);
         assertThat(reads).containsExactlyInAnyOrder(
             new LinkKey(SubHarness.PLAYER, EventService.AV_TRANSPORT),
@@ -84,8 +84,8 @@ class LinkReactionsTest {
     @Test
     void aPlayerThatIsNotTheAnchorGetsOnlyItsOwnServicesRead() {
         publish();
-        h.health.reachable(SubHarness.PLAYER);
-        h.health.reachable(FakeIds.player(2));
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+        h.health.reachable(FakeIds.player(2), h.health.mark(FakeIds.player(2)));
         PlayerId anchor = new Anchors().of(topology, id -> true).orElseThrow().id();
         PlayerId other = anchor.equals(SubHarness.PLAYER) ? FakeIds.player(2) : SubHarness.PLAYER;
         reactions.statusChanged(other);
@@ -111,11 +111,11 @@ class LinkReactionsTest {
         publish();
         PlayerId high = higherHashed();
         PlayerId low = lowerHashed();
-        h.health.reachable(high);
+        h.health.reachable(high, h.health.mark(high));
         reactions.statusChanged(high);
         assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(1);
         reads.clear();
-        h.health.reachable(low);
+        h.health.reachable(low, h.health.mark(low));
         reactions.statusChanged(low);
         reactions.topologyChanged(topology);
         assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(1);
@@ -134,12 +134,12 @@ class LinkReactionsTest {
         publish();
         PlayerId anchor = lowerHashed();
         PlayerId other = higherHashed();
-        h.health.reachable(anchor);
-        h.health.reachable(other);
+        h.health.reachable(anchor, h.health.mark(anchor));
+        h.health.reachable(other, h.health.mark(other));
         reactions.statusChanged(anchor);
         reactions.statusChanged(other);
         assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(1);
-        h.health.hardFailure(anchor);
+        h.health.hardFailure(anchor, h.health.mark(anchor));
         reactions.statusChanged(anchor);
         reactions.statusChanged(anchor);
         reactions.topologyChanged(topology);
@@ -148,7 +148,7 @@ class LinkReactionsTest {
         assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(2);
         assertThat(subscribesTo(EventService.CONTENT_DIRECTORY)).isEqualTo(2);
         // And it stays the anchor when the old one is back.
-        h.health.reachable(anchor);
+        h.health.reachable(anchor, h.health.mark(anchor));
         reactions.statusChanged(anchor);
         assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(2);
         assertThat(h.seen("UNSUBSCRIBE")).isEmpty();
@@ -165,8 +165,8 @@ class LinkReactionsTest {
     @Test
     void aPlayerWhoseApiIsDisabledIsNeitherSubscribedNorRead() {
         publish();
-        h.health.reachable(SubHarness.PLAYER);
-        h.health.apiDisabled(SubHarness.PLAYER);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+        h.health.apiDisabled(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         reactions.statusChanged(SubHarness.PLAYER);
         assertThat(h.seen("SUBSCRIBE")).isEmpty();
         assertThat(reads).isEmpty();
@@ -174,7 +174,7 @@ class LinkReactionsTest {
 
     @Test
     void withNoTopologyYetAPlayerComingOnlineIsStillReadButNothingIsSubscribed() {
-        h.health.reachable(SubHarness.PLAYER);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         reactions.statusChanged(SubHarness.PLAYER);
         assertThat(h.seen("SUBSCRIBE")).isEmpty();
         assertThat(reads).containsExactlyInAnyOrder(new LinkKey(SubHarness.PLAYER, EventService.AV_TRANSPORT),
@@ -193,7 +193,7 @@ class LinkReactionsTest {
     @Test
     void aPlayerThatMovesHasItsCountedSilenceCleared() {
         publish();
-        h.health.reachable(SubHarness.PLAYER);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         h.health.silent(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
         // The new address answers SUBSCRIBEs too: a refused one would mark the player offline by itself.
         try (FakeSpeaker moved = FakeSpeaker.start()) {

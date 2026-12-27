@@ -54,8 +54,8 @@ class RecoveryHealthTest {
         pool = Executors.newVirtualThreadPerTaskExecutor();
         recovery = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, pool,
             new ManualScheduler(rig.clock), rig.clocks, TestTimings.probing(LIMIT));
-        rig.health.reachable(rig.player(1));
-        rig.health.reachable(rig.player(2));
+        rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
+        rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));
     }
 
     @AfterEach

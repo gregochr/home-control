@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -22,7 +23,7 @@ import org.gregochr.home.sonos.device.TransportState;
  *
  * <p>It blocks until all three calls have ended, so it runs on an executor that does not queue them behind it.
  */
-final class SpeakerCheck implements Function<PlayerId, SpeakerCheck.Found> {
+final class SpeakerCheck implements BiFunction<PlayerId, Long, SpeakerCheck.Found> {
 
     /** What a check found that its caller needs: whether a call could not reach the player. */
     record Found(boolean unreachable) {
@@ -48,8 +49,8 @@ final class SpeakerCheck implements Function<PlayerId, SpeakerCheck.Found> {
     }
 
     @Override
-    public Found apply(PlayerId player) {
-        PlayerHealth.Mark mark = health.mark(player);
+    public Found apply(PlayerId player, Long started) {
+        PlayerHealth.Mark mark = health.mark(player, started);
         CompletableFuture<CallResult<TransportState>> state = ask(player, mark,
             limit -> transport.calls.transportInfo(player, limit));
         CompletableFuture<CallResult<Integer>> volume = ask(player, mark,
