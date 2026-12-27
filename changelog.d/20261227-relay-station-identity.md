@@ -4,3 +4,6 @@ What the radio relay learns of a Global Player station is now kept by the statio
 favourite. Two favourites of one station, under different accounts too, share one learned address and one verdict: a
 station that falls silent or cannot be relayed does so for both, and one learned from either is ready for the other.
 Each room is still given back the favourite it was played with. Other stations behave as before.
+A Global Player favourite edited to another station leaves a room already on the relay playing the old one. A room that
+was paused, or whose play crossed the moment the station was learned, is now moved to the relay too, and one room's
+failed play or read no longer takes the station from, or holds it back for, another.

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.List;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
@@ -33,13 +34,13 @@ class RelaySharedStationTest {
         return RelayRig.radio(SECOND, "Calm too", SECOND_URI);
     }
 
-    private static RelayRig rig(int... players) {
+    static RelayRig rig(int... players) {
         RelayRig relay = new RelayRig(SonosRig.of(players), true, false);
         lists(relay, first(FIRST_URI), second());
         return relay;
     }
 
-    private static void lists(RelayRig relay, Favourite... favourites) {
+    static void lists(RelayRig relay, Favourite... favourites) {
         relay.rig.states.favouritesLoaded(List.of(favourites));
         relay.rig.sonos.favouritesAre(new CallResult.Ok<>(List.of(favourites)));
     }
@@ -49,7 +50,7 @@ class RelaySharedStationTest {
     }
 
     /** Plays a favourite on a room, which reports the address back with the account's part as a speaker does. */
-    private static void plays(RelayRig relay, int room, String favourite, String uri) throws Exception {
+    static void plays(RelayRig relay, int room, String favourite, String uri) throws Exception {
         relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(uri)));
         relay.rig.runQueued(room, spec(favourite));
         String loaded = relay.rig.sonos.mediaNow(room);
@@ -125,7 +126,7 @@ class RelaySharedStationTest {
 
             assertThat(relay.loads()).isEmpty();
             assertThat(relay.rig.sonos.mediaNow(2)).isEqualTo(other);
-            assertThat(relay.directory.station(FavouriteIds.of(SECOND)))
+            assertThat(relay.directory.station(StationIds.of(FavouriteIds.of(SECOND), SECOND_URI)))
                 .hasValue(relay.stations.getFirst());
         }
     }

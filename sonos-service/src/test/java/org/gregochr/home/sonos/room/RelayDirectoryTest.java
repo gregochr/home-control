@@ -43,12 +43,12 @@ class RelayDirectoryTest {
 
     private void learned(Verdict verdict) {
         directory.switchOn();
-        directory.judged(ID, directory.learn(ID, URI, ADDRESS), verdict);
+        directory.judged(StationIds.of(ID, null), directory.learn(ID, URI, ADDRESS), verdict);
     }
 
     @Test
     void switchedOffItOffersAndWantsNothing() {
-        directory.judged(ID, directory.learn(ID, URI, ADDRESS), Verdict.SUITABLE);
+        directory.judged(StationIds.of(ID, null), directory.learn(ID, URI, ADDRESS), Verdict.SUITABLE);
 
         assertThat(directory.status()).isEqualTo("off");
         assertThat(directory.offer(ID)).isEmpty();
@@ -127,13 +127,13 @@ class RelayDirectoryTest {
         var old = directory.learn(ID, URI, ADDRESS);
         var current = directory.learn(ID, URI, ADDRESS);
 
-        directory.judged(ID, old, Verdict.SUITABLE);
+        directory.judged(StationIds.of(ID, null), old, Verdict.SUITABLE);
         assertThat(directory.offer(ID)).isEmpty();
         Current.forget(directory, ID);
-        directory.judged(ID, current, Verdict.SUITABLE);
+        directory.judged(StationIds.of(ID, null), current, Verdict.SUITABLE);
 
         assertThat(directory.offer(ID)).isEmpty();
-        assertThat(directory.station(ID)).isEmpty();
+        assertThat(directory.station(StationIds.of(ID, null))).isEmpty();
     }
 
     @Test
@@ -244,7 +244,7 @@ class RelayDirectoryTest {
         assertThat(directory.served(old)).contains(made.get(0));
         assertThat(directory.servable(old)).isTrue();
 
-        directory.judged(ID, directory.learn(ID, edited, ADDRESS), Verdict.SUITABLE);
+        directory.judged(StationIds.of(ID, null), directory.learn(ID, edited, ADDRESS), Verdict.SUITABLE);
 
         assertThat(directory.served(old)).isEmpty();
         assertThat(directory.servable(old)).isFalse();
@@ -288,12 +288,12 @@ class RelayDirectoryTest {
     void whatIsSaidOfAStationThatHasBeenReplacedChangesNothing() {
         learned(Verdict.SUITABLE);
         RelayStation old = made.get(0);
-        directory.judged(ID, directory.learn(ID, URI + "2", ADDRESS), Verdict.SUITABLE);
+        directory.judged(StationIds.of(ID, null), directory.learn(ID, URI + "2", ADDRESS), Verdict.SUITABLE);
 
-        directory.noAudio(ID, old);
-        directory.unsuitable(ID, old);
-        directory.stale(ID, old);
-        directory.forget(ID, old);
+        directory.noAudio(StationIds.of(ID, null), old);
+        directory.unsuitable(StationIds.of(ID, null), old);
+        directory.stale(StationIds.of(ID, null), old);
+        directory.forget(StationIds.of(ID, null), old);
 
         assertThat(directory.offer(ID)).isPresent();
     }
@@ -301,10 +301,10 @@ class RelayDirectoryTest {
     @Test
     void anEditedFavouriteStartsWithTheShortestWait() {
         learned(Verdict.SUITABLE);
-        directory.noAudio(ID, made.get(0));
+        directory.noAudio(StationIds.of(ID, null), made.get(0));
         advance(Duration.ofMinutes(5).plusSeconds(1));
-        directory.judged(ID, directory.learn(ID, URI + "2", ADDRESS), Verdict.SUITABLE);
-        directory.noAudio(ID, made.get(1));
+        directory.judged(StationIds.of(ID, null), directory.learn(ID, URI + "2", ADDRESS), Verdict.SUITABLE);
+        directory.noAudio(StationIds.of(ID, null), made.get(1));
 
         advance(Duration.ofMinutes(5).plusSeconds(1));
 

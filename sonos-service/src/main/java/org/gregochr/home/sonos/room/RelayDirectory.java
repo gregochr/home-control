@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -118,8 +119,9 @@ public final class RelayDirectory {
     }
 
     /**
-     * Says how to tell which names rooms are on, or have been given and may still be starting: those are never
-     * forgotten. Asked with this directory's monitor held, so it must not call back into it.
+     * Says how to tell which names rooms are on, or have been offered or given and may still be starting: neither
+     * they nor the copies kept for them are forgotten. Asked with this directory's monitor held, so it must not
+     * call back into it.
      *
      * @param names the names in use now
      */
@@ -169,7 +171,7 @@ public final class RelayDirectory {
      * @param favouriteUri the favourite's own URI
      * @return the key of the note
      */
-    public RelayKey noteKey(String favouriteId, String favouriteUri) {
+    public NoteKey noteKey(String favouriteId, String favouriteUri) {
         return StationIds.noteKey(favouriteId, favouriteUri);
     }
 
@@ -197,6 +199,18 @@ public final class RelayDirectory {
      * @return the station and both addresses, or empty
      */
     public Optional<Known> offer(String favouriteId) {
+        return offer(favouriteId, name -> { });
+    }
+
+    /**
+     * {@link #offer(String)}, telling the caller the name it is offered under while the directory is still held, so
+     * that no other room's failure can take the station away between the offer and the note of it.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @param claim told the name; it must not call back into the directory
+     * @return the station and both addresses, or empty
+     */
+    public Optional<Known> offer(String favouriteId, Consumer<RelayKey> claim) {
         Optional<InetAddress> host = advertised.get();
         synchronized (this) {
             StationId station = stationOfFavourite(favouriteId);
@@ -208,18 +222,21 @@ public final class RelayDirectory {
             // A shared station is offered under the favourite that asks; another only at the version it was learned.
             String uri = station.shared() ? listed.get(favouriteId) : entry.favouriteUri;
             RelayKey key = station.shared() ? RelayKey.of(favouriteId, uri) : entry.key;
-            return RelayUris.of(host.get(), port, key).map(relay -> new Known(entry.station, uri, relay));
+            Optional<Known> known = RelayUris.of(host.get(), port, key)
+                .map(relay -> new Known(entry.station, uri, relay));
+            known.ifPresent(offered -> claim.accept(key));
+            return known;
         }
     }
 
     /**
-     * The station of a favourite, whatever its standing: the relay goes on serving a station while its rooms move off.
+     * The station of an identity, whatever its standing: the relay goes on serving a station while its rooms move off.
      *
-     * @param favouriteId the favourite's hashed id
+     * @param identity the station's identity
      * @return the station, or empty
      */
-    public synchronized Optional<RelayStation> station(String favouriteId) {
-        return Optional.ofNullable(entries.get(stationOfFavourite(favouriteId))).map(entry -> entry.station);
+    public synchronized Optional<RelayStation> station(StationId identity) {
+        return Optional.ofNullable(entries.get(identity)).map(entry -> entry.station);
     }
 
     /**
@@ -268,6 +285,10 @@ public final class RelayDirectory {
     public synchronized RelayStation learn(String favouriteId, String favouriteUri, StationAddress address) {
         note(favouriteId, favouriteUri);
         StationId identity = StationIds.of(favouriteId, favouriteUri);
+        if (identity.shared()) {
+            // Edited from another service: what was learned under the favourite's own id is served no more.
+            entries.remove(new StationId(favouriteId, false));
+        }
         Entry known = entries.get(identity);
         if (known != null && known.stale && sameVersion(identity, known, favouriteUri)
                 && known.address.equals(address)) {
@@ -299,17 +320,6 @@ public final class RelayDirectory {
     }
 
     /**
-     * {@link #judged(StationId, RelayStation, Verdict)} for the station of a favourite.
-     *
-     * @param favouriteId the favourite's hashed id
-     * @param station the station that was judged
-     * @param verdict the verdict so far
-     */
-    public synchronized void judged(String favouriteId, RelayStation station, Verdict verdict) {
-        judged(stationOfFavourite(favouriteId), station, verdict);
-    }
-
-    /**
      * Leaves a station alone after no good audio: 5 minutes, doubling to 24 hours.
      *
      * @param identity the station's identity
@@ -317,19 +327,9 @@ public final class RelayDirectory {
      */
     public synchronized void noAudio(StationId identity, RelayStation station) {
         current(identity, station).filter(entry -> !waiting(entry)).ifPresent(entry -> {
-            RelayKey note = identity.shared() ? new RelayKey(identity.value(), "") : entry.key;
-            entry.notBefore = spells.next(note);
+            entry.notBefore = spells.next(identity.shared() ? new NoteKey(identity.value(), "")
+                : new NoteKey(entry.key.favouriteId(), entry.key.version()));
         });
-    }
-
-    /**
-     * {@link #noAudio(StationId, RelayStation)} for the station of a favourite.
-     *
-     * @param favouriteId the favourite's hashed id
-     * @param station the station found silent
-     */
-    public synchronized void noAudio(String favouriteId, RelayStation station) {
-        noAudio(stationOfFavourite(favouriteId), station);
     }
 
     /**
@@ -344,16 +344,6 @@ public final class RelayDirectory {
     }
 
     /**
-     * {@link #unsuitable(StationId, RelayStation)} for the station of a favourite.
-     *
-     * @param favouriteId the favourite's hashed id
-     * @param station the station judged
-     */
-    public synchronized void unsuitable(String favouriteId, RelayStation station) {
-        unsuitable(stationOfFavourite(favouriteId), station);
-    }
-
-    /**
      * Forgets a station nothing is listening to, so that the next direct play learns its address again.
      *
      * @param identity the station's identity
@@ -361,16 +351,6 @@ public final class RelayDirectory {
      */
     public synchronized void forget(StationId identity, RelayStation station) {
         current(identity, station).ifPresent(entry -> entries.remove(identity));
-    }
-
-    /**
-     * {@link #forget(StationId, RelayStation)} for the station of a favourite.
-     *
-     * @param favouriteId the favourite's hashed id
-     * @param station the station to forget
-     */
-    public synchronized void forget(String favouriteId, RelayStation station) {
-        forget(stationOfFavourite(favouriteId), station);
     }
 
     /**
@@ -385,13 +365,21 @@ public final class RelayDirectory {
     }
 
     /**
-     * {@link #stale(StationId, RelayStation)} for the station of a favourite.
+     * A station gave one room's play no audio in time: its address may be out of date, so the next direct play learns
+     * it again. It is forgotten only if nothing listens to it and no other room was offered or given an address of it;
+     * one room's failure never takes another's address away. Decided in one step.
      *
-     * @param favouriteId the favourite's hashed id
-     * @param station the station
+     * @param identity the station's identity
+     * @param station the station; nothing is done if another has taken its place
+     * @param others the names the other rooms are on or were given, asked with this directory's monitor held
      */
-    public synchronized void stale(String favouriteId, RelayStation station) {
-        stale(stationOfFavourite(favouriteId), station);
+    public synchronized void noAudioInTime(StationId identity, RelayStation station,
+                                           Supplier<Set<RelayKey>> others) {
+        if (station.listening() || others.get().stream().anyMatch(name -> stationOf(name).equals(identity))) {
+            stale(identity, station);
+        } else {
+            forget(identity, station);
+        }
     }
 
     /** The identity's entry, if the station is still its station. */
@@ -439,7 +427,7 @@ public final class RelayDirectory {
      * @param copy the favourite
      */
     public synchronized void hold(RelayKey key, Held copy) {
-        held.keep(key, copy);
+        held.keep(key, copy, inUse.get()::contains);
     }
 
     /**

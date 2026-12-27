@@ -68,13 +68,17 @@ station directly. It is queued on the coordinator's queue like any command and h
 4. The room is reloaded to the relay: one gap of about 1 to 2 s. The verdict takes about 11 s of one connection (a 3 s
    burst, then 8 s measured), so the first automatic reload comes roughly 11 to 15 s into the first play.
 
-The address is kept in memory by favourite id, with the favourite's own URI; when that URI changes it is learned again. After
+The address is kept in memory by favourite id, with the favourite's own URI; when that URI changes it is learned again. A
+Global Player station is kept by its number instead (ADR-0037, amended 2026-12-27): a change of account or `flags` learns
+nothing again and keeps the verdict and the quiet spell. After
 a restart each station is learned again on its first play. An unsuitable station is not tried again for 24 hours.
 
-A favourite started in the Sonos app is learned from but not reloaded (section 9). When a station is judged suitable,
-every coordinator playing that favourite directly by a command of this service is moved. A move that loaded nothing (skipped,
-refused by the queue, or certainly never delivered) stays pending and is tried again with the back-off of 3.5; one that fell
-back to the station is not repeated. A room sent back to its station can be moved again once the station is learned again.
+A favourite started in the Sonos app is learned from but not reloaded (section 9). Whether a room is to be moved is decided
+at each tick from what is true then: a coordinator that plays directly what this service played there, whose station can
+be offered now, is moved, however and whenever the station became known (its own read, another room's, before or after its
+play, or while it was paused). A move that loaded nothing (skipped, refused by the queue, or certainly never delivered) is
+tried again with the back-off of 3.5. A room is not moved again to a station it was sent back from, could not connect to or
+would not take, until the station is learned again.
 A ramp that is queued or resolving holds a move back as a running one does. The direct read, the wait for the
 verdict and the wait for audio before a move run off the tick's thread, at most one of them for a coordinator at a time.
 
@@ -100,8 +104,9 @@ address.** Otherwise the favourite plays directly, so an old address can never c
 ### 3.5 Never worse than today
 Each of these ends with a guarded reload to the station, which also fetches a fresh address:
 - **No good audio for 10 s**, whatever the reason: refused, any error status, DNS, a changed type. The speaker still has
-  buffer left. The station is then left alone for 5 minutes, doubling to 24 hours (counted for each version of the
-  favourite, as is the wait before its address is read again).
+  buffer left. The station is then left alone for 5 minutes, doubling to 24 hours (counted for each Global Player
+  station, else for each version of the favourite). The wait before an address is read again, after a read that failed,
+  is the room's own: another room of the station reads for itself. One read of a station runs at a time.
 - **3 failed joins in 10 minutes:** the station is judged unsuitable.
 - **The speaker never reached the relay:** checked 5 s after a play or reload, with no lock held, for a connection from any
   speaker of the coordinator's group, a bonded one included, to the station it was given or one since made for that
@@ -171,8 +176,9 @@ command, and counts as a miss towards `unreachable`.
 **Limits.** A reload that fails or is skipped is tried again after 5, 10, 20, 40 and then every 60 s for that room, until one
 succeeds or a new command is accepted. A skipped reload whose favourite is missing from the browse asks for a favourites
 refresh. A room is moved to the relay only while a reload back would still fit the limit of 3 in 15 minutes; a reload to the
-station is never refused by the limit. A station with listeners is not forgotten because another play got no audio within
-2 s: it is no longer offered until it has been learned again, and its listeners are left to the 10 s rule. A room left over
+station is never refused by the limit. A station is not forgotten because one play got no audio within 2 s while it has
+listeners, or another room was offered or given an address of it: it is no longer offered until it has been learned
+again, and the other rooms are left to the 10 s rule. A room left over
 from an earlier run is given 5 tries (and 5 more at music such a try left owed); after that it is left as it is until it is
 loaded with something else. A reload back to the station does not need the browse when the favourite's copy is kept.
 
@@ -203,8 +209,9 @@ stop by themselves, that log decides how to build the resume.
 - The address may carry a token, so it is a secret: never logged, never in a `toString`, state or problem.
 - The relay port answers only `GET` and `HEAD` for `/radio/<favourite id>-<version>`, only for learned stations of that
   version, and only to known speakers' addresses (rooms' players and those bonded to them: a stereo pair's other speaker,
-  a sub or surrounds). An address of a version since replaced is refused like a station that can
-  no longer be served: connections already open stay on their station, and a room that must connect again is given its own
+  a sub or surrounds). A Global Player address goes on being served by the station its number names, whatever the
+  favourite has become. Any other address of a version since replaced is refused like a station that can
+  no longer be served, once the favourite's new address is learned: connections already open stay on their station, and a room that must connect again is given its own
   copy of the favourite. At most 32 connections; a request head of at most 8 KB within 5 s.
 - A speaker that comes back may connect before any topology names it again: it takes over a relayed stream itself. So an
   address is known if it has been a speaker's in any topology of this run, not only the current one; at most 64 are
@@ -231,7 +238,8 @@ A new Spring-free package `relay` in `sonos-service`, which knows nothing of roo
 - **The upstream client is new**, in `upnp`: the art client is TLS-only, buffers whole images and runs under one deadline.
   Only `OutsideLookups`, `PublicAddresses`, `LocalAddresses` and `OutsideHost` are shared. It gets its own lookup pool, so
   art can never delay a reconnect.
-- `RelayDirectory` (in `room`) maps a favourite id to its address and verdict, and keeps the copies by id and version. `ReloadSpec` and its runner are in `command`.
+- `RelayDirectory` (in `room`) maps a station (a Global Player number, else a favourite id) to its address and verdict,
+  and keeps the copies by id and version. `ReloadSpec` and its runner are in `command`.
 - Config, both optional: `sonos.relay.enabled` (default true), `sonos.relay.port` (default 8791).
 - **Also changes:** `SonosLayersArchitectureTest` (the new layer), ADR-0014 and ADR-0032 (notes), `AGENTS.md`, PLAN 3.5, 4
   and 5.5, `openapi.json` and `docs/API.md` (`reported.relay`, the `reload` command, ramps), SETUP section 5 (firewall),

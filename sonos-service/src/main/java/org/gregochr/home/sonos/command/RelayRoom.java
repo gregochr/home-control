@@ -11,6 +11,7 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.KeptVersions;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.room.StationId;
@@ -80,11 +81,6 @@ final class RelayRoom {
 
     /** A move to the relay that waits for the room to be ready for it. */
     record Pending(StationId station, BooleanSupplier unchanged) {
-
-        /** A move to the station that is a favourite's own, shared with no other. */
-        Pending(String favouriteId, BooleanSupplier unchanged) {
-            this(StationIds.of(favouriteId, null), unchanged);
-        }
     }
 
     private final LongSupplier ticker;
@@ -110,6 +106,12 @@ final class RelayRoom {
     volatile Check check;
     volatile Owed owed;
     volatile Pending pending;
+    /** The name the room was last offered, which it may still be given. */
+    volatile RelayKey offered;
+    /** The station the room last came off, or could not reach: it is not moved to that one again. */
+    volatile RelayStation left;
+    /** After a read of this room's that failed or did not match, when the same station may be read for it again. */
+    final KeptVersions<Deadline> readAfter = new KeptVersions<>();
 
     RelayRoom(LongSupplier ticker) {
         this.ticker = ticker;
@@ -142,6 +144,7 @@ final class RelayRoom {
     synchronized Set<RelayKey> namesInUse() {
         Set<RelayKey> names = new LinkedHashSet<>(sent);
         RelayUris.key(media).ifPresent(names::add);
+        Optional.ofNullable(offered).ifPresent(names::add);
         Given last = given;
         Check due = check;
         Owed debt = owed;
@@ -175,6 +178,7 @@ final class RelayRoom {
      */
     synchronized void played(Intent played) {
         intent = played;
+        left = null;
         leftOver = false;
         check = null;
         owed = null;

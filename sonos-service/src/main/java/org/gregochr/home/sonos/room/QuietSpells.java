@@ -26,7 +26,7 @@ final class QuietSpells {
     }
 
     /** Counts a spell of silence against a station, and says until when it is to be left alone. */
-    Deadline next(RelayKey station) {
+    Deadline next(NoteKey station) {
         Strikes before = strikes.get(station).orElse(null);
         int count = before == null || before.forgetAt().hasPassed() ? 0 : before.count();
         Duration quiet = FIRST.multipliedBy(1L << Math.min(count, 16));

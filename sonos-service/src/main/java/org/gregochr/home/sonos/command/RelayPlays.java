@@ -57,32 +57,26 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public Optional<Offer> offer(String favouriteId, PlayerId coordinator) {
-        if (closed || !rooms.of(coordinator).mayMove()) {
+        RelayRoom room = rooms.of(coordinator);
+        if (closed || !room.mayMove()) {
             return Optional.empty();
         }
-        Optional<RelayDirectory.Known> known = directory.offer(favouriteId);
+        Optional<RelayDirectory.Known> known = directory.offer(favouriteId, name -> room.offered = name);
         if (known.isEmpty()) {
             return Optional.empty();
         }
         long since = ticker.getAsLong();
         if (!known.get().station().awaitAudio(Deadline.after(ticker, AUDIO_WAIT))) {
-            noAudioInTime(favouriteId, known.get());
+            noAudioInTime(coordinator, favouriteId, known.get());
             return Optional.empty();
         }
         return Optional.of(Offer.of(known.get(), since));
     }
 
-    /**
-     * The address may be out of date: the next direct play learns it again. A station that others are listening to is
-     * kept and served meanwhile.
-     */
-    void noAudioInTime(String favouriteId, RelayDirectory.Known known) {
-        var station = StationIds.of(favouriteId, known.favouriteUri());
-        if (known.station().listening()) {
-            directory.stale(station, known.station());
-        } else {
-            directory.forget(station, known.station());
-        }
+    /** The station gave this coordinator's play or move no audio in time. */
+    void noAudioInTime(PlayerId coordinator, String favouriteId, RelayDirectory.Known known) {
+        directory.noAudioInTime(StationIds.of(favouriteId, known.favouriteUri()), known.station(),
+            () -> rooms.namesInUseBeside(coordinator));
     }
 
     @Override
@@ -94,6 +88,7 @@ public final class RelayPlays implements RelayHook {
         }
         room.played(new RelayRoom.Intent(favourite.favouriteId(), result.uri(), result.relayed(), false));
         if (result.missedRelay()) {
+            room.left = offer.station();
             miss();
         }
         if (result.relayed()) {

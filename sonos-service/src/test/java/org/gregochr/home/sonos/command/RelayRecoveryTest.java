@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -453,7 +454,7 @@ class RelayRecoveryTest {
 
             relay.tick();
 
-            assertThat(relay.directory.station(RelayRig.id())).isPresent();
+            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).isPresent();
             assertThat(relay.stations).hasSize(1);
         }
     }

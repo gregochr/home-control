@@ -35,8 +35,9 @@ public final class StationIds {
      * @param favouriteUri the favourite's own URI
      * @return the key of the note
      */
-    public static RelayKey noteKey(String favouriteId, String favouriteUri) {
+    public static NoteKey noteKey(String favouriteId, String favouriteUri) {
         StationId station = of(favouriteId, favouriteUri);
-        return station.shared() ? new RelayKey(station.value(), "") : RelayKey.of(favouriteId, favouriteUri);
+        return station.shared() ? new NoteKey(station.value(), "")
+            : new NoteKey(favouriteId, RelayKey.of(favouriteId, favouriteUri).version());
     }
 }

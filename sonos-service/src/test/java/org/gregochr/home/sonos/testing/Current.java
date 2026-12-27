@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.testing;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
 
@@ -10,22 +11,22 @@ public final class Current {
     }
 
     public static void noAudio(RelayDirectory directory, String favouriteId) {
-        directory.noAudio(favouriteId, of(directory, favouriteId));
+        directory.noAudio(StationIds.of(favouriteId, null), of(directory, favouriteId));
     }
 
     public static void unsuitable(RelayDirectory directory, String favouriteId) {
-        directory.unsuitable(favouriteId, of(directory, favouriteId));
+        directory.unsuitable(StationIds.of(favouriteId, null), of(directory, favouriteId));
     }
 
     public static void forget(RelayDirectory directory, String favouriteId) {
-        directory.forget(favouriteId, of(directory, favouriteId));
+        directory.forget(StationIds.of(favouriteId, null), of(directory, favouriteId));
     }
 
     public static void stale(RelayDirectory directory, String favouriteId) {
-        directory.stale(favouriteId, of(directory, favouriteId));
+        directory.stale(StationIds.of(favouriteId, null), of(directory, favouriteId));
     }
 
     private static RelayStation of(RelayDirectory directory, String favouriteId) {
-        return directory.station(favouriteId).orElse(null);
+        return directory.station(StationIds.of(favouriteId, null)).orElse(null);
     }
 }

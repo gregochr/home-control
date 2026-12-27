@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -134,7 +135,7 @@ class RelayEdgeTest {
             relay.tick();
 
             assertThat(relay.loads()).isEmpty();
-            assertThat(relay.directory.station(RelayRig.id())).isEmpty();
+            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).isEmpty();
         }
     }
 
@@ -155,15 +156,17 @@ class RelayEdgeTest {
     }
 
     @Test
-    void aRoomPausedBeforeItsMoveIsNeverMoved() throws Exception {
+    void aRoomPausedBeforeItsMoveIsMovedOnlyOnceItPlaysAgain() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.duringVerdict(() -> relay.shows(1, TransportState.PAUSED, RelayRig.URI));
             relay.playsDirectly(1);
             relay.tick();
+            assertThat(relay.loads()).isEmpty();
+
             relay.shows(1, TransportState.PLAYING, RelayRig.URI);
             relay.tick();
 
-            assertThat(relay.loads()).isEmpty();
+            assertThat(relay.loads()).containsExactly("load(1,relay,play)");
         }
     }
 

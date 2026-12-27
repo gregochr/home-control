@@ -111,6 +111,8 @@ final class RelayReloads {
                 if (!move.relayed()) {
                     // It can be moved again, once the station is learned again.
                     room.onRelay(false);
+                    RelayRoom.Given given = room.given;
+                    room.left = given == null ? null : given.station();
                 }
                 if (!move.resume()) {
                     room.reloaded();

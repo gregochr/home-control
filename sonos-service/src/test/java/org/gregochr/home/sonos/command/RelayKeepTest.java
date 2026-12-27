@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -250,7 +251,7 @@ class RelayKeepTest {
             relay.playsDirectly(2);
 
             assertThat(relayPlays(relay)).containsExactly("playFavourite(2)");
-            assertThat(relay.directory.station(RelayRig.id())).contains(station);
+            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).contains(station);
             assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
             relay.tick();
             assertThat(relay.loads()).isEmpty();
@@ -284,7 +285,8 @@ class RelayKeepTest {
     @Test
     void threePlaysThatFailedThroughTheRelayLeaveItAloneForAnHour() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.directory.judged(RelayRig.id(), relay.directory.learn(RelayRig.id(), RelayRig.URI,
+            relay.directory.judged(StationIds.of(RelayRig.id(), null), relay.directory.learn(RelayRig.id(),
+                RelayRig.URI,
                 new StationAddress("https://stream.example.com/one")), Verdict.SUITABLE);
             relay.listed();
             relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(

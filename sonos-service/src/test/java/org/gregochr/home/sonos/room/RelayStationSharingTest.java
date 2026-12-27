@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
 import org.gregochr.home.sonos.testing.FakeStation;
@@ -49,7 +51,7 @@ class RelayStationSharingTest {
     }
 
     private FakeStation learnedFrom(String id, String uri, Verdict verdict) {
-        directory.judged(id, directory.learn(id, uri, ADDRESS), verdict);
+        directory.judged(StationIds.of(id, uri), directory.learn(id, uri, ADDRESS), verdict);
         return made.getLast();
     }
 
@@ -97,19 +99,19 @@ class RelayStationSharingTest {
     void aVerdictAndTheQuietSpellsAreTheStationsForEveryFavouriteOfIt() {
         both();
         FakeStation station = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
-        directory.noAudio(ONE, station);
+        directory.noAudio(StationIds.of(ONE, ONE_URI), station);
         assertThat(directory.offer(TWO)).isEmpty();
         advance(Duration.ofMinutes(5));
         assertThat(directory.offer(TWO)).isPresent();
 
         // The second strike, by way of the other favourite, is twice the first.
-        directory.noAudio(TWO, station);
+        directory.noAudio(StationIds.of(TWO, TWO_URI), station);
         advance(Duration.ofMinutes(10).minusNanos(1));
         assertThat(directory.offer(ONE)).isEmpty();
         advance(Duration.ofNanos(1));
         assertThat(directory.offer(ONE)).isPresent();
 
-        directory.unsuitable(TWO, station);
+        directory.unsuitable(StationIds.of(TWO, TWO_URI), station);
 
         assertThat(directory.offer(ONE)).isEmpty();
         assertThat(directory.servable(key(ONE, ONE_URI))).isFalse();
@@ -120,12 +122,12 @@ class RelayStationSharingTest {
     void aSpellIsKeptWhenTheStationIsLearnedAgainFromTheOtherFavourite() {
         both();
         FakeStation first = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
-        directory.noAudio(ONE, first);
+        directory.noAudio(StationIds.of(ONE, ONE_URI), first);
         advance(Duration.ofMinutes(5));
-        directory.forget(ONE, first);
+        directory.forget(StationIds.of(ONE, ONE_URI), first);
         FakeStation second = learnedFrom(TWO, TWO_URI, Verdict.SUITABLE);
 
-        directory.noAudio(TWO, second);
+        directory.noAudio(StationIds.of(TWO, TWO_URI), second);
         advance(Duration.ofMinutes(10).minusNanos(1));
 
         assertThat(directory.offer(TWO)).as("the second strike doubles").isEmpty();
@@ -188,13 +190,55 @@ class RelayStationSharingTest {
     }
 
     @Test
+    void aFavouriteEditedFromAnotherServiceStopsItsOldAddressBeingServedOnceTheNewOneIsLearned() {
+        String before = "x-sonosapi-stream:s1?sid=254";
+        directory.switchOn();
+        listed(favourite(ONE, before));
+        FakeStation old = learnedFrom(ONE, before, Verdict.SUITABLE);
+        listed(favourite(ONE, ONE_URI));
+        assertThat(directory.served(key(ONE, before))).containsSame(old);
+
+        learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
+
+        assertThat(directory.served(key(ONE, before))).isEmpty();
+        assertThat(directory.servable(key(ONE, before))).isFalse();
+    }
+
+    @Test
+    void theCopyKeptForANameARoomIsOnIsNotDroppedByEightMore() {
+        RelayKey first = key(ONE, ONE_URI);
+        RelayDirectory.Held copy = new RelayDirectory.Held("radio_one", new Favourite(ONE, ONE,
+            FavouriteType.INSTANT_PLAY, ONE_URI, "<DIDL/>", "object.item.audioItem.audioBroadcast"));
+        directory.inUse(() -> Set.of(first));
+        directory.hold(first, copy);
+
+        for (int number = 1; number <= KeptVersions.MOST; number++) {
+            directory.hold(key(ONE, "x-sonosapi-stream:global_svc_" + number + "?sid=279"), copy);
+        }
+
+        assertThat(directory.copyHeld(first)).contains(copy);
+    }
+
+    @Test
+    void notesAreBoundedPerStationTheOldestGoingFirst() {
+        KeptVersions<Integer> kept = new KeptVersions<>();
+        for (int version = 0; version <= KeptVersions.MOST; version++) {
+            kept.keep(new NoteKey(ONE, "v" + version), version);
+        }
+
+        assertThat(kept.get(new NoteKey(ONE, "v0"))).isEmpty();
+        assertThat(kept.get(new NoteKey(ONE, "v1"))).contains(1);
+    }
+
+    @Test
     void anIdentityIsTheNumberOfAGlobalPlayerStationElseTheFavouriteItself() {
         assertThat(StationIds.of(ONE, ONE_URI)).isEqualTo(StationIds.of(TWO, TWO_URI))
             .hasSameHashCodeAs(StationIds.of(TWO, TWO_URI)).isNotEqualTo(StationIds.of(ONE, OTHER_URI));
         assertThat(StationIds.of(ONE, "x-sonosapi-stream:s1")).isNotEqualTo(StationIds.of(TWO, "x-sonosapi-stream:s1"))
             .isEqualTo(StationIds.of(ONE, null));
         assertThat(StationIds.noteKey(ONE, ONE_URI)).isEqualTo(StationIds.noteKey(TWO, TWO_URI));
-        assertThat(StationIds.noteKey(ONE, "x-sonosapi-stream:s1")).isEqualTo(key(ONE, "x-sonosapi-stream:s1"));
+        assertThat(StationIds.noteKey(ONE, "x-sonosapi-stream:s1"))
+            .isEqualTo(new NoteKey(ONE, key(ONE, "x-sonosapi-stream:s1").version()));
     }
 
     @Test
