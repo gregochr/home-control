@@ -89,7 +89,10 @@ speaker: a new player service, with the clients changing only which player a roo
 *Raised by the owner 2026-12-16 as Kafka for an event bus, partly as a learning exercise for work. The decision is
 ADR-0035: a table, not a broker.*
 
-**Event history** (after v1, owner 2026-12-16). A small client follows both services' `/v1/events` and writes
+**Planned 2026-12-27: [`docs/STEP-13.md`](STEP-13.md)**, built straight after music sources and before v1 (owner). This entry
+keeps the reasons; where they differ, the plan holds.
+
+**Event history** (raised for after v1, owner 2026-12-16). A small client follows both services' `/v1/events` and writes
 each event to SQLite, keyed by service, resource, `epoch` and `seq`, for plain SQL queries ("why did the lights
 come on at 3 a.m.?"). It covers Sonos and Hue state and what the deck, liminal and CineLight did, through the
 `clientId` on `command` events. The services and the existing clients don't change. A heating service, later,
