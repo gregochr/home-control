@@ -85,7 +85,9 @@ class SubscriptionHealthTest {
 
     /** A silence counted before the call is cleared by the speaker's 412, so the next one is only a first. */
     private static void assertAnswered(SubHarness h, Runnable call) {
-        h.speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), new Answer(412, ""));
+        // Only the call itself is answered 412: what follows it says nothing health notes.
+        h.speaker.once(FakeSpeaker.subscribe(SubHarness.PATH), new Answer(412, ""));
+        h.speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), new Answer(500, ""));
         h.health.silent(PLAYER, h.health.mark(PLAYER));
         call.run();
         h.clock.advance(PlayerHealth.SILENCE_APART);

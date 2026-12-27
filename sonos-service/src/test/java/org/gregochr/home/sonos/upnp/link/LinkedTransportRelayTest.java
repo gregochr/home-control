@@ -70,6 +70,19 @@ class LinkedTransportRelayTest {
         }
     }
 
+    @Test
+    void clearingAndLoadingGiveBackWhatTheSpeakerSaid() {
+        Favourite favourite = new Favourite("FV:2/1", "Radio One", FavouriteType.INSTANT_PLAY,
+            "x-sonosapi-stream:s1", "<DIDL/>", "object.item.audioItem.audioBroadcast");
+        try (LinkRig rig = new LinkRig(1)) {
+            rig.speaker(1).close();
+
+            assertThat(rig.transport.clear(rig.player(1), rig.later())).isInstanceOf(CallResult.Unreachable.class);
+            assertThat(rig.transport.load(rig.player(1), favourite, RELAY, false, rig::later))
+                .isInstanceOf(CallResult.Unreachable.class);
+        }
+    }
+
     private static LinkedTransport transport(LinkRig rig, SpeakerClient client) {
         SonosCalls calls = new SonosCalls(client, rig.cache, new ZoneGroupStateParser(address -> true),
             new TransportStates());

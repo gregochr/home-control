@@ -3,8 +3,11 @@ package org.gregochr.home.sonos.upnp.link;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetSocketAddress;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -60,10 +63,11 @@ class SubscriptionOrderTest {
         health[0].track(PLAYER);
         health[0].reachable(PLAYER, health[0].mark(PLAYER));
         ManualScheduler scheduler = new ManualScheduler(clock);
+        AtomicInteger silences = new AtomicInteger();
         try (FakeSpeaker speaker = FakeSpeaker.start();
              GenaClient gena = new GenaClient(TestPatience.SOCKET, 1_000_000)) {
             SubscriptionManager manager = new SubscriptionManager(gena, new LinkClocks(clock, clock.ticker()),
-                scheduler, Runnable::run, TestTimings.normal(), health[0], owner());
+                scheduler, Runnable::run, TestTimings.normal(), health[0], owner(silences));
             InetSocketAddress address = speaker.address();
             if (renewal) {
                 speaker.always(FakeSpeaker.subscribe(SubHarness.PATH), SubHarness.granted(SID, 1800));
@@ -78,6 +82,8 @@ class SubscriptionOrderTest {
             }
             assertThat(arrives).isFalse();
             assertThat(health[0].status(PLAYER).online()).isTrue();
+            // The key is silent until the retry is answered, and its owner is told.
+            assertThat(silences).hasValue(1);
 
             // The retry is a new SUBSCRIBE: nothing outdates its failure to connect, so it counts.
             scheduler.advance(TestTimings.normal().subscribeBackoffMin());
@@ -86,7 +92,50 @@ class SubscriptionOrderTest {
         }
     }
 
-    private static SubscriptionManager.Owner owner() {
+    /** What happens to the entry while health is asking for a check, before the retry would be set. */
+    private enum Moved {
+        DROPPED, BEGUN_AGAIN
+    }
+
+    @ParameterizedTest
+    @EnumSource(Moved.class)
+    void anEntryThatHasMovedOnIsNotRetried(Moved moved) {
+        ManualClock clock = new ManualClock();
+        AtomicBoolean arrives = new AtomicBoolean();
+        PlayerHealth[] health = new PlayerHealth[1];
+        health[0] = new PlayerHealth(player -> { }, () -> {
+            if (arrives.compareAndSet(true, false)) {
+                health[0].answered(PLAYER, health[0].mark(PLAYER));
+            }
+            return clock.ticker().getAsLong();
+        });
+        health[0].track(PLAYER);
+        health[0].reachable(PLAYER, health[0].mark(PLAYER));
+        ManualScheduler scheduler = new ManualScheduler(clock);
+        try (FakeSpeaker speaker = FakeSpeaker.start();
+             GenaClient gena = new GenaClient(TestPatience.SOCKET, 1_000_000)) {
+            SubscriptionManager manager = new SubscriptionManager(gena, new LinkClocks(clock, clock.ticker()),
+                scheduler, Runnable::run, TestTimings.normal(), health[0], owner(new AtomicInteger()));
+            InetSocketAddress address = speaker.address();
+            speaker.close();
+            RecordedAsks asked = new RecordedAsks();
+            asked.whenAsked = () -> {
+                health[0].watch(HealthWatcher.NONE);
+                if (moved == Moved.DROPPED) {
+                    manager.sync(Map.of(), Set.of());
+                } else {
+                    // Begun again under a new generation, which fails in its turn and is left without a retry.
+                    manager.ensure(SubHarness.KEY, address, 2);
+                }
+            };
+            health[0].watch(asked);
+            arrives.set(true);
+            manager.ensure(SubHarness.KEY, address, 1);
+            assertThat(scheduler.pendingTasks()).isZero();
+        }
+    }
+
+    private static SubscriptionManager.Owner owner(AtomicInteger silences) {
         return new SubscriptionManager.Owner() {
             @Override
             public Optional<String> callbackBase() {
@@ -105,7 +154,7 @@ class SubscriptionOrderTest {
 
             @Override
             public void silenceChanged() {
-                // Not of interest.
+                silences.incrementAndGet();
             }
         };
     }

@@ -10,8 +10,12 @@ final class RecordedAsks implements HealthWatcher {
 
     final List<String> calls = new CopyOnWriteArrayList<>();
 
+    /** Run at each request for a check, before it returns: what happens while health is asking. */
+    Runnable whenAsked = () -> { };
+
     @Override
     public void ask(PlayerId player) {
+        whenAsked.run();
         calls.add("ask");
     }
 

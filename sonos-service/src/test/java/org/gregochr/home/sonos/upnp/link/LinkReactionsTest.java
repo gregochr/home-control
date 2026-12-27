@@ -207,4 +207,15 @@ class LinkReactionsTest {
             assertThat(h.health.status(SubHarness.PLAYER).online()).isTrue();
         }
     }
+
+    @Test
+    void anOfflinePlayerThatTheTopologyMovesIsCheckedAtOnce() {
+        publish();
+        h.health.hardFailure(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+        RecordedAsks asked = new RecordedAsks();
+        h.health.watch(asked);
+        topology = Topologies.of(2, Map.of(1, h.address().getPort() + 1, 2, h.address().getPort()), 1, 2);
+        publish();
+        assertThat(asked.calls).contains("at once");
+    }
 }

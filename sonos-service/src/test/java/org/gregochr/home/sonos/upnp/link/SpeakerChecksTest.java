@@ -371,4 +371,127 @@ class SpeakerChecksTest {
         assertThat(scheduler.pendingTasks()).isZero();
         assertThat(checked).isEmpty();
     }
+
+    @Test
+    void theProbeAfterStopChecksNothing() {
+        checks.stop();
+        assertThat(checks.periodic(ONE)).isCompletedWithValue(null);
+        assertThat(checked).isEmpty();
+    }
+
+    @Test
+    void aCheckThatEndsAfterStopStartsNoOther() {
+        executor.hold();
+        checks.ask(ONE);
+        checks.askAtOnce(ONE);
+        checks.stop();
+        executor.runOne();
+        assertThat(executor.waiting()).isZero();
+    }
+
+    @Test
+    void repeatedRequestsAtOnceSetOneTimer() {
+        checks.askAtOnce(ONE);
+        checks.askAtOnce(ONE);
+        checks.askAtOnce(ONE);
+        assertThat(scheduler.pendingTasks()).isEqualTo(1);
+    }
+
+    @Test
+    void aRequestAskedAgainAfterACheckAtOnceKeepsItsFirstDueTime() {
+        checks.ask(ONE);
+        checks.ask(ONE);
+        advance(5);
+        checks.askAtOnce(ONE);
+        checks.ask(ONE);
+        advance(5);
+        assertThat(checked).hasSize(3);
+    }
+
+    @Test
+    void aTimerThatHasFiredCanBeSetAgain() {
+        checks.askAtOnce(ONE);
+        checks.askAtOnce(ONE);
+        advance(2);
+        checks.askAtOnce(ONE);
+        advance(2);
+        assertThat(checked).hasSize(3);
+        advance(10);
+        checks.ask(ONE);
+        checks.ask(ONE);
+        advance(10);
+        checks.ask(ONE);
+        advance(10);
+        assertThat(checked).hasSize(6);
+    }
+
+    @Test
+    void aPlayerNoLongerTrackedLeavesNoTimerBehind() {
+        checks.appeared(ONE);
+        checks.askAtOnce(ONE);
+        checks.askAtOnce(ONE);
+        tracked.remove(ONE);
+        advance(2);
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aCheckThatEndsForAForgottenPlayerFreesNoLaterOne() {
+        executor.hold();
+        checks.ask(ONE);
+        checks.forgotten(ONE);
+        executor.runOne();
+        checks.ask(ONE);
+        checks.forgotten(ONE);
+        CompletableFuture<String> later = checks.periodic(ONE);
+        executor.runOne();
+        assertThat(checks.periodic(ONE)).isSameAs(later);
+        assertThat(executor.waiting()).isEqualTo(1);
+    }
+
+    /** A timer whose cancellation came too late to stop it. */
+    private Scheduler uncancellable() {
+        return new Scheduler() {
+            @Override
+            public ScheduledHandle schedule(Runnable task, Duration delay) {
+                scheduler.schedule(task, delay);
+                return () -> { };
+            }
+
+            @Override
+            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+                return scheduler.scheduleAtFixedRate(task, initialDelay, period);
+            }
+        };
+    }
+
+    @Test
+    void timersOfAForgottenPlayerThatFireAnywayDoNothing() {
+        SpeakerChecks<String> late = new SpeakerChecks<>(clock.ticker(), uncancellable(), executor,
+            tracked::contains, (player, started) -> {
+                checked.add(player);
+                return "found";
+            });
+        late.appeared(ONE);
+        late.askAtOnce(ONE);
+        late.askAtOnce(ONE);
+        late.forgotten(ONE);
+        advance(10);
+        assertThat(checked).hasSize(2);
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aQuickTimerThatFiresAfterStopDoesNothing() {
+        SpeakerChecks<String> late = new SpeakerChecks<>(clock.ticker(), uncancellable(), executor,
+            tracked::contains, (player, started) -> {
+                checked.add(player);
+                return "found";
+            });
+        late.appeared(ONE);
+        late.stop();
+        advance(10);
+        assertThat(checked).hasSize(1);
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
 }

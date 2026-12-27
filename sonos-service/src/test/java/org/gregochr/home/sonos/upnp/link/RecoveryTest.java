@@ -362,4 +362,16 @@ class RecoveryTest {
 
         assertThat(requested).containsExactly(key(1, EventService.AV_TRANSPORT));
     }
+
+    @Test
+    void aProbeWhoseChecksAreNotTakenEndsAndAsksForNothing() {
+        Recovery refused = new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told,
+            requested::add, task -> {
+                throw new java.util.concurrent.RejectedExecutionException("shut down");
+            }, scheduler, rig.clocks, TestTimings.normal());
+        refused.probe();
+        assertThat(rig.count("GetTransportInfo")).isZero();
+        assertThat(rig.topologyTriggers).hasValue(0);
+        refused.stop();
+    }
 }

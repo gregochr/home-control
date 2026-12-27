@@ -381,4 +381,13 @@ class PlayerHealthTest {
                 "A speaker went offline player=" + TWO.hashed());
         }
     }
+
+    @Test
+    void theListenerIsToldWhenOnlyTheApiBecomesDisabled() {
+        health.track(ONE);
+        health.reachable(ONE, health.mark(ONE));
+        changes.clear();
+        health.apiDisabled(ONE, health.mark(ONE));
+        assertThat(changes).containsExactly(ONE);
+    }
 }

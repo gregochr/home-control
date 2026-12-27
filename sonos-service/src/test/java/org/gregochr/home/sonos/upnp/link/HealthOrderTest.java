@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.Set;
 
 import org.gregochr.home.sonos.device.BadReason;
@@ -212,5 +213,48 @@ class HealthOrderTest extends HealthRig {
         health.retain(Set.of());
         assertThat(asked).contains("ask", "askAtOnce", "turned", "forgotten");
         assertThat(locked).isEmpty();
+    }
+
+    @Test
+    void theLatestOfSeveralFailuresIsWhatAnAnswerIsMeasuredAgainst() {
+        unwired();
+        health.hardFailure(ONE, health.mark(ONE));
+        clock.advance(Duration.ofSeconds(1));
+        health.record(ONE, health.mark(ONE), new CallResult.Ok<>("x"));
+        clock.advance(Duration.ofSeconds(1));
+        PlayerHealth.Mark between = health.mark(ONE);
+        clock.advance(Duration.ofSeconds(1));
+        health.hardFailure(ONE, health.mark(ONE));
+        health.record(ONE, between, new CallResult.Ok<>("x"));
+        assertThat(online()).isFalse();
+    }
+
+    @Test
+    void theOrderHoldsOnATickerThatReadsBelowZero() {
+        AtomicLong reading = new AtomicLong(-3_000_000_000L);
+        PlayerHealth below = new PlayerHealth(player -> { }, reading::get);
+        below.track(ONE);
+        below.reachable(ONE, below.mark(ONE));
+        assertThat(below.status(ONE).online()).isTrue();
+        PlayerHealth.Mark item = below.mark(ONE);
+        reading.addAndGet(1_000_000_000L);
+        below.hardFailure(ONE, below.mark(ONE));
+        below.reachable(ONE, item);
+        assertThat(below.status(ONE).online()).isFalse();
+        reading.addAndGet(1_000_000_000L);
+        below.reachable(ONE, below.mark(ONE));
+        assertThat(below.status(ONE).online()).isTrue();
+    }
+
+    @Test
+    void aLaterSignDoesNotWidenWhatTheFirstOneVoided() {
+        unwired();
+        PlayerHealth.Mark first = health.mark(ONE);
+        health.signOfLife(ONE);
+        assertThat(health.hardFailure(ONE, first)).isFalse();
+        PlayerHealth.Mark second = health.mark(ONE);
+        health.signOfLife(ONE);
+        assertThat(health.hardFailure(ONE, first)).isFalse();
+        assertThat(health.hardFailure(ONE, second)).isTrue();
     }
 }
