@@ -96,7 +96,8 @@ STUB
 # fixes a module's answer; a module in STUB_TOKEN_PRIVATE has its first STUB_TOKEN_FAILS token requests answered
 # STUB_TOKEN_CODE (default 403) with no token, STUB_TOKEN_BODY=empty|notoken|notjson spoils a 200 body;
 # STUB_CURL_FAIL=token|manifest makes that call fail like a network error. raw.github: writes
-# the file named by -o (the stub deploy.sh exits STUB_DEPLOY_RC); STUB_FETCH_FAIL_N=n fails the nth fetch. The
+# the file named by -o (the stub deploy.sh exits STUB_DEPLOY_RC); STUB_FETCH_FAIL_N=n fails the nth fetch.
+# STUB_FETCHED_APPS makes the fetched compose.yaml one with those services. The
 # loopback health probe fails when STUB_HEALTH_FAIL is set.
 cat > "$BIN/curl" <<'STUB'
 #!/bin/bash
@@ -167,6 +168,13 @@ case "$url" in
         case "$url" in
             */deploy.sh)
                 printf '#!/bin/bash\necho "stub deploy.sh $* modules=${HC_MODULES:-none} lockfd=${HC_DEPLOY_LOCK_FD:-none}"\nif (flock -n 8) 8>"$HC_ROOT/deploy.lock"; then echo "lock=NOT-HELD"; else echo "lock=held"; fi\nexit "${STUB_DEPLOY_RC:-0}"\n' > "$out" ;;
+            */compose.yaml)
+                if [ -n "${STUB_FETCHED_APPS:-}" ]; then
+                    printf 'services:\n' > "$out"
+                    for app in $STUB_FETCHED_APPS; do printf '  %s:\n' "$app" >> "$out"; done
+                else
+                    printf 'new compose.yaml of %s\n' "$version" > "$out"
+                fi ;;
             *) printf 'new %s of %s\n' "$(basename "$url")" "$version" > "$out" ;;
         esac
         ;;
@@ -247,7 +255,7 @@ new_case() {
     export HC_SYSTEMD_DIR="$CASE/etc-systemd"
     CLONE="$CASE/work"
     SEQ=0
-    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_TOKEN_PRIVATE STUB_TOKEN_FAILS STUB_TOKEN_CODE STUB_TOKEN_BODY STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC STUB_DOCKER_RC HC_MODULES HC_DEPLOY_HOST
+    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_TOKEN_PRIVATE STUB_TOKEN_FAILS STUB_TOKEN_CODE STUB_TOKEN_BODY STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC STUB_DOCKER_RC STUB_FETCHED_APPS HC_MODULES HC_DEPLOY_HOST
     git init -q --bare -b main "$ORIGIN"
     git init -q -b main "$CLONE"
     git -C "$CLONE" remote add origin "$ORIGIN"
@@ -942,6 +950,70 @@ run_rel "" --redeploy v0.4.0
 assert_eq "resume: a tag off origin/main is refused" "1" "$RC"
 assert_contains "resume: says why" "$OUT" "not on origin/main"
 assert_eq "resume: the tag was not pushed" "v0.3.7" "$(origin_tags)"
+
+# --- the music folder ---------------------------------------------------------
+
+echo "-- the music folder, checked on the host before anything is replaced"
+# folder_refused DESCRIPTION VERSION: the host stopped at the folder, with everything as it was.
+folder_refused() {
+    assert_eq "$1: exit status 94" "94" "$RC"
+    assert_contains "$1: says what is missing" "$OUT" "$REMOTE_ROOT/music is missing or not a folder, and $2's music-service mounts it"
+    assert_contains "$1: says nothing was replaced" "$OUT" "nothing was replaced, deploy.sh was not run"
+    assert_contains "$1: gives the mkdir" "$OUT" "mkdir -m 0755 $REMOTE_ROOT/music"
+    assert_contains "$1: gives the redeploy" "$OUT" "scripts/release.sh --redeploy $2"
+    assert_eq "$1: compose.yaml is the old one" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml")"
+    assert_contains "$1: deploy.sh is the old one" "$(cat "$REMOTE_ROOT/deploy.sh")" "echo old deploy"
+    assert_file_missing "$1: no config.example.yaml" "$REMOTE_ROOT/config.example.yaml"
+    assert_file_missing "$1: no .previous" "$REMOTE_ROOT/compose.yaml.previous"
+    assert_not_contains "$1: deploy.sh is not run" "$OUT" "stub deploy.sh"
+    assert_eq "$1: no temporary directory is left" "" "$(find "$REMOTE_ROOT" -name '.release.*')"
+}
+# music_case: a release whose fetched compose.yaml has music-service.
+music_case() {
+    new_case v0.3.7
+    export STUB_FETCHED_APPS="sonos-service hue-service deck-adapter admin-app music-service"
+}
+
+music_case
+run_rel "2\n"
+folder_refused "no folder" v0.4.0
+rm -rf "$REMOTE_ROOT/music"
+mkdir "$REMOTE_ROOT/music"
+run_rel "" --redeploy v0.4.0
+assert_eq "once the folder is made, the redeploy succeeds" "0" "$RC"
+assert_contains "and deploys" "$OUT" "stub deploy.sh v0.4.0"
+
+music_case
+echo "entries: {}" > "$REMOTE_ROOT/music"
+run_rel "2\n"
+folder_refused "a file, not a folder" v0.4.0
+
+music_case
+HC_MODULES="hue-service music-service" run_rel "2\n"
+folder_refused "HC_MODULES names music-service" v0.4.0
+
+music_case
+HC_MODULES="hue-service sonos-service" run_rel "2\n"
+assert_eq "HC_MODULES leaves music-service out: no folder is needed" "0" "$RC"
+assert_contains "HC_MODULES leaves it out: deploys" "$OUT" "stub deploy.sh v0.4.0"
+
+new_case v0.3.7
+export STUB_FETCHED_APPS="sonos-service hue-service deck-adapter admin-app"
+run_rel "2\n"
+assert_eq "a tag without music-service needs no folder" "0" "$RC"
+assert_contains "a tag without it: deploys" "$OUT" "stub deploy.sh v0.4.0"
+
+# Before the first removal too: a tag that lacks one app and has music-service removes nothing without the folder.
+legacy_case sonos-service hue-service deck-adapter music-service
+export STUB_FETCHED_APPS="sonos-service hue-service deck-adapter music-service"
+cp "$REMOTE_ROOT/release.json" "$CASE/release.before"
+cp "$REMOTE_ROOT/compose.yaml" "$CASE/compose.before"
+run_rel "" --redeploy v0.3.8
+assert_eq "no folder, with an app to drop: exit status 94" "94" "$RC"
+assert_eq "no folder, with an app to drop: nothing is removed" "0" "$(log_count 'rm -sf')"
+assert_eq "no folder, with an app to drop: release.json is as it was" "$(cat "$CASE/release.before")" "$(cat "$REMOTE_ROOT/release.json")"
+assert_eq "no folder, with an app to drop: compose.yaml is as it was" "$(cat "$CASE/compose.before")" "$(cat "$REMOTE_ROOT/compose.yaml")"
+unset STUB_FETCHED_APPS
 
 # --- private packages -------------------------------------------------------
 

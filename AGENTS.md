@@ -156,7 +156,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   file. [ADR-0041](docs/adr/0041-a-service-that-owns-a-source.md)
 - Compose mounts the folder `./music` into music-service, never `music.yaml` (a single-file mount keeps the old file
   after an editor replaces it). `deploy.sh` checks only that the folder exists, and only when music-service is being
-  deployed; it never reads or checks the list. `release.sh --redeploy` of an older tag removes the containers of the
+  deployed; `release.sh`'s host part checks the same before it removes or replaces anything, since `deploy.sh` would
+  stop only after the files are swapped. Neither reads or checks the list. `release.sh --redeploy` of an older tag removes the containers of the
   apps that tag's `compose.yaml` lacks and drops them from `release.json`. [ADR-0023](docs/adr/0023-release-as-one-unit.md)
 - Pact plus a committed OpenAPI document: OpenAPI is the published contract, Pact checks what each consumer
   relies on. The overlap inside this repo is accepted. [ADR-0018](docs/adr/0018-openapi-plus-pact-contracts.md)

@@ -47,7 +47,8 @@
 # checks and probes only the other apps. It says so in its output.
 # Exit statuses of the deploy step: deploy.sh's own; 90 (the host's /opt/home-control is missing or not writable),
 # 91 (fetching a file of the tag failed, nothing was replaced), 92 (a bad argument reached the host), 93 (another
-# deploy holds the lock), 94 (a step of replacing the files failed; the message says what changed), 255 (ssh).
+# deploy holds the lock), 94 (a step of replacing the files failed, or the music folder that the tag's music-service
+# mounts is missing and nothing was replaced; the message says what changed), 255 (ssh).
 # ============================================================================
 
 set -euo pipefail
@@ -444,6 +445,13 @@ for file in watch.sh backup.sh; do
         chmod 0755 "$tmp/$file" || fail 94 "could not make the fetched $file executable: nothing was replaced"
     fi
 done
+# The tag's music-service mounts the folder ./music. Its deploy.sh stops without it, but only after the files here have
+# been replaced, so it is looked for now, before anything is removed or replaced. It is deployed when the tag has it and
+# the modules passed here, if any, name it.
+if grep -Eq '^  music-service:' "$tmp/compose.yaml" \
+    && { [ "$#" -eq 0 ] || [[ " $* " == *" music-service "* ]]; } && [ ! -d "$root/music" ]; then
+    fail 94 "$root/music is missing or not a folder, and $version's music-service mounts it: nothing was replaced, deploy.sh was not run. Make it first: mkdir -m 0755 $root/music (docs/SETUP.md, 'The music list')"
+fi
 if [ "${#drop[@]}" -gt 0 ]; then
     # The tag is from before these apps: its compose.yaml and deploy.sh know no such services, so their containers are
     # stopped and removed here, against the files that are still the current ones, and they leave release.json.

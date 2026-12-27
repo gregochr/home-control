@@ -387,7 +387,9 @@ A pin that matches nothing is listed under `unresolved` and retried, and does no
 
 `music-service` serves the owner's list of things to play from `/opt/home-control/music/music.yaml`
 (`docs/STEP-12B.md` section 4). Make the folder **before the first release that has the service**: without it
-`deploy.sh` stops before it changes anything. As the deploy user, who owns `/opt/home-control`, so no `sudo`:
+`release.sh` stops with exit 94 before it removes or replaces anything on the box, and `deploy.sh` run by hand stops
+before it changes anything. After making it, run `scripts/release.sh --redeploy <tag>`. As the deploy user, who owns
+`/opt/home-control`, so no `sudo`:
 
 ```bash
 mkdir -m 0755 /opt/home-control/music
@@ -937,7 +939,7 @@ Rehearse this once. In this order:
    `sonos.advertise-ip` where it is set. Leave `release.json` and `compose.images.yaml` in the `restore` folder: they say
    which images were running, and the deploy writes its own.
    Make the music folder and, if the archive has a `music.yaml`, put the list back before the deploy, which stops
-   without the folder (section 8, "The music list"):
+   before replacing anything without the folder (section 8, "The music list"):
    ```bash
    mkdir -p -m 0755 /opt/home-control/music && install -m 0644 restore/music.yaml /opt/home-control/music/music.yaml
    ```

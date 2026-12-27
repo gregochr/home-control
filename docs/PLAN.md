@@ -1429,8 +1429,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 - **music-service is the fifth module** (step 12.3b.2, STEP-12B): it joins the image matrices (port 8785),
   `compose.yaml` (no secret, no `depends_on`), `deploy.sh`'s module list and health wait, `release.sh`'s list and
   probes (8781 to 8785) and the watch. It alone mounts a second path, the folder `./music`, read-only; the folder and
-  never the file, so that an editor's replace is seen. `deploy.sh` stops before changing anything when music-service is
-  being deployed and the folder is missing, since `up -d` would otherwise fail and roll the whole release back; a
+  never the file, so that an editor's replace is seen. `release.sh`'s host part stops before removing or replacing
+  anything, and `deploy.sh` before changing anything, when music-service is being deployed and the folder is missing, since `up -d` would otherwise fail and roll the whole release back; a
   missing or wrong `music.yaml` never fails a deploy or health. `backup.sh` takes `music.yaml` when there is one.
   Five apps at 512 MB are a 2.5 GB ceiling. It gets no firewall rule until a client off the box needs one. A tag from
   before it (or before admin-app) still redeploys: `release.sh` works out the apps the tag's `compose.yaml` lacks,
