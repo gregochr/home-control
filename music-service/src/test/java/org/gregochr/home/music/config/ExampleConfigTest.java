@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import org.gregochr.home.music.library.ListFile;
+import org.gregochr.home.music.library.StubNames;
 import org.gregochr.home.music.library.LibraryService;
 import org.gregochr.home.music.provider.AppleMusicProvider;
 import org.gregochr.home.music.provider.GlobalPlayerProvider;
@@ -36,12 +37,13 @@ class ExampleConfigTest {
 
         assertThat(properties.serverPort()).isEqualTo(8785);
         assertThat(properties.file()).isEqualTo(Path.of("/music/music.yaml"));
+        assertThat(properties.country()).isEqualTo("gb");
     }
 
     @Test
     void theExampleListHasNoMistake() {
         Object[] state = new Object[1];
-        LibraryService service = new LibraryService(List.of(new AppleMusicProvider(), new GlobalPlayerProvider()),
+        LibraryService service = new LibraryService(List.of(new AppleMusicProvider(false), new GlobalPlayerProvider()),
             new DeviceReports() {
                 @Override
                 public void register(ResourceId resource) {
@@ -59,7 +61,7 @@ class ExampleConfigTest {
                 public void occurrence(ResourceId resource, Object data) {
                     // nothing to keep
                 }
-            });
+            }, new StubNames());
 
         service.accept(new ListFile(Path.of("..", "music.example.yaml")).get());
 

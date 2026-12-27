@@ -27,3 +27,10 @@ spring:
     activate:
       on-profile: "!test"
     import: file:/config/config.yaml
+
+---
+# Tomcat logs a request it cannot read at INFO, with the text in it, and here that can be a search term.
+logging:
+  level:
+    org.apache.tomcat.util.http.Parameters: warn
+    org.apache.coyote.http11.Http11Processor: warn

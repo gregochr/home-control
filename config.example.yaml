@@ -74,6 +74,7 @@ music:                         # the music service (step 12.3): the owner's list
   server-port: 8785
   file: /music/music.yaml      # the list; keep it in a folder, mounted read-only
   read-period: 3s              # how often it is read (1s to 60s); a change is used after two reads alike
+  country: gb                  # Apple's store, for search and artists; leave it out and Apple is never called
 
 admin:                         # the admin app: read-only pages, no login (docs/SETUP.md, "The admin app")
   server-port: 8784            # bound to 127.0.0.1 always; reach it with tailscale serve or an SSH tunnel

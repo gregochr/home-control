@@ -27,6 +27,8 @@ public enum ProblemType {
     QUEUE_FULL("queue-full", 429),
     /** The device is known to be offline. */
     DEVICE_OFFLINE("device-offline", 503),
+    /** An outside source a service asks, such as Apple's search, gave no usable answer or is not set up. */
+    SOURCE_UNAVAILABLE("source-unavailable", 503),
     /** The device's API is switched off. */
     API_DISABLED("api-disabled", 503),
     /** The device kept answering that it is rate limited. */

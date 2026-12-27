@@ -31,8 +31,9 @@ class LibraryServiceTest {
     private static final String CHANGED = "occurrence library/home {name=catalogue-changed}";
 
     private final RecordingReports reports = new RecordingReports();
+    private final StubNames names = new StubNames();
     private final LibraryService service = new LibraryService(
-        List.of(new AppleMusicProvider(), new GlobalPlayerProvider()), reports);
+        List.of(new AppleMusicProvider(false), new GlobalPlayerProvider()), reports, names);
 
     @BeforeEach
     void start() {
@@ -89,6 +90,14 @@ class LibraryServiceTest {
     }
 
     @Test
+    void theCatalogueSaysWhatCanBeSearchedWhenAppleIsAsked() {
+        LibraryService asking = new LibraryService(List.of(new AppleMusicProvider(true)), reports, names);
+
+        assertThat(asking.catalogue().providers()).containsExactly(new CatalogueBody.CatalogueProvider("apple-music",
+            List.of("playlist", "album", "track"), List.of("album", "track")));
+    }
+
+    @Test
     void theCatalogueSaysWhatAProviderCanSearch() {
         MusicProvider searching = new MusicProvider() {
             @Override
@@ -107,7 +116,9 @@ class LibraryServiceTest {
             }
         };
 
-        assertThat(new LibraryService(List.of(searching), new RecordingReports()).catalogue().providers())
+        LibraryService offering = new LibraryService(List.of(searching), new RecordingReports(), new StubNames());
+
+        assertThat(offering.catalogue().providers())
             .containsExactly(new CatalogueBody.CatalogueProvider("apple-music", List.of("album"), List.of("album")));
     }
 
@@ -369,7 +380,7 @@ class LibraryServiceTest {
     @Test
     void aGoodListThatFailedToPublishHasNotCountedAsOne() {
         RecordingReports broken = new RecordingReports();
-        LibraryService first = new LibraryService(List.of(), broken);
+        LibraryService first = new LibraryService(List.of(), broken, names);
         broken.failOn = "report entries/";
 
         assertThatIllegalStateException().isThrownBy(() -> first.accept(Lists.read(Lists.GOOD)));
@@ -390,5 +401,90 @@ class LibraryServiceTest {
                 .allSatisfy(line -> assertThat(line).doesNotContain("SECRET", Lists.PLAYLIST));
             assertThat(logs.at(Level.INFO)).containsExactly("The list is ok entries=2");
         }
+    }
+
+    private static final String WITH_ALBUM = """
+        entries:
+          calm: { name: Calm, item: { provider: global-player, type: station, id: global_svc_374 } }
+          album: { name: Album, item: { provider: apple-music, type: album, id: 7 } }
+        """;
+
+    private static final MusicItem ALBUM = new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "7");
+
+    @Test
+    void whatIsServedIsWhatTheNamesAreAskedAbout() {
+        take(WITH_ALBUM);
+
+        assertThat(names.wanted).last().satisfies(items -> assertThat(items).contains(ALBUM).hasSize(2));
+    }
+
+    @Test
+    void aNameAlreadyKnownIsPublishedWithItsEntry() {
+        names.artists.put(ALBUM, "Ann");
+
+        take(WITH_ALBUM);
+
+        assertThat(((EntryState) reports.states.get("entries/album")).artist()).isEqualTo("Ann");
+        assertThat(service.catalogue().entries().get(1).artist()).isEqualTo("Ann");
+        reports.calls.clear();
+        service.namesChanged();
+        assertThat(reports.calls).isEmpty();
+    }
+
+    @Test
+    void aNameThatArrivesChangesItsEntryAndTheCatalogueButNotTheListsStatus() {
+        take(WITH_ALBUM);
+        reports.calls.clear();
+        names.artists.put(ALBUM, "Ann");
+
+        service.namesChanged();
+
+        assertThat(reports.calls).containsExactly("report entries/album", CHANGED);
+        assertThat(((EntryState) reports.states.get("entries/album")).artist()).isEqualTo("Ann");
+        assertThat(service.catalogue().entries().get(1).artist()).isEqualTo("Ann");
+        reports.calls.clear();
+        service.namesChanged();
+        assertThat(reports.calls).isEmpty();
+    }
+
+    @Test
+    void anArtistThatArrivesJustBeforeAReadingIsStillAnnounced() {
+        take(WITH_ALBUM);
+        names.artists.put(ALBUM, "Ann");
+        reports.calls.clear();
+
+        // A wrong file changes the status only, and publishes before the names are heard from.
+        takeMissing();
+
+        assertThat(reports.calls).contains(CHANGED);
+        reports.calls.clear();
+        service.namesChanged();
+        assertThat(reports.calls).isEmpty();
+    }
+
+    @Test
+    void anAnnouncementThatCouldNotBeSentIsSentTheNextTime() {
+        take(WITH_ALBUM);
+        names.artists.put(ALBUM, "Ann");
+        reports.failOn = CHANGED;
+        assertThatIllegalStateException().isThrownBy(service::namesChanged);
+        reports.calls.clear();
+
+        service.namesChanged();
+
+        assertThat(reports.calls).containsExactly(CHANGED);
+    }
+
+    @Test
+    void namesWaitForAPublicationThatStoppedPartWay() {
+        take(Lists.CALM_ONLY);
+        reports.failOn = "report entries/album";
+        assertThatIllegalStateException().isThrownBy(() -> take(WITH_ALBUM));
+        reports.calls.clear();
+        names.artists.put(ALBUM, "Ann");
+
+        service.namesChanged();
+
+        assertThat(reports.calls).isEmpty();
     }
 }
