@@ -484,7 +484,7 @@ offline: art failing says nothing about commands.
 
   `Upnp` and `Link` are unchanged, so `art` can reach the speaker only through the port, and the address rules,
   which live in `Link`, cannot be bypassed from `art`.
-- **PIT:** `art` falls in the existing `sonos-service-rest` shard (everything outside `upnp`); `upnp.ArtFetcher` in
+- **PIT:** `art` falls in the existing `sonos-service-rest` shard (everything outside `upnp` and `command`); `upnp.ArtFetcher` in
   `sonos-service-upnp` and `LinkArtSource` in `sonos-service-link`. No shard changes.
 
 ### Cache and concurrency
