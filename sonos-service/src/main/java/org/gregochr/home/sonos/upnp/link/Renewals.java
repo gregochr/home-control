@@ -121,14 +121,14 @@ final class Renewals {
             done = calls.begin();
         }
         calls.submit(done, () -> {
-            PlayerHealth.Mark mark = health.mark(key.player());
+            Runnable unreachable = health.unreachableFrom(key.player());
             renewed(key, generation, address,
-                Sent.of(clocks, () -> gena.renew(address, key.service(), sid, timings.callTimeout())), mark);
+                Sent.of(clocks, () -> gena.renew(address, key.service(), sid, timings.callTimeout())), unreachable);
         });
     }
 
     private void renewed(LinkKey key, long generation, InetSocketAddress address, Sent sent,
-                         PlayerHealth.Mark mark) {
+                         Runnable unreachable) {
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
@@ -136,13 +136,13 @@ final class Renewals {
                 || !(entry.state instanceof SubState.Renewing renewing)) {
                 unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                renewal(entry, renewing, sent, mark, after);
+                renewal(entry, renewing, sent, unreachable, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, PlayerHealth.Mark mark,
+    private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, Runnable unreachable,
                          List<Runnable> after) {
         LinkKey key = entry.key;
         switch (sent.result().kind()) {
@@ -165,7 +165,7 @@ final class Renewals {
             }
             case UNREACHABLE -> {
                 lapse(entry, renewing, false, sent, after);
-                after.add(() -> health.hardFailure(key.player(), mark));
+                after.add(unreachable);
             }
             case TIMED_OUT -> {
                 after.add(() -> health.timedOut(key.player()));

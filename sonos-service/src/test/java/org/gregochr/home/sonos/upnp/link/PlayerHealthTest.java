@@ -86,33 +86,8 @@ class PlayerHealthTest {
         }
     }
 
-    /** Records what health asks of the checks. */
-    private static final class Asked implements PlayerHealth.Watcher {
-        private final List<String> calls = new ArrayList<>();
-
-        @Override
-        public void ask(PlayerId player) {
-            calls.add("ask");
-        }
-
-        @Override
-        public void askAtOnce(PlayerId player) {
-            calls.add("at once");
-        }
-
-        @Override
-        public void turned(PlayerId player) {
-            calls.add("turned");
-        }
-
-        @Override
-        public void forgotten(PlayerId player) {
-            calls.add("forgotten " + player.hashed());
-        }
-    }
-
-    private Asked watched() {
-        Asked asked = new Asked();
+    private RecordedAsks watched() {
+        RecordedAsks asked = new RecordedAsks();
         health.watch(asked);
         return asked;
     }
@@ -126,7 +101,7 @@ class PlayerHealthTest {
     void aTimeoutOfACallOnlyAsksForACheckHoweverOftenItComes() {
         track();
         health.record(ONE, ok());
-        Asked asked = watched();
+        RecordedAsks asked = watched();
         health.record(ONE, timeout());
         health.record(ONE, timeout());
         health.timedOut(ONE);
@@ -136,7 +111,7 @@ class PlayerHealthTest {
 
     @Test
     void nothingIsAskedForAPlayerThatIsNotTracked() {
-        Asked asked = watched();
+        RecordedAsks asked = watched();
         health.timedOut(ONE);
         health.signOfLife(ONE);
         health.record(ONE, timeout());
@@ -147,7 +122,7 @@ class PlayerHealthTest {
     void oneSilentCheckIsNotOfflineButTwoInARowAre() {
         track();
         health.record(ONE, ok());
-        Asked asked = watched();
+        RecordedAsks asked = watched();
         assertThat(silentCheck()).isFalse();
         assertThat(health.status(ONE).online()).isTrue();
         assertThat(asked.calls).containsExactly("ask");
@@ -161,7 +136,7 @@ class PlayerHealthTest {
     @Test
     void anOfflinePlayersSilentCheckAsksForNothing() {
         track();
-        Asked asked = watched();
+        RecordedAsks asked = watched();
         assertThat(silentCheck()).isFalse();
         assertThat(asked.calls).isEmpty();
     }
@@ -192,7 +167,7 @@ class PlayerHealthTest {
     void retainingTellsTheChecksOfWhatWasForgotten() {
         health.track(ONE);
         health.track(TWO);
-        Asked asked = watched();
+        RecordedAsks asked = watched();
         health.retain(Set.of(TWO));
         assertThat(asked.calls).containsExactly("forgotten " + ONE.hashed());
         assertThat(health.tracks(ONE)).isFalse();
@@ -202,7 +177,7 @@ class PlayerHealthTest {
     @Test
     void aSignOfLifeAsksAtOnceOnlyWhileInDoubt() {
         track();
-        Asked asked = watched();
+        RecordedAsks asked = watched();
         health.signOfLife(ONE);
         assertThat(asked.calls).containsExactly("at once");
         health.reachable(ONE);

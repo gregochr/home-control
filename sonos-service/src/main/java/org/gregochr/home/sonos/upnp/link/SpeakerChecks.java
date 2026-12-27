@@ -33,7 +33,7 @@ import org.slf4j.LoggerFactory;
  *
  * @param <T> what a check finds
  */
-final class SpeakerChecks<T> implements PlayerHealth.Watcher {
+final class SpeakerChecks<T> implements HealthWatcher {
 
     /** The least time between the starts of two checks that {@link #ask} causes. */
     static final Duration SPACING = PlayerHealth.SILENCE_APART;

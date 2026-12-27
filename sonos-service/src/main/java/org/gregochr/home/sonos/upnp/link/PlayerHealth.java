@@ -46,7 +46,7 @@ import org.slf4j.LoggerFactory;
  * so the log never ends on "back online" for a player that is not. A held-back offline that ended before then is
  * never written, and so is not followed by a "back" line.
  *
- * <p>The listener and the {@link Watcher} are told after the lock is released, and only to enqueue work.
+ * <p>The listener and the {@link HealthWatcher} are told after the lock is released, and only to enqueue work.
  * {@link #mark} takes no lock at all: it is read between a reload's last read and its send.
  */
 final class PlayerHealth {
@@ -70,38 +70,6 @@ final class PlayerHealth {
      * @param started the ticker's reading
      */
     record Mark(Object of, long answers, long signs, long started) {
-    }
-
-    /** Who decides when players are checked. Each call only enqueues: it never blocks and never throws. */
-    interface Watcher {
-
-        /**
-         * A check is wanted: a call timed out, or a silent check needs a second.
-         *
-         * @param player the player
-         */
-        void ask(PlayerId player);
-
-        /**
-         * A check is wanted at once: the player showed a sign of life while it is in doubt.
-         *
-         * @param player the player
-         */
-        void askAtOnce(PlayerId player);
-
-        /**
-         * The player went offline or came back.
-         *
-         * @param player the player
-         */
-        void turned(PlayerId player);
-
-        /**
-         * The player is no longer tracked.
-         *
-         * @param player the player
-         */
-        void forgotten(PlayerId player);
     }
 
     private static final Logger LOG = LoggerFactory.getLogger(PlayerHealth.class);
@@ -145,27 +113,7 @@ final class PlayerHealth {
     private final Map<PlayerId, State> players = new ConcurrentHashMap<>();
     private final Consumer<PlayerId> changed;
     private final LongSupplier ticker;
-    private volatile Watcher watcher = new Watcher() {
-        @Override
-        public void ask(PlayerId player) {
-            // No checks are wired up: nothing to do.
-        }
-
-        @Override
-        public void askAtOnce(PlayerId player) {
-            // No checks are wired up: nothing to do.
-        }
-
-        @Override
-        public void turned(PlayerId player) {
-            // No checks are wired up: nothing to do.
-        }
-
-        @Override
-        public void forgotten(PlayerId player) {
-            // No checks are wired up: nothing to do.
-        }
-    };
+    private volatile HealthWatcher watcher = HealthWatcher.NONE;
 
     PlayerHealth(Consumer<PlayerId> changed, LongSupplier ticker) {
         this.changed = changed;
@@ -189,7 +137,7 @@ final class PlayerHealth {
      *
      * @param who the watcher
      */
-    void watch(Watcher who) {
+    void watch(HealthWatcher who) {
         this.watcher = who;
     }
 
@@ -248,6 +196,17 @@ final class PlayerHealth {
         State state = players.get(player);
         return state == null ? new Mark(null, 0, 0, ticker.getAsLong())
             : new Mark(state, state.answers, state.signs, ticker.getAsLong());
+    }
+
+    /**
+     * Takes the mark for a call that is about to start and that only tells health if it cannot connect.
+     *
+     * @param player the player
+     * @return what to run if it cannot: {@link #hardFailure(PlayerId, Mark)} with that mark
+     */
+    Runnable unreachableFrom(PlayerId player) {
+        Mark mark = mark(player);
+        return () -> hardFailure(player, mark);
     }
 
     /**

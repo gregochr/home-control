@@ -110,6 +110,15 @@ class HealthRulesTest {
     }
 
     @Test
+    void aSlowAddWhoseSpeakerAnswersTheCheckLeavesItOnline() {
+        settled();
+        health.record(ONE, new CallResult.TimedOut<>(Step.ADD_TO_QUEUE));
+        assertThat(started).hasSize(1);
+        assertThat(online()).isTrue();
+        assertThat(changes).isEmpty();
+    }
+
+    @Test
     void twoSilentChecksTenSecondsApartMarkThePlayerOfflineOnceAndNotTheFirst() {
         settled();
         speaker = Speaker.SILENT;

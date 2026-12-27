@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.media.MusicItem;
-import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
@@ -67,7 +66,9 @@ class LinkedTransportItemTest {
     }
 
     @Test
-    void twoItemAddsThatRunOutOfTimeLeaveTheSpeakerOnline() {
+    void twoItemAddsThatRunOutOfTimeOnlyAskForChecksAndLeaveTheSpeakerOnline() {
+        RecordedAsks asked = new RecordedAsks();
+        rig.health.watch(asked);
         rig.speaker(1).always("AddURIToQueue",
             new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
         ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
@@ -78,21 +79,7 @@ class LinkedTransportItemTest {
             assertThat(result).isEqualTo(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE));
         }
 
-        assertThat(transport.status(rig.player(1)).online()).isTrue();
-    }
-
-    @Test
-    void aSlowAddHasTheSpeakerCheckedAndOneThatAnswersStaysOnline() {
-        new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, Runnable::run,
-            new ManualScheduler(rig.clock), rig.clocks, TestTimings.normal());
-        rig.speaker(1).always("AddURIToQueue",
-            new FakeSpeaker.Held(rig.speaker(1).gate(), new FakeSpeaker.Reset()));
-        ItemTarget item = new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"), "");
-
-        assertThat(transport.playItem(rig.player(1), item, Deadlines.fixed(commandDeadline()),
-            Deadlines.fixed(commandDeadline()))).isEqualTo(new CallResult.TimedOut<Void>(Step.ADD_TO_QUEUE));
-
-        assertThat(rig.count("GetMute")).isOne();
+        assertThat(asked.calls).containsExactly("ask", "ask");
         assertThat(transport.status(rig.player(1)).online()).isTrue();
     }
 

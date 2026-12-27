@@ -334,7 +334,7 @@ final class SubscriptionManager {
     // ---- SUBSCRIBE ----
 
     private void subscribe(LinkKey key, long generation, String token, InetSocketAddress address, String callback) {
-        PlayerHealth.Mark mark = health.mark(key.player());
+        Runnable unreachable = health.unreachableFrom(key.player());
         Sent sent = Sent.of(clocks, () -> gena.subscribe(address, key.service(), callback, timings.callTimeout()));
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
@@ -343,13 +343,13 @@ final class SubscriptionManager {
                 || !entry.subscribing()) {
                 unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                subscribed(entry, token, sent, mark, after);
+                subscribed(entry, token, sent, unreachable, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void subscribed(Entry entry, String token, Sent sent, PlayerHealth.Mark mark, List<Runnable> after) {
+    private void subscribed(Entry entry, String token, Sent sent, Runnable unreachable, List<Runnable> after) {
         LinkKey key = entry.key;
         long generation = entry.generation;
         switch (sent.result().kind()) {
@@ -373,7 +373,7 @@ final class SubscriptionManager {
             }
             case UNREACHABLE -> {
                 fail(entry, false, sent, after);
-                after.add(() -> health.hardFailure(key.player(), mark));
+                after.add(unreachable);
             }
             case TIMED_OUT -> {
                 fail(entry, true, sent, after);
