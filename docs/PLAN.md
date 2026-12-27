@@ -538,7 +538,8 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   - 8783 (deck-adapter: `/actuator/health` and `GET /v1/variables`, names and push status, never values) is bound
     to `127.0.0.1` with `server.address`;
   - 8784 (admin-app, step 8) is bound to `127.0.0.1` only, fixed in its `application.yaml` and enforced at startup by
-    `BindCheck`, so no environment override can put it on the LAN. The owner reaches it through `tailscale serve`
+    `BindCheck` (in `platform-core`, run by the opt-in listeners of the starter's `web.bind` package, STEP-13 13b.0), so
+    no environment override can put it on the LAN. The owner reaches it through `tailscale serve`
     (tailnet HTTPS, limited by a Tailscale ACL, never Funnel) or an SSH tunnel. It needs no ufw rule, and it has no
     login: the tailnet ACL is its access control (ADR-0022, narrowed 2026-12-11);
   - SSDP: the M-SEARCH socket binds a fixed source port (`sonos.ssdp-port`, default 1905) and only UDP from the LAN

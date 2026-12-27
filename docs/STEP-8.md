@@ -204,7 +204,7 @@ Packages under `org.gregochr.home.admin`:
 
 | Package | PR | Contents | May depend on | PIT |
 |---|---|---|---|---|
-| `settings` | 8a | `AdminSettings` (URLs and refresh, validated), `BindCheck` | JDK, `platform-core` (`http`'s `BaseUrl`) | yes |
+| `settings` | 8a | `AdminSettings` (URLs and refresh, validated), `BindCheck` (shared since 13b.0, STEP-13) | JDK, `platform-core` (`http`'s `BaseUrl`) | yes |
 | `read` | 8a–8d | Tolerant readers over Jackson 3 trees: `StateReader`, `CatalogueReader`, `OutcomeReader`. The records they produce (`SonosRoom`, `SonosHome`, `HueGroup`, `HueHome`, `CatalogueEntry`, `Outcome`, …), and `Read<T>` (sealed: `Got(T)` or `Missing(why)`) | JDK, Jackson 3, `platform-core` (`ResourceKey`, `naming`, `json`) | yes |
 | `client` | 8a, 8d | `ServiceClient` (JDK `HttpClient`, HTTP/1.1, over `DeadlineExchange`), `ServiceSource` (the port the pages use), `ArtRelay` | `read`, `settings`, `platform-core` (`http`, `media`, `time`) | yes |
 | `view` | 8a–8d | Page models and every display rule: `DevicesPage`, `DiscoveryPage`, `PinYaml`, `CommandsPage`, `HealthCards`, `CataloguePage`, `Tone`, `Percent`, `Links` (query strings) | `read`, `client` (the `ServiceSource` port only), JDK | yes |
