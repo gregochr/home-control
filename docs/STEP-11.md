@@ -78,7 +78,12 @@ at each tick from what is true then: a coordinator that plays directly what this
 be offered now, is moved, however and whenever the station became known (its own read, another room's, before or after its
 play, or while it was paused). A move that loaded nothing (skipped, refused by the queue, or certainly never delivered) is
 tried again with the back-off of 3.5. A room is not moved again to a station it was sent back from, could not connect to or
-would not take, until the station is learned again.
+would not take: only a new play, or the station being learned again, ends that (starting a room again does not).
+
+**Brakes** (2026-12-27). Every move that may have stopped the music counts towards the limit of 3.5, one that fell back or
+left the room owed as well as one that was sent; starting the room again does not count. Nothing is decided or moved for a
+group until 10 s after the last command accepted for any of its rooms, of any kind, volume and mute included, nor while
+one of them still waits or runs. This only delays: volume and mute still cancel no move and no ramp.
 A ramp that is queued or resolving holds a move back as a running one does. The direct read, the wait for the
 verdict and the wait for audio before a move run off the tick's thread, at most one of them for a coordinator at a time.
 
@@ -177,8 +182,9 @@ command, and counts as a miss towards `unreachable`.
 succeeds or a new command is accepted. A skipped reload whose favourite is missing from the browse asks for a favourites
 refresh. A room is moved to the relay only while a reload back would still fit the limit of 3 in 15 minutes; a reload to the
 station is never refused by the limit. A station is not forgotten because one play got no audio within 2 s while it has
-listeners, or another room was offered or given an address of it: it is no longer offered until it has been learned
-again, and the other rooms are left to the 10 s rule. A room left over
+listeners, or another room is on an address of it or is being given one: it is no longer offered until it has been learned
+again, and the other rooms are left to the 10 s rule (a paused one that nothing hears is given its own address quietly).
+One that gives a play no audio twice at the same address within a day rests, as after silence. A room left over
 from an earlier run is given 5 tries (and 5 more at music such a try left owed); after that it is left as it is until it is
 loaded with something else. A reload back to the station does not need the browse when the favourite's copy is kept.
 

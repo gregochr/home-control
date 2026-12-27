@@ -38,7 +38,10 @@ forgotten by the bound on versions kept. Stations of other services are kept by 
 The rule for sharing: what is learned about a station is every room's (address, verdict, quiet spells, the one upstream
 connection); what happens to a room is that room's alone (a failed play, a failed read, a stop, a missed move), and may
 never remove, block or delay what another room depends on. So whether a room is moved to the relay is decided at each
-tick from what is true then, not at the moment of the verdict.
+tick from what is true then, not at the moment of the verdict. Deciding that way needs brakes: a move that may have
+stopped the music counts towards the reload limit whether it worked or not; a room is not moved again to a station it came
+off until it is played again or the station is learned again; and nothing is moved until 10 s after the last command for
+its group.
 
 ## Options considered
 

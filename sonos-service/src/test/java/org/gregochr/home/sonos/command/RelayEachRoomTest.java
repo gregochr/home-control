@@ -119,6 +119,7 @@ class RelayEachRoomTest {
             relay.commands.transport(room, TransportSpec.Action.PLAY, "test");
             relay.settle();
             relay.shows(2, TransportState.PLAYING, SECOND_URI);
+            relay.advance(Duration.ofSeconds(10));
             relay.tick();
 
             assertThat(relayed(relay, 2)).isTrue();

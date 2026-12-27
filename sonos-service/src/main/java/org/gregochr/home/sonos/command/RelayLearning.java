@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -48,7 +49,7 @@ final class RelayLearning {
     private final Executor judges;
     private final LongSupplier ticker;
     /** The stations being read now, for any coordinator: one read of a station at a time. */
-    private final Set<NoteKey> reading = ConcurrentHashMap.newKeySet();
+    final Set<NoteKey> reading = ConcurrentHashMap.newKeySet();
 
     RelayLearning(RelayDirectory directory, RelayPlays plays, RelayReloads reloads, CommandCounts counts,
                   RoomStates states, SonosTransport transport, Executor judges, LongSupplier ticker) {
@@ -72,27 +73,32 @@ final class RelayLearning {
         favourite(room, media).ifPresent(found -> {
             NoteKey station = directory.noteKey(found.id(), found.uri());
             if (room.readAfter.get(station).map(Deadline::hasPassed).orElse(true)
-                    && directory.wantsLearning(found.id(), found.uri())
                     && reading.add(station)) {
-                if (!room.startWork()) {
+                // Asked after the mark is made: a read that ends in between has by then said what it learned.
+                if (!directory.wantsLearning(found.id(), found.uri()) || !room.startWork()) {
                     reading.remove(station);
                     return;
                 }
                 room.readAfter.keep(station, Deadline.after(ticker, READ_AGAIN));
-                aside(room, () -> learn(coordinator, room, found, station));
+                aside(room, () -> learn(coordinator, room, found, station), () -> reading.remove(station));
             }
         });
     }
 
     /** Runs what waits on a speaker or a station off the tick's thread, one at a time for a coordinator. */
-    private void aside(RelayRoom room, Runnable work) {
-        judges.execute(() -> {
-            try {
-                work.run();
-            } finally {
-                room.endWork();
-            }
-        });
+    private void aside(RelayRoom room, Runnable work, Runnable refused) {
+        try {
+            judges.execute(() -> {
+                try {
+                    work.run();
+                } finally {
+                    room.endWork();
+                }
+            });
+        } catch (RejectedExecutionException shuttingDown) {
+            room.endWork();
+            refused.run();
+        }
     }
 
     /** The favourite loaded: the one this service started, if it is that, else any favourite of that URI. */
@@ -161,9 +167,8 @@ final class RelayLearning {
      */
     private void decide(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Intent intent = room.intent;
-        if (room.pending != null || intent == null || intent.relayed() || room.leftOver || !room.mayMove()
-                || room.transport != TransportState.PLAYING || !RelayUris.sameMedia(intent.uri(), room.media)
-                || !coordinates(coordinator)) {
+        if (intent == null || !free(room) || !direct(room, intent) || !coordinates(coordinator)
+                || !settled(coordinator)) {
             return;
         }
         directory.offer(intent.favouriteId())
@@ -171,6 +176,17 @@ final class RelayLearning {
                 && RelayUris.sameMedia(known.favouriteUri(), room.media))
             .ifPresent(known -> room.pending =
                     new RelayRoom.Pending(intent.station(), counts.unchanged(coordinator)));
+    }
+
+    /** Whether nothing is waiting or under way for the room, and it may be moved at all. */
+    private static boolean free(RelayRoom room) {
+        return room.pending == null && !room.busy() && !room.working() && !room.leftOver && room.mayMove();
+    }
+
+    /** Whether the room plays directly what this service played there. */
+    private static boolean direct(RelayRoom room, RelayRoom.Intent intent) {
+        return !intent.relayed() && room.transport == TransportState.PLAYING
+            && RelayUris.sameMedia(intent.uri(), room.media);
     }
 
     private boolean coordinates(PlayerId player) {
@@ -192,13 +208,20 @@ final class RelayLearning {
             room.pending = null;
             return;
         }
-        if (now != TransportState.PLAYING || !reloads.ready(coordinator)
+        if (now != TransportState.PLAYING || !reloads.ready(coordinator) || !settled(coordinator)
                 || reloads.rampCovers(members(coordinator)) || !room.startWork()) {
             return;
         }
         room.pending = null;
-        aside(room, () -> directory.offer(favourite.get().id(), name -> room.offered = name)
-            .ifPresent(known -> send(coordinator, move, favourite.get(), known)));
+        aside(room, () -> directory.offer(favourite.get().id(), room::offer)
+            // Asked again here: a move that ran since this one was noted may have come off this very station.
+            .filter(known -> known.station() != room.left)
+            .ifPresent(known -> send(coordinator, move, favourite.get(), known)), () -> { });
+    }
+
+    /** Whether the coordinator's group has been left alone long enough for a move. */
+    private boolean settled(PlayerId coordinator) {
+        return counts.settled(members(coordinator), reloads::unfinished);
     }
 
     /** Whether the room still plays, directly and by our command, what was to be moved. */
@@ -214,14 +237,16 @@ final class RelayLearning {
                       RelayDirectory.Known known) {
         long since = ticker.getAsLong();
         // The station known may be of the favourite as it was before an edit: its address is of another version.
+        RelayRoom room = plays.rooms().of(coordinator);
         if (plays.closed() || !known.favouriteUri().equals(favourite.uri())) {
+            room.offered = null;
             return;
         }
         if (!known.station().awaitAudio(Deadline.after(ticker, RelayPlays.AUDIO_WAIT))) {
+            room.offered = null;
             plays.noAudioInTime(coordinator, favourite.id(), known);
             return;
         }
-        RelayRoom room = plays.rooms().of(coordinator);
         reloads.send(coordinator, favourite,
             ReloadSpec.Move.toRelay(known.relayUri(), PLAYING), move.unchanged(), result -> {
                 if (result == ReloadSpec.Result.SENT) {

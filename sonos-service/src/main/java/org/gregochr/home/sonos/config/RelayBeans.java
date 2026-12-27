@@ -42,8 +42,9 @@ public class RelayBeans {
     }
 
     @Bean
-    CommandCounts commandCounts(SonosTransport transport) {
-        return new CommandCounts(transport);
+    CommandCounts commandCounts(SonosTransport transport,
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
+        return new CommandCounts(transport, ticker);
     }
 
     @Bean

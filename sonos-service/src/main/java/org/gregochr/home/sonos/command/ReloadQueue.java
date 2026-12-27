@@ -31,4 +31,12 @@ public interface ReloadQueue {
      * @return true if one does
      */
     boolean rampCovers(Catalogue catalogue, Collection<PlayerId> players);
+
+    /**
+     * Tells whether a command still waits or runs.
+     *
+     * @param command the command
+     * @return true if it is not yet final
+     */
+    boolean unfinished(CommandId command);
 }

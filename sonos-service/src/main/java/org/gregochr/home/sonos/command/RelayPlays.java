@@ -61,12 +61,13 @@ public final class RelayPlays implements RelayHook {
         if (closed || !room.mayMove()) {
             return Optional.empty();
         }
-        Optional<RelayDirectory.Known> known = directory.offer(favouriteId, name -> room.offered = name);
+        Optional<RelayDirectory.Known> known = directory.offer(favouriteId, room::offer);
         if (known.isEmpty()) {
             return Optional.empty();
         }
         long since = ticker.getAsLong();
         if (!known.get().station().awaitAudio(Deadline.after(ticker, AUDIO_WAIT))) {
+            room.offered = null;
             noAudioInTime(coordinator, favouriteId, known.get());
             return Optional.empty();
         }
@@ -76,7 +77,7 @@ public final class RelayPlays implements RelayHook {
     /** The station gave this coordinator's play or move no audio in time. */
     void noAudioInTime(PlayerId coordinator, String favouriteId, RelayDirectory.Known known) {
         directory.noAudioInTime(StationIds.of(favouriteId, known.favouriteUri()), known.station(),
-            () -> rooms.namesInUseBeside(coordinator));
+            () -> rooms.namesNowBeside(coordinator));
     }
 
     @Override

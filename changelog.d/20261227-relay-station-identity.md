@@ -7,3 +7,5 @@ Each room is still given back the favourite it was played with. Other stations b
 A Global Player favourite edited to another station leaves a room already on the relay playing the old one. A room that
 was paused, or whose play crossed the moment the station was learned, is now moved to the relay too, and one room's
 failed play or read no longer takes the station from, or holds it back for, another.
+Nothing is moved to the relay within 10 s of a command for the room's group, and a room whose speaker will not take a
+station is no longer moved to it again and again.

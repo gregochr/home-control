@@ -424,7 +424,17 @@ class RelayRecoveryTest {
             }
 
             assertThat(relay.loads()).isEmpty();
-            assertThat(relay.plays.rooms().of(ONE).pending == null).isEqualTo("grouped away".equals(why));
+            // A move is noted only for a room that nothing is under way for; backing off, it is noted and waits.
+            var room = relay.plays.rooms().of(ONE);
+            assertThat(room.pending != null).isEqualTo("backing off".equals(why));
+            room.release();
+            room.settled();
+            if ("working".equals(why)) {
+                room.endWork();
+            }
+            relay.tick();
+
+            assertThat(relay.loads()).hasSize("grouped away".equals(why) ? 0 : 1);
         }
     }
 

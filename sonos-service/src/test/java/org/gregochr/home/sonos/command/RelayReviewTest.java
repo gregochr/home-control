@@ -349,10 +349,12 @@ class RelayReviewTest {
             relay.commands.ramp("room_2", Bodies.json("""
                 {"rampKey":"r1","curve":"linear","from":30,"to":10,"durationMs":60000}"""), "test");
 
+            // Long after the commands were accepted: it is that they have not run that holds the move.
+            relay.advance(Duration.ofSeconds(11));
             relay.supervisor.tick();
 
             assertThat(relay.rig.queues.ledger().ramp(relay.rig.room(2))).isEmpty();
-            assertThat(relay.plays.rooms().of(ONE).pending).isNotNull();
+            assertThat(relay.plays.rooms().of(ONE).pending).isNull();
             assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(RelayRig.URI);
             volume.release();
             relay.settle();

@@ -35,7 +35,7 @@ public final class SonosRig extends RigCommands implements AutoCloseable {
     /** The relay a play asks, none until a test gives one, and the windows of its reloads. */
     public final SwitchedRelayHook relayHook;
     /** The accepted commands of each room, shared by the enqueue path and the executor. */
-    public final CommandCounts counts = new CommandCounts(sonos);
+    public final CommandCounts counts;
     public final RoomStates states;
     public final SonosExecutor executor;
     public final CommandQueues queues;
@@ -64,6 +64,7 @@ public final class SonosRig extends RigCommands implements AutoCloseable {
                      RigTime time, int maxRamps) {
         this.clock = clock;
         this.time = time;
+        this.counts = new CommandCounts(sonos, time.ticker());
         this.relayHook = new SwitchedRelayHook(time);
         this.scheduler = new ManualScheduler(clock);
         this.store = RigQueues.store(clock, time.ticker(), scheduler);

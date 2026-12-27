@@ -231,6 +231,43 @@ class RelayStationSharingTest {
     }
 
     @Test
+    void aStationThatFailsAgainAtTheAddressItWasLearnedAgainAtRests() {
+        both();
+        StationId identity = StationIds.of(ONE, ONE_URI);
+        FakeStation first = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
+        first.listening(true);
+        directory.noAudioInTime(identity, first, Set::of);
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isTrue();
+        directory.judged(identity, directory.learn(ONE, ONE_URI, ADDRESS), Verdict.SUITABLE);
+        assertThat(directory.offer(ONE)).isPresent();
+
+        first.listening(false);
+        directory.noAudioInTime(identity, first, Set::of);
+
+        assertThat(directory.station(identity)).containsSame(first);
+        assertThat(directory.offer(ONE)).isEmpty();
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isFalse();
+        advance(Duration.ofMinutes(5));
+        assertThat(directory.wantsLearning(ONE, ONE_URI)).isTrue();
+    }
+
+    @Test
+    void aFailureADayAfterTheLastOrAtAnotherAddressIsTheFirstAgain() {
+        both();
+        StationId identity = StationIds.of(ONE, ONE_URI);
+        directory.noAudioInTime(identity, learnedFrom(ONE, ONE_URI, Verdict.SUITABLE), Set::of);
+        directory.noAudioInTime(identity, directory.learn(ONE, ONE_URI,
+            new StationAddress("https://stream.example.com/two")), Set::of);
+        assertThat(directory.station(identity)).isEmpty();
+        advance(Duration.ofHours(24));
+
+        directory.noAudioInTime(identity, directory.learn(ONE, ONE_URI,
+            new StationAddress("https://stream.example.com/two")), Set::of);
+
+        assertThat(directory.station(identity)).isEmpty();
+    }
+
+    @Test
     void anIdentityIsTheNumberOfAGlobalPlayerStationElseTheFavouriteItself() {
         assertThat(StationIds.of(ONE, ONE_URI)).isEqualTo(StationIds.of(TWO, TWO_URI))
             .hasSameHashCodeAs(StationIds.of(TWO, TWO_URI)).isNotEqualTo(StationIds.of(ONE, OTHER_URI));

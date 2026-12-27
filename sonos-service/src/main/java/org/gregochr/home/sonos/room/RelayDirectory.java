@@ -97,9 +97,7 @@ public final class RelayDirectory {
     private final QuietSpells spells;
     private final KeptVersions<Held> held = new KeptVersions<>();
     private boolean on;
-    private boolean everConnected;
-    private int misses;
-    private Deadline unreachableUntil;
+    private final Reachability reachability;
 
     /**
      * Creates the directory, switched off.
@@ -116,6 +114,7 @@ public final class RelayDirectory {
         this.advertised = Objects.requireNonNull(advertised, "advertised");
         this.port = port;
         this.spells = new QuietSpells(ticker);
+        this.reachability = new Reachability(ticker);
     }
 
     /**
@@ -189,7 +188,7 @@ public final class RelayDirectory {
         if (!on) {
             return "off";
         }
-        return unreachable() ? "unreachable" : "on";
+        return reachability.unreachable() ? "unreachable" : "on";
     }
 
     /**
@@ -215,8 +214,8 @@ public final class RelayDirectory {
         synchronized (this) {
             StationId station = stationOfFavourite(favouriteId);
             Entry entry = entries.get(station);
-            if (!on || unreachable() || host.isEmpty() || entry == null || entry.phase != Phase.SUITABLE || entry.stale
-                    || waiting(entry)) {
+            if (!on || reachability.unreachable() || host.isEmpty() || entry == null || entry.phase != Phase.SUITABLE
+                    || entry.stale || waiting(entry)) {
                 return Optional.empty();
             }
             // A shared station is offered under the favourite that asks; another only at the version it was learned.
@@ -259,13 +258,17 @@ public final class RelayDirectory {
      * @return true if nothing usable is known and nothing forbids trying
      */
     public synchronized boolean wantsLearning(String favouriteId, String favouriteUri) {
-        if (!on || unreachable()) {
+        if (!on || reachability.unreachable()) {
             return false;
         }
         StationId identity = StationIds.of(favouriteId, favouriteUri);
         Entry entry = entries.get(identity);
-        if (entry == null || entry.stale || !sameVersion(identity, entry, favouriteUri)) {
+        if (entry == null || !sameVersion(identity, entry, favouriteUri)) {
             return true;
+        }
+        if (entry.stale) {
+            // One that has failed twice at its address rests first.
+            return !waiting(entry);
         }
         return switch (entry.phase) {
             case JUDGING -> false;
@@ -326,10 +329,8 @@ public final class RelayDirectory {
      * @param station the station found silent; nothing is done if another has taken its place
      */
     public synchronized void noAudio(StationId identity, RelayStation station) {
-        current(identity, station).filter(entry -> !waiting(entry)).ifPresent(entry -> {
-            entry.notBefore = spells.next(identity.shared() ? new NoteKey(identity.value(), "")
-                : new NoteKey(entry.key.favouriteId(), entry.key.version()));
-        });
+        current(identity, station).filter(entry -> !waiting(entry))
+            .ifPresent(entry -> entry.notBefore = spells.next(spellKey(identity, entry)));
     }
 
     /**
@@ -366,8 +367,9 @@ public final class RelayDirectory {
 
     /**
      * A station gave one room's play no audio in time: its address may be out of date, so the next direct play learns
-     * it again. It is forgotten only if nothing listens to it and no other room was offered or given an address of it;
-     * one room's failure never takes another's address away. Decided in one step.
+     * it again. It is forgotten only if nothing listens to it and no other room holds or is being given an address of
+     * it; one room's failure never takes another's address away. A second failure at the same address within a day is
+     * the station's own: it rests, as after silence, and is kept so that the rest is remembered. Decided in one step.
      *
      * @param identity the station's identity
      * @param station the station; nothing is done if another has taken its place
@@ -375,11 +377,33 @@ public final class RelayDirectory {
      */
     public synchronized void noAudioInTime(StationId identity, RelayStation station,
                                            Supplier<Set<RelayKey>> others) {
-        if (station.listening() || others.get().stream().anyMatch(name -> stationOf(name).equals(identity))) {
-            stale(identity, station);
-        } else {
-            forget(identity, station);
-        }
+        current(identity, station).ifPresent(entry -> {
+            if (spells.failedAgain(spellKey(identity, entry), entry.address)) {
+                noAudio(identity, station);
+                stale(identity, station);
+            } else if (station.listening()
+                    || others.get().stream().anyMatch(name -> stationOf(name).equals(identity))) {
+                stale(identity, station);
+            } else {
+                forget(identity, station);
+            }
+        });
+    }
+
+    /**
+     * Whether an address is of a station that is no longer offered and that nothing listens to: a paused room on it is
+     * better given its favourite's own address.
+     *
+     * @param key what the address names
+     * @return true if it is
+     */
+    public synchronized boolean idleStale(RelayKey key) {
+        return entryFor(key).filter(entry -> entry.stale && !entry.station.listening()).isPresent();
+    }
+
+    private static NoteKey spellKey(StationId identity, Entry entry) {
+        return identity.shared() ? new NoteKey(identity.value(), "")
+            : new NoteKey(entry.key.favouriteId(), entry.key.version());
     }
 
     /** The identity's entry, if the station is still its station. */
@@ -446,23 +470,12 @@ public final class RelayDirectory {
      * @return true if that made the relay unreachable
      */
     public synchronized boolean missed() {
-        if (everConnected) {
-            return false;
-        }
-        misses++;
-        if (misses < MISSES_MOST) {
-            return false;
-        }
-        misses = 0;
-        unreachableUntil = Deadline.after(ticker, UNREACHABLE_FOR);
-        return true;
+        return reachability.missed();
     }
 
     /** A speaker connected. */
     public synchronized void connected() {
-        everConnected = true;
-        misses = 0;
-        unreachableUntil = null;
+        reachability.connected();
     }
 
     private void leave(Entry entry, Phase phase, Duration time) {
@@ -472,10 +485,6 @@ public final class RelayDirectory {
 
     private static boolean waiting(Entry entry) {
         return entry.notBefore != null && !entry.notBefore.hasPassed();
-    }
-
-    private boolean unreachable() {
-        return unreachableUntil != null && !unreachableUntil.hasPassed();
     }
 
     @Override

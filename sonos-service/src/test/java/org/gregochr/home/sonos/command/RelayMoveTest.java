@@ -286,6 +286,7 @@ class RelayMoveTest {
 
             RampPump.advance(relay.rig, 2, 8);
             Eventually.await("the ramp to end", () -> relay.rig.queues.ledger().ramp(relay.rig.room(2)).isEmpty());
+            relay.advance(Duration.ofSeconds(10));
             relay.tick();
 
             assertThat(relay.loads()).containsExactly("load(1,relay,play)");

@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -14,6 +15,10 @@ import org.gregochr.home.sonos.room.RoomStates;
 
 /** Queues reloads, and notes on the coordinator's record what became of each. */
 final class RelayReloads {
+
+    /** The results after which the speaker may have been made to stop. */
+    private static final Set<ReloadSpec.Result> INTERRUPTING =
+        Set.of(ReloadSpec.Result.SENT, ReloadSpec.Result.FELL_BACK, ReloadSpec.Result.OWED);
 
     private final ReloadQueue queue;
     private final RoomStates states;
@@ -54,6 +59,10 @@ final class RelayReloads {
         return states.favouritesKnown();
     }
 
+    boolean unfinished(CommandId command) {
+        return queue.unfinished(command);
+    }
+
     boolean rampCovers(Collection<PlayerId> players) {
         return queue.rampCovers(states.catalogue(), players);
     }
@@ -86,6 +95,7 @@ final class RelayReloads {
 
             @Override
             public void accept(ReloadSpec.Result result) {
+                room.offered = null;
                 note(room, favourite, move, unchanged, result);
                 done.accept(result);
             }
@@ -109,13 +119,7 @@ final class RelayReloads {
                 room.settled();
                 room.paid();
                 if (!move.relayed()) {
-                    // It can be moved again, once the station is learned again.
                     room.onRelay(false);
-                    RelayRoom.Given given = room.given;
-                    room.left = given == null ? null : given.station();
-                }
-                if (!move.resume()) {
-                    room.reloaded();
                 }
             }
             case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
@@ -125,6 +129,14 @@ final class RelayReloads {
             }
             case RAMP -> {
                 // Tried again when the ramp has ended.
+            }
+        }
+        // A resume is neither a move nor a way off a station. Any other that may have interrupted the music counts,
+        // and one back to the station says which station the room came off.
+        if (!move.resume() && INTERRUPTING.contains(result)) {
+            room.reloaded();
+            if (!move.relayed()) {
+                room.cameOff();
             }
         }
     }

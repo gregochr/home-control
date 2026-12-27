@@ -253,11 +253,15 @@ class RelayKeepTest {
             assertThat(relayPlays(relay)).containsExactly("playFavourite(2)");
             assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).contains(station);
             assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
+            // Learned again at once from the room playing directly, and it fails again: it rests.
             relay.tick();
             assertThat(relay.loads()).isEmpty();
-            // Read again from the room playing directly: the same address, so the same station, offered again.
             station.audio = true;
             relay.advance(Duration.ofSeconds(31));
+            relay.tick();
+            assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
+            // Read again after the rest: the same address, so the same station, offered again.
+            relay.advance(Duration.ofMinutes(5));
             relay.tick();
             assertThat(relay.stations).hasSize(1);
             assertThat(relay.directory.offer(RelayRig.id())).isPresent();

@@ -142,6 +142,7 @@ final class RelayFallbacks {
         if (HEARD.contains(now) && failed(coordinator, room, key.get())) {
             back(coordinator, key.get(), ReloadSpec.Move.toStation(HEARD, HEARD));
         } else if (SILENT.contains(now) && (!directory.servable(key.get())
+                || now == TransportState.PAUSED && directory.idleStale(key.get())
                 || judged(coordinator, room, key.get()).filter(RelayStation::refused).isPresent())) {
             // Nothing will serve this address when the room is started: give it the favourite's own, silently.
             back(coordinator, key.get(), ReloadSpec.Move.toStation(SILENT, Set.of()));

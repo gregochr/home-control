@@ -68,6 +68,11 @@ final class RelayScript implements ReloadQueue, AutoCloseable {
     }
 
     @Override
+    public boolean unfinished(CommandId command) {
+        return false;
+    }
+
+    @Override
     public boolean rampCovers(Catalogue catalogue, Collection<PlayerId> players) {
         rampAsked.addAll(players);
         return ramp;
