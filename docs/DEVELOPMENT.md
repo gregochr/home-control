@@ -141,7 +141,7 @@ are ignored; no tag means 0.0.0). Then it:
 
 1. checks the Image workflow succeeded for origin/main's commit (waits if it is running, refuses if it failed);
 2. pushes an annotated tag `vX.Y.Z` (only that tag; a tag is never deleted or moved);
-3. watches the tag's Image run (its URL is printed first): all three Publish jobs must succeed;
+3. watches the tag's Image run (its URL is printed first): every Publish job (one for each app) must succeed;
 4. creates the GitHub Release with `gh release create --verify-tag` unless one exists, its notes built from the
    `changelog.d/` entries added since the previous tag, grouped by category (the usual five first, then any other
    category such as CI, Ops or Tests under its own heading; there is no `CHANGELOG.md`);
@@ -163,7 +163,7 @@ are ignored; no tag means 0.0.0). Then it:
    failed, nothing replaced), 93 (another deploy holds the lock, nothing touched), 94 (a preparation step such as the
    backup, `chmod` or a move failed: the message says which files changed, and `deploy.sh` was not run) or 255 (ssh
    itself). It then prints `release.json`, says when a unit is not installed or differs from the fetched one or a
-   ping address is missing (`docs/SETUP.md` sections 12 and 13; it never runs `sudo`), probes ports 8781 to 8784 and
+   ping address is missing (`docs/SETUP.md` sections 12 and 13; it never runs `sudo`), probes ports 8781 to 8785 and
    sends a macOS notification.
 
 If `deploy.sh` rolls back, the rollback ran with the new `compose.yaml`; the old files are the `*.previous` ones, and
@@ -176,7 +176,9 @@ differs from the one running; `git switch main && git pull --ff-only origin main
 needs the tag to exist: on origin, or only locally on a commit of origin/main, in which case it pushes it. Then it
 repeats steps 3 to 6, each skipped or satisfied if already done (a Release that exists is left alone). Add
 `--no-deploy` to resume only steps 3 to 5 and stop before the deploy. Every failure message names this one command. `HC_MODULES` is passed to `deploy.sh` only if set, and then only those packages are
-checked.
+checked. The apps a tag lacks are those with no service in its `compose.yaml` (a tag from before admin-app or
+music-service, say): `--redeploy` stops and removes their containers, takes them out of `release.json`, and deploys,
+checks and probes only the others.
 
 OpenAPI enforcement: while the newest release tag is `v0.x`, `openapi-diff` stays advisory, and it enforces from
 `v1.0.0`. Until then choose minor or patch.

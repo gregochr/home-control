@@ -23,7 +23,11 @@
 # read from a file into a shell variable and handed to the one `gh` call that needs it. It is never exported, put
 # on a command line or printed.
 #
-# HC_MODULES (space-separated, default all four) may also be used on a first deploy to stage it, for example
+# Deploying music-service needs the folder $HC_ROOT/music, which holds the owner's list (docs/SETUP.md). Without it
+# the script stops before changing anything: left to `up -d`, the whole release would roll back. A missing or wrong
+# music.yaml in it is the service's to report, not the deploy's, and it is never looked at here.
+#
+# HC_MODULES (space-separated, default all five) may also be used on a first deploy to stage it, for example
 # HC_MODULES="hue-service sonos-service" ./deploy.sh sha-1234567 before the deck's config exists (docs/FIRST-DEPLOY.md).
 # An unknown module fails at once. A subset deploy leaves the other modules running and records them unchanged in
 # release.json (their digests and tags), so a later rollback never removes a healthy container it did not deploy.
@@ -43,7 +47,7 @@ unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN
 root="${HC_ROOT:-/opt/home-control}"
 repo="${HC_REPO:-gregochr/home-control}"
 registry="${HC_REGISTRY:-ghcr.io/gregochr}"
-modules="${HC_MODULES:-sonos-service hue-service deck-adapter admin-app}"
+modules="${HC_MODULES:-sonos-service hue-service deck-adapter admin-app music-service}"
 workflow="${HC_WORKFLOW:-image.yml}"
 token_file="${HC_GH_TOKEN_FILE:-$root/secrets/gh-token}"
 health_timeout="${HC_HEALTH_TIMEOUT:-180}"
@@ -69,6 +73,7 @@ port_for() {
         hue-service) echo 8782 ;;
         deck-adapter) echo 8783 ;;
         admin-app) echo 8784 ;;
+        music-service) echo 8785 ;;
         *) fail "no health port known for module '$1'" ;;
     esac
 }
@@ -101,6 +106,9 @@ for tool in gh docker curl jq flock; do
 done
 [ -f "$compose_file" ] || fail "$compose_file is missing: copy compose.yaml from the tagged release (docs/SETUP.md)"
 [ -r "$root/config.yaml" ] || fail "$root/config.yaml is missing or unreadable (docs/SETUP.md, 'config.yaml')"
+if [[ " ${module_list[*]} " == *" music-service "* ]] && [ ! -d "$root/music" ]; then
+    fail "$root/music is missing or not a folder, and music-service mounts it: nothing was changed. Make it, then run this again: mkdir -m 0755 $root/music (docs/SETUP.md, 'The music list')"
+fi
 if [ ! -f "$token_file" ] || [ ! -r "$token_file" ]; then
     fail "$token_file is missing or unreadable (docs/SETUP.md, 'The gh token')"
 fi
@@ -138,7 +146,7 @@ fi
 
 # previous_images: one "module=image@digest" line per module of the last successful release, checked against the
 # registry and the module's name before anything is written from it.
-all_modules=(sonos-service hue-service deck-adapter admin-app)
+all_modules=(sonos-service hue-service deck-adapter admin-app music-service)
 previous_images=""
 previous_version=""
 old_current="null"

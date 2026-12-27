@@ -120,7 +120,7 @@ chmod +x "$BIN"/curl "$BIN"/docker "$BIN"/timeout "$BIN"/date
 
 # --- harness ----------------------------------------------------------------
 
-APPS=(sonos-service hue-service deck-adapter admin-app)
+APPS=(sonos-service hue-service deck-adapter admin-app music-service)
 
 # new_case: a healthy world at T0.
 new_case() {
@@ -220,17 +220,17 @@ assert_contains "the send reads no curlrc and takes its config from stdin" "$(ca
 bounds() {
     awk '{ b = "none"; for (i = 1; i < NF; i++) if ($i == "--max-time") b = $(i + 1); printf "%s ", b }' "$STUB_DIR/curl.args"
 }
-assert_eq "4 probes and 3 variables at 5 s, the ping at 10 s" "5 5 5 5 5 5 5 10 " "$(bounds)"
+assert_eq "5 probes and 3 variables at 5 s, the ping at 10 s" "5 5 5 5 5 5 5 5 10 " "$(bounds)"
 assert_eq "each docker call is bounded at 10 s" "10 docker 10 docker " \
     "$(awk '{ printf "%s %s ", $1, $2 }' "$STUB_DIR/timeout.args")"
-assert_eq "docker is called twice for four apps" "2" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')"
+assert_eq "docker is called twice for five apps" "2" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')"
 assert_eq "one ps for the whole compose project" \
     "compose --project-directory $ROOT -f $ROOT/compose.yaml ps -a -q" "$(sed -n 1p "$STUB_DIR/docker.args")"
 assert_contains "one inspect of all of them, by service label, id, count and time" "$(sed -n 2p "$STUB_DIR/docker.args")" \
-    'inspect -f {{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.oneoff"}}|{{.Id}}|{{.RestartCount}}|{{.Created}} idadmin iddeck idhue idsonos'
+    'inspect -f {{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.oneoff"}}|{{.Id}}|{{.RestartCount}}|{{.Created}} idadmin iddeck idhue idmusic idsonos'
 echo 000 > "$STUB_DIR/down.8782"
 run
-assert_eq "the /log post is bounded at 10 s too" "5 5 5 5 5 5 5 10 " "$(bounds)"
+assert_eq "the /log post is bounded at 10 s too" "5 5 5 5 5 5 5 5 10 " "$(bounds)"
 
 new_case
 release hue-service
@@ -258,7 +258,7 @@ assert_file_exists "systemd's STATE_DIRECTORY holds the state" "$ROOT/state/watc
 # --- liveness ---------------------------------------------------------------
 
 echo "-- liveness"
-for pair in sonos-service:8781 hue-service:8782 deck-adapter:8783 admin-app:8784; do
+for pair in sonos-service:8781 hue-service:8782 deck-adapter:8783 admin-app:8784 music-service:8785; do
     new_case
     echo 000 > "$STUB_DIR/down.${pair#*:}"
     run
@@ -279,6 +279,13 @@ echo 000 > "$STUB_DIR/down.8784"
 no_container admin-app
 run
 passes "a release without admin-app does not check it"
+
+new_case
+release sonos-service hue-service deck-adapter admin-app
+echo 000 > "$STUB_DIR/down.8785"
+no_container music-service
+run
+passes "a release without music-service does not check it"
 
 new_case
 rm "$ROOT/release.json"
@@ -480,7 +487,7 @@ new_case
 rm "$STUB_DIR/containers"/*
 run
 fails "no container at all" \
-    "no-container:admin-app no-container:deck-adapter no-container:hue-service no-container:sonos-service"
+    "no-container:admin-app no-container:deck-adapter no-container:hue-service no-container:music-service no-container:sonos-service"
 assert_eq "and nothing to inspect" "1" "$(wc -l < "$STUB_DIR/docker.args" | tr -d ' ')"
 
 # each app's sample is its own, and a container of a service that is not deployed is nobody's
@@ -489,9 +496,10 @@ container sonos-service idsonos 1
 container hue-service idhue 2
 container deck-adapter iddeck 3
 container admin-app idadmin 4
+container music-service idmusic 5
 also_container hue-service-old idzzz 9 2027-01-01T00:00:00Z
 run
-for pair in sonos-service:idsonos:1 hue-service:idhue:2 deck-adapter:iddeck:3 admin-app:idadmin:4; do
+for pair in sonos-service:idsonos:1 hue-service:idhue:2 deck-adapter:iddeck:3 admin-app:idadmin:4 music-service:idmusic:5; do
     IFS=: read -r app id count <<< "$pair"
     assert_eq "$app's sample is its own container's" "sample $app $T0 $id $count" \
         "$(grep "^sample $app " "$ROOT/state/watch.state")"
@@ -864,9 +872,9 @@ backup_cases() {
     # every call at its bound still ends before the unit's start timeout
     backup_case
     run
-    assert_eq "4 probes and 3 variables at 5 s, then two pings at 10 s" "5 5 5 5 5 5 5 10 10 " "$(bounds)"
+    assert_eq "5 probes and 3 variables at 5 s, then two pings at 10 s" "5 5 5 5 5 5 5 5 10 10 " "$(bounds)"
     total=$(($(bounds | tr ' ' '+')0 + $(awk '{ s += $1 } END { print s }' "$STUB_DIR/timeout.args")))
-    assert_eq "with every call at its bound a run takes 75 s" "75" "$total"
+    assert_eq "with every call at its bound a run takes 80 s" "80" "$total"
     limit=$(sed -n 's/^TimeoutStartSec=//p' "$UNITS/home-control-watch@.service")
     assert_eq "which the unit's start timeout allows" "yes" "$([ "$total" -lt "$limit" ] && echo yes || echo no)"
     echo "$T_PASS $T_FAIL" > "$WORK/backup.counts"
