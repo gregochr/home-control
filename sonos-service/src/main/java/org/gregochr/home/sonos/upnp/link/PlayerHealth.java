@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -85,9 +86,9 @@ final class PlayerHealth {
         private boolean online;
         private boolean apiDisabled;
         /** Read without the lock by {@code mark}: how many answers and address changes there have been. */
-        private volatile long answers;
+        private final AtomicLong answers = new AtomicLong();
         /** Read without the lock by {@code mark}: how many signs of life there have been. */
-        private volatile long signs;
+        private final AtomicLong signs = new AtomicLong();
         /** Whether a silent check has been counted and the next one may mark the player offline. */
         private boolean silent;
         /** When the check that was counted started (the ticker's reading). */
@@ -98,7 +99,7 @@ final class PlayerHealth {
 
         /** The player answered, or moved: what was started before counts for nothing. */
         private void heard() {
-            answers++;
+            answers.incrementAndGet();
             silent = false;
             voided = false;
         }
@@ -195,7 +196,7 @@ final class PlayerHealth {
     Mark mark(PlayerId player) {
         State state = players.get(player);
         return state == null ? new Mark(null, 0, 0, ticker.getAsLong())
-            : new Mark(state, state.answers, state.signs, ticker.getAsLong());
+            : new Mark(state, state.answers.get(), state.signs.get(), ticker.getAsLong());
     }
 
     /**
@@ -269,7 +270,7 @@ final class PlayerHealth {
      */
     void hardFailure(PlayerId player, Mark mark) {
         update(player, state -> {
-            if (state == mark.of() && state.answers == mark.answers()) {
+            if (state == mark.of() && state.answers.get() == mark.answers()) {
                 state.online = false;
                 state.silent = false;
             }
@@ -326,10 +327,10 @@ final class PlayerHealth {
         boolean[] again = {false};
         boolean[] atOnce = {false};
         update(player, state -> {
-            if (state != mark.of() || state.answers != mark.answers() || !state.online) {
+            if (state != mark.of() || state.answers.get() != mark.answers() || !state.online) {
                 return;
             }
-            if (state.signs != mark.signs() && !state.voided) {
+            if (state.signs.get() != mark.signs() && !state.voided) {
                 state.voided = true;
                 atOnce[0] = true;
             } else if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
@@ -367,7 +368,7 @@ final class PlayerHealth {
             if (state == null) {
                 return;
             }
-            state.signs++;
+            state.signs.incrementAndGet();
             doubted = !state.online || state.silent;
         }
         if (doubted) {
