@@ -91,7 +91,8 @@ dimensions read from its header, never decoded; sonos-service's art fetch and ad
 `events` for admin-app's readers, 8a); and `…platform.core.http.BaseUrl` (the service-URL check, moved from
 deck-adapter, 8a). `media` and `json` are layers no other platform-core layer may use.
 Step 12.1a adds `…platform.core.media.MusicItem` and `ShareLink` (a music service's item and share link), for
-sonos-service and, next, the music service and deck-adapter.
+sonos-service, deck-adapter (12.2, which checks the item it is sent against the patterns) and, next, the music
+service.
 
 ## 3. The shared API shape (platform modules)
 
@@ -1270,6 +1271,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 | `sonos_room_<room>_track` | `Artist – Title`, the title alone or the stream title, cut to 40 characters (already sanitised by the service) |
 | `sonos_room_<room>_volume` | `0`–`100`, or empty (offline or fixed volume) |
 | `sonos_room_<room>_favourite` | The key of the favourite the room is loaded with, or empty (offline, gone, or nothing known loaded); a feedback compares it with a key, `$(custom:sonos_room_lounge_favourite) == 'radio_one'` |
+| `sonos_room_<room>_item` | `<provider>:<type>:<id>` of the music item the room is loaded with (`apple-music:album:1234567890`), or empty (offline, gone, not an item, or not yet known); eight variables a Sonos room, so at most 31 rooms in 256 variables |
 | `hue_room_<room>_on`, `hue_zone_<zone>_on` | `1` / `0` |
 | `hue_room_<room>_brightness`, `hue_zone_<zone>_brightness` | `0`–`100`, or empty when unknown |
 | `hue_scene_<scene>_active` | `1` / `0`: `1` when some room or zone that is on has this scene as its `activeScene`. Scene keys are unique per bridge and a scene has one group, so no catalogue read is needed |

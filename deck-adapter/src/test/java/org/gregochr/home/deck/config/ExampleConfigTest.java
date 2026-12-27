@@ -54,7 +54,7 @@ class ExampleConfigTest {
             "hue_zone_lounge_on", "hue_zone_lounge_brightness", "hue_scene_lounge_relax_active",
             "sonos_room_lounge_online", "sonos_room_lounge_playing", "sonos_room_lounge_grouped",
             "sonos_room_lounge_muted", "sonos_room_lounge_volume", "sonos_room_lounge_track",
-            "sonos_room_lounge_favourite");
+            "sonos_room_lounge_favourite", "sonos_room_lounge_item");
     }
 
     private static DeckProperties bind() throws IOException {
