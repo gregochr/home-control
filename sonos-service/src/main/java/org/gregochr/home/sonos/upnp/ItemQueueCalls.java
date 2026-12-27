@@ -25,8 +25,8 @@ final class ItemQueueCalls {
      * Appends a music service's item at the end of the queue ({@code AddURIToQueue}, not as next). An answer that
      * says no track was added is no use.
      *
-     * <p>That {@code EnqueueAsNext} 0 with no wanted position puts the tracks at the end of the queue is assumed, and
-     * probe 12.0 has still to confirm it: the clearing of the earlier tracks depends on it.
+     * <p>{@code EnqueueAsNext} 0 with no wanted position puts the tracks at the end of the queue (seen in probe 12.0):
+     * the clearing of the earlier tracks depends on it.
      *
      * @param coordinator the player whose queue it is
      * @param uri what to append
@@ -72,8 +72,9 @@ final class ItemQueueCalls {
     }
 
     /**
-     * Removes tracks from the queue ({@code RemoveTrackRangeFromQueue}). The {@code UpdateID} of 0, which is taken
-     * to mean whatever the queue is now, is SoCo's and still to be confirmed by probe 12.0.
+     * Removes tracks from the queue ({@code RemoveTrackRangeFromQueue}). The {@code UpdateID} of 0, taken to mean
+     * whatever the queue is now, is SoCo's; in probe 12.0 the speaker accepted it and went on playing the current
+     * track under its new number. A queue edited in an app meanwhile is untested.
      *
      * @param coordinator the player whose queue it is
      * @param first the first track to remove, from 1

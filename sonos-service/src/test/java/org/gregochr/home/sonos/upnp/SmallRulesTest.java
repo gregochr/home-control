@@ -29,8 +29,8 @@ class SmallRulesTest {
     @ParameterizedTest
     @CsvSource({"402,INVALID_ARGS", "701,NOT_AVAILABLE_NOW", "711,NOT_AVAILABLE_NOW", "712,NOT_AVAILABLE_NOW",
         "715,NOT_AVAILABLE_NOW", "714,UNPLAYABLE", "716,UNPLAYABLE", "737,UNPLAYABLE", "738,UNPLAYABLE",
-        "739,UNPLAYABLE", "800,NOT_COORDINATOR_OR_UNPLAYABLE", "401,OTHER", "501,OTHER", "713,OTHER", "736,OTHER",
-        "740,OTHER", "799,OTHER", "801,OTHER", "0,OTHER"})
+        "739,UNPLAYABLE", "804,UNPLAYABLE", "803,OTHER", "805,OTHER", "800,NOT_COORDINATOR_OR_UNPLAYABLE", "401,OTHER",
+        "501,OTHER", "713,OTHER", "736,OTHER", "740,OTHER", "799,OTHER", "801,OTHER", "0,OTHER"})
     void eachFaultCodeHasItsMeaning(int code, Refusal expected) {
         assertThat(UpnpFaults.refusal(code)).isEqualTo(expected);
     }

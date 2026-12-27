@@ -7,8 +7,8 @@ favourites.** **Reviewed adversarially (2026-12-26); the findings are folded in.
 
 | PR | What | Needs |
 |---|---|---|
-| 12.0 | A hardware probe of section 2 | The owner at home: it can be heard. Apple Music is added in the Sonos app (owner, 2026-12-26) |
-| 12.1a | sonos-service plays an **item**: `POST /v1/rooms/{room}/item` | Nothing: **the owner said to assume section 1 works and build** (2026-12-26). 12.0 is run before it is relied on, and corrects it |
+| 12.0 | A hardware probe of section 2 | Run on 2026-12-27; its findings are in section 2 |
+| 12.1a | sonos-service plays an **item**: `POST /v1/rooms/{room}/item` | Nothing: **the owner said to assume section 1 works and build** (2026-12-26). 12.0 was run before it was relied on |
 | 12.1b | The item a room is loaded with, in its state | 12.1a. The forms it reads are 12.0's |
 | 12.1c | `shuffle` | 12.1a |
 | 12.2 | Deck buttons: the item as a Companion variable, and how to make a button | 12.1b merged: it changes the deck's pact |
@@ -42,8 +42,8 @@ plan of its own. 12.1a brings an ADR for the item as a concept.
 
 ## 2. The probe (12.0)
 
-A throwaway script on the box, as the relay's probes were, in one room, at a volume the owner picks. Until it has run, what
-it answers is an assumption, and is marked as one in the code beside the constant it concerns.
+A throwaway script on the box, as the relay's probes were, in one room, at a volume the owner picks. **Run on
+2026-12-27**, against real speakers in one room. What it asked is below, then what it found.
 
 1. Do the three forms of section 1 play as they are? If one is refused, does it with `sid` and `sn` parameters, or with the
    `desc` of an Apple Music favourite? With `EnqueueAsNext` 0 and 1, where do the tracks land?
@@ -61,7 +61,34 @@ it answers is an assumption, and is marked as one in the code beside the constan
    what a room's queue holds after it leaves.
 8. All six play modes: read, set, and which song starts.
 
-The findings go in this section, with no address, account, playlist or household detail.
+### Findings (2026-12-27)
+
+The findings carry no address, account, playlist or household detail.
+
+- **The three forms of section 1 play exactly as built**, with no `sid` or `sn`. With our title in the DIDL the speaker
+  showed the real title, artist and art. An empty title was not recorded.
+- **Time.** `AddURIToQueue` took 0.5 to 1.0 s for 1, 40 and 74 tracks, and playing was reported about 1.5 to 2 s after
+  `Play`. Longer playlists are untested, so the 15 s limit stays.
+- **Positions.** `EnqueueAsNext` 0 added at the end. After seek to the first added track and play,
+  `RemoveTrackRangeFromQueue` with `UpdateID` 0 took 0.01 to 0.03 s, and the speaker stayed `PLAYING` with the current
+  track renumbered, from radio and from a playing queue. The first play of a playlist after a radio station answered
+  first track 1, so there was nothing to remove.
+- **`LastChange`.** `EnqueuedTransportURI` is exactly what we sent, for a playlist, an album and a track, in the first
+  event of a new subscription too. It stays when paused and after next. The same playlist twice in a row, with shuffle,
+  still gave events. The current track's address is different (`x-sonos-http:song%3a<id>.mp4?sid=204&flags=…` or
+  `x-sonosapi-hls-static:song%3a<id>?sid=204&…`), and state does not read it.
+- **A playlist started in the Sonos app from the owner's own library** is reported as
+  `x-rincon-cpcontainer:00060000libraryplaylist%3ap.<id>?sid=204&flags=0&sn=…`: a private library id with no relation to
+  the share link's `pl.` id, though it is the same Apple playlist. Its tracks are `librarytrack%3a…`. So its `item` is
+  null. It is not matched by name, which could light the wrong button.
+- **Unknown ids.** An unknown playlist id and an unknown album id are refused by `AddURIToQueue` with UPnP fault 804
+  after about 0.5 s, and what was loaded stayed loaded and paused. 804 therefore ends `unplayable`.
+- **Modes.** All six are accepted and read back as set. Shuffle by a random start in `SHUFFLE_NOREPEAT` works.
+- **Next while paused** moves to the next track and stays paused.
+- **Not tested:** groups and members, a full queue, a queue edited in an app meanwhile, volume reads during a big add,
+  previous, another country's playlist, and Apple Music signed out.
+
+A Global Player station's findings are in [`docs/STEP-12B.md`](STEP-12B.md) section 7.
 
 ## 3. Playing an item (12.1a)
 
@@ -98,13 +125,14 @@ waiting pause gives way to it (ADR-0039) and the relay lets go of the room.
   A refusal at 1 changes nothing, so what was playing plays on. A failure at 2 to 4 ends `failed` with its `failedStep`,
   and the old tracks are still there. **A failure at 5 is logged and the command still succeeds**, as the music plays;
   the next item play clears what is left.
-- **Time.** The add has a limit of its own, 15 s until the probe says better, on the action: both the run's deadline and
+- **Time.** The add has a limit of its own, 15 s (the probe measured up to 1.0 s for 74 tracks, and longer playlists
+  are untested), on the action: both the run's deadline and
   `SpeakerClient`'s own timeout must allow it. One that times out ends `device-timeout` at `add-to-queue`, is never
   repeated (it may have been applied), and does not count towards marking the speaker offline. The whole command keeps its 30 s.
   While it runs, other commands for the group wait and relative ones may go stale; `docs/API.md` says so.
 - **The outcome does not name the item**, as its shape is shared by every service. A failed play's problem has `room` and
   `item` (`<provider>:<type>:<id>`), as a favourite's has `favourite`. A refused add is `unplayable`, as for a favourite;
-  a new reason is added only if the probe finds a fault that tells two cases apart.
+  the probe's fault for an unknown id, 804, is `unplayable` too, so no new reason is added.
 - **The table lives in `device`**, beside `FavouriteRouting` (`room` may not reach `upnp`), one per provider. The DIDL is
   built with `DidlWriter`, never by joining strings.
 - **What it touches:** the sealed `PlaySpec` and its switches (`CoordinatorHold.sendPlay`, `PlayRelay.played`,
@@ -126,6 +154,7 @@ with, whichever app started it, whatever the transport state.
   left. The answer is built from those two, so no other part of the address (the account's serial, say) can reach it.
 - A room playing an item we started names no `favourite` even if a favourite is the same playlist, unless the addresses
   are equal, as today.
+- **A playlist from the person's own library, started in the Sonos app, is null** (section 2).
 - **A full read does not carry the address.** After a restart `item` is null until the speaker's first event that has it. If
   an event is lost, it can show the previous item until the next one. So a client must not take it as proof that a play
   worked; `docs/API.md` says so.
@@ -173,7 +202,7 @@ Its plan is [`docs/STEP-12B.md`](STEP-12B.md): the owner's own list, Apple Music
 
 1. ~~Is Apple Music added in the Sonos app?~~ Yes (2026-12-26).
 2. A share link for two or three playlists for the deck.
-3. The probe, when home: about five minutes of music in one room, its queue replaced.
+3. ~~The probe~~ Run on 2026-12-27 (section 2).
 
 ## 9. Left out
 

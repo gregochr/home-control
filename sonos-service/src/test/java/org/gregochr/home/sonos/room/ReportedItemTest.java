@@ -17,6 +17,8 @@ import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A room reports the music item it is loaded with, whichever app started it (docs/STEP-12.md section 4). */
 class ReportedItemTest {
@@ -42,6 +44,11 @@ class ReportedItemTest {
     private static PlayerReport loaded(TransportState transport, String uri, String enqueuedUri) {
         return new PlayerReport(transport, uri, null, null, null, null, TrackState.ABSENT, null, null, null, null,
             enqueuedUri);
+    }
+
+    private static PlayerReport playing(String uri, String trackUri, String enqueuedUri) {
+        return new PlayerReport(TransportState.PLAYING, uri, null, null, null, trackUri, TrackState.ABSENT, null,
+            null, null, null, enqueuedUri);
     }
 
     private RoomState room(ResourceId id) {
@@ -73,6 +80,29 @@ class ReportedItemTest {
     @Test
     void aQueueNothingHasSaidTheSourceOfIsNoItem() {
         sonos.report(1, loaded(TransportState.PLAYING, QUEUE, null));
+
+        assertThat(room(ROOM_1).item()).isNull();
+    }
+
+    /** The forms of probe 12.0: the current track's address is not what names the item. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "x-sonos-" + "http:song%3a2222222222.mp4?sid=204&flags=8232&sn=1",
+        "x-sonosapi-hls-static:song%3a2222222222?sid=204&flags=8232&sn=1"})
+    void theCurrentTracksAddressNeverNamesTheItem(String track) {
+        sonos.report(1, playing(QUEUE, track, null));
+        assertThat(room(ROOM_1).item()).isNull();
+
+        sonos.report(1, playing(QUEUE, track, ALBUM));
+        assertThat(room(ROOM_1).item()).isEqualTo(ITEM);
+    }
+
+    @Test
+    void aPlaylistStartedFromThePersonsOwnLibraryIsNoItem() {
+        sonos.report(1, loaded(TransportState.PLAYING, QUEUE, ALBUM));
+
+        sonos.report(1, loaded(TransportState.PLAYING, QUEUE,
+            "x-rincon-cpcontainer:00060000libraryplaylist%3ap.0000000000?sid=204&flags=0&sn=1"));
 
         assertThat(room(ROOM_1).item()).isNull();
     }

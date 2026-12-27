@@ -25,9 +25,9 @@ import org.slf4j.LoggerFactory;
  * played all the same; a speaker that does not answer fails the play, as at any other step. With shuffle asked on the
  * track sought is a random one of those added, whatever became of the mode; otherwise it is the first.
  *
- * <p>That a queue takes a play mode as soon as it is loaded, that a seek to a track number goes to that place in the
- * queue's own order with shuffle on, and that shuffle does not disturb the removal of the earlier tracks are all
- * assumed, and probe 12.0 has still to confirm them.
+ * <p>Probe 12.0 saw the removal of the earlier tracks leave the playing one alone, from radio and from a playing
+ * queue, and a shuffled play that started on a random track in {@code SHUFFLE_NOREPEAT} work. That shuffle does not
+ * disturb the removal was not checked on its own.
  */
 final class ItemPlays {
 

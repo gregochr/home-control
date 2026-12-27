@@ -33,7 +33,8 @@ test played by its address instead of the favourite.
   should hear what the favourite plays.
 - **To check after the release:** play the favourite through the relay for a few hours and listen for adverts.
 - **Not the subscription** (owner, 2026-12-26): Global Player on their Sonos is signed in to no account, so Plus plays no part there. Why there
-  are no adverts is not known. `docs/STEP-12B.md` section 7 checks whether the station's number alone sounds the same.
+  are no adverts is not known. The speaker probe found that the station's number alone
+  resolves to the same stream address as the favourite (`docs/STEP-12B.md` section 7).
 - **Never** play Calm by its public address in place of the favourite, and never copy the phone app's login or tokens
   into a service. An address may carry a token: treat it as a secret, as step 11 does for every station address.
 

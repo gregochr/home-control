@@ -5,8 +5,8 @@ import java.util.Optional;
 
 /**
  * Sonos's six play modes, each a shuffle and a repeat, under the names the speaker uses. {@code SHUFFLE} includes
- * repeat all; without repeat it is {@code SHUFFLE_NOREPEAT}. The names are assumed, and probe 12.0 has still to
- * confirm them on this hardware.
+ * repeat all; without repeat it is {@code SHUFFLE_NOREPEAT}. In probe 12.0 the speaker accepted all six names and
+ * read each back as set.
  */
 enum PlayMode {
 
