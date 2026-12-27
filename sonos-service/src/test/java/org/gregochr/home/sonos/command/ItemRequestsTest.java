@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.device.ItemTarget;
+import org.gregochr.home.sonos.device.Shuffle;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -152,6 +153,25 @@ class ItemRequestsTest {
     void aLinkThatIsNotAStringOrIsNoLinkIsAnUnsupportedLink() {
         assertThat(refused("{\"link\":5}").extensions()).containsEntry("reason", "unsupported-link");
         assertThat(refused(link("not a link")).extensions()).containsEntry("reason", "unsupported-link");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'', LEFT_ALONE", "',\"shuffle\":null', LEFT_ALONE", "',\"shuffle\":true', ON",
+        "',\"shuffle\":false', OFF"})
+    void shuffleIsOptionalAndTrueOrFalse(String field, Shuffle expected) {
+        String body = "{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"1\"}" + field + "}";
+
+        assertThat(target(body).shuffle()).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"true\"", "1", "0", "{}", "[]"})
+    void aShuffleThatIsNotABooleanIsRefused(String value) {
+        Problem problem = refused("{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"1\"},"
+            + "\"shuffle\":" + value + "}");
+
+        assertThat(problem.extensions()).isEmpty();
+        assertThat(problem.detail()).contains("shuffle");
     }
 
     @Test

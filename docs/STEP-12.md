@@ -138,6 +138,11 @@ repeat; without it is `SHUFFLE_NOREPEAT`). An unknown mode sets nothing and is l
 a random one of the added tracks, or every play would start with the playlist's first song. The mode stays for later plays, and
 a play that leaves `shuffle` out inherits it, so a button that cares sends it.
 
+**Built (12.1c).** A refused or unreadable answer to `GetTransportSettings` or `SetPlayMode` is logged and the item plays
+all the same, as the speaker is there; one that does not answer fails the play at that step (`transport-settings`,
+`set-play-mode`), as at any other. The random seek follows what was asked, whatever became of the mode. A favourite or
+stream play that sends `shuffle` is 400.
+
 **A button** is one call with the item in its body. It lights up from `sonos_room_<room>_item`, holding `<provider>:<type>:<id>` or
 empty, checked against section 3's patterns before it is sent, as it is not a resource key. `companion/README.md` says how to
 turn a share link into a button.

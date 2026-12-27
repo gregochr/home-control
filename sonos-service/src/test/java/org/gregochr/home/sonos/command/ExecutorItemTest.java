@@ -24,6 +24,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Refusal;
+import org.gregochr.home.sonos.device.Shuffle;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TrackState;
@@ -37,8 +38,10 @@ import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Playing a music service's item (docs/STEP-12.md section 3). */
 class ExecutorItemTest {
@@ -163,6 +166,53 @@ class ExecutorItemTest {
                 .isEqualTo(new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1"),
                     ""));
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, ON", "false, OFF"})
+    void theCommandCarriesTheShuffleTheBodyAsks(boolean asked, Shuffle expected) throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            CommandId command = rig.commands.item(key(rig, 1),
+                Bodies.json(ALBUM_BODY.replaceFirst("\\{", "{\"shuffle\":" + asked + ",")), SonosRig.CLIENT);
+
+            assertThat(PauseSteps.outcome(rig, command)).isEqualTo(new Outcome.Succeeded(false, null));
+            assertThat(rig.sonos.items()).singleElement().extracting(played -> played.target().shuffle())
+                .isEqualTo(expected);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "false", "\"yes\""})
+    void aFavouriteOrAStreamThatAsksForShuffleIsRefused(String value) throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.listed();
+            String stream = "{\"url\":\"http://h.example.com/s\",\"title\":\"Radio\",\"shuffle\":" + value + "}";
+            relay.rig.sonos.clearCalls();
+
+            assertThatThrownBy(() -> relay.commands.stream("room_1", Bodies.json(stream), SonosRig.CLIENT))
+                .isInstanceOfSatisfying(CommandRejectedException.class, ExecutorItemTest::saysShuffle);
+            assertThatThrownBy(() -> relay.commands.favourite("room_1", RelayRig.ALIAS,
+                Bodies.json("{\"shuffle\":" + value + "}"), SonosRig.CLIENT))
+                .isInstanceOfSatisfying(CommandRejectedException.class, ExecutorItemTest::saysShuffle);
+        }
+    }
+
+    @Test
+    void aFavouriteOrAStreamWhoseShuffleIsNullIsPlayedAsWithoutIt() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.listed();
+
+            assertThatCode(() -> relay.commands.stream("room_1", Bodies.json(
+                "{\"url\":\"http://h.example.com/s\",\"title\":\"Radio\",\"shuffle\":null}"), SonosRig.CLIENT))
+                .doesNotThrowAnyException();
+            assertThatCode(() -> relay.commands.favourite("room_1", RelayRig.ALIAS,
+                Bodies.json("{\"shuffle\":null}"), SonosRig.CLIENT)).doesNotThrowAnyException();
+        }
+    }
+
+    private static void saysShuffle(CommandRejectedException refused) {
+        assertThat(refused.problem().type()).isEqualTo(ProblemType.INVALID_REQUEST);
+        assertThat(refused.problem().detail()).contains("shuffle");
     }
 
     @Test

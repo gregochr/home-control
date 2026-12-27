@@ -65,6 +65,12 @@ public enum Step {
     /** {@code RemoveTrackRangeFromQueue}. */
     REMOVE_TRACKS,
 
+    /** {@code GetTransportSettings}: the play mode. */
+    TRANSPORT_SETTINGS,
+
+    /** {@code SetPlayMode}. */
+    SET_PLAY_MODE,
+
     /** {@code GetHouseholdID}. */
     HOUSEHOLD_ID,
 
