@@ -58,6 +58,26 @@ Every button action follows one shape:
   must be a valid key (the services label anything else `invalid`), and the deck's failures (`deck_last_error`) are
   found by it.
 
+### A share link as a button
+
+In Apple Music choose **Share**, then **Copy Link**, on an album, a song or a playlist (your own playlist needs
+sharing first, or it has no link). The button's action is `sonos` **POST** `/v1/rooms/lounge/item` with the
+`X-Client-Id` header as above and the link in the body:
+
+```json
+{"link": "https://music.apple.com/gb/album/a/1234567890"}
+```
+
+The same button can name the item instead, which is also what the feedback compares with: in a link
+`.../album/<name>/<id>` the id is the last part and the type `album`; `.../playlist/<name>/pl.<id>` is a `playlist`
+(the id includes `pl.`); a link ending `?i=<id>`, or `.../song/<name>/<id>`, is a `track`.
+
+```json
+{"item": {"provider": "apple-music", "type": "album", "id": "1234567890"}}
+```
+
+The body also takes `members` and `volume`; see `docs/API.md`.
+
 ### Feedbacks
 
 Companion's own feedbacks read the variables; nothing polls.
@@ -75,6 +95,9 @@ Companion's own feedbacks read the variables; nothing polls.
   or is empty, so a button for one favourite uses the internal feedback **Variable: Check boolean expression** with
   `$(custom:sonos_room_lounge_favourite) == 'radio_one' && $(custom:sonos_room_lounge_playing) == 1`. The key is set
   whichever app started the favourite, and while it is paused too, so the playing check is yours to add.
+- **An Apple Music item is loaded**: `sonos_room_<key>_item` holds `apple-music:<type>:<id>`, or is empty, so a
+  button for one album, playlist or song uses **Variable: Check boolean expression** with
+  `$(custom:sonos_room_lounge_item) == 'apple-music:album:1234567890' && $(custom:sonos_room_lounge_playing) == 1`.
 - **A play/pause toggle for one favourite**: the button's press action is the internal **Logic: If expression**
   (Companion 4 and later) with the same expression: when true, run a `POST /v1/rooms/lounge/pause` action (idempotent), else a
   `POST /v1/rooms/lounge/favourites/radio_one` action. Both go through the `sonos` connection with the

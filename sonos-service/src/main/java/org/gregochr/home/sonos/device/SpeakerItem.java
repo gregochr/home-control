@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.device;
 
+import java.util.Optional;
+
 import org.gregochr.home.platform.core.media.MusicItem;
 
 /**
@@ -23,6 +25,16 @@ public record SpeakerItem(String uri, String itemId, String upnpClass, String de
         return switch (item.provider()) {
             case APPLE_MUSIC -> AppleMusic.entry(item);
         };
+    }
+
+    /**
+     * The item an address names, whichever app loaded it (docs/STEP-12.md section 4).
+     *
+     * @param uri the address a speaker reports, or null
+     * @return the item, or empty if no provider's table has the address
+     */
+    public static Optional<MusicItem> read(String uri) {
+        return Optional.ofNullable(uri).flatMap(AppleMusic::read);
     }
 
     @Override

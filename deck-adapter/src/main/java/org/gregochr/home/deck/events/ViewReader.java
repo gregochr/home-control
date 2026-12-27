@@ -1,7 +1,9 @@
 package org.gregochr.home.deck.events;
 
+import java.util.Objects;
 import java.util.Optional;
 
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.json.Fields;
 import tools.jackson.databind.JsonNode;
@@ -103,8 +105,18 @@ final class ViewReader {
             Fields.text(reported, "playback"), Fields.integer(reported, "volume"),
             Fields.bool(reported, "fixedVolume"), Fields.strings(reported, "members"),
             Fields.text(track, "title"), Fields.text(track, "artist"), Fields.text(reported, "streamTitle"),
-            Fields.text(reported, "favourite"),
+            Fields.text(reported, "favourite"), item(reported.path("item")),
             Fields.integer(volume, "volume"), Fields.strings(grouping, "members"),
             Fields.bool(reported, "muted"), Fields.bool(mute, "muted"));
+    }
+
+    /** The item only if it is one: it is not a resource key, so it is checked against the provider's patterns. */
+    private static MusicItem item(JsonNode item) {
+        String id = Objects.requireNonNullElse(Fields.text(item, "id"), "");
+        return MusicItem.Provider.of(Fields.text(item, "provider")).flatMap(provider -> MusicItem.Type
+                .of(Fields.text(item, "type"))
+                .filter(type -> MusicItem.isId(provider, type, id))
+                .map(type -> new MusicItem(provider, type, id)))
+            .orElse(null);
     }
 }

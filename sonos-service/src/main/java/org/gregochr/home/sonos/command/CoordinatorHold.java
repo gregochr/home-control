@@ -108,7 +108,7 @@ final class CoordinatorHold {
         }
     }
 
-    /** What marks a played favourite or stream in the state (an item marks none yet), with C held, once started. */
+    /** What marks a played favourite or stream in the state (an item needs no mark), with C held, once started. */
     interface PlayMark {
 
         void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
