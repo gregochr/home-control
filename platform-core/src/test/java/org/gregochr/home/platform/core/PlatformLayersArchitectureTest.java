@@ -13,7 +13,7 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
 /**
  * The layers inside platform-core, and the rule that its packages form no cycle (docs/PLAN.md section 8, H4).
  *
- * <p>ire encoding sits on top: it reads command and state types and nothing reads it. Commands build on state,
+ * <p>Wire encoding sits on top: it reads command and state types and nothing reads it. Commands build on state,
  * liveness and problems. State builds on problems. Time, text and the shared identifiers in the root package are
  * foundations that anything may use. The remaining packages (http, sse, naming, media, json, bind) are independent
  * helpers that no other core package uses; the services, the clients and the starter use them. A new package is in no
