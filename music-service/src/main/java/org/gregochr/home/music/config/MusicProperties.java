@@ -22,7 +22,7 @@ public record MusicProperties(@DefaultValue("8785") int serverPort,
 
     private static final Duration MINIMUM = Duration.ofSeconds(1);
     private static final Duration MAXIMUM = Duration.ofSeconds(60);
-    private static final Pattern COUNTRY = Pattern.compile("[a-z]{2}");
+    private static final Pattern TWO_LETTERS = Pattern.compile("[a-z]{2}");
 
     /**
      * Checks the period and the country, so a bad one fails start-up. A blank country is none.
@@ -34,7 +34,7 @@ public record MusicProperties(@DefaultValue("8785") int serverPort,
             throw new IllegalArgumentException("music.read-period must be from 1s to 60s");
         }
         country = country == null || country.isBlank() ? null : country.toLowerCase(Locale.ROOT);
-        if (country != null && !COUNTRY.matcher(country).matches()) {
+        if (country != null && !TWO_LETTERS.matcher(country).matches()) {
             throw new IllegalArgumentException("music.country must be two letters, such as gb");
         }
     }
