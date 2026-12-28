@@ -36,7 +36,6 @@ public final class StreamLoop {
     private final FollowedStream stream;
     private final StreamSettings settings;
     private final StreamEnvironment environment;
-    private final Freshness freshness;
     private final StreamOrder order;
     private final Reconnects reconnects;
     private final LoopHttp http;
@@ -91,7 +90,6 @@ public final class StreamLoop {
         this.stream = stream;
         this.settings = settings;
         this.environment = environment;
-        this.freshness = freshness;
         this.parking = new Parking(stream.service(), settings, environment, () -> stopped);
         this.order = new StreamOrder(handler, start);
         this.reconnects = new Reconnects(stream.service(), settings, environment, order::recover);
@@ -276,7 +274,7 @@ public final class StreamLoop {
                     reconnects.paused(result);
                 } else {
                     // Any pause since the connection began ends the backoff, one already resumed too.
-                    parking.waitOut(reconnects.after(result), () -> paused || pauses.get() != seen,
+                    parking.waitOut(reconnects.after(result), () -> pauses.get() != seen,
                         progress::touch);
                 }
             }
@@ -297,11 +295,9 @@ public final class StreamLoop {
             parked = true;
             parking.waitOut(settings.progressSlice(), () -> !paused, progress::touch);
         }
-        if (parked) {
-            // Progress first: the check must never see a loop that is no longer parked with a stale reading.
-            progress.touch();
-            parked = false;
-        }
+        // Progress first: the check must never see a loop that is no longer parked with a stale reading.
+        progress.touch();
+        parked = false;
     }
 
     private StreamSession.Result connect() throws InterruptedException {
@@ -354,14 +350,5 @@ public final class StreamLoop {
             }
             session.cancel();
         }
-    }
-
-    /**
-     * Returns the freshness state the loop feeds.
-     *
-     * @return the state
-     */
-    public Freshness freshness() {
-        return freshness;
     }
 }

@@ -325,4 +325,41 @@ class StreamSessionDirectTest {
         assertThat(session.awaitQuiescent(TestPatience.NETWORK)).isTrue();
         assertThat(open).hasValue(0);
     }
+    /** A comment ahead of the first snapshot says the service is there, not that anything of it is known. */
+    @Test
+    void aCommentAheadOfTheFirstSnapshotDoesNotCatchAFreshStreamUp() throws Exception {
+        try (FollowerRig bench = FollowerRig.hue()) {
+            bench.loop.start();
+            Connection connection = bench.server.awaitConnection(1);
+            bench.clock.advance(Duration.ofSeconds(1));
+
+            connection.send(": heartbeat\n\n");
+
+            LoopBench.until("the comment to arrive", () -> Duration.ZERO.equals(bench.freshness.activityAge()));
+            connection.send(": marker\n\n");
+            bench.clock.advance(Duration.ofSeconds(1));
+            connection.send(": marker\n\n");
+            LoopBench.until("the last comment", () -> Duration.ZERO.equals(bench.freshness.activityAge()));
+            assertThat(bench.link()).isNotEqualTo(LinkState.OK);
+        }
+    }
+
+    @Test
+    void aPauseBeforeTheRequestIsSentHasNothingToCancel() throws Exception {
+        StreamSession early = newSession(false);
+
+        assertThat(early.finish(StreamSession.End.PAUSED, "paused")).isTrue();
+
+        assertThat(early.run().end()).isEqualTo(StreamSession.End.PAUSED);
+    }
+
+    @Test
+    void aSessionThatHasAlreadyEndedAsksForNothing() throws Exception {
+        StreamSession ended = newSession(false);
+        ended.finish(StreamSession.End.STOPPED, "stopped");
+
+        assertThat(ended.run().end()).isEqualTo(StreamSession.End.STOPPED);
+
+        assertThat(rig.server.requests()).isEmpty();
+    }
 }

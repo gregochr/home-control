@@ -189,6 +189,7 @@ class MirrorFeedTest {
         try (LogCapture log = new LogCapture()) {
             feed.apply(odd);
             feed.apply(new Envelope.Change(RUN, 2, "rooms/a", HueGroupView.UNKNOWN, true));
+            feed.apply(new Envelope.Snapshot(RUN, 3, odd.views(), odd.unexpected()));
             feed.apply(new Envelope.Snapshot("run2", 1, odd.views(), odd.unexpected()));
 
             assertThat(log.messages()).filteredOn(message -> message.contains("unexpected shape")).hasSize(2);
