@@ -32,16 +32,16 @@ class PusherTwoSetsShutdownTest {
     }
 
     /**
-     * Fails each set's first part, so both guards are empty when this returns: the two-part set's first, then the
-     * four-part set's, whose guard is the request that finds Companion answering again.
+     * Fails each set's first part, so both guards are empty when this returns: the four-part set's first, then the
+     * two-part set's, whose guard is the request that finds Companion answering again.
      */
     private void interruptBoth() throws Exception {
         rig.companion.answerNext(OK, DOWN, OK, DOWN);
         Gate first = rig.companion.hold(1);
-        rig.pusher.offer(Map.of("d", "1", "e", "go"));
+        rig.pusher.offer(Map.of("a", "1", "b", "1", "b2", "1", "c", "go"));
         first.awaitArrived();
         // Waiting before the first set fails, so that it is next when the failed one gives way.
-        rig.pusher.offer(Map.of("a", "1", "b", "1", "b2", "1", "c", "go"));
+        rig.pusher.offer(Map.of("d", "1", "e", "go"));
         first.release();
         rig.advanceToNextCall();
         rig.companion.awaitCalls(2);
@@ -75,10 +75,10 @@ class PusherTwoSetsShutdownTest {
     void bothAreFilledTheNearerOneFirst() throws Exception {
         interruptBoth();
 
-        stopAndSend(13);
+        stopAndSend(12);
 
-        // The set of d and e has less to do, so it is filled first, although the other's names sort before it.
-        assertThat(afterTheFailures()).containsExactly("e=", "d=1", "e=go", "c=", "a=1", "b=1", "b2=1", "c=go",
+        // The set of d and e has less to do, so it is filled first, although the other was emptied before it.
+        assertThat(afterTheFailures()).containsExactly("d=1", "e=go", "c=", "a=1", "b=1", "b2=1", "c=go",
             "hue_link=offline");
     }
 
@@ -87,9 +87,9 @@ class PusherTwoSetsShutdownTest {
         interruptBoth();
         rig.companion.answerFor("d", new PushResult.Missing());
 
-        stopAndSend(12);
+        stopAndSend(11);
 
-        assertThat(afterTheFailures()).containsExactly("e=", "d=1", "c=", "a=1", "b=1", "b2=1", "c=go",
+        assertThat(afterTheFailures()).containsExactly("d=1", "c=", "a=1", "b=1", "b2=1", "c=go",
             "hue_link=offline");
     }
 }

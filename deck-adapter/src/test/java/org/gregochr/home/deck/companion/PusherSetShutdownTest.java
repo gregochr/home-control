@@ -204,17 +204,30 @@ class PusherSetShutdownTest {
 
     @Test
     void anEntryThatHasGoneCountsAsDone() throws Exception {
+        rig.companion.answerNext(OK, DOWN);
         rig.pusher.offer(Map.of("a", "", "b", "", "c", ""));
         rig.companion.awaitCalls(1);
         rig.advanceToNextCall();
         rig.companion.awaitCalls(2);
-        Gate third = rig.companion.hold(3);
-        rig.advanceToNextCall();
-        third.awaitArrived();
+        Eventually.await("the failure to be recorded",
+            () -> "no".equals(rig.pusher.report().get("reachable")));
 
-        stopAndSend(third, 5);
+        stopAndSend(null, 4);
 
-        assertThat(rig.companion.pushed()).containsExactly("c=", "a=", "b=", "hue_link=offline",
+        assertThat(rig.companion.pushed()).containsExactly("c=", "a=", "hue_link=offline", "sonos_link=offline");
+    }
+
+    @Test
+    void aGuardThatMayHaveBeenEmptiedIsFilled() throws Exception {
+        rig.companion.answerNext(DOWN);
+        offerSet();
+        rig.companion.awaitCalls(1);
+        Eventually.await("the failure to be recorded",
+            () -> "no".equals(rig.pusher.report().get("reachable")));
+
+        stopAndSend(null, 7);
+
+        assertThat(rig.companion.pushed()).containsExactly("c=", "c=", "a=1", "b=1", "c=go", "hue_link=offline",
             "sonos_link=offline");
     }
 }
