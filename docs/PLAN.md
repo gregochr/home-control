@@ -60,6 +60,7 @@ hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ 
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
 music-service/                  library/ apple/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
+history/                        store/ (STEP-13, ADR-0044): the event history's SQLite store; no app yet
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md

@@ -18,7 +18,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
 - **Five Spring Boot apps in one Maven multi-module repo:** `sonos-service`, `hue-service`, `deck-adapter`,
   `admin-app` (from step 8) and `music-service` (step 12.3, ADR-0041: the owner's list of things to play, a source
   with no device; built in 12.3b.1 and added to `compose.yaml` in 12.3b.2), plus the shared `platform-core` and
-  `platform-spring-boot-starter` library modules.
+  `platform-spring-boot-starter` library modules. The event history's module, `history` (step 13, ADR-0044: SQLite),
+  holds only its store so far; it becomes an app in 13b.1b.
   Java 25, Spring Boot 4.1. One `compose.yaml` runs the apps with `network_mode: host` (Sonos discovery uses SSDP
   multicast, and speakers must reach the event callback).
 - **The services own the devices.** Each holds the only connection to its devices: discovery, event subscriptions,
