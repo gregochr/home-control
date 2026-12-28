@@ -11,8 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -26,6 +30,7 @@ import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.state.Subscriber;
 import org.gregochr.home.platform.core.state.SubscriberSink;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -56,6 +61,38 @@ class StreamResumeQuietServiceTest {
         }
     }
 
+    @Test
+    void aDropWaitsForAWriteUnderWay() throws Exception {
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (QuietService service = new QuietService();
+                StreamRig rig = new StreamRig(ServiceName.HUE, StreamRig.hueSettings(),
+                    ignored -> service.uri())) {
+            service.beforeHeartbeat = () -> {
+                writing.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            };
+            rig.loop.start();
+            assertThat(writing.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Thread dropping = Thread.ofPlatform().start(() -> service.drop(0));
+            try {
+                // An exchange's stream is not safe to close while it is written: the end of the stream can be lost.
+                StreamRig.until("the drop to wait or to have returned", () ->
+                    dropping.getState() == Thread.State.WAITING || !dropping.isAlive());
+                assertThat(dropping.isAlive()).as("the drop waits for the write").isTrue();
+            } finally {
+                release.countDown();
+            }
+            dropping.join(TimeUnit.SECONDS.toMillis(TestPatience.NETWORK_SECONDS));
+            StreamRig.until("the drop to be seen", () -> rig.link() == LinkState.OFFLINE);
+        }
+    }
+
     /** {@code GET /v1/events} on {@code 127.0.0.1:0} over a real state store with one resource. */
     private static final class QuietService implements AutoCloseable {
 
@@ -69,6 +106,7 @@ class StreamResumeQuietServiceTest {
         private final List<Connection> connections = new CopyOnWriteArrayList<>();
         private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         private final HttpServer server;
+        private volatile Runnable beforeHeartbeat = () -> { };
 
         QuietService() throws IOException {
             store.update(new ResourceId(hue, ResourceKind.of("bridge"), ResourceKey.of("home")),
@@ -116,6 +154,12 @@ class StreamResumeQuietServiceTest {
             private final List<String> lines;
             private OutputStream body;
             private volatile Subscriber subscriber;
+            /**
+             * One thread at a time writes or closes the exchange: its stream is not safe otherwise, and a heartbeat
+             * written during the close can go out in place of the chunk that ends the stream.
+             */
+            private final Lock exchanging = new ReentrantLock();
+            private boolean ended;
 
             private Connection(HttpExchange exchange, List<String> lines) {
                 this.exchange = exchange;
@@ -133,14 +177,25 @@ class StreamResumeQuietServiceTest {
             }
 
             private void write(String frame) throws IOException {
-                if (body == null) {
-                    exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-                    exchange.sendResponseHeaders(200, 0);
-                    body = exchange.getResponseBody();
+                exchanging.lock();
+                try {
+                    if (ended) {
+                        throw new IOException("The stream was closed");
+                    }
+                    if (body == null) {
+                        exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                        exchange.sendResponseHeaders(200, 0);
+                        body = exchange.getResponseBody();
+                    }
+                    lines.add(frame);
+                    if (frame.startsWith(":")) {
+                        beforeHeartbeat.run();
+                    }
+                    body.write((frame + "\n\n").getBytes(StandardCharsets.UTF_8));
+                    body.flush();
+                } finally {
+                    exchanging.unlock();
                 }
-                lines.add(frame);
-                body.write((frame + "\n\n").getBytes(StandardCharsets.UTF_8));
-                body.flush();
             }
 
             @Override
@@ -149,7 +204,13 @@ class StreamResumeQuietServiceTest {
                 if (current != null) {
                     current.close();
                 }
-                exchange.close();
+                exchanging.lock();
+                try {
+                    ended = true;
+                    exchange.close();
+                } finally {
+                    exchanging.unlock();
+                }
             }
         }
     }
