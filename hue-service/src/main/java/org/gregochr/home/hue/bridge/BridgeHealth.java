@@ -165,6 +165,27 @@ public final class BridgeHealth {
         finish(false);
     }
 
+    /** The event stream that feeds the cache is gone. */
+    void streamLost() {
+        pending.add(BridgeStatusListener::streamLost);
+        deliver();
+    }
+
+    /**
+     * A full read on the present connection has filled the cache. One delivery, so that the values and the fact
+     * that they are heard reach the listener together.
+     */
+    void cacheHeard(Supplier<CacheView> current) {
+        if (closed) {
+            return;
+        }
+        pending.add(l -> {
+            l.streamHeard();
+            l.cacheChanged(current.get());
+        });
+        deliver();
+    }
+
     /** A connection of the event stream has ended: if none had caught up before, the first attempt is over. */
     void attemptEnded() {
         synchronized (this) {
@@ -241,6 +262,7 @@ public final class BridgeHealth {
      */
     void forceReconnect() {
         if (!closed) {
+            streamLost();
             noteForced();
             reconnect.run();
         }
@@ -249,6 +271,7 @@ public final class BridgeHealth {
     private void finish(boolean force) {
         deliver();
         if (force && !closed) {
+            streamLost();
             noteForced();
             reconnect.run();
         }

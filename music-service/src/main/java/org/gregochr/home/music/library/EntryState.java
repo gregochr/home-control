@@ -13,9 +13,9 @@ import org.gregochr.home.platform.core.state.Unknown;
  * @param name what the entry is called
  * @param item what it plays
  * @param shuffle whether to shuffle, or null
- * @param artist the artist of an album or track, or null when it is not known
+ * @param artist the artist of an album or track, or null when there is none or it is named in {@code unknown}
  * @param art the path of the picture, or null; always null: no art is served (ADR-0042)
- * @param unknown the members the service does not know yet (ADR-0045): they say nothing, whatever they show
+ * @param unknown the members the service does not know yet (ADR-0045): they are not stood by
  */
 public record EntryState(String id, boolean online, String name, ItemBody item, Boolean shuffle, String artist,
         String art, @JsonInclude(JsonInclude.Include.NON_EMPTY) Unknown unknown) implements ReportsOnline {

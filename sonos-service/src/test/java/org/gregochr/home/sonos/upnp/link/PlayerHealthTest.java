@@ -46,7 +46,7 @@ class PlayerHealthTest {
     void aTrackedPlayerStartsOfflineAndTrackingTwiceIsNotNew() {
         assertThat(health.track(ONE)).isTrue();
         assertThat(health.track(ONE)).isFalse();
-        assertThat(health.status(ONE)).isEqualTo(PlayerStatus.UNCONTACTED);
+        assertUncontacted(health.status(ONE));
         assertThat(changes).isEmpty();
     }
 
@@ -54,7 +54,7 @@ class PlayerHealthTest {
     void anUnknownPlayerIsOfflineAndIgnored() {
         health.record(TWO, health.mark(TWO), ok());
         health.reachable(TWO, health.mark(TWO));
-        assertThat(health.status(TWO)).isEqualTo(PlayerStatus.UNCONTACTED);
+        assertUncontacted(health.status(TWO));
         assertThat(changes).isEmpty();
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(0, 0, 0));
     }
@@ -392,5 +392,13 @@ class PlayerHealthTest {
         changes.clear();
         health.apiDisabled(ONE, health.mark(ONE));
         assertThat(changes).containsExactly(ONE);
+    }
+
+    /** Nothing is said of it, and it shows as neither online nor refusing. */
+    private static void assertUncontacted(PlayerStatus status) {
+        assertThat(status.reachable().said()).isFalse();
+        assertThat(status.refuses().said()).isFalse();
+        assertThat(status.online()).isFalse();
+        assertThat(status.apiDisabled()).isFalse();
     }
 }

@@ -34,7 +34,7 @@ class EventProcessorTest {
     private final LastTold told = new LastTold();
     private final ListenerHub hub = new ListenerHub(Runnable::run);
     private final EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), hub,
-        applied, told, fullReads::add);
+        applied, told, new Sources(hub, new TopologyCache(topology -> { })), fullReads::add);
 
     EventProcessorTest() {
         hub.add(new DeviceListener() {
@@ -49,8 +49,8 @@ class EventProcessorTest {
             }
 
             @Override
-            public void eventsLost(PlayerId player) {
-                calls.add("lost");
+            public void sourceLost(PlayerId player, EventService service) {
+                calls.add("lost " + service);
             }
 
             @Override
@@ -161,7 +161,7 @@ class EventProcessorTest {
         assertThat(reports).hasSize(1);
         sink.gap();
         assertThat(fullReads).containsExactly(AV);
-        assertThat(calls).as("what only events say may have been missed").contains("lost");
+        assertThat(calls).as("what only events say may have been missed").contains("lost AV_TRANSPORT");
     }
 
     @Test
@@ -169,7 +169,7 @@ class EventProcessorTest {
         processor.sinkFor(RC).gap();
 
         assertThat(fullReads).containsExactly(RC);
-        assertThat(calls).isEmpty();
+        assertThat(calls).containsExactly("lost RENDERING_CONTROL");
     }
 
     @Test

@@ -203,4 +203,22 @@ class EventStreamLoopEdgesTest {
         assertThat(m.monitor.loop().awaitBuffered(1, Duration.ZERO)).isFalse();
         assertThat(m.monitor.loop().awaitStreamEnded(Duration.ZERO)).isFalse();
     }
+
+    @Test
+    void theCacheIsLostWhenTheStreamDropsAndHeardAgainOnlyAfterAFullReadOnANewOne() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream second = new FakeStream();
+        FakeStream first = m.startOnline(MonitorRig.snapshot(), second);
+        assertThat(m.listener.stream()).containsExactly("heard");
+        Instant start = m.rig.clock.instant();
+
+        first.drop();
+        m.loopWaiter.awaitUntilRecorded(start.plus(SECOND));
+        assertThat(m.listener.stream()).containsExactly("heard", "lost");
+
+        m.rig.clock.advance(SECOND);
+        second.awaitConnected();
+        m.listener.awaitCount("cache", 2);
+        assertThat(m.listener.stream()).containsExactly("heard", "lost", "heard");
+    }
 }

@@ -65,8 +65,7 @@ class RoomStatesTest {
         assertThat(sink.registered()).containsExactly(SonosKinds.HOME);
         assertThat(sink.latest().get(SonosKinds.HOME)).isEqualTo(new HomeState(null, false, 0, "ssdp", false, false,
             List.of(), "off",
-            Unknown.of(HomeState.class, List.of("apiDisabled", "id", "online", "playersFound", "relay",
-                "unresolved"))));
+            Unknown.of(HomeState.class, List.of("apiDisabled", "id", "relay", "unresolved"))));
         assertThat(states.catalogue()).isEqualTo(Catalogue.EMPTY);
     }
 

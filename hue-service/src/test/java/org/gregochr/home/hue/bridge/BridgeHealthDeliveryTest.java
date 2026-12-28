@@ -280,4 +280,14 @@ class BridgeHealthDeliveryTest {
 
         assertThat(health.generation()).isEqualTo(start + 2);
     }
+
+    @Test
+    void theCacheIsLostAsSoonAsTheStreamIsGivenUp() {
+        online();
+
+        health.forceReconnect();
+
+        assertThat(listener.stream()).containsExactly("lost");
+        assertThat(reconnects).hasValue(1);
+    }
 }

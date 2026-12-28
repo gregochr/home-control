@@ -37,7 +37,8 @@ class FullReadsTest {
     @BeforeEach
     void start() {
         rig = new LinkRig(1, 2);
-        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.ticker, TestPatience.SOCKET);
+        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources,
+            rig.ticker, TestPatience.SOCKET);
         av = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
         rc = new LinkKey(rig.player(1), EventService.RENDERING_CONTROL);
     }
@@ -171,7 +172,7 @@ class FullReadsTest {
             }
         });
         EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), rig.hub,
-            rig.applied, rig.told, key -> { });
+            rig.applied, rig.told, rig.sources, key -> { });
         CompletableFuture<Void> running = CompletableFuture.runAsync(() -> reads.read(av));
         assertThat(inside.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
         Thread event = Thread.ofVirtual().start(() -> processor.handle(av,

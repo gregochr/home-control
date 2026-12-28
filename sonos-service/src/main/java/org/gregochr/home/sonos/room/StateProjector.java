@@ -9,6 +9,7 @@ import java.util.Set;
 import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.ArtRules;
+import org.gregochr.home.sonos.device.Following;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -21,8 +22,6 @@ import org.gregochr.home.sonos.device.TransportState;
 
 /** Works a room's, and the household's, reported state out of what the devices said. Pure. */
 final class StateProjector {
-
-    private static final String MEMBER_PREFIX = "x-rincon:";
 
     private StateProjector() {
     }
@@ -49,10 +48,11 @@ final class StateProjector {
      * @param parts everything reported so far, by player
      * @param played what the service last played on each coordinator, to name a favourite or a stream
      * @param foundLoaded the media keys of what players were already loaded with when first read
-     * @param favouritesKnown whether the favourites have been read
+     * @param favouritesKnown whether the favourites have been read, and no change to them missed since
+     * @param topologyLost whether a change of grouping may have been missed
      */
     record View(Catalogue catalogue, Topology topology, Map<PlayerId, PlayerParts> parts,
-                Map<PlayerId, Played> played, Set<String> foundLoaded, boolean favouritesKnown) {
+                Map<PlayerId, Played> played, Set<String> foundLoaded, boolean favouritesKnown, boolean topologyLost) {
     }
 
     /**
@@ -72,13 +72,17 @@ final class StateProjector {
         PlayerId coordinator = coordinatorOf(room, view.topology());
         GroupingValue grouping = GroupingValue.of(view.catalogue(), view.topology(), room.player());
         PlayerParts own = view.parts().getOrDefault(room.player(), PlayerParts.EMPTY);
-        // while the topology and the speaker's own transport disagree about who leads, neither is believed
-        boolean settled = !disagrees(own, room.player(), coordinator);
+        boolean grouped = view.topology() != null && !view.topologyLost();
+        // while the topology and a speaker's own transport disagree about who leads, neither is believed
+        boolean settled = !Following.contradicts(own.source(), own.avTransportUri(), room.player(), coordinator)
+            && view.parts().getOrDefault(coordinator, PlayerParts.EMPTY).source() != SourceKind.MEMBER
+            && (grouped || grouping.members().size() < 2);
         Loaded loaded = Loaded.of(view, coordinator, settled, lookups);
         return RoomState.of(new RoomState.Said(Known.of(room.id()), status.saidUsable(), status.refuses(),
-            Known.of(grouping.coordinator()).onlyIf(view.topology() != null),
-            Known.of(grouping.members()).onlyIf(view.topology() != null),
-            loaded.playback(), said(own.volume()), said(own.muted()), said(own.fixedVolume()), loaded.track(),
+            Known.of(grouping.coordinator()).onlyIf(grouped), Known.of(grouping.members()).onlyIf(grouped),
+            loaded.playback(), said(own.volume()).onlyIf(!own.heard().rcLost()),
+            said(own.muted()).onlyIf(!own.heard().rcLost()), said(own.fixedVolume()).onlyIf(!own.heard().rcLost()),
+            loaded.track(),
             loaded.source(), loaded.favouriteKey(view), loaded.item(), loaded.streamTitle(view),
             loaded.art(lookups.artIds())), MediaUris.key(loaded.mediaUri()));
     }
@@ -107,22 +111,26 @@ final class StateProjector {
                 mark != null && MediaUris.same(mark.uri(), mediaUri));
         }
 
+        private boolean heard() {
+            return settled && !shared.heard().avLost();
+        }
+
         private boolean media() {
-            return settled && shared.mediaSaid();
+            return settled && shared.mediaHeard();
         }
 
         Known<String> playback() {
             TransportState transport = shared.transport();
-            return Known.of(transport == null ? null : transport.name()).onlyIf(settled && transport != null);
+            return Known.of(transport == null ? null : transport.name()).onlyIf(heard() && transport != null);
         }
 
         Known<String> source() {
-            return Known.of(StateProjector.source(shared.source())).onlyIf(settled && shared.source() != null);
+            return Known.of(StateProjector.source(shared.source())).onlyIf(heard() && shared.source() != null);
         }
 
         Known<Track> track() {
             return Known.of(TrackLeaks.clean(shared.track(), played, shared.avTransportUri()))
-                .onlyIf(settled && shared.trackSaid() && shared.avTransportUri() != null);
+                .onlyIf(heard() && shared.trackSaid() && shared.avTransportUri() != null);
         }
 
         /**
@@ -150,23 +158,8 @@ final class StateProjector {
         Known<String> art(ArtIds artIds) {
             String art = idOf(artRef(shared, artIds.rules()), artIds);
             boolean told = art != null || shared.trackSaid() && (shared.trackArt() != null || shared.metadataSaid());
-            return Known.of(art).onlyIf(settled && told);
+            return Known.of(art).onlyIf(heard() && told);
         }
-    }
-
-    /**
-     * Whether a player's own transport and the topology disagree about who leads it, as they do for a moment while
-     * rooms are joined and unjoined.
-     */
-    private static boolean disagrees(PlayerParts own, PlayerId player, PlayerId coordinator) {
-        if (own.source() == null || own.avTransportUri() == null) {
-            return false;
-        }
-        boolean follows = own.source() == SourceKind.MEMBER;
-        if (player.equals(coordinator)) {
-            return follows;
-        }
-        return !follows || !own.avTransportUri().equals(MEMBER_PREFIX + coordinator.uuid());
     }
 
     /** A stream that was there before this run may or may not be one this service started, so has a title or none. */
@@ -236,30 +229,35 @@ final class StateProjector {
      * @param household what discovery knows
      * @param players the status of every visible player, or null before the first topology
      * @param relay the radio relay's state, or null before its first status
-     * @param favouritesKnown whether the favourites have been read, without which an unresolved pin cannot be told
+     * @param favouritesKnown whether the favourites are heard, without which an unresolved pin cannot be told
+     * @param topologyLost whether a change of grouping may have been missed
      * @return the state
      */
     static HomeState home(Catalogue catalogue, HouseholdStatus household, List<PlayerStatus> players, String relay,
-                          boolean favouritesKnown) {
+                          boolean favouritesKnown, boolean topologyLost) {
         boolean found = players != null;
+        // a search that has ended with no household to follow has found nothing, and knows it
+        boolean none = !found && household.searched() && household.chosen() == null;
         List<String> unresolved = catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct().sorted()
             .toList();
         return HomeState.of(new HomeState.Said(
             Known.of(household.chosen()).onlyIf(found && household.chosen() != null),
             // the household's commands work while any player is usable, and are refused only when every one is not
-            found ? any(players.stream().map(PlayerStatus::saidUsable).toList()) : Known.unknown(),
-            Known.of(household.playersFound()).onlyIf(found),
+            found ? any(players.stream().map(PlayerStatus::saidUsable).toList())
+                : Known.of(false).onlyIf(none),
+            Known.of(household.playersFound()).onlyIf(found && !topologyLost || none),
             Known.of(household.discovery().name().toLowerCase(Locale.ROOT)).onlyIf(found || household.searched()),
             found ? anyRefuses(players) : Known.unknown(),
             household.silence(),
-            Known.of(unresolved).onlyIf(found && favouritesKnown),
+            Known.of(unresolved).onlyIf(found && favouritesKnown && !topologyLost),
             Known.of(relay).onlyIf(relay != null)));
     }
 
     /** True if any is; false once every one is known not to be. */
     private static Known<Boolean> any(List<Known<Boolean>> each) {
         boolean one = each.stream().anyMatch(known -> Boolean.TRUE.equals(known.value()));
-        return Known.of(one).onlyIf(one || each.stream().allMatch(Known::said));
+        boolean saidOne = each.stream().anyMatch(known -> known.said() && Boolean.TRUE.equals(known.value()));
+        return Known.of(one).onlyIf(saidOne || each.stream().allMatch(Known::said));
     }
 
     /**

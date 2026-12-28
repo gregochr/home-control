@@ -103,7 +103,7 @@ class CatalogueDetailsTest {
 
     private static GroupState room(CacheView view) {
         Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
-        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, Known.of(true), null);
+        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, Known.of(true), true, null);
     }
 
     private static CacheView withRoomScenes(Consumer<ObjectNode> first,
@@ -155,7 +155,7 @@ class CatalogueDetailsTest {
             CacheView view = Fx.changed(data -> ((ObjectNode) Fx.find(data, 24).path("on")).put("on", on));
             Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
 
-            assertThat(StateProjector.home(catalogue, view, Known.of(true), Known.of(false), Known.of(false)).on())
+            assertThat(StateProjector.home(catalogue, view, Known.of(true), Known.of(false), Known.of(false), true).on())
                 .isEqualTo(on);
         }
     }

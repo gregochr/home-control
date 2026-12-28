@@ -126,8 +126,10 @@ Three members of `reported` mean the same in every service, so a client needs no
   state until the service restarts. It returns to a normal state if the device comes back. A live state has no
   `gone` member.
 - **`unknown`** (`household/home`, `bridge/home`, Sonos rooms, Hue rooms and zones, music entries): the names of the
-  members the service **does not know** (not read yet, or it cannot tell which), sorted, and left out when it knows them all. A member named there says nothing, whatever value it shows,
-  `online` included. **Every other member is the service's word: null or missing means there is none.** A client that
+  members the service **does not know** (not read yet, or it cannot tell which), sorted, and left out when it knows them all. A member named there is not stood by, `online` included: it
+  shows what it would without `unknown`, which is the last value heard or a placeholder. A member is known only while
+  its source is heard without a break, so losing a speaker's events or the bridge's stream names members that were
+  known. **Every other member is the service's word: null or missing means there is none.** A client that
   shows what is so now may ignore it; one that records or compares must not take a named member as a change. See
   [ADR-0045](adr/0045-a-service-says-what-it-does-not-know.md).
 
@@ -453,13 +455,13 @@ settling).
 |---|---|
 | `id` | The household's hashed id, or null until one is chosen. |
 | `online` | True while any player is usable (it answers and does not refuse the service). |
-| `playersFound` | How many visible players the last topology listed. `0` means discovery found nothing. |
+| `playersFound` | How many visible players the last topology listed. `0` means discovery found nothing (said, not unknown, once a search has ended with no household). |
 | `discovery` | How the speakers were found: `ssdp`, `mdns`, `seed` (configured addresses) or `none`. |
 | `apiDisabled` | `true` while any player refuses the service. A diagnostic; `online` does not fold it in. |
 | `eventsSilent` | `true` if a speaker subscription delivered no event: the firewall, or the advertised address, is wrong. |
 | `relay` | The radio relay: `on`, `off` (switched off, or it could not start) or `unreachable` (no speaker could connect to its port; radio plays directly for an hour). |
 | `unresolved` | What matched nothing or collided, as `kind/key` labels, sorted: a pin, the default coordinator, a per-room cap, the household, or two rooms whose names make the same key. They answer 404 until fixed. |
-| `unknown` | Names of the members not known. `id`, `playersFound`, `unresolved`, `online` and `apiDisabled` until a topology has been read (and `discovery` until a first search has ended); `unresolved` also until the favourites have been read; `online` while no player says yes and some have not been reached; `apiDisabled` while no player refuses and not every player has answered or is known to be offline; `relay` until its first status; `eventsSilent` until a subscription exists. |
+| `unknown` | Names of the members not known. `id`, `playersFound`, `unresolved`, `online` and `apiDisabled` until a topology has been read (and `discovery` until a first search has ended; `playersFound` and `online` are said once a search has ended with no household); `unresolved` also until the favourites have been read; `playersFound` and `unresolved` while a change of grouping or of the favourites may have been missed; `online` while no player says yes and some have not been reached; `apiDisabled` while no player refuses and not every player has answered or is known to be offline; `relay` until its first status; `eventsSilent` until a subscription exists. |
 
 `reported.unknown` for `rooms/{room}` names:
 
@@ -475,7 +477,11 @@ settling).
   started it is not known.
 - `online` until a first contact with the speaker has succeeded or failed (one that accepts connections and says
   nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
-- Everything a speaker that is asleep or gone held or played, until it is read again.
+- Everything a speaker that is offline, refusing, asleep or gone held or played, until it is heard whole again (a
+  read, or the first event of a new subscription).
+- What plays, or the volume, mute and fixed output, while events of that service may have been missed; `coordinator`,
+  `members` and a group's shared members while a change of grouping may have been; `favourite` while a change of the
+  favourites may have been. Without eventing a change is told up to one sweep late.
 
 ### Radio through the relay
 
@@ -1143,7 +1149,9 @@ in state, but commands on different groups have no order between them other than
 `reported` for `bridge/home`, the service's status. `unknown` names `online` until a first attempt to connect has
 ended; `tlsFailed` until the bridge's identity has verified or failed; `keyRejected` until the bridge has taken or
 refused the key; and `id`, `on` and `unresolved` until the bridge has been read once. So a failed first attempt says
-offline, and says no more than it found out.
+offline, and says no more than it found out. When the bridge's event stream is lost, `on` and `unresolved` (and each
+room's and zone's `on`, `brightness`, `mirek` and `activeScene`) are named again, showing the last values, until the
+bridge has been read in full on a new connection.
 
 | Field | Meaning |
 |---|---|

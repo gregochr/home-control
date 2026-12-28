@@ -29,11 +29,13 @@ final class FullReads {
     private final ListenerHub hub;
     private final AppliedCounters applied;
     private final LastTold told;
+    private final Sources sources;
     private final LongSupplier ticker;
     private final Duration timeout;
 
-    FullReads(LinkedTransport transport, ListenerHub hub, AppliedCounters applied, LastTold told, LongSupplier ticker,
-              Duration timeout) {
+    FullReads(LinkedTransport transport, ListenerHub hub, AppliedCounters applied, LastTold told, Sources sources,
+              LongSupplier ticker, Duration timeout) {
+        this.sources = sources;
         this.transport = transport;
         this.hub = hub;
         this.applied = applied;
@@ -44,6 +46,7 @@ final class FullReads {
 
     void read(LinkKey key) {
         long mark = applied.get(key);
+        long losses = sources.losses(key);
         Deadline deadline = Deadline.after(ticker, timeout);
         PlayerId player = key.player();
         Optional<PlayerReport> report = switch (key.service()) {
@@ -67,7 +70,10 @@ final class FullReads {
                 return;
             }
             told.update(player, report.get());
-            hub.playerReport(player, report.get());
+            // one begun before a loss still says what it saw, but restores nothing
+            if (!sources.unlessLost(key, losses, () -> hub.playerRead(player, key.service(), report.get()))) {
+                hub.playerReport(player, report.get());
+            }
         }
     }
 

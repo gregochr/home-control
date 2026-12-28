@@ -13,6 +13,9 @@ class KnownTest {
     private record Members(Known<String> a, Known<String> b) {
     }
 
+    private record Flag(boolean a) {
+    }
+
     private record Loose(String a) {
     }
 
@@ -27,26 +30,19 @@ class KnownTest {
     }
 
     @Test
-    void aSaidMemberMayBeNoneAndAnUnknownOneHasNoValue() {
+    void aMemberIsSaidOrNotAndShowsItsValueEitherWay() {
         assertThat(Known.of(null)).isEqualTo(new Known<>(true, null));
         assertThat(Known.unknown()).isEqualTo(new Known<>(false, null));
-        assertThatThrownBy(() -> new Known<>(false, "value")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(Known.of("a").onlyIf(true)).isEqualTo(Known.of("a"));
+        assertThat(Known.of("a").onlyIf(false)).isEqualTo(new Known<>(false, "a"));
+        assertThat(Known.<String>unknown().onlyIf(true)).isEqualTo(Known.unknown());
     }
 
     @Test
-    void whatIsMadeOfAMemberIsKnownOnlyIfItIs() {
+    void whatIsMadeOfAMemberIsStoodByOnlyIfItIs() {
         assertThat(Known.of("ab").map(String::length)).isEqualTo(Known.of(2));
         assertThat(Known.<String>of(null).map(String::length)).isEqualTo(Known.of(null));
-        assertThat(Known.<String>unknown().map(String::length)).isEqualTo(Known.unknown());
-        assertThat(Known.of("a").onlyIf(true)).isEqualTo(Known.of("a"));
-        assertThat(Known.of("a").onlyIf(false)).isEqualTo(Known.unknown());
-    }
-
-    @Test
-    void aMemberWorkedOutFromTwoNeedsBoth() {
-        assertThat(Known.both(Known.of("a"), Known.of("b"), (a, b) -> a + b)).isEqualTo(Known.of("ab"));
-        assertThat(Known.both(Known.<String>unknown(), Known.of("b"), (a, b) -> a + b)).isEqualTo(Known.unknown());
-        assertThat(Known.both(Known.of("a"), Known.<String>unknown(), (a, b) -> a + b)).isEqualTo(Known.unknown());
+        assertThat(Known.of("ab").onlyIf(false).map(String::length)).isEqualTo(new Known<>(false, 2));
     }
 
     @Test
@@ -54,6 +50,7 @@ class KnownTest {
         assertThat(Known.of("a").orElse("-")).isEqualTo("a");
         assertThat(Known.<String>of(null).orElse("-")).isEqualTo("-");
         assertThat(Known.<String>unknown().orElse("-")).isEqualTo("-");
+        assertThat(Known.of("a").onlyIf(false).orElse("-")).isEqualTo("a");
     }
 
     @Test
@@ -65,6 +62,13 @@ class KnownTest {
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Unknown.from(State.class, new Other(Known.unknown())))
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aMemberThatCannotBeNullCannotBeSaidToBeNone() {
+        assertThatThrownBy(() -> Unknown.from(Flag.class, new Members(Known.of(null), Known.of("b"))))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(Unknown.from(Flag.class, new Members(Known.unknown(), Known.of("b"))).names()).containsExactly("a");
     }
 
     @Test

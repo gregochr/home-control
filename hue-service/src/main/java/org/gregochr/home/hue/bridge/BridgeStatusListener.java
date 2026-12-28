@@ -51,6 +51,20 @@ public interface BridgeStatusListener {
     void keyRejected(boolean rejected);
 
     /**
+     * The cache is no longer fed: the event stream that would have told of a change is gone or is being given up.
+     * What the cache holds is the last heard, until {@link #streamHeard()}.
+     */
+    default void streamLost() {
+    }
+
+    /**
+     * A full read made on the present stream connection has filled the cache, and the stream feeds it. Always
+     * followed at once by {@link #cacheChanged}.
+     */
+    default void streamHeard() {
+    }
+
+    /**
      * The cache changed: a full read, a batch of events or a reconciliation.
      *
      * @param view the new view

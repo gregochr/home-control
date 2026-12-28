@@ -14,6 +14,9 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -200,7 +203,7 @@ class FavouritesCacheAndModelReaderTest {
         cache.playerReport(FakeIds.player(1), PlayerReport.empty());
         cache.statusChanged(FakeIds.player(1));
         cache.householdChanged();
-        cache.eventsLost(FakeIds.player(1));
+        cache.sourceLost(FakeIds.player(1), EventService.AV_TRANSPORT);
 
         assertThat(executor.waiting()).isZero();
     }
@@ -244,5 +247,23 @@ class FavouritesCacheAndModelReaderTest {
         reader.householdChanged();
 
         assertThat(executor.waiting()).isZero();
+    }
+
+    @Test
+    void aListReadUnderWayWhenAChangeWasMissedIsDroppedForTheOneThatFollows() {
+        List<List<Favourite>> passed = new ArrayList<>();
+        AtomicReference<FavouritesCache> cache = new AtomicReference<>();
+        AtomicInteger reads = new AtomicInteger();
+        cache.set(new FavouritesCache(Runnable::run, deadline -> {
+            if (reads.incrementAndGet() == 1) {
+                cache.get().favouritesLost();
+            }
+            return new CallResult.Ok<>(List.of());
+        }, System::nanoTime, Duration.ofSeconds(1), passed::add));
+
+        cache.get().request();
+
+        assertThat(reads).hasValue(2);
+        assertThat(passed).hasSize(1);
     }
 }

@@ -29,21 +29,30 @@ final class LinkCore {
     final Anchors anchors = new Anchors();
     final CoalescedReads<LinkKey> reads;
     final LinkedTransport transport;
+    final Sources sources;
     private final FullReads fullReads;
 
     LinkCore(LinkSettings settings, LinkClocks clocks, Executor executor, SpeakerEndpointPolicy policy,
              Supplier<HouseholdStatus> household, Supplier<DeviceStatus> status) {
         this.hub = new ListenerHub(executor);
         this.cache = new TopologyCache(hub::topologyChanged);
-        this.health = new PlayerHealth(hub::statusChanged, clocks.ticker());
+        this.sources = new Sources(hub, cache);
+        this.health = new PlayerHealth(this::statusTurned, clocks.ticker());
         this.speaker = new SpeakerClient(clocks.ticker(), settings.connectTimeout(),
             settings.timings().callTimeout(), MAX_BODY);
         this.calls = new SonosCalls(speaker, cache, new ZoneGroupStateParser(policy), new TransportStates());
         this.reads = new CoalescedReads<>(executor, this::readFull);
         this.transport = new LinkedTransport(calls, health, cache, hub, reads::request, this::triggerTopology,
             this::anchorId, household, status);
-        this.fullReads = new FullReads(transport, hub, applied, told, clocks.ticker(),
+        this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),
             settings.timings().callTimeout());
+    }
+
+    private void statusTurned(PlayerId player) {
+        if (!health.usable(player)) {
+            sources.silenced(player);
+        }
+        hub.statusChanged(player);
     }
 
     private void readFull(LinkKey key) {

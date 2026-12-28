@@ -59,7 +59,7 @@ class EventingTest {
         LinkSettings settings = new LinkSettings("", advertise, route, bind, List.of(), TestTimings.normal(),
             TestPatience.SOCKET, Optional.empty());
         eventing = new Eventing(settings, rig.clocks, scheduler, Runnable::run, addresses, rig.health, rig.cache,
-            rig.hub, reads::add, rig.applied, rig.told);
+            rig.hub, reads::add, rig.applied, rig.told, rig.sources);
     }
 
     private void listening() {
@@ -113,6 +113,7 @@ class EventingTest {
             "Content-Length: " + (256 * 1024 + 1));
         assertThat(post(request)).isEqualTo(413);
         assertThat(reads).containsExactly(key);
+        assertThat(rig.heard.marks).as("lost by an oversized NOTIFY").containsExactly("lost AV_TRANSPORT");
     }
 
     @Test
@@ -242,7 +243,7 @@ class EventingTest {
             new InetSocketAddress(loopback, 0), List.of(new InetSocketAddress(Ip.doc(5), 1400)),
             TestTimings.normal(), TestPatience.SOCKET, Optional.empty());
         eventing = new Eventing(settings, rig.clocks, scheduler, Runnable::run, addresses, rig.health, rig.cache,
-            rig.hub, reads::add, rig.applied, rig.told);
+            rig.hub, reads::add, rig.applied, rig.told, rig.sources);
         eventing.start();
         eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
         assertThat(callbackOfSubscribe()).startsWith("<http://" + Ip.doc(1).getHostAddress() + ":");
@@ -272,7 +273,7 @@ class EventingTest {
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
             Optional.empty());
         eventing = new Eventing(settings, rig.clocks, scheduler, Runnable::run, addresses, rig.health,
-            new TopologyCache(topology -> { }), rig.hub, reads::add, rig.applied, rig.told);
+            new TopologyCache(topology -> { }), rig.hub, reads::add, rig.applied, rig.told, rig.sources);
         eventing.start();
         eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
         assertThat(callbackOfSubscribe()).startsWith("<http://" + Ip.doc(1).getHostAddress() + ":");

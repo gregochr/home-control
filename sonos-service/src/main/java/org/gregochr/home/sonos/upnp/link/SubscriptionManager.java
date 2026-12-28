@@ -66,6 +66,14 @@ final class SubscriptionManager {
          */
         void fullRead(LinkKey key);
 
+        /**
+         * A change on this subscription may have been missed: it ended, or a new one took its place.
+         *
+         * @param key the player and service
+         */
+        default void lost(LinkKey key) {
+        }
+
         /** A subscription became silent, or stopped being so. */
         void silenceChanged();
     }
@@ -267,6 +275,7 @@ final class SubscriptionManager {
             for (Entry entry : book.expired(clocks)) {
                 boolean wasSilent = book.removeSilent(entry.key);
                 Lane lane = book.absent(entry);
+                after.add(() -> owner.lost(entry.key));
                 after.add(lane::discard);
                 after.add(lane::close);
                 if (wasSilent) {
@@ -407,6 +416,7 @@ final class SubscriptionManager {
      */
     private void fail(Entry entry, boolean retry, Sent answer, List<Runnable> after) {
         Lane lane = book.absent(entry);
+        after.add(() -> owner.lost(entry.key));
         after.add(lane::discard);
         after.add(lane::close);
         if (retry) {
@@ -468,6 +478,7 @@ final class SubscriptionManager {
      */
     private void drop(Entry entry, boolean release, List<Runnable> after) {
         List<Lapsing> held = book.takeSids(entry, clocks);
+        after.add(() -> owner.lost(entry.key));
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
         }

@@ -28,13 +28,14 @@ final class StateProjector {
     }
 
     static GroupState group(Catalogue.Group group, Catalogue catalogue, CacheView view, Known<Boolean> online,
-            Instant snapshotAt) {
+            boolean heard, Instant snapshotAt) {
         GroupedLight grouped = view.groupedLight(group.hueId()).orElse(null);
         Boolean on = grouped == null || grouped.on() == null ? null : grouped.on().on();
         Double brightness = grouped == null || grouped.dimming() == null ? null
             : round(grouped.dimming().brightness());
-        return GroupState.of(new GroupState.Said(Known.of(group.id()), online, Known.of(on), Known.of(brightness),
-            Known.of(mirek(group, view)), Known.of(activeScene(group, catalogue, view)), Known.of(snapshotAt)));
+        return GroupState.of(new GroupState.Said(Known.of(group.id()), online, Known.of(on).onlyIf(heard),
+            Known.of(brightness).onlyIf(heard), Known.of(mirek(group, view)).onlyIf(heard),
+            Known.of(activeScene(group, catalogue, view)).onlyIf(heard), Known.of(snapshotAt)));
     }
 
     /**
@@ -66,14 +67,14 @@ final class StateProjector {
      * @param catalogue the catalogue, or null before the first full read
      */
     static HomeState home(Catalogue catalogue, CacheView view, Known<Boolean> online, Known<Boolean> tlsFailed,
-            Known<Boolean> keyRejected) {
+            Known<Boolean> keyRejected, boolean heard) {
         boolean read = catalogue != null;
         String id = view.bridge().map(bridge -> HueIds.of(bridge.id())).orElse(null);
         Boolean on = view.homeGroupedLight().map(GroupedLight::on).map(state -> state.on()).orElse(null);
         List<String> unresolved = read ? catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct()
             .sorted().toList() : List.of();
         return HomeState.of(new HomeState.Said(Known.of(id).onlyIf(read), online, tlsFailed, keyRejected,
-            Known.of(on).onlyIf(read), Known.of(unresolved).onlyIf(read)));
+            Known.of(on).onlyIf(read && heard), Known.of(unresolved).onlyIf(read && heard)));
     }
 
     /**

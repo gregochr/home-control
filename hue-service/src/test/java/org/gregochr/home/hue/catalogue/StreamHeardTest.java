@@ -1,0 +1,80 @@
+package org.gregochr.home.hue.catalogue;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The Hue row of ADR-0045's table: what the bridge's cache holds is stood by only while the stream feeds it. */
+class StreamHeardTest {
+
+    private static final String[] GROUP = {"activeScene", "brightness", "mirek", "on"};
+
+    private final RecordingReports sink = new RecordingReports();
+    private final CatalogueService service = new CatalogueService(Pins.NONE, sink);
+
+    @BeforeEach
+    void online() {
+        service.start();
+        service.tlsAnswered();
+        service.keyAnswered();
+        service.streamHeard();
+        service.cacheChanged(Fx.view());
+        service.online(true);
+        service.attempted();
+    }
+
+    private HomeState home() {
+        return (HomeState) sink.lastReport(HueKinds.HOME);
+    }
+
+    private GroupState group() {
+        return (GroupState) sink.lastReport(service.catalogue().orElseThrow().group(Fx.ROOM_1).orElseThrow()
+            .resource());
+    }
+
+    @Test
+    void everythingIsSaidWhileTheStreamFeedsTheCache() {
+        assertThat(group().unknown().names()).isEmpty();
+        assertThat(home().unknown().names()).isEmpty();
+    }
+
+    @Test
+    void aLostStreamNamesWhatItFedAndChangesNoValue() {
+        GroupState before = group();
+
+        service.streamLost();
+
+        assertThat(group().unknown().names()).containsExactly(GROUP);
+        assertThat(group().on()).isEqualTo(before.on());
+        assertThat(group().brightness()).isEqualTo(before.brightness());
+        assertThat(group().mirek()).isEqualTo(before.mirek());
+        assertThat(group().activeScene()).isEqualTo(before.activeScene());
+        assertThat(home().unknown().names()).containsExactly("on", "unresolved");
+    }
+
+    @Test
+    void anOfflineBridgeStaysUnheardUntilAFullReadNotJustUntilItIsOnline() {
+        service.online(false);
+        assertThat(group().unknown().names()).contains(GROUP);
+
+        service.online(true);
+        service.cacheChanged(Fx.view());
+        assertThat(group().unknown().names()).as("online, but not read in full").containsExactly(GROUP);
+
+        service.streamHeard();
+        service.cacheChanged(Fx.view());
+        assertThat(group().unknown().names()).isEmpty();
+        assertThat(home().unknown().names()).isEmpty();
+    }
+
+    @Test
+    void losingAStreamAlreadyLostSaysNothingNew() {
+        service.streamLost();
+        int reported = sink.of("report").size();
+
+        service.streamLost();
+
+        assertThat(sink.of("report")).hasSize(reported);
+    }
+}

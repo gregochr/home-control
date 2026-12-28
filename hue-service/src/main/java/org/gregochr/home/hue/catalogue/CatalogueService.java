@@ -52,6 +52,8 @@ public final class CatalogueService implements BridgeStatusListener {
     private boolean attempted;
     private boolean tlsAnswered;
     private boolean keyAnswered;
+    /** The cache has stopped being fed since it was last read in full. */
+    private boolean unheard;
 
     /**
      * Creates the service. It does nothing until {@link #start()}.
@@ -77,6 +79,8 @@ public final class CatalogueService implements BridgeStatusListener {
     @Override
     public synchronized void online(boolean nowOnline) {
         this.online = nowOnline;
+        // an offline bridge tells of nothing; only a full read on a new connection undoes this
+        unheard |= !nowOnline;
         // a change of the connection is an answer of its own, whether or not the attempt has been told as over
         this.attempted = true;
         publish();
@@ -112,6 +116,20 @@ public final class CatalogueService implements BridgeStatusListener {
     public synchronized void keyAnswered() {
         this.keyAnswered = true;
         publish();
+    }
+
+    @Override
+    public synchronized void streamLost() {
+        if (!unheard) {
+            unheard = true;
+            publish();
+        }
+    }
+
+    @Override
+    public synchronized void streamHeard() {
+        // no publish: the view that was heard follows at once
+        unheard = false;
     }
 
     @Override
@@ -235,7 +253,7 @@ public final class CatalogueService implements BridgeStatusListener {
         for (Catalogue.Group group : current.groups()) {
             // until a first attempt has ended, the service has not found out whether the bridge is usable
             reports.report(group.resource(), StateProjector.group(group, current, view,
-                Known.of(usable()).onlyIf(attempted), snapshots.at(group.hueId())));
+                Known.of(usable()).onlyIf(attempted), !unheard, snapshots.at(group.hueId())));
         }
     }
 
@@ -250,7 +268,7 @@ public final class CatalogueService implements BridgeStatusListener {
         // a bridge that is usable but not yet read is neither ready nor offline
         reports.report(HueKinds.HOME, StateProjector.home(catalogue, view,
             Known.of(ready()).onlyIf(attempted && !(usable() && catalogue == null)),
-            Known.of(tlsFailed).onlyIf(tlsAnswered), Known.of(keyRejected).onlyIf(keyAnswered)));
+            Known.of(tlsFailed).onlyIf(tlsAnswered), Known.of(keyRejected).onlyIf(keyAnswered), !unheard));
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

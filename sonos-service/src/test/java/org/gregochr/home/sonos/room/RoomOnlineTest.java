@@ -112,7 +112,7 @@ class RoomOnlineTest {
 
         List<PlayerStatus> players = List.of(new PlayerStatus(anyUsable, false),
             new PlayerStatus(anyUsable, anyRefuses));
-        HomeState home = StateProjector.home(Catalogue.EMPTY, household, players, "off", true);
+        HomeState home = StateProjector.home(Catalogue.EMPTY, household, players, "off", true, false);
 
         assertThat(home.online()).isEqualTo(anyUsable);
         assertThat(home.apiDisabled()).isEqualTo(anyRefuses);

@@ -26,12 +26,40 @@ public interface DeviceListener {
     }
 
     /**
-     * Events of what a player plays were lost or could not be read, so what only an event says may be out of date.
+     * What would have told of a change to a player's AVTransport or RenderingControl was lost, so what was last heard
+     * of it may be out of date until {@link #playerRead}.
      *
      * @param player the player
+     * @param service the service no longer heard
      */
-    default void eventsLost(PlayerId player) {
-        // Ignored unless the listener keeps what events said.
+    default void sourceLost(PlayerId player, EventService service) {
+        // Ignored unless the listener keeps what it was told.
+    }
+
+    /**
+     * Something complete was heard of one of a player's services: a read of it begun since any loss, or the first
+     * event of a new subscription.
+     *
+     * @param player the player
+     * @param service the service heard
+     * @param report what it said
+     */
+    default void playerRead(PlayerId player, EventService service, PlayerReport report) {
+        playerReport(player, report);
+    }
+
+    /**
+     * Changes of grouping may have been missed. A topology from a read numbered above this one restores it.
+     *
+     * @param readSeq the number no read begun before the loss can exceed
+     */
+    default void topologyLost(long readSeq) {
+        // Ignored unless the listener keeps the topology.
+    }
+
+    /** Changes of the favourites may have been missed, until they are read again. */
+    default void favouritesLost() {
+        // Ignored unless the listener holds favourites.
     }
 
     /** The favourites may have changed, so the cache should browse again. */

@@ -44,6 +44,8 @@ public final class FavouritesCache implements DeviceListener {
     private boolean running;
     private boolean pending;
     private boolean topologySeen;
+    /** How often a change to the list may have been missed: a read begun before the last loss is not passed on. */
+    private long losses;
     private Deadline missesHeldUntil;
 
     /**
@@ -159,8 +161,11 @@ public final class FavouritesCache implements DeviceListener {
     }
 
     private void read() {
+        long before = losses();
         CallResult<List<Favourite>> result = source.apply(Deadline.after(ticker, timeout));
-        if (result instanceof CallResult.Ok<List<Favourite>> ok) {
+        if (before != losses()) {
+            LOG.debug("The favourites read began before a change was missed; the one that follows counts");
+        } else if (result instanceof CallResult.Ok<List<Favourite>> ok) {
             sink.accept(ok.value());
         } else {
             LOG.debug("The favourites could not be read result={}", result.kind());
@@ -177,6 +182,18 @@ public final class FavouritesCache implements DeviceListener {
         if (first) {
             request();
         }
+    }
+
+    private synchronized long losses() {
+        return losses;
+    }
+
+    @Override
+    public void favouritesLost() {
+        synchronized (this) {
+            losses++;
+        }
+        request();
     }
 
     @Override

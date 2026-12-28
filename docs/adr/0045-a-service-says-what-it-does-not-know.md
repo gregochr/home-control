@@ -19,13 +19,35 @@ Only the service knows which it is.
 
 - **What a service does not know, it says; null means empty** is part of the reported-state contract. "Does not know"
   includes "can't tell which", such as two favourites at one address.
-- `reported.unknown` is an optional array of member names, sorted, left out when empty. A member named there says
-  nothing, whatever value it shows (`online` included): the value is a placeholder.
+- `reported.unknown` is an optional array of member names, sorted, left out when empty. A member named there is not
+  stood by (`online` included).
+- **A member's value is what it would be without `unknown`**: the last one heard, or the placeholder if none ever
+  was. Losing sight of a source changes no value, so a client that does not read `unknown` sees no difference.
 - Every member not named is the service's word. A null or a missing member means there is none.
-- A member is named until a successful read or event has answered that member. A read that fails says nothing, except
-  where the failure is itself an answer: a first contact that fails says offline. A member worked out from several
-  reads is said only when all of them are.
-- Knowledge is given back: when a speaker goes to sleep or is gone, what was read of it is unknown until read again.
+- **A member is known only while the source it comes from is heard without a break**: from a successful read or
+  event, until the connection, the subscription or the event that would have told of a change is lost, and then again
+  from the next complete word of that source. Silence by itself costs nothing: a speaker says nothing while nothing
+  changes. A member worked out from several sources is known only when all of them are. A group's shared members need
+  the coordinator's sources and a settled grouping: while the topology and a player's own transport disagree about who
+  leads, or the coordinator itself says it follows another, they are unknown.
+
+| Source | Certain while | Lost by | Restored by |
+| --- | --- | --- | --- |
+| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and the stream has not dropped since | the stream ending, its stall limit, a reconnect, the bridge offline | a full read begun after the stream connected again |
+| Sonos AVTransport of a player (what is played) | its subscription is live and renewed in time, same SID, `SEQ` without a gap | a `SEQ` gap (a wrap, a duplicate or an old one is none); a renewal that failed or came after the expiry; a new SID; an oversized or unreadable NOTIFY; a dropped or refused subscription; the player silent to two checks in a row, offline, refusing, asleep or gone | a successful read begun after the loss, or the first event of a new subscription (`SEQ` 0); not an ordinary event, which may hold only what changed |
+| Sonos RenderingControl of a player (`volume`, `muted`, `fixedVolume`) | as AVTransport | as AVTransport; it takes nothing from what is played | as AVTransport |
+| Sonos topology (`coordinator`, `members`, `playersFound`, the shared members of a group) | the anchor's subscription | as AVTransport, on the anchor's subscription | a topology from a read begun after the loss |
+| Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription | as AVTransport, on the anchor's subscription | the list from a read begun after the loss |
+
+- The player silent to the checks counts after **two** checks in a row, not one: a single slow answer loses no event,
+  and a lost one shows in `SEQ`. So that loss may be noticed one check late.
+- What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says; after a loss they stay unknown
+  until an event says it again.
+- **Without eventing** the periodic read is the source: known from read to read, so a change is told up to one sweep
+  late. A player whose leader changed in the topology is also asked once what it is loaded with, and the sweep asks any
+  member whose own word contradicts the topology.
+- A search that has ended with no household to follow has found nothing, and knows it: `playersFound` 0 and `online`
+  false are said.
 - The construction keeps the rule: each member is a `Known` (said, with a value that may be none, or unknown), each
   state type has one builder that must be given every member, and `unknown` is derived from them, so the two cannot
   disagree.

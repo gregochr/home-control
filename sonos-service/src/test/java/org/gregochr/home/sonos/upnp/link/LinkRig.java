@@ -12,6 +12,7 @@ import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.HouseholdChoice;
@@ -48,6 +49,30 @@ final class LinkRig implements AutoCloseable {
             topologies.add(topology);
         }
 
+        /** What was said to be lost, and what was said to be heard whole, in the order told. */
+        final List<String> marks = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void sourceLost(PlayerId player, EventService service) {
+            marks.add("lost " + service);
+        }
+
+        @Override
+        public void playerRead(PlayerId player, EventService service, PlayerReport report) {
+            marks.add("read " + service);
+            playerReport(player, report);
+        }
+
+        @Override
+        public void topologyLost(long readSeq) {
+            marks.add("lost topology");
+        }
+
+        @Override
+        public void favouritesLost() {
+            marks.add("lost favourites");
+        }
+
         @Override
         public void playerReport(PlayerId player, PlayerReport report) {
             reports.add(report);
@@ -79,6 +104,7 @@ final class LinkRig implements AutoCloseable {
     final PlayerHealth health = new PlayerHealth(hub::statusChanged, ticker);
     final AppliedCounters applied = new AppliedCounters();
     final LastTold told = new LastTold();
+    final Sources sources = new Sources(hub, cache);
     final List<LinkKey> refreshes = new ArrayList<>();
     final AtomicInteger topologyTriggers = new AtomicInteger();
     final SpeakerClient client = new SpeakerClient(ticker, TestPatience.SOCKET,

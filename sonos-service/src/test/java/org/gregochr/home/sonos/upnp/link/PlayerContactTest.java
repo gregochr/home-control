@@ -74,7 +74,7 @@ class PlayerContactTest {
         health.silent(ONE, health.mark(ONE));
 
         assertThat(health.status(ONE).reachable()).isEqualTo(Known.of(false));
-        assertThat(health.status(ONE).refuses()).isEqualTo(Known.unknown());
+        assertThat(health.status(ONE).refuses().said()).isFalse();
         assertThat(changes).containsExactly(ONE);
     }
 
@@ -83,7 +83,7 @@ class PlayerContactTest {
         health.record(ONE, health.mark(ONE), new CallResult.Unreachable<String>(Reason.CONNECT_REFUSED, Step.PLAY));
 
         assertThat(health.status(ONE).reachable()).isEqualTo(Known.of(false));
-        assertThat(health.status(ONE).refuses()).isEqualTo(Known.unknown());
+        assertThat(health.status(ONE).refuses().said()).isFalse();
     }
 
     @Test

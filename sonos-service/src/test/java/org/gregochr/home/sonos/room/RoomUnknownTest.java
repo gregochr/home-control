@@ -7,6 +7,7 @@ import java.util.List;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.state.Known;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -133,7 +134,7 @@ class RoomUnknownTest {
         assertThat(unknown()).isEmpty();
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
 
-        assertThat(unknown()).as("still the one found loaded, whoever plays it now").containsExactly("streamTitle");
+        assertThat(unknown()).as("it had stopped everywhere, so this start was seen").isEmpty();
     }
 
     @Test
@@ -210,7 +211,7 @@ class RoomUnknownTest {
 
         assertThat(unknown()).containsExactly("art", "favourite", "item", "playback", "source", "streamTitle",
             "track");
-        assertThat(room(ROOM_1).source()).isNull();
+        assertThat(room(ROOM_1).source()).as("what the coordinator says, not stood by").isEqualTo("other");
     }
 
     @Test
@@ -235,7 +236,7 @@ class RoomUnknownTest {
         assertThat(unknown()).isEmpty();
 
         sonos.eventsLost(1);
-        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, null));
+        sonos.heard(1, EventService.AV_TRANSPORT, playing(QUEUE, SourceKind.QUEUE, null));
         assertThat(unknown()).containsExactly("favourite", "item", "streamTitle");
 
         sonos.report(1, playing(QUEUE, SourceKind.QUEUE, ""));

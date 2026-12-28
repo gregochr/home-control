@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.upnp.link;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.function.Consumer;
-import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.upnp.LastChangeParser;
 import org.gregochr.home.sonos.upnp.PropertySetParser;
@@ -27,14 +26,16 @@ final class EventProcessor {
     private final ListenerHub hub;
     private final AppliedCounters applied;
     private final LastTold told;
+    private final Sources sources;
     private final Consumer<LinkKey> fullRead;
 
     EventProcessor(LastChangeParser parser, ListenerHub hub, AppliedCounters applied, LastTold told,
-                   Consumer<LinkKey> fullRead) {
+                   Sources sources, Consumer<LinkKey> fullRead) {
         this.parser = parser;
         this.hub = hub;
         this.applied = applied;
         this.told = told;
+        this.sources = sources;
         this.fullRead = fullRead;
     }
 
@@ -94,15 +95,18 @@ final class EventProcessor {
         synchronized (applied.lock(key)) {
             applied.bump(key);
             told.update(key.player(), report);
-            hub.playerReport(key.player(), report);
+            // the first event of a subscription says everything; any later one only what changed
+            if (event.seq() == 0) {
+                hub.playerRead(key.player(), key.service(), report);
+            } else {
+                hub.playerReport(key.player(), report);
+            }
         }
     }
 
-    /** Says so if what only events say may have been missed, then reads the player afresh. */
+    /** Marks the source as lost, then reads it afresh. */
     private void lost(LinkKey key) {
-        if (key.service() == EventService.AV_TRANSPORT) {
-            hub.eventsLost(key.player());
-        }
+        sources.lost(key);
         fullRead.accept(key);
     }
 

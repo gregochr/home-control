@@ -9,12 +9,14 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.Player;
@@ -61,6 +63,9 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, String> models = new HashMap<>();
     private volatile List<Favourite> favourites = List.of();
     private volatile boolean favouritesKnown;
+    private boolean favouritesLost;
+    /** A topology from a read numbered no higher than this may predate a change that was missed. */
+    private long topologyLostAt = Long.MIN_VALUE;
     /** Null until the relay's first status. */
     private String relay;
     /** The media keys of what players were already loaded with when first read. */
@@ -271,9 +276,10 @@ public final class RoomStates implements DeviceListener {
             }
             lastReadSeq = newTopology.readSeq();
             if (topology != null) {
-                // one that has gone to sleep or left is read afresh when it comes back
+                // nothing is heard of one that has gone to sleep or left, until it is read again
                 List<PlayerId> here = newTopology.players().stream().map(Player::id).toList();
-                topology.players().stream().map(Player::id).filter(id -> !here.contains(id)).forEach(parts::remove);
+                topology.players().stream().map(Player::id).filter(id -> !here.contains(id))
+                    .forEach(id -> parts.computeIfPresent(id, (key, old) -> old.unheard()));
             }
             topology = newTopology;
             refresh();
@@ -282,11 +288,31 @@ public final class RoomStates implements DeviceListener {
 
     @Override
     public void playerReport(PlayerId player, PlayerReport report) {
+        heard(player, report, UnaryOperator.identity());
+    }
+
+    @Override
+    public void playerRead(PlayerId player, EventService service, PlayerReport report) {
+        heard(player, report, merged -> merged.heardWhole(service));
+    }
+
+    private void heard(PlayerId player, PlayerReport report, UnaryOperator<PlayerParts> then) {
         lock.run(() -> {
             PlayerParts before = parts.getOrDefault(player, PlayerParts.EMPTY);
-            PlayerParts after = before.merge(report);
+            PlayerParts after = then.apply(before.merge(report));
             parts.put(player, after);
             after.foundSince(before).ifPresent(foundLoaded::add);
+            // what no player is loaded with any more has stopped, so its next start is one this run sees
+            foundLoaded.removeIf(key -> parts.values().stream()
+                .noneMatch(other -> key.equals(MediaUris.key(other.mediaUri()))));
+            publish();
+        });
+    }
+
+    @Override
+    public void sourceLost(PlayerId player, EventService service) {
+        lock.run(() -> {
+            parts.put(player, parts.getOrDefault(player, PlayerParts.EMPTY).lost(service));
             publish();
         });
     }
@@ -296,17 +322,25 @@ public final class RoomStates implements DeviceListener {
         lock.run(() -> {
             PlayerStatus status = transport.status(player);
             if (status.reachable().said() && !status.usable()) {
-                // no more events are to be expected, so what was read of it stops counting
-                parts.remove(player);
+                // nothing more is heard of it, so what was heard is only the last of it
+                parts.computeIfPresent(player, (key, old) -> old.unheard());
             }
             publish();
         });
     }
 
     @Override
-    public void eventsLost(PlayerId player) {
+    public void topologyLost(long readSeq) {
         lock.run(() -> {
-            parts.computeIfPresent(player, (key, old) -> old.withoutOrigin());
+            topologyLostAt = readSeq;
+            publish();
+        });
+    }
+
+    @Override
+    public void favouritesLost() {
+        lock.run(() -> {
+            favouritesLost = true;
             publish();
         });
     }
@@ -334,6 +368,7 @@ public final class RoomStates implements DeviceListener {
         lock.run(() -> {
             favourites = List.copyOf(loaded);
             favouritesKnown = true;
+            favouritesLost = false;
             refresh();
         });
     }
@@ -389,7 +424,8 @@ public final class RoomStates implements DeviceListener {
         for (Catalogue.RoomEntry room : current.rooms()) {
             PlayerStatus status = transport.status(room.player());
             reports.report(room.resource(), StateProjector.room(room,
-                new StateProjector.View(current, topology, parts, played, foundLoaded, favouritesKnown), status,
+                new StateProjector.View(current, topology, parts, played, foundLoaded,
+                    favouritesKnown && !favouritesLost, lastReadSeq < topologyLostAt), status,
                 lookups));
         }
     }
@@ -405,7 +441,8 @@ public final class RoomStates implements DeviceListener {
         List<PlayerStatus> players = topology == null ? null
             : topology.players().stream().map(player -> transport.status(player.id())).toList();
         reports.report(SonosKinds.HOME,
-            StateProjector.home(current, transport.household(), players, relay, favouritesKnown));
+            StateProjector.home(current, transport.household(), players, relay,
+                favouritesKnown && !favouritesLost, lastReadSeq < topologyLostAt));
     }
 
     private void warnAboutUnresolved(Catalogue next) {

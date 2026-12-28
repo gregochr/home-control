@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Topology;
@@ -33,6 +34,8 @@ final class LinkReactions implements DeviceListener {
     private final SubscriptionManager subscriptions;
     private final Consumer<LinkKey> reads;
     private final Consumer<PlayerId> probeNew;
+    /** Who led each player in the last topology. Only the hub's thread uses it. */
+    private final Map<PlayerId, PlayerId> leaders = new HashMap<>();
 
     LinkReactions(PlayerHealth health, TopologyCache cache, Anchors anchors, SubscriptionManager subscriptions,
                   Consumer<LinkKey> reads, Consumer<PlayerId> probeNew) {
@@ -55,6 +58,22 @@ final class LinkReactions implements DeviceListener {
             }
         }
         resync();
+        readWhoChangedLeader(topology);
+    }
+
+    /**
+     * A player with a new leader is asked what it is loaded with, once: without events nothing else would say, and
+     * what it said before would hold its group's state back.
+     */
+    private void readWhoChangedLeader(Topology topology) {
+        leaders.keySet().retainAll(topology.players().stream().map(Player::id).collect(Collectors.toSet()));
+        for (Player player : topology.players()) {
+            PlayerId leader = topology.groupOf(player.id()).map(Group::coordinator).orElse(player.id());
+            PlayerId before = leaders.put(player.id(), leader);
+            if (before != null && !before.equals(leader)) {
+                reads.accept(new LinkKey(player.id(), EventService.AV_TRANSPORT));
+            }
+        }
     }
 
     @Override

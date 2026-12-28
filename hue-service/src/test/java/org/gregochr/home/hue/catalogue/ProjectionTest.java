@@ -107,7 +107,7 @@ class ProjectionTest {
 
     private static GroupState room(CacheView view) {
         Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
-        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, Known.of(true), null);
+        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, Known.of(true), true, null);
     }
 
     @Test
@@ -272,7 +272,7 @@ class ProjectionTest {
         });
         Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
         HomeState home = StateProjector.home(catalogue, view, Known.of(true),
-            Known.of(true), Known.of(false));
+            Known.of(true), Known.of(false), true);
         assertThat(home.id()).isEqualTo(HueIds.of(Fx.id(1)));
         assertThat(home.online()).isTrue();
         assertThat(home.tlsFailed()).isTrue();
@@ -284,11 +284,11 @@ class ProjectionTest {
     @Test
     void theHomeStateCarriesTheKeyRejectedFlagApartFromTheTlsFlag() {
         HomeState refused = StateProjector.home(Catalogue.EMPTY, CacheView.empty(), Known.of(true),
-            Known.of(false), Known.of(true));
+            Known.of(false), Known.of(true), true);
         assertThat(refused.keyRejected()).isTrue();
         assertThat(refused.tlsFailed()).isFalse();
         HomeState failed = StateProjector.home(Catalogue.EMPTY, CacheView.empty(), Known.of(true),
-            Known.of(true), Known.of(false));
+            Known.of(true), Known.of(false), true);
         assertThat(failed.keyRejected()).isFalse();
         assertThat(failed.tlsFailed()).isTrue();
         assertThat(HomeState.initial().keyRejected()).isFalse();
@@ -297,7 +297,7 @@ class ProjectionTest {
     @Test
     void theHomeStateOfAnEmptyViewHasNoIdOrOn() {
         HomeState home = StateProjector.home(Catalogue.EMPTY, CacheView.empty(), Known.of(false), Known.of(false),
-            Known.of(false));
+            Known.of(false), true);
         assertThat(home.id()).isNull();
         assertThat(home.on()).isNull();
         assertThat(home.unresolved()).isEmpty();
@@ -309,7 +309,7 @@ class ProjectionTest {
             new Catalogue.Unresolved("rooms", "a", "collision", null),
             new Catalogue.Unresolved("rooms", "a", "no-key", null)), OverlapMap.NONE, null);
         assertThat(StateProjector.home(catalogue, CacheView.empty(), Known.of(true), Known.of(false),
-            Known.of(false)).unresolved())
+            Known.of(false), true).unresolved())
             .containsExactly("rooms/a");
     }
 

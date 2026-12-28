@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.room;
 import java.util.Optional;
 
 import org.gregochr.home.sonos.device.ArtRef;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Track;
@@ -30,15 +31,28 @@ import org.gregochr.home.sonos.device.TransportState;
  */
 record PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
                    Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt, String enqueuedUri,
-                   boolean trackSaid, boolean metadataSaid) {
+                   boolean trackSaid, boolean metadataSaid, Heard heard) {
+
+    /**
+     * What has been missed since it was last heard whole (ADR-0045). The values above are kept either way.
+     *
+     * @param avLost changes to the transport may have been missed
+     * @param rcLost changes to the volume, mute or fixed output may have been missed
+     * @param originLost what the queue was filled from may have changed unheard: only an event says it
+     * @param loadedOnce whether it has ever been known what this player plays from
+     */
+    record Heard(boolean avLost, boolean rcLost, boolean originLost, boolean loadedOnce) {
+
+        static final Heard ALL = new Heard(false, false, false, false);
+    }
 
     private static final String QUEUE_PREFIX = "x-rincon-queue:";
 
     static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null,
-        false, false);
+        false, false, Heard.ALL);
 
     PlayerParts merge(PlayerReport report) {
-        return new PlayerParts(
+        PlayerParts merged = new PlayerParts(
             report.transport() != null ? report.transport() : transport,
             report.avTransportUri() != null ? report.avTransportUri() : avTransportUri,
             report.source() != null ? report.source() : source,
@@ -50,13 +64,39 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             mergedAvTransportArt(report),
             report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri,
             trackSaid || !(report.track() instanceof TrackState.Absent),
-            metadataSaid || report.avTransportMetadata() != null);
+            metadataSaid || report.avTransportMetadata() != null,
+            heard);
+        return merged.with(new Heard(heard.avLost(), heard.rcLost(),
+            heard.originLost() && report.enqueuedUri() == null, heard.loadedOnce() || merged.mediaSaid()));
     }
 
-    /** The same with what the queue was filled from forgotten: only an event says it, and one has been lost. */
-    PlayerParts withoutOrigin() {
+    /** The same after a change on this service may have been missed. */
+    PlayerParts lost(EventService service) {
+        boolean av = service == EventService.AV_TRANSPORT;
+        return with(new Heard(heard.avLost() || av, heard.rcLost() || service == EventService.RENDERING_CONTROL,
+            heard.originLost() || av, heard.loadedOnce()));
+    }
+
+    /** The same when the player cannot be heard at all. */
+    PlayerParts unheard() {
+        return lost(EventService.AV_TRANSPORT).lost(EventService.RENDERING_CONTROL);
+    }
+
+    /** The same once this service has been heard whole again. */
+    PlayerParts heardWhole(EventService service) {
+        return with(new Heard(heard.avLost() && service != EventService.AV_TRANSPORT,
+            heard.rcLost() && service != EventService.RENDERING_CONTROL, heard.originLost(), heard.loadedOnce()));
+    }
+
+    private PlayerParts with(Heard now) {
         return new PlayerParts(transport, avTransportUri, source, track, volume, muted, fixedVolume, trackArt,
-            avTransportArt, null, trackSaid, metadataSaid);
+            avTransportArt, enqueuedUri, trackSaid, metadataSaid, now);
+    }
+
+    /** Whether it is heard what the player plays from: what a queue was filled from only an event says. */
+    boolean mediaHeard() {
+        return !heard.avLost() && mediaSaid()
+            && !(heard.originLost() && avTransportUri.startsWith(QUEUE_PREFIX));
     }
 
     /** Whether it is known what the player plays from, nothing included. */
@@ -114,6 +154,6 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
      * @return the key, or empty if this is not the first such read or nothing is loaded
      */
     Optional<String> foundSince(PlayerParts before) {
-        return before.mediaSaid() || !mediaSaid() ? Optional.empty() : Optional.ofNullable(MediaUris.key(mediaUri()));
+        return before.heard().loadedOnce() || !mediaSaid() ? Optional.empty() : Optional.ofNullable(MediaUris.key(mediaUri()));
     }
 }

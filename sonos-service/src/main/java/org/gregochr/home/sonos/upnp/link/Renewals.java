@@ -147,8 +147,14 @@ final class Renewals {
             case GRANTED -> {
                 GenaResult.Granted granted = (GenaResult.Granted) sent.result();
                 Lane lane = entry.lane;
+                boolean late = renewing.lease().ended(clocks);
                 steps.activate(entry, renewing.token(), granted, sent);
                 after.add(() -> health.reachable(key.player(), sent.mark()));
+                if (late) {
+                    // the lease had run out before the speaker answered, so events may not have been sent
+                    after.add(() -> owner.lost(key));
+                    after.add(() -> owner.fullRead(key));
+                }
                 if (granted.sid().equals(renewing.sid())) {
                     after.add(lane::releaseHeld);
                 } else {
@@ -197,6 +203,8 @@ final class Renewals {
                 after.add(owner::silenceChanged);
             }
         }
+        // the loss first: what the new SID sends is heard after it
+        after.add(() -> owner.lost(key));
         after.add(lane::resume);
         after.add(() -> owner.fullRead(key));
     }

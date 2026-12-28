@@ -218,4 +218,18 @@ class LinkReactionsTest {
         publish();
         assertThat(asked.calls).contains("at once");
     }
+
+    @Test
+    void aPlayerWhoseLeaderChangedIsReadOnceAndNotAgainUntilItChangesAgain() {
+        publish();
+        LinkKey member = new LinkKey(FakeIds.player(2), EventService.AV_TRANSPORT);
+        assertThat(reads).as("the first topology is no change").isEmpty();
+
+        reactions.topologyChanged(Topologies.grouped(2, 1, 2));
+        reactions.topologyChanged(Topologies.grouped(3, 1, 2));
+        assertThat(reads).containsExactly(member);
+
+        reactions.topologyChanged(Topologies.of(4, 1, 2));
+        assertThat(reads).containsExactly(member, member);
+    }
 }

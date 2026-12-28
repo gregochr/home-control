@@ -22,7 +22,7 @@ import org.gregochr.home.platform.core.state.Unknown;
  *     {@code advertise-ip})
  * @param unresolved what matched nothing or collided, as {@code kind/key} labels, sorted
  * @param relay the radio relay: {@code on}, {@code off} or {@code unreachable} (no speaker can connect to it)
- * @param unknown the members the service does not know yet (ADR-0045): they say nothing, whatever they show
+ * @param unknown the members the service does not know yet (ADR-0045): they are not stood by
  */
 public record HomeState(String id, boolean online, int playersFound, String discovery, boolean apiDisabled,
                         boolean eventsSilent, List<String> unresolved, String relay,

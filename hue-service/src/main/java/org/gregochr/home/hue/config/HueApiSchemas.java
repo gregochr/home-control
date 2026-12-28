@@ -167,7 +167,7 @@ final class HueApiSchemas {
             bool("online").required().describe("Commands can work"),
             bool("tlsFailed").required().describe("The bridge's certificate, pin or identity did not verify"),
             bool("keyRejected").required().describe("The bridge refused the app key"),
-            bool("on").nullable().describe("Whether the whole home is on, or null if unknown"),
+            bool("on").nullable().describe("Whether the whole home is on, or null if the bridge reports none"),
             strings(UNRESOLVED).required().describe("What has no usable key, and pins that matched nothing"),
             unknownMembers())
             .describe("The service's status");

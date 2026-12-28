@@ -20,7 +20,7 @@ import org.gregochr.home.platform.core.state.Unknown;
  * @param activeScene the key of the one active scene in the group, or null
  * @param snapshotAt when the group's snapshot was taken (PLAN 6.6), or null if it has none, which tells a client
  *     that a restart lost it
- * @param unknown the members the service does not know yet (ADR-0045): they say nothing, whatever they show
+ * @param unknown the members the service does not know yet (ADR-0045): they are not stood by
  */
 public record GroupState(String id, boolean online, Boolean on, Double brightness, Integer mirek,
         String activeScene, Instant snapshotAt,

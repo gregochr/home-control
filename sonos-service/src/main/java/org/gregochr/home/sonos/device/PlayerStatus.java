@@ -60,6 +60,6 @@ public record PlayerStatus(Known<Boolean> reachable, Known<Boolean> refuses) {
             return Known.of(false);
         }
         // neither says no, so once both are said it is usable
-        return Known.of(true).onlyIf(reachable.said() && refuses.said());
+        return Known.of(usable()).onlyIf(reachable.said() && refuses.said());
     }
 }

@@ -1,29 +1,17 @@
 package org.gregochr.home.platform.core.state;
 
-import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * A member of a reported state before the state is built (ADR-0045): either said, with a value that may be null for
- * none, or unknown. A service starts with every member unknown; only a successful read or event that answers that
- * member makes it said, and a member worked out from several is said only when all it needs are.
+ * A member of a reported state before the state is built (ADR-0045): what the state shows for it, and whether the
+ * service stands by that. The value is shown either way, so losing sight of a source never changes what a client that
+ * does not read {@code unknown} is sent. A service starts with every member unknown.
  *
- * @param said whether the service knows it
- * @param value what it is; always null while unknown
+ * @param said whether the service stands by the value now
+ * @param value what the state shows: the value, the last one heard, or null for none
  * @param <T> the value's type
  */
 public record Known<T>(boolean said, T value) {
-
-    /**
-     * Checks that an unknown member has no value.
-     *
-     * @throws IllegalArgumentException if it has one
-     */
-    public Known {
-        if (!said && value != null) {
-            throw new IllegalArgumentException("An unknown member has no value");
-        }
-    }
 
     /**
      * A member the service knows.
@@ -37,7 +25,7 @@ public record Known<T>(boolean said, T value) {
     }
 
     /**
-     * A member the service does not know.
+     * A member the service does not know, with nothing to show.
      *
      * @param <T> the value's type
      * @return it
@@ -47,42 +35,24 @@ public record Known<T>(boolean said, T value) {
     }
 
     /**
-     * A member worked out from this one. None stays none, and unknown stays unknown.
+     * A member worked out from this one, stood by only if this is.
      *
-     * @param work what is made of a value
+     * @param work what is made of a value; none stays none
      * @param <R> the result's type
      * @return the result
      */
     public <R> Known<R> map(Function<? super T, ? extends R> work) {
-        if (!said) {
-            return unknown();
-        }
-        return of(value == null ? null : work.apply(value));
+        return new Known<>(said, value == null ? null : work.apply(value));
     }
 
     /**
-     * This member if something else it needs is also known.
+     * This member, stood by only if something else it needs holds too. What it shows does not change.
      *
-     * @param met whether it is
-     * @return this member, or unknown
+     * @param met whether it does
+     * @return this member, or the same value marked unknown
      */
     public Known<T> onlyIf(boolean met) {
-        return met ? this : unknown();
-    }
-
-    /**
-     * A member worked out from two, said only when both are.
-     *
-     * @param first one
-     * @param second the other
-     * @param work what is made of their values, either of which may be null for none
-     * @param <A> the first type
-     * @param <B> the second type
-     * @param <R> the result's type
-     * @return the result
-     */
-    public static <A, B, R> Known<R> both(Known<A> first, Known<B> second, BiFunction<? super A, ? super B, R> work) {
-        return first.said && second.said ? of(work.apply(first.value, second.value)) : unknown();
+        return met || !said ? this : new Known<>(false, value);
     }
 
     /**

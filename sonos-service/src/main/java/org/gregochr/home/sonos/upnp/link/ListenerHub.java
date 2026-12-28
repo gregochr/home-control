@@ -6,6 +6,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Topology;
@@ -77,8 +78,23 @@ final class ListenerHub implements DeviceListener {
     }
 
     @Override
-    public void eventsLost(PlayerId player) {
-        dispatch(listener -> listener.eventsLost(player));
+    public void sourceLost(PlayerId player, EventService service) {
+        dispatch(listener -> listener.sourceLost(player, service));
+    }
+
+    @Override
+    public void playerRead(PlayerId player, EventService service, PlayerReport report) {
+        dispatch(listener -> listener.playerRead(player, service, report));
+    }
+
+    @Override
+    public void topologyLost(long readSeq) {
+        dispatch(listener -> listener.topologyLost(readSeq));
+    }
+
+    @Override
+    public void favouritesLost() {
+        dispatch(DeviceListener::favouritesLost);
     }
 
     @Override

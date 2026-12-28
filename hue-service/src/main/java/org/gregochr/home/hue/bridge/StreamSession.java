@@ -82,6 +82,9 @@ final class StreamSession {
         try {
             return connect();
         } finally {
+            if (caughtUp) {
+                health.streamLost();
+            }
             control.detach();
             subscriber.cancel();
         }
@@ -124,7 +127,7 @@ final class StreamSession {
         caughtUpTick = ticker.getAsLong();
         caughtUp = true;
         control.disarmStale();
-        health.cacheChanged(cache::current);
+        health.cacheHeard(cache::current);
         health.caughtUp();
         LOG.info("The Hue event stream has caught up");
         return null;

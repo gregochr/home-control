@@ -17,7 +17,7 @@ import org.gregochr.home.platform.core.state.Unknown;
  * @param keyRejected whether the bridge refused the app key (HTTP 401 or 403), so the key may have been revoked
  * @param on whether the whole home is on, from the {@code bridge_home} grouped light, or null if unknown
  * @param unresolved what has no usable key, as {@code <kind>/<id>}, and the pins that matched nothing, sorted
- * @param unknown the members the service does not know yet (ADR-0045): they say nothing, whatever they show
+ * @param unknown the members the service does not know yet (ADR-0045): they are not stood by
  */
 public record HomeState(String id, boolean online, boolean tlsFailed, boolean keyRejected, Boolean on,
         List<String> unresolved,

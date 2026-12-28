@@ -3,6 +3,7 @@ package org.gregochr.home.hue.bridge;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,6 +30,23 @@ final class RecordingListener implements BridgeStatusListener {
 
     private final AtomicInteger attempts = new AtomicInteger();
     private final CountDownLatch attempted = new CountDownLatch(1);
+
+    /** Whether the cache is fed, as told, apart from the log. */
+    private final List<String> stream = new CopyOnWriteArrayList<>();
+
+    @Override
+    public void streamLost() {
+        stream.add("lost");
+    }
+
+    @Override
+    public void streamHeard() {
+        stream.add("heard");
+    }
+
+    List<String> stream() {
+        return List.copyOf(stream);
+    }
 
     /** Counted apart from the log, which is about what changed. */
     @Override
