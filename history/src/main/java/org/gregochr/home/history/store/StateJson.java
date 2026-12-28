@@ -8,7 +8,6 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.json.Fields;
-import org.gregochr.home.platform.core.json.Json;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.JsonParser;
@@ -30,7 +29,13 @@ final class StateJson {
 
     private static final long MAX_CHARS = 1_048_576L;
     private static final int MAX_DEPTH = 32;
-    private static final JsonMapper MAPPER = Json.mapper(MAX_CHARS, MAX_DEPTH);
+    /** Reads and writes states. It keeps no table of names: they would stay in memory between events. */
+    static final JsonMapper MAPPER = JsonMapper.builder(JsonFactory.builder()
+            .streamReadConstraints(StreamReadConstraints.builder()
+                .maxDocumentLength(MAX_CHARS).maxNestingDepth(MAX_DEPTH).build())
+            .disable(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES)
+            .build())
+        .build();
     /** The most a whole snapshot may be. */
     static final int MAX_SNAPSHOT_CHARS = 8 * 1024 * 1024;
     /** The deepest a snapshot is read: each open level is held on the heap. */
@@ -40,7 +45,7 @@ final class StateJson {
      * reach: it is then unreadable by itself, and hides none of the others. Names are not kept in a table: many that
      * hash alike would fail the whole text, and long ones would stay in memory.
      */
-    private static final JsonFactory SPLITTER = JsonFactory.builder()
+    static final JsonFactory SPLITTER = JsonFactory.builder()
         .streamReadConstraints(StreamReadConstraints.builder()
             .maxDocumentLength(MAX_SNAPSHOT_CHARS).maxNestingDepth(MAX_SPLIT_DEPTH)
             .maxNumberLength(MAX_SNAPSHOT_CHARS).maxNameLength(MAX_SNAPSHOT_CHARS)

@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.core.TokenStreamFactory;
 
 /** What cutting a snapshot into its resources costs, and where it stops. */
 class ReadLimitsTest {
@@ -44,13 +46,21 @@ class ReadLimitsTest {
             .collect(Collectors.joining(",", "{", "}"));
     }
 
+    /** A table of names would refuse names that hash alike, and keep every name read between events. */
     @Test
-    void aResourceOfNamesThatHashAlikeDoesNotCostTheOthers() throws Exception {
+    void neitherReaderKeepsATableOfNames() {
+        assertThat(List.of(StateJson.SPLITTER, StateJson.MAPPER.tokenStreamFactory()))
+            .noneMatch(factory -> factory.isEnabled(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES));
+    }
+
+    @Test
+    void aResourceOfNamesThatHashAlikeIsStoredLikeAnyOther() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
             snapshot(store, fixture, collidingNames());
 
-            assertThat(Fixture.lines(store)).containsExactly(LOUNGE + " snapshot 3 0", STUDY + " snapshot 3 0");
+            assertThat(Fixture.lines(store)).containsExactlyInAnyOrder(LOUNGE + " snapshot 3 0", ODD + " snapshot 3 0",
+                STUDY + " snapshot 3 0");
         }
     }
 
