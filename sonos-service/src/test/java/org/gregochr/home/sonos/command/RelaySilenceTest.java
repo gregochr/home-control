@@ -51,13 +51,29 @@ class RelaySilenceTest {
         }
     }
 
-    /** A room on the relay, seen playing, whose station has since gone silent and which has stopped. */
-    private static RelayRig dead() throws Exception {
-        RelayRig relay = moved(false, false);
+    /** A room on the relay that has been heard playing, and whose connection check is over. */
+    private static RelayRig playing() throws Exception {
+        RelayRig relay = moved(true, false);
         reports(relay, TransportState.PLAYING);
-        relay.stations.getFirst().listening(false);
+        after(relay, 6);
+        return relay;
+    }
+
+    /** A room heard playing whose station has since gone silent, and which has stopped. */
+    private static RelayRig dead() throws Exception {
+        RelayRig relay = playing();
         relay.stations.getFirst().silence = Duration.ofSeconds(30);
         reports(relay, TransportState.STOPPED);
+        relay.rig.sonos.clearCalls();
+        return relay;
+    }
+
+    /** A room heard playing whose station has since gone silent, while the speaker is still waiting on it. */
+    private static RelayRig silent() throws Exception {
+        RelayRig relay = playing();
+        relay.stations.getFirst().listening(true);
+        relay.stations.getFirst().silence = Duration.ofSeconds(10);
+        reports(relay, TransportState.TRANSITIONING);
         relay.rig.sonos.clearCalls();
         return relay;
     }
@@ -118,8 +134,8 @@ class RelaySilenceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"next", "a favourite"})
-    void aSkipOrAPlayThatLoadsNothingLeavesTheWayBack(String what) throws Exception {
-        try (RelayRig relay = dead()) {
+    void aSkipOrAPlayThatLoadsNothingLeavesTheWayBackAfterItsTenSeconds(String what) throws Exception {
+        try (RelayRig relay = silent()) {
             if ("next".equals(what)) {
                 relay.rig.sonos.failNext(Step.NEXT, 1, REFUSED);
                 press(relay, TransportSpec.Action.NEXT);
@@ -128,10 +144,11 @@ class RelaySilenceTest {
                 relay.rig.sonos.favouritePlayIs(new CallResult.TimedOut<>(Step.BROWSE));
                 relay.rig.runQueued(1, relay.spec());
             }
-            relay.rig.sonos.transportOf(1, TransportState.STOPPED);
             relay.rig.sonos.clearCalls();
 
-            after(relay, 10);
+            after(relay, 9);
+            assertThat(relay.loads()).as("the press has its ten seconds").isEmpty();
+            after(relay, 1);
 
             assertThat(started(relay)).containsExactly(BACK);
         }
@@ -292,6 +309,43 @@ class RelaySilenceTest {
             relay.rig.sonos.clearCalls();
 
             relay.tick();
+            minutes(relay, 2);
+
+            assertThat(started(relay)).isNotEmpty();
+        }
+    }
+
+    @Test
+    void aLateReportOfOurOwnStopAfterALoadThatTookIsNotSomeones() throws Exception {
+        try (RelayRig relay = moved(true, false)) {
+            relay.advance(Duration.ofSeconds(40));
+            reports(relay, TransportState.STOPPED);
+            relay.rig.sonos.clearCalls();
+
+            relay.tick();
+
+            assertThat(started(relay)).containsExactly(BACK);
+        }
+    }
+
+    @Test
+    void whatTheSpeakerReportsWhileOurLoadIsOutIsOurOwnDoing() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
+            relay.rig.sonos.publish(Topologies.groups(2, new int[] {1}, new int[] {2}));
+            relay.playsDirectly(1);
+            for (int play = 0; play < 3; play++) {
+                relay.rig.sonos.failNext(Step.PLAY, 1, LOST);
+            }
+            Gate load = relay.rig.sonos.hold(Step.SET_URI, 1);
+            relay.supervisor.tick();
+            load.awaitEntered();
+            relay.advance(Duration.ofSeconds(31));
+            report(relay, 1, TransportState.TRANSITIONING, relay.relayUri());
+            report(relay, 1, TransportState.STOPPED, relay.relayUri());
+            load.release();
+            relay.settle();
+            relay.rig.sonos.clearCalls();
+
             minutes(relay, 2);
 
             assertThat(started(relay)).isNotEmpty();

@@ -97,7 +97,7 @@ final class RelayFallbacks {
             Optional<RelayStation> station = room.stationGivenFor(key.get()).or(() -> directory.served(key.get()));
             if (station.isPresent()) {
                 room.check = new RelayRoom.Check(key.get(), station.get(), press.get().at(), press.get(),
-                    Deadline.after(ticker, RecoveryGate.PRESS_WAIT), members(coordinator), true, true);
+                    Deadline.after(ticker, gate.remaining(press.get())), members(coordinator), true, true);
             }
         }
     }

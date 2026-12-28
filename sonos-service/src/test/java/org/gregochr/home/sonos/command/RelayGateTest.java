@@ -12,6 +12,7 @@ import static org.gregochr.home.sonos.command.RelayDebtRulesTest.room;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.sonos.device.CallResult;
@@ -427,6 +428,33 @@ class RelayGateTest {
             assertThat(gate.recovery(RelayScript.player(2), cause).ask())
                 .as("a second stop of the play that had one undone").isEqualTo(Recovery.Answer.SILENCED);
         }
+    }
+
+    @Test
+    void aDebtIsOfTheMusicLastAskedBeforeItAndElseOfItsLoad() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
+            relay.counts.sounding(RelayScript.player(1));
+            Mark asked = relay.counts.sounded(RelayScript.player(1), 0).orElseThrow();
+            Mark load = relay.counts.mark();
+            relay.plays.debts().owe(RelayScript.player(1), RelayKeys.listed(), load, Set.of());
+            assertThat(room(relay, 1).owed.cause().play()).isEqualTo(asked);
+
+            relay.counts.sounding(RelayScript.player(2));
+            relay.plays.debts().owe(RelayScript.player(2), RelayKeys.listed(), load, Set.of());
+            assertThat(room(relay, 2).owed.cause().play()).as("asked for since the load").isEqualTo(load);
+        }
+    }
+
+    @Test
+    void onlyTheNewestPlaysThatHadAStopUndoneAreRemembered() {
+        RelayRooms rooms = new RelayRooms(() -> 0L);
+        for (long play = 1; play <= 65; play++) {
+            rooms.undone(play, 100 + play);
+        }
+
+        assertThat(rooms.mayUndo(1, 999)).as("forgotten").isTrue();
+        assertThat(rooms.mayUndo(2, 999)).isFalse();
+        assertThat(rooms.mayUndo(65, 165)).as("the same stop").isTrue();
     }
 
     @Test

@@ -395,13 +395,12 @@ final class CoordinatorHold {
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
         acting.music(coordinator);
         mark.begin(coordinator);
-        boolean took = false;
+        CallResult<FavouritePlay> played = null;
         try {
-            CallResult<FavouritePlay> played = sent(run, spec, coordinator, mark);
-            took = played instanceof CallResult.Ok<FavouritePlay>;
+            played = sent(run, spec, coordinator, mark);
             return played;
         } finally {
-            mark.end(coordinator, took);
+            mark.end(coordinator, played);
         }
     }
 

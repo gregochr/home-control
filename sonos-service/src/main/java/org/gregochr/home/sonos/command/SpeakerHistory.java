@@ -19,6 +19,8 @@ final class SpeakerHistory {
     /** When the room was last reported or found playing or paused. */
     private Mark seen;
     private Mark loaded = new Mark(0, 0);
+    /** The stamp before that one. */
+    private Mark before = loaded;
     /** What the speaker was last known to do, by a report or a read; null when nobody knows. */
     private TransportState known;
     /** The last change into stopped that was not our own doing. */
@@ -110,7 +112,13 @@ final class SpeakerHistory {
 
     /** The stamp of a load that is about to be sent. */
     synchronized void loading(Mark at) {
+        before = loaded;
         loaded = at;
+    }
+
+    /** The last stamp was of a load that never went out. */
+    synchronized void unload() {
+        loaded = before;
     }
 
     /** The stamp of the last load. */

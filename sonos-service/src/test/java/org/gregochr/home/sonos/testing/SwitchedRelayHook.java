@@ -77,6 +77,11 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
+    public void unstamp(PlayerId coordinator) {
+        hook.unstamp(coordinator);
+    }
+
+    @Override
     public void ended(PlayerId coordinator, boolean took) {
         hook.ended(coordinator, took);
     }

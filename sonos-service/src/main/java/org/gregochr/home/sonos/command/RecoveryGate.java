@@ -105,6 +105,12 @@ final class RecoveryGate {
         return counts.sounded(holder, after);
     }
 
+    /** How much of its ten seconds a press of play has left. */
+    Duration remaining(Mark press) {
+        Duration left = PRESS_WAIT.minusNanos(ticker.getAsLong() - press.at());
+        return left.isNegative() ? Duration.ZERO : left;
+    }
+
     /** Whether music was asked after {@code after}, and too lately to load anything under it. */
     boolean justPressed(PlayerId holder, long after) {
         return press(holder, after)

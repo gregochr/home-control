@@ -65,6 +65,11 @@ public interface RelayGate {
         // Only the relay keeps stamps.
     }
 
+    /** The stamp just taken was of a load that never went out. */
+    default void unstamp(PlayerId coordinator) {
+        // Only the relay keeps stamps.
+    }
+
     /** The load has ended; {@code took} is whether the speaker holds what was loaded. */
     default void ended(PlayerId coordinator, boolean took) {
         // Only the relay keeps what it saw.

@@ -121,6 +121,11 @@ public final class RelayPlays implements RelayHook {
     }
 
     @Override
+    public void unstamp(PlayerId coordinator) {
+        rooms.of(coordinator).speaker.unload();
+    }
+
+    @Override
     public void stamp(PlayerId coordinator) {
         rooms.of(coordinator).speaker.loading(counts.mark());
     }

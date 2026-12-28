@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.function.Supplier;
 
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
@@ -14,8 +15,8 @@ interface PlayMark {
     /** The play is about to go out to the speaker. */
     void begin(PlayerId coordinator);
 
-    /** The play has come back; {@code took} is whether the speaker did what was asked. */
-    void end(PlayerId coordinator, boolean took);
+    /** The play has come back with {@code result}, or with none if it was thrown out of. */
+    void end(PlayerId coordinator, CallResult<FavouritePlay> result);
 
     /** The relay address to play instead of the favourite's own, or null. */
     RelaySource relay();

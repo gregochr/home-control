@@ -1,7 +1,10 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.function.Supplier;
+import java.util.Set;
 import org.gregochr.home.sonos.device.FavouritePlay;
+import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -22,6 +25,15 @@ final class PlayRelay {
     }
 
     /** Opens the favourite's station if it can be relayed, which waits: call it before any lock is taken. */
+    /** The steps of a play from which on the speaker may hold something new. */
+    private static final Set<Step> LOADING = Set.of(Step.SET_URI, Step.PLAY, Step.SEEK, Step.ADD_TO_QUEUE,
+        Step.REMOVE_TRACKS, Step.SET_PLAY_MODE);
+
+    private static boolean neverLoaded(CallResult.Failure<?> failure) {
+        return !LOADING.contains(failure.step())
+            || failure.step() == Step.SET_URI && DeviceOutcomes.notDelivered(failure);
+    }
+
     PlayMark open(Run run, PlaySpec spec) {
         RelayHook.Offer offer = offer(run, spec);
         if (offer != null) {
@@ -34,8 +46,12 @@ final class PlayRelay {
             }
 
             @Override
-            public void end(PlayerId coordinator, boolean took) {
-                relay.ended(coordinator, took);
+            public void end(PlayerId coordinator, CallResult<FavouritePlay> result) {
+                relay.ended(coordinator, result instanceof CallResult.Ok<FavouritePlay>);
+                // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
+                if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
+                    relay.unstamp(coordinator);
+                }
             }
 
             @Override
