@@ -1,5 +1,9 @@
 package org.gregochr.home.sonos.command;
 
+import java.net.InetAddress;
+import java.util.Set;
+import java.util.stream.Stream;
+
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayDirectory;
@@ -50,6 +54,14 @@ final class RelayNotes {
         if (check == null || check.pressed() || room.heardSince(check) || check.over(stop)) {
             return false;
         }
-        return !directory.anyConnected(check.station(), check.key(), counts.speakers(), check.since());
+        return !anyConnected(check);
+    }
+
+    /** Whether a speaker has connected since the move, to the station it was given or to the one served now. */
+    private boolean anyConnected(RelayRoom.Check check) {
+        Set<InetAddress> speakers = counts.speakers();
+        return Stream.concat(Stream.of(check.station()), directory.served(check.key()).stream())
+            .anyMatch(station -> speakers.stream()
+                .anyMatch(speaker -> station.connectedSince(speaker, check.since())));
     }
 }
