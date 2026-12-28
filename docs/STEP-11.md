@@ -167,6 +167,8 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   played, through the gate (a pause still wins). A speaker the relay turned away did not get the stream either. Once a
   listener has connected since the move, or any listener that cannot be told to be another's (a shared station, a pair's
   other speaker), or the check has closed, a `STOPPED` is someone's. One give-back per move; the 10 minutes bound it.
+- **A load without a `Play`** (a room not playing is given its address and left so) stops nothing that was playing, so no
+  later `STOPPED` of it is judged as anyone's stop of that load.
 - **Our own load's `STOPPED`:**
   - between `SetAVTransportURI` and the answer to our `Play` it is ours, unless `TRANSITIONING` or `PLAYING` of the load
     has been seen;
