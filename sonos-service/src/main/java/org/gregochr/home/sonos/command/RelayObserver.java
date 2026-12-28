@@ -65,11 +65,16 @@ final class RelayObserver implements DeviceListener {
             }
             TransportState before = room.transport;
             room.transport = now;
-            if (now == TransportState.PLAYING) {
+            // Once it has played or been paused, a stop is someone's own.
+            boolean seen = now == TransportState.PLAYING || now == TransportState.PAUSED;
+            if (seen) {
+                room.reportedSeen();
                 room.paid();
+            } else if (now == TransportState.STOPPED) {
+                room.reportedStopped();
             }
             RelayUris.key(room.media).ifPresent(key -> {
-                if (now == TransportState.PLAYING) {
+                if (seen) {
                     room.heard(key);
                 }
                 log(player, room, key, before, now);

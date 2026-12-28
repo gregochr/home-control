@@ -391,7 +391,9 @@ class RelayBrakesTest {
     void aRoomWithAnOpenCheckIsNotGivenItsAddressQuietly() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.onNewStation = station -> station.connected = false;
-            relay.moved(1);
+            // Never heard: no report says that it plays.
+            relay.playsDirectly(1);
+            relay.tick();
             String relayed = relay.rig.sonos.mediaNow(1);
             var identity = StationIds.of(RelayRig.id(), null);
             relay.directory.unsuitable(identity, relay.stations.getFirst());

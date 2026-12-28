@@ -10,6 +10,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.KeptVersions;
 import org.gregochr.home.sonos.room.RelayKey;
@@ -37,6 +38,12 @@ final class RelayRoom {
     static final Duration IN_FLIGHT = Duration.ofSeconds(30);
     /** The favourite versions last sent to the relay that shutdown still looks for: each costs one queued reload. */
     static final int REMEMBERED = 4;
+    /** How long a debt lasts from when it is made: a room offline for hours never starts by itself. */
+    static final Duration OWED_FOR = Duration.ofMinutes(10);
+    /** How long late reports are waited for after a group change, before a debt is given up. */
+    /** How long after a load a first report of stopped is still taken for a speaker that never played. */
+    static final Duration START_WITHIN = Duration.ofSeconds(30);
+    static final Duration GRACE = Duration.ofSeconds(10);
 
     /** A favourite this service played here. */
     record Intent(String favouriteId, String uri, boolean relayed, boolean seen) {
@@ -57,17 +64,18 @@ final class RelayRoom {
     }
 
     /** A speaker given a relay address that has not yet been seen to connect. */
-    record Check(RelayKey key, RelayStation station, long since, Deadline due, Claim unchanged,
+    /** {@code since} is when the send began, to look for a connection from; {@code sent} is when it had been made. */
+    record Check(RelayKey key, RelayStation station, long since, long sent, Deadline due, Claim unchanged,
                  boolean counted, boolean restamped) {
 
         /** The check after its miss has been counted. */
         Check missed() {
-            return new Check(key, station, since, due, unchanged, true, restamped);
+            return new Check(key, station, since, sent, due, unchanged, true, restamped);
         }
 
         /** The check guarded from now: the room has been commanded since, so nothing may start it. */
         Check restamp(Claim fromNow) {
-            return new Check(key, station, since, due, fromNow, counted, true);
+            return new Check(key, station, since, sent, due, fromNow, counted, true);
         }
     }
 
@@ -76,19 +84,46 @@ final class RelayRoom {
     }
 
     /** Music this service stopped and has not started again. */
-    record Owed(RelayKey key, Claim unchanged, int tries) {
+    record Owed(RelayKey key, Claim unchanged, int tries, Standing standing) {
 
         Owed tried() {
-            return new Owed(key, unchanged, tries + 1);
+            return new Owed(key, unchanged, tries + 1, standing);
+        }
+
+        Owed standing(Standing next) {
+            return new Owed(key, unchanged, tries, next);
+        }
+    }
+
+    /**
+     * How a debt stands. It ends at {@code expires} whatever happens. {@code known} are the players that have been in
+     * its owner's group, {@code group} the group last seen. After the group changed, the address went from the owner or
+     * a direct read found it gone ({@code doubted}), reports are waited for until {@code grace} has passed; null if
+     * none of these has happened. {@code away}: the owner was last seen led by another.
+     */
+    record Standing(Deadline expires, Set<PlayerId> group, Set<PlayerId> known, Deadline grace, boolean doubted,
+                    boolean away, Load load, long from) {
+
+        boolean expired() {
+            return expires != null && expires.hasPassed();
+        }
+
+        boolean waiting() {
+            return grace != null && !grace.hasPassed();
         }
     }
 
     /** A move to the relay that waits for the room to be ready for it. */
+    /** A load not yet heard: when its send began, and when it had been made. */
+    record Load(long since, long sent) {
+    }
+
     record Pending(StationId station, Claim unchanged) {
     }
 
     /** The moves to the relay one play allows, however long it lasts. */
     static final int MOVES_MOST = 2;
+    private static final int STOPS_KEPT = 32;
 
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
@@ -118,6 +153,8 @@ final class RelayRoom {
     /** The name a play or a move of the room's was last offered, or null. */
     volatile RelayKey offered;
     private volatile Heard heard;
+    private final Deque<Long> stops = new ArrayDeque<>();
+    private Long seenAt;
     /** The station the room last came off, or could not reach: it is not moved to that one again. */
     volatile RelayStation left;
     /** After a read of this room's that failed or did not match, when the same station may be read for it again. */
@@ -211,10 +248,38 @@ final class RelayRoom {
         heard = new Heard(key, ticker.getAsLong());
     }
 
+    /** A speaker reported that it is stopped. Kept for as long as anything may still ask. */
+    synchronized void reportedStopped() {
+        long now = ticker.getAsLong();
+        while (!stops.isEmpty() && now - stops.peekFirst() > OWED_FOR.toNanos()) {
+            stops.removeFirst();
+        }
+        if (stops.size() < STOPS_KEPT) {
+            stops.addLast(now);
+        }
+    }
+
+    /** A speaker reported that it plays or is paused: what was stopped before is over. */
+    synchronized void reportedSeen() {
+        seenAt = ticker.getAsLong();
+        stops.clear();
+    }
+
+    /** When the room was first reported stopped at or after {@code since}, and has not been seen since. */
+    synchronized Optional<Long> firstStop(long since) {
+        return stops.stream().filter(at -> at - since >= 0).findFirst();
+    }
+
+    /** Whether the room has been reported playing or paused since the music it may be owed was last looked for. */
+    synchronized boolean seenSince(Standing standing) {
+        Long at = seenAt;
+        return at != null && at - standing.from() >= 0;
+    }
+
     /** Whether the room has reported that it plays what the check is of, since the check's send began. */
     boolean heardSince(Check check) {
         Heard last = heard;
-        return last != null && last.key().equals(check.key()) && last.at() - check.since() >= 0;
+        return last != null && last.key().equals(check.key()) && last.at() - check.sent() >= 0;
     }
 
     /** Changes the check, unless another has taken its place. */
@@ -289,8 +354,39 @@ final class RelayRoom {
 
     /** Remembers that the room is owed its music; the tries already made at it are kept. */
     synchronized void owe(RelayKey key, Claim unchanged) {
-        if (owed == null || !owed.key().equals(key) || !owed.unchanged().getAsBoolean()) {
-            owed = new Owed(key, unchanged, 0);
+        owe(key, unchanged, null);
+    }
+
+    /** A check that can no longer be seen through: owed from now, its load's rule for a first stop kept. */
+    synchronized void oweFrom(Check check) {
+        owe(check.key(), check.unchanged(), new Load(check.since(), check.sent()));
+    }
+
+    private void owe(RelayKey key, Claim unchanged, Load load) {
+        inherit(new Owed(key, unchanged, 0, new Standing(Deadline.after(ticker, OWED_FOR), unchanged.group(),
+            unchanged.group(), null, false, false, load,
+            load == null ? ticker.getAsLong() : load.sent())));
+    }
+
+    /** Takes on a debt, unless one for the same station is already open and its room has been told nothing since. */
+    synchronized void inherit(Owed debt) {
+        if (owed == null || !owed.key().equals(debt.key()) || !owed.unchanged().unsaid()) {
+            owed = debt;
+        }
+    }
+
+    /** A direct read found the room without what it is owed: reports are waited for once, then the debt is over. */
+    synchronized void foundGone() {
+        Owed debt = owed;
+        if (debt == null) {
+            return;
+        }
+        Standing now = debt.standing();
+        if (!now.doubted()) {
+            owed = debt.standing(new Standing(now.expires(), now.group(), now.known(), Deadline.after(ticker, GRACE),
+                true, now.away(), now.load(), now.from()));
+        } else if (!now.waiting()) {
+            owed = null;
         }
     }
 

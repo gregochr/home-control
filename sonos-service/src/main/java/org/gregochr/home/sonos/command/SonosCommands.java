@@ -96,8 +96,9 @@ public final class SonosCommands {
         boolean wish = action == TransportSpec.Action.PLAY || action == TransportSpec.Action.PLAYPAUSE;
         List<PlayerId> players = List.of(entry.player());
         return queues.enqueueTelling(SonosKinds.room(entry.key()), new TransportSpec(action), clientId, command -> {
-            counts.told(players);
+            counts.told(entry.player(), players);
             counts.pressed(players, command.id());
+            counts.toldBy(entry.player(), players, command.id());
             if (wish) {
                 counts.wished(command, players);
             }
@@ -169,7 +170,9 @@ public final class SonosCommands {
         Catalogue.RoomEntry entry = rooms.find(room);
         RampSpec spec = intake.spec(body);
         available(entry, topology, false);
-        return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId, counts.counting(named(entry)));
+        // A ramp that ends in a pause has said what the room is to play; any other says nothing of it.
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId, spec.request().thenOff()
+            ? counts.telling(entry.player(), named(entry)) : counts.counting(named(entry)));
     }
 
     /**
@@ -292,8 +295,9 @@ public final class SonosCommands {
         List<PlayerId> players = players(entry, members);
         return queues.enqueueTelling(SonosKinds.room(entry.key()),
             new FavouriteSpec(favourite.key().value(), favourite.id(), members, volume), clientId, command -> {
-                counts.acceptedPlay(players);
+                counts.acceptedPlay(entry.player(), players);
                 counts.pressed(players, command.id());
+                counts.toldBy(entry.player(), players, command.id());
                 counts.wished(command, players);
             });
     }
@@ -318,8 +322,9 @@ public final class SonosCommands {
         List<PlayerId> players = players(entry, members);
         return queues.enqueueTelling(SonosKinds.room(entry.key()),
             new StreamSpec(Validation.stream(body), members, volume), clientId, command -> {
-                counts.told(players);
+                counts.told(entry.player(), players);
                 counts.pressed(players, command.id());
+                counts.toldBy(entry.player(), players, command.id());
                 counts.wished(command, players);
             });
     }
@@ -345,8 +350,9 @@ public final class SonosCommands {
         var spec = Validation.itemSpec(target, members, volume);
         return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId,
             command -> {
-                counts.told(players);
+                counts.told(entry.player(), players);
                 counts.pressed(players, command.id());
+                counts.toldBy(entry.player(), players, command.id());
                 counts.wished(command, players);
             });
     }

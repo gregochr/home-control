@@ -129,7 +129,9 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Clai
         /** A speaker call failed, and the room is left stopped: it is owed its music. */
         OWED,
         /** The room no longer holds what the reload moves it from, so there is nothing left to do. */
-        MOVED_ON
+        MOVED_ON,
+        /** Nothing was sent: the speaker, read directly, was found playing what was to be given it. */
+        HEARD
     }
 
     @Override

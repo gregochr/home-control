@@ -28,9 +28,8 @@ class ReloadDebtTest {
     /** Room 1, grouped with room 2 or not, about to be moved to the relay, where both Plays fail. */
     private static RelayRig failing(boolean grouped) throws Exception {
         RelayRig relay = new RelayRig(SonosRig.ramping(1, 2));
-        if (grouped) {
-            relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
-        }
+        relay.rig.sonos.publish(grouped ? Topologies.grouped(2, 1, 2)
+            : Topologies.groups(2, new int[] {1}, new int[] {2}));
         relay.playsDirectly(1);
         relay.rig.sonos.failNext(Step.PLAY, 1, LOST);
         relay.rig.sonos.failNext(Step.PLAY, 1, LOST);
@@ -156,6 +155,7 @@ class ReloadDebtTest {
             String held = relay.rig.sonos.mediaNow(1);
             relay.rig.sonos.publish(Topologies.groups(60, new int[] {1}, new int[] {2}));
             relay.shows(2, TransportState.STOPPED, held);
+            relay.shows(1, TransportState.STOPPED, "x-rincon-queue:1");
             relay.rig.sonos.clearCalls();
 
             payments(relay);
@@ -206,6 +206,7 @@ class ReloadDebtTest {
             assertThat(relay.plays.rooms().of(RelayScript.player(1)).owed).isNotNull();
             String held = relay.rig.sonos.mediaNow(1);
             relay.rig.sonos.publish(Topologies.groups(60, new int[] {1}, new int[] {2}));
+            relay.shows(1, TransportState.STOPPED, "x-rincon-queue:1");
             if ("was paused".equals(how)) {
                 relay.shows(2, TransportState.PAUSED, held);
             } else {

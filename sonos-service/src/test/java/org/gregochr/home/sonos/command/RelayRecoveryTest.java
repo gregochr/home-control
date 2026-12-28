@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.Set;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -215,7 +216,8 @@ class RelayRecoveryTest {
             room.owe(named("two"), () -> true);
             assertThat(room.owed.tries()).isZero();
             // One that a command has since voided is replaced, so the new debt has its own stamp and tries.
-            room.owed = new RelayRoom.Owed(named("two"), () -> false, 3);
+            room.owed = new RelayRoom.Owed(named("two"), () -> false, 3,
+                new RelayRoom.Standing(null, Set.of(), Set.of(), null, false, false, null, 0));
             room.owe(named("two"), () -> true);
             assertThat(room.owed.tries()).isZero();
 

@@ -108,7 +108,7 @@ public final class RelayPlays implements RelayHook {
     /** Notes a check that the coordinator connects to the station it was just given. */
     void check(PlayerId coordinator, RelayKey key, RelayStation station, long since,
                Claim unchanged) {
-        rooms.of(coordinator).check = new RelayRoom.Check(key, station, since,
+        rooms.of(coordinator).check = new RelayRoom.Check(key, station, since, ticker.getAsLong(),
             Deadline.after(ticker, CONNECT_WITHIN), unchanged, false, false);
     }
 

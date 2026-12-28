@@ -93,7 +93,8 @@ class RelayHandBackDecisionTest {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.room(1);
             room.media = RelayRig.URI;
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> false, 0);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> false, 0,
+                new RelayRoom.Standing(null, Set.of(), Set.of(), null, false, false, null, 0));
 
             script.handBack.handBack();
 

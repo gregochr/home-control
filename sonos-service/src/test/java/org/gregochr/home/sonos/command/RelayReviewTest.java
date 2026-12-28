@@ -388,7 +388,8 @@ class RelayReviewTest {
             relay.tick();
 
             assertThat(sends(relay)).isEmpty();
-            assertThat(relay.plays.rooms().of(ONE).owed).isNotNull();
+            // Found playing, it is paid.
+            assertThat(relay.plays.rooms().of(ONE).owed).isNull();
         }
     }
 

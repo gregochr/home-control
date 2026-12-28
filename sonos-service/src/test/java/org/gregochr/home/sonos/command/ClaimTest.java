@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.Topologies;
@@ -35,28 +36,47 @@ class ClaimTest {
         grouped();
         Claim claim = counts.unchanged(FakeIds.player(1));
 
-        counts.told(List.of(FakeIds.player(2)));
+        counts.told(FakeIds.player(2), List.of(FakeIds.player(2)));
 
         assertThat(claim.getAsBoolean()).isFalse();
         assertThat(claim.unsaid()).isFalse();
     }
 
     @Test
-    void aClaimHeldByAnotherRemembersWhatItsFirstRoomsAreToldAndItsNewOnesAreAsOfNow() {
+    void aClaimHeldByAnotherAsksOnlyWhatItsHolderIsToldAndItsGroupIsAsOfNow() {
         grouped();
         Claim claim = counts.unchanged(FakeIds.player(1));
         counts.accepted(List.of(FakeIds.player(1)));
         sonos.publish(Topologies.groups(20, new int[] {1}, new int[] {2}));
-        counts.told(List.of(FakeIds.player(3)));
+        counts.told(FakeIds.player(3), List.of(FakeIds.player(3)));
         Claim held = claim.heldBy(FakeIds.player(2));
 
         assertThat(held.getAsBoolean()).isTrue();
         assertThat(held.group()).containsExactly(FakeIds.player(2));
 
-        counts.told(List.of(FakeIds.player(1)));
+        counts.told(FakeIds.player(1), List.of(FakeIds.player(1)));
+        // A room that has left decides nothing for the holder.
+        assertThat(held.unsaid()).isTrue();
+
+        counts.told(FakeIds.player(2), List.of(FakeIds.player(2)));
 
         assertThat(held.unsaid()).isFalse();
         assertThat(held.getAsBoolean()).isFalse();
+    }
+
+    @Test
+    void thereIsNoClaimWhileACommandThatSaysWhatToPlayHasStillToRun() {
+        grouped();
+        var command = new CommandId(java.util.UUID.randomUUID());
+        counts.told(FakeIds.player(2), List.of(FakeIds.player(2)));
+        counts.toldBy(FakeIds.player(2), List.of(FakeIds.player(2)), command);
+
+        Claim waiting = counts.unchanged(FakeIds.player(1), command::equals);
+        Claim run = counts.unchanged(FakeIds.player(1), id -> false);
+
+        assertThat(waiting.getAsBoolean()).isFalse();
+        assertThat(waiting.unsaid()).isFalse();
+        assertThat(run.getAsBoolean()).isTrue();
     }
 
     @Test

@@ -53,7 +53,7 @@ class ReloadGuardDecisionTest {
         var owed = new ReloadSpec.Move(null, Set.of(TransportState.PLAYING), Set.of(TransportState.PLAYING), true);
 
         assertThat(ReloadGuard.refusal(spec(owed, target(null)),
-            new Playing(TransportState.PLAYING, RelayRig.URI, null))).contains(ReloadSpec.Result.SKIPPED);
+            new Playing(TransportState.PLAYING, RelayRig.URI, null))).contains(ReloadSpec.Result.HEARD);
     }
 
     @Test

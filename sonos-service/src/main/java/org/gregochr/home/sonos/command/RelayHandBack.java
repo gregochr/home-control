@@ -93,12 +93,7 @@ final class RelayHandBack {
         boolean coordinates = transport.topology().flatMap(topology -> topology.groupOf(coordinator))
             .map(Group::coordinator).filter(coordinator::equals).isPresent();
         if (coordinates) {
-            RelayRoom.Owed owed = room.owed;
-            if (owed != null && owed.unchanged().unsaid()) {
-                reloads.send(coordinator, reloads.stationTarget(owed.key()),
-                    new ReloadSpec.Move(null, STOPPED, STOPPED, true),
-                    owed.unchanged().heldBy(coordinator), result -> { });
-            }
+            startLeftStopped(coordinator, room);
             // Left on the relay by an earlier run: known only from what the speaker has reported.
             RelayUris.key(room.media).ifPresent(addresses::add);
         }
@@ -106,5 +101,23 @@ final class RelayHandBack {
         // only what the speaker says under the lock.
         addresses.forEach(key -> reloads.send(coordinator, reloads.stationTarget(key),
             ReloadSpec.Move.toStation(ANY, HEARD), () -> true, result -> { }));
+    }
+
+    /** A room owed its music, or stopped on a station it has not been heard on and told nothing, is started. */
+    private void startLeftStopped(PlayerId coordinator, RelayRoom room) {
+        RelayRoom.Owed owed = room.owed;
+        RelayRoom.Check check = room.check;
+        if (owed != null && owed.unchanged().unsaid() && !owed.standing().expired()) {
+            start(coordinator, owed.key(), owed.unchanged());
+        } else if (check != null && !check.restamped() && check.unchanged().unsaid() && !room.heardSince(check)
+                && room.transport == TransportState.STOPPED
+                && room.firstStop(check.since()).orElse(check.sent()) - check.sent() <= RelayRoom.START_WITHIN.toNanos()) {
+            start(coordinator, check.key(), check.unchanged());
+        }
+    }
+
+    private void start(PlayerId coordinator, RelayKey key, Claim claim) {
+        reloads.send(coordinator, reloads.stationTarget(key), new ReloadSpec.Move(null, STOPPED, STOPPED, true),
+            claim.heldBy(coordinator), result -> { });
     }
 }

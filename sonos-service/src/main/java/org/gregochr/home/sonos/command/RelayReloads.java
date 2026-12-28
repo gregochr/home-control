@@ -133,6 +133,13 @@ final class RelayReloads {
                     room.onRelay(false);
                 }
             }
+            case HEARD -> {
+                // As good as reported: nothing is owed it, and a later stop is someone's own. It waits as after any
+                // reload that sent nothing, or a report that never comes would have it asked at every tick.
+                room.heard(favourite.key());
+                room.paid();
+                room.failed(unchanged);
+            }
             case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
             case OWED -> {
                 room.failed(unchanged);

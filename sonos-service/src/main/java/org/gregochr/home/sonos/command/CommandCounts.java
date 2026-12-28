@@ -46,6 +46,8 @@ public final class CommandCounts {
     private final Map<PlayerId, Long> lastPlay = new ConcurrentHashMap<>();
     /** The number of the last command that said what each room is to play. */
     private final Map<PlayerId, Long> lastTold = new ConcurrentHashMap<>();
+    /** The last command that said so, to be asked whether it has run. */
+    private final Map<PlayerId, CommandId> toldBy = new ConcurrentHashMap<>();
 
     private final Map<PlayerId, Wish> wishes = new ConcurrentHashMap<>();
     private final Map<PlayerId, Press> presses = new ConcurrentHashMap<>();
@@ -126,23 +128,57 @@ public final class CommandCounts {
         players.forEach(player -> last.merge(player, number, Math::max));
     }
 
-    /** Numbers a command that says what the rooms are to play: transport, a stream or an item. */
-    void told(Collection<PlayerId> players) {
+    /**
+     * Numbers a command that says what the rooms are to play: transport, a stream or an item. It is noted for the
+     * rooms it names and for every player of the pressed room's group as it is now, so that a claim need ask only of
+     * the player that holds it.
+     */
+    void told(PlayerId pressed, Collection<PlayerId> players) {
         long number = sequence.incrementAndGet();
-        players.forEach(player -> {
-            last.merge(player, number, Math::max);
-            lastTold.merge(player, number, Math::max);
-        });
+        players.forEach(player -> last.merge(player, number, Math::max));
+        noteTold(pressed, players, number);
     }
 
     /** Numbers a favourite's play, which is remembered as the rooms' last. */
-    void acceptedPlay(Collection<PlayerId> players) {
+    void acceptedPlay(PlayerId pressed, Collection<PlayerId> players) {
         long number = sequence.incrementAndGet();
         players.forEach(player -> {
             last.merge(player, number, Math::max);
             lastPlay.merge(player, number, Math::max);
-            lastTold.merge(player, number, Math::max);
         });
+        noteTold(pressed, players, number);
+    }
+
+    private void noteTold(PlayerId pressed, Collection<PlayerId> players, long number) {
+        toldOf(pressed, players).forEach(player -> lastTold.merge(player, number, Math::max));
+    }
+
+    private Stream<PlayerId> toldOf(PlayerId pressed, Collection<PlayerId> players) {
+        return Stream.concat(players.stream(), members(pressed).orElse(Set.of()).stream());
+    }
+
+    /** Remembers which command last told the rooms what to play. */
+    void toldBy(PlayerId pressed, Collection<PlayerId> players, CommandId command) {
+        toldOf(pressed, players).forEach(player -> toldBy.put(player, command));
+    }
+
+    /**
+     * As {@link #unchanged}, but no claim at all while a command that says what a room of the group is to play has not
+     * run: what the speaker is seen to do is then from before it, and a claim made now would outlast it.
+     */
+    Claim unchanged(PlayerId player, Predicate<CommandId> unfinished) {
+        boolean telling = members(player).orElse(Set.of()).stream().map(toldBy::get).filter(Objects::nonNull)
+            .anyMatch(unfinished);
+        return telling ? () -> false : unchanged(player);
+    }
+
+    /** What accepting a command that says what to play, besides ending claims, does: a ramp that ends in a pause. */
+    Consumer<QueuedCommand> telling(PlayerId pressed, Collection<PlayerId> players) {
+        return command -> {
+            told(pressed, players);
+            toldBy(pressed, players, command.id());
+            pressed(players, command.id());
+        };
     }
 
     /** Remembers an accepted command that wished for music in the rooms it names. */
@@ -187,13 +223,13 @@ public final class CommandCounts {
 
     private Claim unchangedSince(PlayerId player, long since) {
         return members(player)
-            .<Claim>map(group -> new Stamp(player, group, since, since, group))
+            .<Claim>map(group -> new Stamp(player, group, since, since))
             .orElse(() -> false);
     }
 
     /**
-     * The group of {@code player} as it was: {@code group} commanded no later than {@code since}, and none of
-     * {@code toldOf} told what to play after {@code toldSince}.
+     * The group of {@code player} as it was: {@code members} commanded no later than {@code since}, and the player
+     * itself told nothing to play after {@code toldSince}.
      */
     private final class Stamp implements Claim {
 
@@ -201,14 +237,12 @@ public final class CommandCounts {
         private final Set<PlayerId> members;
         private final long since;
         private final long toldSince;
-        private final Set<PlayerId> toldOf;
 
-        private Stamp(PlayerId player, Set<PlayerId> members, long since, long toldSince, Set<PlayerId> toldOf) {
+        private Stamp(PlayerId player, Set<PlayerId> members, long since, long toldSince) {
             this.player = player;
             this.members = members;
             this.since = since;
             this.toldSince = toldSince;
-            this.toldOf = toldOf;
         }
 
         @Override
@@ -220,7 +254,7 @@ public final class CommandCounts {
 
         @Override
         public boolean unsaid() {
-            return toldOf.stream().allMatch(room -> lastTold.getOrDefault(room, 0L) <= toldSince);
+            return lastTold.getOrDefault(player, 0L) <= toldSince;
         }
 
         @Override
@@ -231,9 +265,7 @@ public final class CommandCounts {
         @Override
         public Claim heldBy(PlayerId holder) {
             long now = sequence.get();
-            return members(holder).<Claim>map(group -> new Stamp(holder, group, now, toldSince,
-                Stream.concat(toldOf.stream(), group.stream()).collect(Collectors.toUnmodifiableSet())))
-                .orElse(() -> false);
+            return members(holder).<Claim>map(group -> new Stamp(holder, group, now, toldSince)).orElse(() -> false);
         }
     }
 

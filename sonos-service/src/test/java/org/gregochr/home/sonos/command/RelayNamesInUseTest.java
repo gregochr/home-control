@@ -24,7 +24,7 @@ class RelayNamesInUseTest {
         room.sending(name(1));
         room.media = "x-rincon-mp3radio://127.0.0.1:8791/radio/" + name(2).favouriteId() + "-" + name(2).version();
         room.give(name(3), null);
-        room.check = new RelayRoom.Check(name(4), null, 0, Deadline.after(nanos::get, RelayRoom.WINDOW),
+        room.check = new RelayRoom.Check(name(4), null, 0, 0, Deadline.after(nanos::get, RelayRoom.WINDOW),
             () -> true, false, false);
         room.owe(name(5), () -> true);
 
