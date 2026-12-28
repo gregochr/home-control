@@ -26,6 +26,7 @@ import org.gregochr.home.admin.read.MusicPageReads;
 import org.gregochr.home.admin.read.MusicQuery;
 import org.gregochr.home.admin.read.MusicReader;
 import org.gregochr.home.admin.read.MusicResult;
+import org.gregochr.home.admin.read.MusicStation;
 import org.gregochr.home.admin.read.MusicStatusReads;
 import org.gregochr.home.admin.read.Outcome;
 import org.gregochr.home.admin.read.OutcomeReader;
@@ -121,8 +122,11 @@ public final class HttpServiceSource implements ServiceSource {
             .orElseGet(() -> CompletableFuture.completedFuture(new Read.Missing<>(MusicHealth.NOT_CONFIGURED)));
         // The search waits for the catalogue: with no music.country there is nothing to ask for.
         CompletableFuture<Read<List<MusicResult>>> search = catalogue.thenCompose(read -> search(query, read));
+        CompletableFuture<Read<List<MusicStation>>> stations = music.isPresent()
+            ? async(() -> sonos.get(CATALOGUE, "catalogue").flatMap(MusicReader::stations))
+            : CompletableFuture.completedFuture(new Read.Missing<>(MusicHealth.NOT_CONFIGURED));
         return new MusicPageReads(query, sonosState.join(), hueState.join(), deck.isPresent(), deckHealth.join(),
-            musicHealth.join(), new MusicData(library.join(), catalogue.join(), search.join()));
+            musicHealth.join(), new MusicData(library.join(), catalogue.join(), search.join(), stations.join()));
     }
 
     private CompletableFuture<Read<MusicLibrary>> library() {

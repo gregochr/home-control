@@ -139,7 +139,7 @@ class MusicPageTest {
 
         MusicPage down = MusicPage.of(new MusicPageReads(query(null), Reads.missing("x"), Reads.missing("x"), false,
             Reads.missing("x"), new MusicHealth(true, Reads.missing("unreachable")),
-            new MusicData(Reads.missing("unreachable"), Reads.missing("timeout"), Reads.missing("x"))));
+            new MusicData(Reads.missing("unreachable"), Reads.missing("timeout"), Reads.missing("x"), Reads.missing("x"))));
 
         assertThat(down.banners()).extracting(Banner::bannerText).containsExactly(
             "Music list status could not be read (unreachable).", "Music list could not be read (timeout).");
@@ -155,7 +155,7 @@ class MusicPageTest {
         MusicPage page = MusicPage.of(new MusicPageReads(query("words"), Reads.sonosState(Bodies.SONOS_STATE),
             Reads.hueState(Bodies.HUE_STATE), false, Reads.missing("not configured"), MusicHealth.NONE,
             new MusicData(Reads.missing("not configured"), Reads.missing("not configured"),
-                Reads.missing(CommandsReads.NOT_READ))));
+                Reads.missing(CommandsReads.NOT_READ), Reads.missing("x"))));
 
         assertThat(page.configured()).isFalse();
         assertThat(page.banners()).isEmpty();
@@ -302,7 +302,7 @@ class MusicPageTest {
         MusicPageReads well = Reads.musicAllWell(query("x"));
         MusicPage page = MusicPage.of(new MusicPageReads(well.query(), well.sonosState(), well.hueState(), true,
             well.deck(), well.music(), new MusicData(Reads.missing("timeout"), Reads.missing("timeout"),
-                results(new MusicResult("apple-music", "album", "1", "Dinner", "")))));
+                results(new MusicResult("apple-music", "album", "1", "Dinner", "")), Reads.missing("x"))));
 
         assertThat(page.panel().results()).singleElement()
             .satisfies(row -> assertThat(row.resultYaml()).startsWith("  \"dinner\":"));

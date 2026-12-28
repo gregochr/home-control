@@ -1,7 +1,10 @@
 package org.gregochr.home.admin.read;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.gregochr.home.platform.core.json.Fields;
 import tools.jackson.databind.JsonNode;
@@ -12,6 +15,13 @@ import tools.jackson.databind.JsonNode;
  * answer without an item is skipped. Text is cleaned and bounded by {@link Fields}.
  */
 public final class MusicReader {
+
+    /** The provider of a station sonos-service plays by number. */
+    public static final String STATION_PROVIDER = "global-player";
+    /** Its type. */
+    public static final String STATION_TYPE = "station";
+
+    private static final Pattern STATION_ID = Pattern.compile("global_svc_[0-9]{1,6}");
 
     private MusicReader() {
     }
@@ -81,6 +91,28 @@ public final class MusicReader {
             }
         }
         return new Read.Got<>(List.copyOf(results));
+    }
+
+    /**
+     * Reads the stations from sonos-service's {@code GET /v1/catalogue}: each favourite that names one, once.
+     *
+     * @param root the body
+     * @return the stations
+     */
+    public static Read<List<MusicStation>> stations(JsonNode root) {
+        if (!root.path("favourites").isArray()) {
+            return new Read.Missing<>(Read.BAD_JSON);
+        }
+        Map<String, MusicStation> stations = new LinkedHashMap<>();
+        for (JsonNode favourite : arrayOf(root, "favourites")) {
+            JsonNode item = favourite.path("item");
+            String id = text(item, "id");
+            if (STATION_PROVIDER.equals(text(item, "provider")) && STATION_TYPE.equals(text(item, "type"))
+                    && STATION_ID.matcher(id).matches()) {
+                stations.putIfAbsent(id, new MusicStation(id, text(favourite, "name")));
+            }
+        }
+        return new Read.Got<>(List.copyOf(stations.values()));
     }
 
     private static boolean searchable(JsonNode root) {

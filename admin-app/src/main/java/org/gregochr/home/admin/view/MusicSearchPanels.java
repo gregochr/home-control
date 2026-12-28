@@ -11,7 +11,9 @@ import org.gregochr.home.admin.read.MusicEntry;
 import org.gregochr.home.admin.read.MusicLibrary;
 import org.gregochr.home.admin.read.MusicProblem;
 import org.gregochr.home.admin.read.MusicQuery;
+import org.gregochr.home.admin.read.MusicReader;
 import org.gregochr.home.admin.read.MusicResult;
+import org.gregochr.home.admin.read.MusicStation;
 import org.gregochr.home.admin.read.Read;
 
 /** Builds the search box's panel: every rule about what is said instead of results lives here. */
@@ -26,9 +28,9 @@ final class MusicSearchPanels {
     private MusicSearchPanels() {
     }
 
-    static MusicSearchPanel of(MusicQuery query, MusicData data) {
+    static MusicSearchPanel of(MusicQuery query, MusicData data, Set<String> taken) {
         String message = message(query, data);
-        List<MusicResultRow> results = results(data);
+        List<MusicResultRow> results = results(data, taken);
         boolean none = message.isEmpty() && query.searches() && results.isEmpty();
         return new MusicSearchPanel(query.term(), "album".equals(query.type()), "track".equals(query.type()),
             !message.isEmpty(), message, none, results);
@@ -55,11 +57,10 @@ final class MusicSearchPanels {
             ? MusicWords.searchFailure(missing.why()) : "";
     }
 
-    private static List<MusicResultRow> results(MusicData data) {
+    private static List<MusicResultRow> results(MusicData data, Set<String> taken) {
         if (!(data.search() instanceof Read.Got<List<MusicResult>> got)) {
             return List.of();
         }
-        Set<String> taken = taken(data);
         List<MusicResultRow> rows = new ArrayList<>();
         for (MusicResult result : got.value()) {
             String key = MusicKeys.suggest(result.name(), result.type(), taken);
@@ -71,7 +72,18 @@ final class MusicSearchPanels {
     }
 
     /** Every key the list is known to use: the served entries', and those the file is faulted for. */
-    private static Set<String> taken(MusicData data) {
+    /** The lines to copy for each station; none suggests a key already in use or suggested above. */
+    static List<MusicResultRow> stations(List<MusicStation> stations, Set<String> taken) {
+        return stations.stream().map(station -> {
+            String key = MusicKeys.suggest(station.name(), MusicReader.STATION_TYPE, taken);
+            String yaml = MusicYaml.entry(key, station.name(), MusicReader.STATION_PROVIDER, MusicReader.STATION_TYPE,
+                station.id());
+            return new MusicResultRow(station.name().isEmpty() ? station.id() : station.name(), "", false, yaml);
+        }).toList();
+    }
+
+    /** The keys already in use: those served and those a problem names. Suggestions are added to it. */
+    static Set<String> taken(MusicData data) {
         Set<String> taken = new HashSet<>();
         if (data.catalogue() instanceof Read.Got<MusicCatalogue> got) {
             got.value().entries().stream().map(MusicEntry::key).forEach(taken::add);
