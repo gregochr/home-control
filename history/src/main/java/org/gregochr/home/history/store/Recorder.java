@@ -18,6 +18,8 @@ final class Recorder {
     private static final Duration THINNING = Duration.ofSeconds(30);
     /** How much less than the ticker's the service's time may run before its clock is taken to have moved back. */
     private static final Duration SHORT_BY = Duration.ofMinutes(1);
+    /** How much earlier than last heard a time may be before the service's clock is taken to have stepped back. */
+    private static final Duration STEP_BACK = Duration.ofSeconds(1);
 
     /** One resource's state as it arrived: its header, its text, that text as a value, and what was passed over. */
     record Report(EventHeader header, String data, ObjectNode state, long skipped) {
@@ -61,6 +63,11 @@ final class Recorder {
         long skipped = header.seq() - position.seq() - 1;
         ObjectNode state = "state".equals(header.type()) && header.resource() != null ? StateJson.state(data) : null;
         String heard = lastHeard == null ? position.lastHeard() : lastHeard;
+        // a replay, which is older than what was heard, has gone by now
+        if (steppedBack(heard, header.ts())) {
+            forgetAll(header.service());
+            heard = null;
+        }
         if (state == null) {
             unread(header, data, skipped, heard);
         } else {
@@ -100,6 +107,38 @@ final class Recorder {
         for (String resource : writer.resources(service)) {
             Writer.Latest latest = writer.latest(service, resource);
             broken(service, resource, latest, heard, latest.ramping());
+        }
+    }
+
+    /** Whether a time of the service is more than a second earlier than when its stream was last heard. */
+    static boolean steppedBack(String lastHeard, Instant time) {
+        return lastHeard != null
+            && Instant.parse(lastHeard).toEpochMilli() - time.toEpochMilli() > STEP_BACK.toMillis();
+    }
+
+    /**
+     * Keeps no moment of anything of the service: they are of a clock that has since been set back, and would date
+     * what is found later.
+     */
+    private void forgetAll(String service) throws SQLException {
+        for (String resource : writer.resources(service)) {
+            Writer.Latest latest = writer.latest(service, resource);
+            broken(service, resource, latest, null, latest.ramping());
+        }
+    }
+
+    /**
+     * A heartbeat's time, looked at for a clock set back while connected: if it was, no moment is kept and the time is
+     * saved as last heard at once.
+     *
+     * @param lastHeard when the stream was last heard, or null if not since the store was made
+     * @param upTo the service's time
+     */
+    void heartbeat(String service, String lastHeard, Instant upTo) throws SQLException {
+        Followed position = writer.stream(service);
+        if (position != null && steppedBack(lastHeard == null ? position.lastHeard() : lastHeard, upTo)) {
+            forgetAll(service);
+            writer.stream(new Followed(service, position.epoch(), position.seq(), Times.text(upTo), true));
         }
     }
 
@@ -202,13 +241,27 @@ final class Recorder {
             writer.gap(missed(header, position, heard, movedBack, why));
         }
         Map<String, ObjectNode> states = readable(resources);
-        breakBefore(service, states.keySet(), gap, movedBack ? null : heard);
+        String known = knownAt(service, position, heard, header.ts(), movedBack);
+        breakBefore(service, states.keySet(), gap, known);
         for (Map.Entry<String, ObjectNode> state : states.entrySet()) {
             EventHeader row = new EventHeader(service, "state", header.epoch(), header.seq(), header.ts(),
                 state.getKey(), header.eventId());
-            seen(new Report(row, resources.get(state.getKey()), state.getValue(), 0), heard);
+            seen(new Report(row, resources.get(state.getKey()), state.getValue(), 0), known);
         }
         writer.stream(new Followed(service, header.epoch(), header.seq(), to, true));
+    }
+
+    /**
+     * The moment a snapshot's finds may be dated from: when the stream was last heard, or none over a clock set back,
+     * with a gap or without, when no earlier moment of the service is kept either.
+     */
+    private String knownAt(String service, Followed position, String heard, Instant at, boolean movedBack)
+            throws SQLException {
+        if (position != null && steppedBack(heard, at)) {
+            forgetAll(service);
+            return null;
+        }
+        return movedBack ? null : heard;
     }
 
     /** Breaks what a snapshot's gap broke, or else what it does not show. */

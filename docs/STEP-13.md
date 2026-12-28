@@ -97,6 +97,8 @@ gap(id, service, from_ts, to_ts, reason, resumed_ts)     -- to_ts may be null: s
   restarted only (a) can be told. Then `from` is last heard as it is, `to` is null, and the reason is `clock-moved-back`, which wins over every other. Every gap also has `resumed_ts`, the snapshot's `ts`, never null:
   where the record goes on. In such a gap it and `from` come from different readings of the clock. Nothing is dated from before it: what the snapshot, or anything after it, finds changed has no moment (null) until the
   member has been said again. A snapshot at exactly the saved position missed nothing and writes no gap, clock back or not.
+  **A clock set back while connected writes no gap, but keeps no moment either.** When an event's, snapshot's or timed heartbeat's time is more than a second earlier than last heard (never a replay, which is ignored first),
+  every moment kept for every resource of the service is forgotten, its values kept; nothing that report finds is dated; and last heard is saved at once.
   Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `fault`, `disk`, `cannot-write`, `file-replaced`. `fault` is for an event skipped because the store cannot take it. `disk` (with `disk-low`)
   and `cannot-write` are for a service whose own write failed and which lost events by it, cleared by its next committed event or snapshot; for a stream that lost nothing itself but was **paused** for one of them
   (also when the trouble was met in a heartbeat), cleared by a committed event or snapshot of a later connection (what the paused one still hands over leaves it), or by a saved heartbeat of one, as long as nothing of it was lost; and, when the app could not write
@@ -106,6 +108,8 @@ gap(id, service, from_ts, to_ts, reason, resumed_ts)     -- to_ts may be null: s
   - After a skipped event a disk pause still reads `fault`, while the service's own next failed write reads `disk`.
   - A pause that lands before the store heard anything of a new connection can lose its reason, never the gap.
   - A service's clock set back while the history itself was restarted, with the snapshot still later than last heard, cannot be seen: the gap then reads as an ordinary one, and is too short.
+  - After a replay, until the next `:ts` or event, a step back smaller than the replay's age is missed.
+  - A step back of a minute or less with the snapshot still later than last heard is not seen.
 - **After something was lost the store does not trust the stream**, whatever the follower does. After a refused write or an event that could not be read, was skipped, or came with no snapshot of its epoch (the file
   and the follower then disagree, which has a log line of its own, one for each service until something of it is stored again), `last_heard` stands still, heartbeats included, until the next committed event or snapshot. An unreadable or skipped event breaks
   the chain of every resource of the service, as whose it was cannot be known; a refused event does too, unless that same event comes again.

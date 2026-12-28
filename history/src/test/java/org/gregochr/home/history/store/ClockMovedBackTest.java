@@ -154,9 +154,9 @@ class ClockMovedBackTest {
         }
     }
 
-    /** With nothing missed, what a resource not shown last held keeps its moment, clock back or not. */
+    /** With nothing missed there is still no telling what the old clock's moments are beside the new one's. */
     @Test
-    void aSnapshotAtTheSavedPositionWithTheClockBackKeepsTheMomentsOfWhatItDoesNotShow() throws Exception {
+    void aSnapshotAtTheSavedPositionWithTheClockBackKeepsNoMomentOfWhatItDoesNotShow() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = atEight(fixture)) {
             store.snapshot(new EventHeader(Fixture.SONOS, "snapshot", Fixture.EPOCH, 1, at("07:00:00.000"), null,
@@ -164,7 +164,8 @@ class ClockMovedBackTest {
             store.event(new EventHeader(Fixture.SONOS, "state", Fixture.EPOCH, 2, at("08:30:00.000"), LOUNGE, "id"),
                 volume(30));
 
-            assertThat(fixture.query(FOUND)).isEqualTo("{\"volume\":\"2027-01-10T08:00:00.000Z\"}");
+            assertThat(fixture.query(FOUND)).isEqualTo(NOT_DATED);
+            assertThat(store.gaps()).extracting(Gap::reason).containsExactly("first");
         }
     }
 
