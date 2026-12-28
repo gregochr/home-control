@@ -27,18 +27,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 class RelayDebtRulesTest {
 
     private static final CallResult.TimedOut<Void> LOST = new CallResult.TimedOut<>(Step.PLAY);
-    private static final String QUEUE = "x-rincon-queue:1";
+    static final String QUEUE = "x-rincon-queue:1";
     private static final String BACK = "load(1,own,play)";
 
-    private static String key(RelayRig relay, int player) {
+    static String key(RelayRig relay, int player) {
         return relay.rig.room(player).path().substring("rooms/".length());
     }
 
-    private static RelayRoom room(RelayRig relay, int player) {
+    static RelayRoom room(RelayRig relay, int player) {
         return relay.plays.rooms().of(RelayScript.player(player));
     }
 
-    private static void after(RelayRig relay, int seconds) throws Exception {
+    static void after(RelayRig relay, int seconds) throws Exception {
         relay.advance(Duration.ofSeconds(seconds));
         relay.tick();
     }
@@ -49,14 +49,14 @@ class RelayDebtRulesTest {
         }
     }
 
-    private static void ramp(RelayRig relay, int player, boolean thenOff) throws Exception {
+    static void ramp(RelayRig relay, int player, boolean thenOff) throws Exception {
         relay.commands.ramp(key(relay, player), Bodies.json("""
             {"rampKey":"r1","curve":"linear","from":20,"to":10,"durationMs":1000,"thenOff":%s}""".formatted(thenOff)),
             "test");
     }
 
     /** Room 1, grouped with room 2 or not, left stopped and owed after a move to the relay whose Plays failed. */
-    private static RelayRig owed(boolean grouped) throws Exception {
+    static RelayRig owed(boolean grouped) throws Exception {
         RelayRig relay = new RelayRig(SonosRig.ramping(1, 2));
         relay.rig.sonos.publish(grouped ? Topologies.grouped(2, 1, 2)
             : Topologies.groups(2, new int[] {1}, new int[] {2}));
@@ -71,7 +71,7 @@ class RelayDebtRulesTest {
     }
 
     /** A room just moved to the relay, whose speaker has connected or not, and has reported nothing since. */
-    private static RelayRig moved(boolean connected, boolean grouped) throws Exception {
+    static RelayRig moved(boolean connected, boolean grouped) throws Exception {
         RelayRig relay = new RelayRig(SonosRig.ramping(1, 2));
         relay.rig.sonos.publish(grouped ? Topologies.grouped(2, 1, 2)
             : Topologies.groups(2, new int[] {1}, new int[] {2}));
@@ -83,11 +83,11 @@ class RelayDebtRulesTest {
     }
 
     /** The speaker reports this state of what it is loaded with. */
-    private static void reports(RelayRig relay, TransportState state) {
+    static void reports(RelayRig relay, TransportState state) {
         relay.shows(1, state, relay.rig.sonos.mediaNow(1));
     }
 
-    private static void report(RelayRig relay, int player, TransportState state, String uri) {
+    static void report(RelayRig relay, int player, TransportState state, String uri) {
         relay.rig.sonos.report(player, new PlayerReport(state, uri, SourceKind.RADIO, null, null, null,
             TrackState.ABSENT, null, null, null));
     }
@@ -307,7 +307,7 @@ class RelayDebtRulesTest {
     }
 
     /** Reports of every kind a silent speaker makes, a tick each, over the minutes after. */
-    private static void reportsAndTicks(RelayRig relay, int player) throws Exception {
+    static void reportsAndTicks(RelayRig relay, int player) throws Exception {
         for (TransportState state : List.of(TransportState.STOPPED, TransportState.PAUSED, TransportState.STOPPED)) {
             relay.shows(player, state, relay.rig.sonos.mediaNow(player));
             after(relay, 60);
@@ -383,67 +383,6 @@ class RelayDebtRulesTest {
         }
     }
 
-    /** The stages of a recovery at which someone pauses the room, in the order they come. */
-    @ParameterizedTest
-    @ValueSource(strings = {"before the check is due", "with the check due", "while the way back is sent",
-        "between two tries of a debt", "on another room of the group", "a fade that ends in a pause",
-        "while its command waits"})
-    void aPauseFromTheDeckIsNeverUndone(String stage) throws Exception {
-        boolean debt = stage.startsWith("between");
-        boolean grouped = stage.startsWith("on another");
-        try (RelayRig relay = debt ? owed(false) : moved(!stage.equals("while its command waits"), grouped)) {
-            int pressed = grouped ? 2 : 1;
-            Runnable pause = () -> relay.commands.transport(key(relay, pressed), TransportSpec.Action.PAUSE, "test");
-            AtomicBoolean done = new AtomicBoolean();
-            if ("while the way back is sent".equals(stage)) {
-                relay.rig.sonos.onCall(call -> {
-                    if (call.startsWith("load(1,own") && done.compareAndSet(false, true)) {
-                        pause.run();
-                    }
-                });
-                reports(relay, TransportState.STOPPED);
-                after(relay, 5);
-                assertThat(done).isTrue();
-            } else if ("with the check due".equals(stage)) {
-                reports(relay, TransportState.STOPPED);
-                relay.advance(Duration.ofSeconds(5));
-                pause.run();
-            } else if ("a fade that ends in a pause".equals(stage)) {
-                ramp(relay, 1, true);
-                reports(relay, TransportState.STOPPED);
-            } else {
-                pause.run();
-                reports(relay, TransportState.STOPPED);
-            }
-            relay.settle();
-            relay.rig.sonos.clearCalls();
-
-            reportsAndTicks(relay, 1);
-
-            assertThat(relay.loads()).noneMatch(load -> load.endsWith(",play)"));
-        }
-    }
-
-    @Test
-    void aPauseAfterTheHeirTookOverIsNeverUndone() throws Exception {
-        try (RelayRig relay = owed(true)) {
-            String held = relay.rig.sonos.mediaNow(1);
-            relay.rig.sonos.publish(Topologies.groups(60, new int[] {2}, new int[] {1}));
-            relay.rig.sonos.loadedOf(2, held, null);
-            relay.rig.sonos.transportOf(2, TransportState.STOPPED);
-            relay.shows(1, TransportState.STOPPED, QUEUE);
-            report(relay, 2, TransportState.STOPPED, held);
-            relay.supervisor.tick();
-            relay.commands.transport(key(relay, 2), TransportSpec.Action.PAUSE, "test");
-            relay.settle();
-            relay.rig.sonos.clearCalls();
-
-            reportsAndTicks(relay, 2);
-
-            assertThat(relay.loads()).noneMatch(load -> load.endsWith(",play)"));
-        }
-    }
-
     @Test
     void aRampDoesNotGiveADebtItsTriesBack() {
         try (RelayScript script = new RelayScript(1)) {
@@ -478,6 +417,39 @@ class RelayDebtRulesTest {
 
             assertThat(relay.loads()).containsExactly(BACK);
             assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.PLAYING);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"seen playing", "stopped too late", "paused from the deck", "a restamped check",
+        "not stopped", "a debt too old", "a debt told what to play"})
+    void shutdownStartsNothingThatMayNoLongerBeStarted(String why) throws Exception {
+        try (RelayRig relay = why.startsWith("a debt") ? owed(false) : moved(true, false)) {
+            if ("seen playing".equals(why)) {
+                reports(relay, TransportState.PLAYING);
+                reports(relay, TransportState.STOPPED);
+            } else if ("stopped too late".equals(why)) {
+                relay.advance(Duration.ofSeconds(31));
+                reports(relay, TransportState.STOPPED);
+            } else if (why.endsWith("deck") || why.endsWith("to play")) {
+                relay.commands.transport(key(relay, 1), TransportSpec.Action.PAUSE, "test");
+                relay.settle();
+                reports(relay, TransportState.STOPPED);
+            } else if ("a restamped check".equals(why)) {
+                RelayRoom.Check check = room(relay, 1).check;
+                room(relay, 1).swapCheck(check, check.restamp(relay.counts.unchanged(RelayScript.player(1))));
+                reports(relay, TransportState.STOPPED);
+            } else if ("a debt too old".equals(why)) {
+                relay.advance(Duration.ofMinutes(10));
+            }
+            relay.rig.sonos.clearCalls();
+
+            relay.supervisor.giveBack(Duration.ofSeconds(2));
+            relay.settle();
+
+            // A room still playing is handed back, once, as any on the relay is.
+            assertThat(relay.loads().stream().filter(load -> load.endsWith(",play)")))
+                .hasSize("not stopped".equals(why) ? 1 : 0);
         }
     }
 }
