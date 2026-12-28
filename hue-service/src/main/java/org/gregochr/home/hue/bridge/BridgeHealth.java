@@ -271,7 +271,6 @@ public final class BridgeHealth {
     private void finish(boolean force) {
         deliver();
         if (force && !closed) {
-            streamLost();
             noteForced();
             reconnect.run();
         }
@@ -414,6 +413,10 @@ public final class BridgeHealth {
     private void setOnline(boolean now) {
         if (online != now) {
             online = now;
+            if (!now) {
+                // ahead of the news, under the same lock: offline gives the stream up, and nothing it fed is heard
+                pending.add(BridgeStatusListener::streamLost);
+            }
             pending.add(l -> l.online(now));
         }
     }

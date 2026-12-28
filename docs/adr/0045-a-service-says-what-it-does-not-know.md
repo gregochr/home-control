@@ -38,12 +38,12 @@ a loss of the sources it covers, and reads restore nothing until an event has be
 
 | Source | Certain while | Lost by | Restored by |
 | --- | --- | --- | --- |
-| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by a failed call or by reconciliation, said before any corrected value; every way offline gives the stream up and so says this first | a full read on a new stream connection |
+| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by reconciliation, said before any corrected value; going offline, however it happens, which says the stream is lost ahead of saying offline | a full read on a new stream connection |
 | Sonos AVTransport of a player (what is played) | its subscription is live, same SID, `SEQ` without a gap | a `SEQ` gap (a wrap, a duplicate or an old one is none); a renewal that failed or came after the expiry; a new SID; an oversized or unreadable NOTIFY; a dropped, refused or silent subscription; the player silent to two checks in a row, offline, refusing, asleep or gone; changes dropped because a listener queue overflowed | a successful read begun after the loss, with the subscription live before and after it, or the first event of a new subscription (`SEQ` 0) that arrived after the loss; not an ordinary event, which may hold only what changed |
 | Sonos RenderingControl of a player (`volume`, `muted`, `fixedVolume`) | as AVTransport | as AVTransport; it takes nothing from what is played | as AVTransport |
 | Sonos topology (`coordinator`, `members`, `playersFound`, the shared members of a group) | the anchor's subscription is live and the read its last event asked for succeeded | as AVTransport, on the anchor's subscription; a failed read of the topology | a topology from a read begun after the loss, with the subscription live |
 | Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription is live and the last read of the list succeeded | as AVTransport, on the anchor's subscription; a failed read of the list | the list from a read begun after the loss, with the subscription live. A list read is always shown; only its certainty depends on this |
-| A Sonos household's or room's `online` and `apiDisabled` | enough players have answered a check to say it: one usable or refusing says it, "none" needs every player to have answered | a player that had answered no longer being heard | the next answer |
+| A Sonos household's or room's `online` and `apiDisabled` | enough players have answered a check to say it: one usable or refusing says it, "none" needs every player to have answered. A player no longer heard is known to be offline | a player that had answered leaving the topology and coming back | the next answer |
 | `relay` | the relay has given its status | (never lost) | the first status |
 | `eventsSilent` | at least one subscription is held, live or known to be silent | no subscription being left | the next subscription |
 | Music `artist` | the item has been looked up, or is of a kind that has no artist | (never lost) | a successful look-up; with no country set, never |
@@ -65,6 +65,11 @@ The tests of the rows:
 
 - The player silent to the checks counts after **two** checks in a row, not one: a single slow answer loses no event,
   and a lost one shows in `SEQ`. So that loss may be noticed one check late.
+- A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
+  that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
+  before it: that restores nothing.
+- A subscription that is live, has delivered once and then goes quiet stays known until a sweep finds what it did not
+  say (see the backlog).
 - What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says. After a loss they stay unknown
   for as long as no event names the queue's source again, which may be a long time.
 - **With eventing switched off** the periodic read is the source: known from read to read, so a change is told up to one
@@ -79,8 +84,10 @@ The tests of the rows:
 - The member is additive. It changes no other member's value or meaning, and emits no event of its own beyond those where
   `unknown` itself changes. It does cost device calls, and these are all of them: a read of a player whose leader
   changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; the sweep's read
-  of members that contradict the topology; and one more read, after the shortest subscribe back-off, when an ordinary
-  event overtook a full read of a source that was still lost.
+  of members that contradict the topology; one more read, after the shortest subscribe back-off, when an ordinary
+  event overtook a full read of a source that was still lost; and, while a source is lost though its subscription is
+  live, a failed full read asked again, after that back-off and then twice as long each time, up to the sweep's period.
+  For a player never reached they are its second silent check and the topology read after it.
 - Commands, `desired` and settling do not read it.
 - A client that shows the current state may ignore it. A client that records or compares must not take a named
   member as a change.

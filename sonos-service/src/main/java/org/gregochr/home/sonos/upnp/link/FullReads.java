@@ -2,11 +2,11 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.time.Duration;
 import java.util.Optional;
-import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TrackState;
@@ -31,12 +31,12 @@ final class FullReads {
     private final AppliedCounters applied;
     private final LastTold told;
     private final Sources sources;
-    private final Consumer<LinkKey> again;
+    private final ReadAgain again;
     private final LongSupplier ticker;
     private final Duration timeout;
 
     FullReads(LinkedTransport transport, ListenerHub hub, AppliedCounters applied, LastTold told, Sources sources,
-              LongSupplier ticker, Duration timeout, Consumer<LinkKey> again) {
+              LongSupplier ticker, Duration timeout, ReadAgain again) {
         this.sources = sources;
         this.transport = transport;
         this.hub = hub;
@@ -53,27 +53,27 @@ final class FullReads {
         long losses = sources.losses(key);
         Deadline deadline = Deadline.after(ticker, timeout);
         PlayerId player = key.player();
-        Optional<PlayerReport> report = switch (key.service()) {
-            case AV_TRANSPORT -> transportReport(player, deadline);
-            case RENDERING_CONTROL -> renderingReport(player, deadline);
-            case ZONE_GROUP_TOPOLOGY -> {
-                readTopology(key, deadline, certain, losses);
-                yield Optional.empty();
-            }
-            case CONTENT_DIRECTORY -> {
-                hub.favouritesChanged();
-                yield Optional.empty();
-            }
-        };
-        if (report.isEmpty()) {
+        if (key.service() == EventService.ZONE_GROUP_TOPOLOGY) {
+            readTopology(key, deadline, certain, losses);
             return;
         }
+        if (key.service() == EventService.CONTENT_DIRECTORY) {
+            hub.favouritesChanged();
+            return;
+        }
+        Optional<PlayerReport> report = key.service() == EventService.AV_TRANSPORT
+            ? transportReport(player, deadline) : renderingReport(player, deadline);
+        if (report.isEmpty()) {
+            failed(key);
+            return;
+        }
+        again.answered(key);
         synchronized (applied.lock(key)) {
             if (applied.get(key) != mark) {
                 LOG.debug("A full read was discarded because a newer event was applied key={}", key);
                 if (sources.unheard(key)) {
                     // only a whole read makes up for a loss, and the event that overtook this one is not one
-                    again.accept(key);
+                    again.overtaken(key);
                 }
                 return;
             }
@@ -87,16 +87,27 @@ final class FullReads {
         long before = sources.readMark();
         if (!(transport.readTopology(key.player(), deadline) instanceof CallResult.Ok<?>)) {
             sources.lost(key);
-        } else if (certain && sources.live(key)) {
+            failed(key);
+            return;
+        }
+        again.answered(key);
+        if (certain && sources.live(key)) {
             sources.topologyRead(key, losses, before);
+        }
+    }
+
+    /** A source that is lost though its subscription is live has only a read to restore it. */
+    private void failed(LinkKey key) {
+        if (sources.unheard(key) && sources.live(key)) {
+            again.failed(key);
         }
     }
 
     /** A read restores only if the source was certain all the way through: else it gives values and no more. */
     private void apply(LinkKey key, long losses, boolean certain, PlayerReport report) {
         if (!certain) {
-            sources.lost(key);
-        } else if (sources.unlessLost(key, losses, () -> hub.playerRead(key.player(), key.service(), report))) {
+            sources.lostIfHeard(key);
+        } else if (sources.restore(key, losses, report)) {
             return;
         }
         hub.playerReport(key.player(), report);

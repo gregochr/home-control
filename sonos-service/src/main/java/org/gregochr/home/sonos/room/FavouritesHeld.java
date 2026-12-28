@@ -57,9 +57,14 @@ public final class FavouritesHeld {
         return known && heard == losses;
     }
 
+    /** Counts a loss without publishing: for a caller under the lock that publishes what else was lost with it. */
+    void missed() {
+        losses++;
+    }
+
     void lost() {
         lock.run(() -> {
-            losses++;
+            missed();
             publish.run();
         });
     }

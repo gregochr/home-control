@@ -183,3 +183,10 @@ from hue-service: the event stream, the commands and the ramps cover it.
   Hue has a natural-light scene of its own (not checked recently). If Apple Home becomes a client of these services,
   exactly one thing must own adaptive behaviour per room, or they will fight.
 - Which rooms, the curve's end points, and whether brightness follows too: owner decisions.
+
+## A sweep that finds a change no event told
+
+With eventing on, a subscription that is live, has delivered and then goes quiet stays "known" (ADR-0045) until a
+sweep reads something else. When a sweep finds a change that no event told within a few seconds, count it as a loss and
+subscribe that source again. It helps the deck too. The milder Hue form is in `Reconciler`: a correction found by
+reconciliation that the stream never told. Its own PR, before the history goes live.

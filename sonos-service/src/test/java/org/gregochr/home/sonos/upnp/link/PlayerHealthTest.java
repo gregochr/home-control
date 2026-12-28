@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.BadReason;
@@ -400,5 +401,40 @@ class PlayerHealthTest {
         assertThat(status.refuses().said()).isFalse();
         assertThat(status.online()).isFalse();
         assertThat(status.apiDisabled()).isFalse();
+    }
+
+    @Test
+    void aPlayerBackBeforeAnyoneLooksIsStillSaidToHaveBeenUnusable() {
+        PlayerId player = FakeIds.player(1);
+        List<PlayerId> deaf = new ArrayList<>();
+        health.track(player);
+        health.reachable(player, health.mark(player));
+        health.onUnusable(deaf::add);
+        AtomicBoolean back = new AtomicBoolean();
+        health.watch(new HealthWatcher() {
+            @Override
+            public void ask(PlayerId asked) {
+            }
+
+            @Override
+            public void askAtOnce(PlayerId asked) {
+            }
+
+            @Override
+            public void turned(PlayerId turned) {
+                if (!back.getAndSet(true)) {
+                    health.reachable(turned, health.mark(turned));
+                }
+            }
+
+            @Override
+            public void forgotten(PlayerId gone) {
+            }
+        });
+
+        health.hardFailure(player, health.mark(player));
+
+        assertThat(health.usable(player)).isTrue();
+        assertThat(deaf).containsExactly(player);
     }
 }

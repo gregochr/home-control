@@ -2,30 +2,23 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.util.ArrayDeque;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.gregochr.home.platform.core.testing.ManualClock;
-import org.gregochr.home.platform.core.testing.ManualScheduler;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
-import org.gregochr.home.platform.core.testing.TestPatience;
-import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.ZoneXml;
 import org.gregochr.home.sonos.upnp.LastChangeParser;
-import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.TransportStates;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +41,7 @@ class SourceRowsReadTest {
     void start() {
         rig = new LinkRig(1, 2);
         reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
-            TestPatience.SOCKET, key -> { });
+            TestPatience.SOCKET, LinkRig.atOnce(key -> { }));
         processor = new EventProcessor(new LastChangeParser(new TransportStates()), rig.hub, rig.applied, rig.told,
             rig.sources, key -> { });
         av = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
@@ -182,7 +175,7 @@ class SourceRowsReadTest {
     void aReadOvertakenByAnOrdinaryEventWhileTheSourceIsLostIsAskedForAgain() throws Exception {
         List<LinkKey> again = new CopyOnWriteArrayList<>();
         FullReads asking = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
-            TestPatience.SOCKET, again::add);
+            TestPatience.SOCKET, LinkRig.atOnce(again::add));
         Lane lane = lane(av);
         lane.offer(event(0));
         CountDownLatch gate = rig.speaker(1).gate();
@@ -218,52 +211,24 @@ class SourceRowsReadTest {
         rig.sources.lost(topology);
         gate.countDown();
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
-        assertThat(rig.heard.lostAt).hasSize(1);
-        long lostAt = rig.heard.lostAt.get(0);
-        assertThat(rig.cache.current().orElseThrow().readSeq()).as("the read under way does not count")
-            .isLessThan(lostAt);
+        assertThat(rig.heard.lostAt).as("the read under way does not count").containsExactly(Long.MAX_VALUE);
+        long underWay = rig.cache.current().orElseThrow().readSeq();
 
         reads.read(topology);
 
-        assertThat(rig.cache.current().orElseThrow().readSeq()).isGreaterThanOrEqualTo(lostAt);
+        assertThat(rig.heard.lostAt).hasSize(2);
+        assertThat(rig.heard.lostAt.get(1)).isGreaterThan(underWay)
+            .isLessThanOrEqualTo(rig.cache.current().orElseThrow().readSeq());
     }
 
     @Test
     void changesDroppedBeforeTheListenersHeardThemLoseEverySource() {
-        rig.sources.lostAll(rig.cache.current().orElseThrow(), rig.player(1));
+        rig.sources.lostAll(rig.cache.current().orElseThrow().players().stream().map(Player::id).toList());
 
         assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL",
             "lost AV_TRANSPORT", "lost RENDERING_CONTROL", "lost topology", "lost favourites");
     }
 
-    @Test
-    void aPlayerThatStopsAnsweringLosesWhatItPlaysAndItsSoundAndIsTold() {
-        LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.empty(),
-            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), TestTimings.normal(),
-            TestPatience.SOCKET, Optional.empty());
-        ManualClock clock = new ManualClock();
-        LinkCore core = new LinkCore(settings, new LinkClocks(clock, clock.ticker()), new ManualScheduler(clock),
-            Runnable::run, SpeakerEndpointPolicy.production(), () -> null, () -> null);
-        core.hub.add(rig.heard);
-        PlayerId player = rig.player(1);
-        core.health.track(player);
-        core.health.reachable(player, core.health.mark(player));
-        assertThat(rig.heard.marks).as("an answer loses nothing").isEmpty();
-        rig.heard.statuses.clear();
-
-        core.health.hardFailure(player, core.health.mark(player));
-
-        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
-        assertThat(rig.heard.statuses).containsExactly(player);
-
-        // and so does going silent to two checks in a row, which is offline by another road
-        core.health.reachable(player, core.health.mark(player));
-        rig.heard.marks.clear();
-        core.health.silent(player, core.health.mark(player));
-        clock.advance(PlayerHealth.SILENCE_APART);
-        core.health.silent(player, core.health.mark(player));
-        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
-    }
 
     /** A live that answers each question with the next of these, then the last. */
     private void live(Boolean... answers) {
@@ -316,7 +281,7 @@ class SourceRowsReadTest {
     void aReadOvertakenWhileNothingIsLostIsNotAskedForAgain() throws Exception {
         List<LinkKey> again = new CopyOnWriteArrayList<>();
         FullReads asking = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
-            TestPatience.SOCKET, again::add);
+            TestPatience.SOCKET, LinkRig.atOnce(again::add));
         CountDownLatch gate = rig.speaker(1).gate();
         rig.speaker(1).always("GetTransportInfo",
             new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
@@ -328,36 +293,5 @@ class SourceRowsReadTest {
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
         assertThat(again).isEmpty();
-    }
-
-    @Test
-    void theLinkReadsAgainAfterAWaitWhenAnEventOvertookTheReadOfALostSource() throws Exception {
-        LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.empty(),
-            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), TestTimings.normal(),
-            TestPatience.SOCKET, Optional.empty());
-        ManualClock clock = new ManualClock();
-        ManualScheduler waits = new ManualScheduler(clock);
-        LinkCore core = new LinkCore(settings, new LinkClocks(clock, clock.ticker()), waits, Runnable::run,
-            SpeakerEndpointPolicy.production(), () -> null, () -> null);
-        core.cache.offer(rig.cache.current().orElseThrow());
-        core.health.track(av.player());
-        core.health.reachable(av.player(), core.health.mark(av.player()));
-        core.sources.lost(av);
-        CountDownLatch gate = rig.speaker(1).gate();
-        rig.speaker(1).always("GetTransportInfo",
-            new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
-        CompletableFuture<Void> running = CompletableFuture.runAsync(() -> core.reads.request(av));
-        rig.speaker(1).awaitRequest();
-        synchronized (core.applied.lock(av)) {
-            core.applied.bump(av);
-        }
-        gate.countDown();
-        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
-        rig.speaker(1).answer("GetTransportInfo", Fixtures.text("soap/transport-info.xml"));
-        int before = rig.count("GetTransportInfo");
-
-        waits.advance(TestTimings.normal().subscribeBackoffMin());
-
-        assertThat(rig.count("GetTransportInfo")).isEqualTo(before + 1);
     }
 }

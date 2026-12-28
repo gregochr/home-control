@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.time.Duration;
+import java.util.function.Consumer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +37,11 @@ import org.gregochr.home.sonos.upnp.ZoneGroupStateParser;
  * topology published so that each player's address is its fake speaker. All callbacks run on the calling thread.
  */
 final class LinkRig implements AutoCloseable {
+
+    /** A {@link ReadAgain} that asks at once, without waiting. */
+    static ReadAgain atOnce(Consumer<LinkKey> request) {
+        return new ReadAgain(request, (task, wait) -> task.run(), Duration.ofSeconds(1), Duration.ofMinutes(1));
+    }
 
     /** What the listeners were told. */
     static final class Heard implements DeviceListener {

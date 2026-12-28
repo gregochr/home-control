@@ -95,6 +95,7 @@ final class PlayerHealth {
     private final Consumer<PlayerId> changed;
     private final LongSupplier ticker;
     private volatile HealthWatcher watcher = HealthWatcher.NONE;
+    private volatile Consumer<PlayerId> unusable = player -> { };
 
     PlayerHealth(Consumer<PlayerId> changed, LongSupplier ticker) {
         this.changed = changed;
@@ -120,6 +121,16 @@ final class PlayerHealth {
      */
     void watch(HealthWatcher who) {
         this.watcher = who;
+    }
+
+    /**
+     * Who is told of a change that left a player unusable, before the listener is: what was decided with the change,
+     * however soon the player is back.
+     *
+     * @param who told the player
+     */
+    void onUnusable(Consumer<PlayerId> who) {
+        this.unusable = who;
     }
 
     /**
@@ -432,6 +443,7 @@ final class PlayerHealth {
     private void update(PlayerId player, Consumer<PlayerState> rule) {
         boolean notify;
         boolean turned;
+        boolean deaf;
         String line = null;
         synchronized (this) {
             PlayerState state = players.get(player);
@@ -445,12 +457,16 @@ final class PlayerHealth {
             turned = wasOnline != state.online;
             notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
             line = logLine(state, wasOnline);
+            deaf = notify && !status(player).usable();
         }
         if (line != null) {
             LOG.info(line, player.hashed());
         }
         if (turned) {
             watcher.turned(player);
+        }
+        if (deaf) {
+            unusable.accept(player);
         }
         if (notify) {
             changed.accept(player);

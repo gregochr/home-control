@@ -39,7 +39,9 @@ final class LinkCore {
         this.hub = new ListenerHub(executor);
         this.cache = new TopologyCache(hub::topologyChanged);
         this.sources = new Sources(hub, cache);
-        this.health = new PlayerHealth(this::statusTurned, clocks.ticker());
+        this.health = new PlayerHealth(hub::statusChanged, clocks.ticker());
+        health.onUnusable(sources::silenced);
+        sources.anchor(this::anchorId);
         this.speaker = new SpeakerClient(clocks.ticker(), settings.connectTimeout(),
             settings.timings().callTimeout(), MAX_BODY);
         this.calls = new SonosCalls(speaker, cache, new ZoneGroupStateParser(policy), new TransportStates());
@@ -48,20 +50,14 @@ final class LinkCore {
             this::anchorId, household, status);
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),
             settings.timings().callTimeout(),
-            // after a wait, so that a speaker sending events all the time is not read all the time
-            key -> scheduler.schedule(() -> reads.request(key), settings.timings().subscribeBackoffMin()));
-    }
-
-    private void statusTurned(PlayerId player) {
-        if (!health.usable(player)) {
-            sources.silenced(player);
-        }
-        hub.statusChanged(player);
+            new ReadAgain(reads::request, scheduler::schedule, settings.timings().subscribeBackoffMin(),
+                settings.timings().reconcilePeriod()));
     }
 
     /** Changes were dropped before the listeners heard them. */
     void lostAll() {
-        cache.current().ifPresent(topology -> anchorId().ifPresent(anchor -> sources.lostAll(topology, anchor)));
+        sources.lostAll(cache.current().stream().flatMap(topology -> topology.players().stream())
+            .map(Player::id).toList());
     }
 
     boolean favouritesLive() {

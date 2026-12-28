@@ -57,10 +57,7 @@ public final class SonosLink implements AutoCloseable {
             core.transport::readTopology, scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,
             core.reads::request, executor, scheduler, clocks, timings);
-        core.hub.onOverflow(() -> {
-            core.lostAll();
-            recovery.onOverflow();
-        });
+        core.hub.onOverflow(core::lostAll, recovery::onOverflow);
     }
 
     /**

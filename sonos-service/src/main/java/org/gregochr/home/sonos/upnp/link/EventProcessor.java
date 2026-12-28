@@ -102,8 +102,7 @@ final class EventProcessor {
             told.update(key.player(), report);
             // The first event of a subscription says everything, so it makes up for a loss, unless there has been
             // one since it arrived; any later one says only what changed.
-            if (event.seq() != 0 || !sources.unlessLost(key, event.losses(),
-                    () -> hub.playerRead(key.player(), key.service(), report))) {
+            if (event.seq() != 0 || !sources.restore(key, event.losses(), report)) {
                 hub.playerReport(key.player(), report);
             }
         }

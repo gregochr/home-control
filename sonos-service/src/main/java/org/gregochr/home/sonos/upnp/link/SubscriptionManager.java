@@ -254,11 +254,11 @@ final class SubscriptionManager {
         restarts.forEach(this::restart);
     }
 
-    /** Whether a subscription is held and its events arrive. */
+    /** Whether a subscription is held, its lease has not run out and its events arrive. */
     boolean live(LinkKey key) {
         synchronized (book) {
             Entry entry = book.get(key);
-            return entry != null && entry.held() && !book.silent(key);
+            return entry != null && entry.held() && !SubscriptionBook.leaseOf(entry).ended(clocks) && !book.silent(key);
         }
     }
 

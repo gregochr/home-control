@@ -118,6 +118,15 @@ class SourceRowsSubscriptionTest {
     }
 
     @Test
+    void aLeaseThatHasRunOutIsNotLiveBeforeAnythingHasSweptIt() {
+        assertThat(harness.manager.live(KEY)).isTrue();
+
+        harness.clock.advance(Duration.ofSeconds(LEASE));
+
+        assertThat(harness.manager.live(KEY)).isFalse();
+    }
+
+    @Test
     void droppingASubscriptionThatWasNeverGrantedLosesNothingMore() {
         harness.close();
         harness = new SubHarness(TestTimings.normal(), false);

@@ -15,10 +15,10 @@ import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Losses;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
-import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
 /**
@@ -287,9 +287,24 @@ public final class RoomStates implements DeviceListener {
     @Override
     public void statusChanged(PlayerId player) {
         lock.run(() -> {
-            PlayerStatus status = transport.status(player);
+            var status = transport.status(player);
             if (status.reachable().said() && !status.usable()) {
                 players.unheard(player);
+            }
+            publish();
+        });
+    }
+
+    /** All that was lost at once is published once. */
+    @Override
+    public void lost(Losses losses) {
+        lock.run(() -> {
+            losses.players().forEach(source -> players.lost(source.player(), source.service()));
+            if (losses.topology()) {
+                topologyLostAt = Long.MAX_VALUE;
+            }
+            if (losses.favourites()) {
+                held.missed();
             }
             publish();
         });
@@ -386,7 +401,7 @@ public final class RoomStates implements DeviceListener {
 
     private void publishRooms(Catalogue current) {
         for (Catalogue.RoomEntry room : current.rooms()) {
-            PlayerStatus status = transport.status(room.player());
+            var status = transport.status(room.player());
             reports.report(room.resource(), StateProjector.room(room,
                 new StateProjector.View(current, topology, players.parts(), played, players.foundLoaded(),
                     held.current(), lastReadSeq < topologyLostAt), status,
@@ -402,7 +417,7 @@ public final class RoomStates implements DeviceListener {
                 reports.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        List<PlayerStatus> players = topology == null ? null
+        var players = topology == null ? null
             : topology.players().stream().map(player -> transport.status(player.id())).toList();
         reports.report(SonosKinds.HOME,
             StateProjector.home(current, transport.household(), players, relay,

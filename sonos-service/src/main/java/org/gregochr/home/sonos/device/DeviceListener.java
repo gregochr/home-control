@@ -26,6 +26,22 @@ public interface DeviceListener {
     }
 
     /**
+     * Sources have been lost: all that was found since the last call, at once. Unless a listener takes them
+     * together, each is told to {@link #sourceLost}, {@link #topologyLost} or {@link #favouritesLost}.
+     *
+     * @param losses what was lost
+     */
+    default void lost(Losses losses) {
+        losses.players().forEach(source -> sourceLost(source.player(), source.service()));
+        if (losses.topology()) {
+            topologyLost(Long.MAX_VALUE);
+        }
+        if (losses.favourites()) {
+            favouritesLost();
+        }
+    }
+
+    /**
      * What would have told of a change to a player's AVTransport or RenderingControl was lost, so what was last heard
      * of it may be out of date until {@link #playerRead}.
      *

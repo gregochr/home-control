@@ -1173,7 +1173,7 @@ in state, but commands on different groups have no order between them other than
 `reported` for `bridge/home`, the service's status. `unknown` names `online` until a first attempt to connect has
 ended; `tlsFailed` until the bridge's identity has verified or failed; `keyRejected` until the bridge has taken or
 refused the key; and `id`, `on` and `unresolved` until the bridge has been read once. So a failed first attempt says
-offline, and says no more than it found out. When the bridge's event stream is lost, `on` and `unresolved` (and each
+offline, and says no more than it found out. When the bridge's event stream is lost, the home's `on` and `unresolved` (and each
 room's and zone's `on`, `brightness`, `mirek` and `activeScene`) are named again, showing the last values, until the
 bridge has been read in full on a new connection.
 

@@ -2,6 +2,7 @@ package org.gregochr.home.hue.bridge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -120,5 +121,41 @@ class BridgeHealthReconnectTest {
         health.record(unreachable(Reason.CONNECT_REFUSED), health.mark());
 
         assertThat(listener.log()).containsExactly("online:true", "online:false");
+    }
+
+    @Test
+    void aBridgeGoingOfflineGivesUpItsStreamBeforeItIsReportedOffline() {
+        List<String> heard = new ArrayList<>();
+        BridgeHealth ordered = new BridgeHealth(new BridgeStatusListener() {
+            @Override
+            public void online(boolean online) {
+                heard.add("online:" + online);
+            }
+
+            @Override
+            public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
+            public void cacheChanged(CacheView view) {
+            }
+
+            @Override
+            public void streamLost() {
+                heard.add("stream lost");
+            }
+        });
+        ordered.onForcedReconnect(reconnects::incrementAndGet);
+        ordered.caughtUp();
+        heard.clear();
+
+        ordered.record(unreachable(Reason.CONNECT_REFUSED));
+
+        assertThat(heard).containsExactly("stream lost", "online:false");
+        assertThat(reconnects).hasValue(1);
     }
 }
