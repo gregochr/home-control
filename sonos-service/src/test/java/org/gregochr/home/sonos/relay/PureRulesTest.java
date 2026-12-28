@@ -65,7 +65,7 @@ class PureRulesTest {
 
     @Test
     void failedJoinsAreForgottenAfterTenMinutes() {
-        History history = new History();
+        History history = new History(1, null);
         long minute = Duration.ofMinutes(1).toNanos();
         history.joinFailed(0);
         history.joinFailed(minute);
@@ -76,7 +76,7 @@ class PureRulesTest {
 
     @Test
     void onlyTheLatestEndingsAreKept() {
-        History history = new History();
+        History history = new History(1, null);
         InetAddress from = InetAddress.getLoopbackAddress();
         for (int tick = 0; tick <= History.ENDINGS_KEPT; tick++) {
             history.ended(new Ending(from, EndReason.CLIENT_CLOSED, tick));

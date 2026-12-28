@@ -40,7 +40,7 @@ public final class Station implements RelayStation {
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition changed = lock.newCondition();
     private final AudioRing ring = new AudioRing(KEPT_BYTES, KEPT);
-    private final History history = new History();
+    final History history;
 
     private Upstream.Stream current;
     private Thread owner;
@@ -58,7 +58,9 @@ public final class Station implements RelayStation {
     private Verdict verdict = Verdict.PENDING;
     private String contentType;
 
-    Station(StationAddress address, Upstream upstream, LongSupplier ticker, Waiter waiter, Stations stations) {
+    Station(long number, StationAddress address, Upstream upstream, LongSupplier ticker, Waiter waiter,
+            Stations stations) {
+        this.history = new History(number, stations);
         this.address = address;
         this.ticker = ticker;
         this.waiter = waiter;
@@ -104,6 +106,7 @@ public final class Station implements RelayStation {
             }
             listeners++;
             serving.merge(from, 1, Integer::sum);
+            history.cuts.listener(from);
             history.connected(from, ticker.getAsLong());
             return Optional.of(new Listener(this, from));
         } finally {
@@ -200,7 +203,7 @@ public final class Station implements RelayStation {
     }
 
     /** Reads with the lock held. */
-    private <T> T locked(Supplier<T> read) {
+    <T> T locked(Supplier<T> read) {
         lock.lock();
         try {
             return read.get();
@@ -259,11 +262,13 @@ public final class Station implements RelayStation {
             && (listeners > 0 || ticker.getAsLong() - idleSince < LINGER.toNanos());
     }
 
+    /** A cut left unhealed by the stop is sent by the caller, once it has let the lock go. */
     private void stoppedLocked() {
         running = false;
         ring.clear();
         stations.release(this);
         changed.signalAll();
+        history.cuts.abandon();
     }
 
     // What the upstream thread uses.
@@ -280,10 +285,11 @@ public final class Station implements RelayStation {
                 return true;
             }
             stoppedLocked();
-            return false;
         } finally {
             lock.unlock();
         }
+        history.cuts.send();
+        return false;
     }
 
     /** Releases the station if its thread ends any other way than {@link #carryOn}. */
@@ -297,6 +303,7 @@ public final class Station implements RelayStation {
         } finally {
             lock.unlock();
         }
+        history.cuts.send();
     }
 
     boolean wanted() {
@@ -308,16 +315,24 @@ public final class Station implements RelayStation {
         lock.lock();
         try {
             current = stream;
+            history.cuts.connected();
             return !closed;
         } finally {
             lock.unlock();
         }
     }
 
+    /**
+     * A connection has ended. One that leaves listeners to a station that has played, and will be tried again, is a
+     * cut.
+     */
     void detach() {
         lock.lock();
         try {
             current = null;
+            if (running && !closed && heardAudio && listeners > 0 && verdict != Verdict.UNSUITABLE) {
+                history.cuts.begin(lastAudioAt, serving.keySet());
+            }
         } finally {
             lock.unlock();
         }
@@ -363,10 +378,12 @@ public final class Station implements RelayStation {
                 heardAudio = true;
                 lastAudioAt = ticker.getAsLong();
                 changed.signalAll();
+                history.cuts.heal(lastAudioAt);
             }
         } finally {
             lock.unlock();
         }
+        history.cuts.send();
     }
 
     Set<String> titlesReplaced(long overlap) {
@@ -395,6 +412,7 @@ public final class Station implements RelayStation {
         lock.lock();
         try {
             history.joinFailed(ticker.getAsLong());
+            history.cuts.joinFailed();
         } finally {
             lock.unlock();
         }
