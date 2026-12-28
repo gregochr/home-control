@@ -65,7 +65,7 @@ final class RelayLearning {
     }
 
     /** What a station is learned from: a favourite's id and URI, or a station's number and address. */
-    private record Source(String id, String uri) {
+    record Source(String id, String uri) {
 
         @Override
         public String toString() {

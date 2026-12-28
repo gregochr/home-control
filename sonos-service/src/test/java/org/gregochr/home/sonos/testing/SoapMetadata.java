@@ -26,8 +26,22 @@ public final class SoapMetadata {
      * @throws IllegalStateException if the request or its metadata is not well formed
      */
     public static String title(String body, String argument) {
+        return text(body, argument, "http://purl.org/dc/elements/1.1/", "title");
+    }
+
+    /**
+     * The text of an element of the metadata an argument of a request holds.
+     *
+     * @param body the SOAP request
+     * @param argument the argument's name
+     * @param namespace the element's namespace
+     * @param name the element's name
+     * @return its text
+     * @throws IllegalStateException if the request or its metadata is not well formed
+     */
+    public static String text(String body, String argument, String namespace, String name) {
         Document metadata = parse(parse(body).getElementsByTagName(argument).item(0).getTextContent());
-        return metadata.getElementsByTagNameNS("http://purl.org/dc/elements/1.1/", "title").item(0).getTextContent();
+        return metadata.getElementsByTagNameNS(namespace, name).item(0).getTextContent();
     }
 
     private static Document parse(String xml) {

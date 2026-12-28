@@ -377,6 +377,8 @@ class RelayStationSharingTest {
         assertThat(StationIds.of("global_svc_901", null)).isEqualTo(station);
         assertThat(StationIds.of(ONE, null)).isNotEqualTo(station);
         assertThat(station).hasToString("StationId[global_svc_901]");
+        // The same text as a favourite's own identity is another identity than the station's.
+        assertThat(new StationId("global_svc_901", false)).isNotEqualTo(station);
     }
 
     @Test

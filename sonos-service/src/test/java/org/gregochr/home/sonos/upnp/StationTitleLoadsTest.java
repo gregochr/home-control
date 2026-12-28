@@ -48,6 +48,15 @@ class StationTitleLoadsTest {
     }
 
     @Test
+    void aStationWithAFavouritesPictureIsSentWithIt() {
+        harness.calls().load(CallsHarness.PLAYER, GlobalPlayer.station("global_svc_901", "Calm", "/getaa?s=2&u=a"),
+            null, true, Deadlines.fixed(harness.later()));
+
+        assertThat(SoapMetadata.text(speaker.requests().get(0).body(), "CurrentURIMetaData",
+            "urn:schemas-upnp-org:metadata-1-0/upnp/", "albumArtURI")).isEqualTo("/getaa?s=2&u=a");
+    }
+
+    @Test
     void aStationThroughTheRelayIsGivenTheTitle() {
         harness.calls().playStation(CallsHarness.PLAYER, station(), new RelaySource(station().uri(), RELAY),
             Deadlines.fixed(harness.later()));
