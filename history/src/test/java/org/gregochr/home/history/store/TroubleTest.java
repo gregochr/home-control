@@ -115,7 +115,7 @@ class TroubleTest {
     }
 
     @Test
-    void aReadOnlyFileIsDiskLow() throws Exception {
+    void aReadOnlyFileCannotBeWritten() throws Exception {
         Fixture fixture = new Fixture(folder);
         fixture.opened().close();
         fixture.opener = (url, properties) -> {
@@ -124,7 +124,28 @@ class TroubleTest {
         };
         try (HistoryStore store = fixture.store()) {
             assertThatThrownBy(store::probe).isInstanceOfSatisfying(StoreException.class,
-                failure -> refused(failure, Trouble.DISK_LOW));
+                failure -> refused(failure, Trouble.CANNOT_WRITE));
+        }
+    }
+
+    @Test
+    void whatIsNotTheDisksSpaceIsNotBlamedOnIt() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+        }
+        fixture.opener = (url, properties) -> {
+            properties.setProperty("open_mode", "1");
+            return DriverManager.getConnection(url, properties);
+        };
+        try (HistoryStore store = fixture.store()) {
+            assertThatThrownBy(() -> fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1))
+                .isInstanceOf(StoreException.class);
+            fixture.opener = DriverManager::getConnection;
+            fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1);
+            store.heartbeat(Fixture.HUE);
+
+            assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "cannot-write");
         }
     }
 
@@ -165,6 +186,7 @@ class TroubleTest {
             failure -> refused(failure, Trouble.BAD_FILE));
         assertThat(Trouble.BAD_FILE.permanent()).isTrue();
         assertThat(Trouble.DISK_LOW.permanent()).isFalse();
+        assertThat(Trouble.CANNOT_WRITE.permanent()).isFalse();
     }
 
     @Test

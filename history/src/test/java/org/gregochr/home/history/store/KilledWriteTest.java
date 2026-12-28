@@ -56,7 +56,7 @@ class KilledWriteTest {
             try (HistoryStore store = fixture.store()) {
                 store.open();
             } catch (StoreException e) {
-                assertThat(e.trouble()).isEqualTo(Trouble.DISK_LOW);
+                assertThat(e.trouble()).isEqualTo(Trouble.CANNOT_WRITE);
             }
             fixture.opener = DriverManager::getConnection;
             try (HistoryStore store = fixture.opened()) {
@@ -95,7 +95,7 @@ class KilledWriteTest {
                 + "ORDER BY id"),
             fixture.query("SELECT seq FROM held"),
             fixture.query("SELECT resource || ' ' || event_id || ' ' || reported || ' ' "
-                + "|| coalesce(settles_at, '-') || ' ' || settled FROM latest ORDER BY resource"),
+                + "|| coalesce(pending, '-') || ' ' || unseen FROM latest ORDER BY resource"),
             fixture.query("SELECT from_ts || ' ' || to_ts || ' ' || reason FROM gap ORDER BY id"),
             fixture.query("SELECT epoch || ' ' || seq || ' ' || last_heard FROM stream"));
     }
@@ -130,7 +130,7 @@ class KilledWriteTest {
         try {
             delivery.to(killed, fixture);
         } catch (StoreException e) {
-            assertThat(e.trouble()).isEqualTo(Trouble.DISK_LOW);
+            assertThat(e.trouble()).isEqualTo(Trouble.CANNOT_WRITE);
         }
         Outcome left = inFile(fixture);
         // the restart: the follower gives the same delivery again

@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,22 +22,28 @@ class RestartTest {
     private static final String TWO = "epoch-two";
     private static final String ROWS = "SELECT seq || ' ' || origin || ' ' || coalesce(found, '-') || ' ' "
         + "|| coalesce(not_before, '-') FROM event WHERE resource = 'rooms/lounge' ORDER BY id";
-    private static final String BEFORE_THE_RESTART = "1 snapshot {\"id\":\"R1\",\"online\":true,"
-        + "\"apiDisabled\":false,\"coordinator\":\"lounge\",\"members\":[\"lounge\"],\"playback\":\"playing\","
-        + "\"volume\":20,\"muted\":false,\"fixedVolume\":false,\"track\":{\"title\":\"Invented Song\"},"
-        + "\"source\":\"queue\"} -";
+    private static final String BEFORE_THE_RESTART = "1 snapshot [\"id\",\"online\",\"apiDisabled\","
+        + "\"coordinator\",\"members\",\"playback\",\"volume\",\"muted\",\"fixedVolume\",\"track\",\"source\"] -";
     private static final String HEARD = "2027-01-10T08:00:10.000Z";
 
     @TempDir
     Path folder;
 
-    /** What RoomState serialises: every field, with null for what has not been read. */
+    /** What RoomState serialises: every field, with null for what has not been read, and those names. */
     private static String sonos(String playback, String volume, String track, String source) {
+        List<String> unknown = new ArrayList<>();
+        if (playback.equals("null")) {
+            unknown.addAll(List.of("\"playback\"", "\"source\"", "\"track\""));
+        }
+        if (volume.equals("null")) {
+            unknown.addAll(List.of("\"fixedVolume\"", "\"muted\"", "\"volume\""));
+        }
+        String flag = volume.equals("null") ? "null" : "false";
         return Fixture.state("{\"id\":\"R1\",\"online\":true,\"apiDisabled\":false,\"coordinator\":\"lounge\","
-            + "\"members\":[\"lounge\"],\"playback\":" + playback + ",\"volume\":" + volume + ",\"muted\":"
-            + (volume.equals("null") ? "null" : "false") + ",\"fixedVolume\":"
-            + (volume.equals("null") ? "null" : "false") + ",\"track\":" + track + ",\"source\":" + source
-            + ",\"favourite\":null,\"item\":null,\"streamTitle\":null,\"art\":null}", "null");
+            + "\"members\":[\"lounge\"],\"playback\":" + playback + ",\"volume\":" + volume + ",\"muted\":" + flag
+            + ",\"fixedVolume\":" + flag + ",\"track\":" + track + ",\"source\":" + source
+            + ",\"favourite\":null,\"item\":null,\"streamTitle\":null,\"art\":null"
+            + (unknown.isEmpty() ? "" : ",\"unknown\":" + unknown.stream().sorted().toList()) + "}", "null");
     }
 
     private static String playing(String volume) {
@@ -72,7 +80,8 @@ class RestartTest {
         try (HistoryStore store = running(fixture)) {
             restarted(fixture, store, "20");
 
-            assertThat(fixture.query(ROWS)).isEqualTo(BEFORE_THE_RESTART + ",2 live - -,3 live - -,4 live - -");
+            assertThat(fixture.query(ROWS))
+                .isEqualTo(BEFORE_THE_RESTART + ",1 snapshot - -,2 live - -,3 live - -,4 live - -");
         }
     }
 
@@ -85,7 +94,7 @@ class RestartTest {
             send(fixture, store, 6, sonos("\"playing\"", "31", "null", "\"queue\""));
 
             assertThat(fixture.query(ROWS)).isEqualTo(BEFORE_THE_RESTART
-                + ",2 live - -,3 live - -,4 live {\"volume\":30} " + HEARD + ",5 live - -,6 live - -");
+                + ",1 snapshot - -,2 live - -,3 live - -,4 live [\"volume\"] " + HEARD + ",5 live - -,6 live - -");
             assertThat(fixture.query("SELECT json_extract(reported, '$.volume') || ' ' "
                 + "|| coalesce(json_extract(reported, '$.track'), 'cleared') FROM latest")).isEqualTo("31 cleared");
         }
@@ -106,10 +115,10 @@ class RestartTest {
             send(fixture, store, 2, group(false, after));
             send(fixture, store, 3, group(true, after));
 
-            String second = switchedOff ? "{\"online\":false,\"on\":false}" : "{\"online\":false}";
+            String second = switchedOff ? "[\"online\",\"on\"]" : "[\"online\"]";
             assertThat(fixture.query(ROWS)).isEqualTo(
-                "1 snapshot {\"id\":\"G1\",\"online\":true,\"on\":true,\"brightness\":40.0,\"mirek\":300} -"
-                    + ",2 live " + second + " "
+                "1 snapshot [\"id\",\"online\",\"on\",\"brightness\",\"mirek\"] -"
+                    + ",1 snapshot - -,2 live " + second + " "
                     + HEARD
                     + ",3 live - -");
         }
@@ -131,7 +140,8 @@ class RestartTest {
             fixture.advance(Duration.ofMinutes(1));
             fixture.snapshot(store, Fixture.SONOS, TWO, 80, LOUNGE, playing("20"));
 
-            assertThat(fixture.query(ROWS)).isEqualTo(BEFORE_THE_RESTART + ",2 live - -,40 snapshot - -");
+            assertThat(fixture.query(ROWS))
+                .isEqualTo(BEFORE_THE_RESTART + ",1 snapshot - -,2 live - -,40 snapshot - -");
         }
     }
 
@@ -144,7 +154,8 @@ class RestartTest {
             fixture.snapshot(store, Fixture.SONOS, TWO, 1, LOUNGE,
                 Fixture.state("{\"track\":{\"title\":\"a\"},\"members\":[{}]}", "null"));
 
-            assertThat(fixture.query("SELECT count(*) FROM event")).isEqualTo("1");
+            assertThat(fixture.query("SELECT coalesce(found, '-') FROM event ORDER BY id"))
+                .isEqualTo("[\"track\",\"members\"],-");
         }
     }
 
@@ -209,8 +220,7 @@ class RestartTest {
         assertThat(new Writer.Held(header, "t", 0, 0, "secret data").toString()).doesNotContain("secret");
         assertThat(new Recorder.Report(header, "secret data", StateJson.object(null), 0).toString())
             .doesNotContain("secret");
-        assertThat(new Writer.Latest(1, "secret", "[\"secret\"]", "{}", null, "e", "t", false,
-            Settling.NOT_YET).toString())
+        assertThat(new Writer.Latest(1, "secret", "[\"secret\"]", "{}", null, "e", false).toString())
             .doesNotContain("secret");
     }
 }

@@ -1,12 +1,16 @@
 package org.gregochr.home.history.store;
 
-/** Why a gap happened. The store knows of a disk pause and of an unreadable event; the rest follows the position. */
+/**
+ * Why a gap happened. The store knows of a pause for want of writing and of an unreadable event; the rest follows the
+ * position.
+ */
 enum GapReason {
     FIRST("first"),
     SERVICE_RESTARTED("service-restarted"),
     TOO_FAR_BEHIND("too-far-behind"),
     UNREADABLE_EVENT("unreadable-event"),
     DISK("disk"),
+    CANNOT_WRITE("cannot-write"),
     UNKNOWN("");
 
     private final String wire;

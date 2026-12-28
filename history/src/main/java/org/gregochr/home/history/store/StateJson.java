@@ -72,9 +72,9 @@ final class StateJson {
         return read(json) instanceof ObjectNode state ? (ObjectNode) clean(state) : null;
     }
 
-    /** A state's {@code reported}; empty if it has none or says null. */
+    /** A state's {@code reported}, or null if it has none or says null. */
     static ObjectNode reported(ObjectNode state) {
-        return state.get(REPORTED) instanceof ObjectNode reported ? reported : MAPPER.createObjectNode();
+        return state.get(REPORTED) instanceof ObjectNode reported ? reported : null;
     }
 
     /** Whether a ramp is at work on the resource: there is one and it is not only scheduled. */
@@ -109,8 +109,13 @@ final class StateJson {
 
     /** The names in a JSON array kept by the store. */
     static Set<String> names(String json) {
+        return names(read(json));
+    }
+
+    /** The names in an array; none if it is not one. */
+    static Set<String> names(JsonNode array) {
         Set<String> names = new LinkedHashSet<>();
-        read(json).forEach(name -> names.add(name.asString()));
+        array.forEach(name -> names.add(name.asString()));
         return names;
     }
 

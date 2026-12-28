@@ -161,9 +161,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `java.sql` in `history.store` alone, no Spring Data or migration tool. A bad or foreign file is never deleted or
   replaced; a newer schema that forbids writing is left alone. A running ramp is thinned by the events' own times, so a
   replay thins as the live stream did, and the state held back lives in the file, not in memory. A thinned state still
-  moves the position. Changes are judged by member of `reported`: an unread (null) member says nothing until it has
-  had a value in the epoch, and its first value is found, never live; a null that has stood for 2 minutes after the
-  resource reported online is a value (`Settling`, judged by the events' own times, no timer). `sqlite-jdbc` overrides Boot's version for four
+  moves the position. Changes are judged by member of `reported`: a member named in `reported.unknown` says nothing and
+  keeps its last value; every other is said, null and missing included, and its first saying in an epoch is found, never
+  live. A service that sends no `unknown` is taken at its word; no timer guesses. Gaps are chosen by their order, never
+  by a clock. `sqlite-jdbc` overrides Boot's version for four
   CVEs until Boot catches up. History is kept 2 years, and everyone at home is happy with it recording which rooms were used
   and when, never who (owner, 2026-12-27).
 - `music-service` is a fifth app with the shape of a device service although it has no device: it owns the owner's

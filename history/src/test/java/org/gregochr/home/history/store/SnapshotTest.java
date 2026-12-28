@@ -39,7 +39,8 @@ class SnapshotTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, HOME, home(true), LOUNGE, art(5, "\"a1\""),
                 STUDY, Fixture.state("null", "null"));
 
-            assertThat(Fixture.lines(store)).containsExactly(HOME + " snapshot 3 0", LOUNGE + " snapshot 3 0");
+            assertThat(Fixture.lines(store)).containsExactly(HOME + " snapshot 3 0", LOUNGE + " snapshot 3 0",
+                STUDY + " snapshot 3 0");
             assertThat(store.events(0, 10)).allSatisfy(row -> assertThat(row.notBefore()).isNull());
             assertThat(store.events(0, 10).get(1).data()).isEqualTo(art(5, "\"a1\""));
             assertThat(store.gaps()).containsExactly(
@@ -112,10 +113,11 @@ class SnapshotTest {
             store.event(fixture.header(Fixture.SONOS, "state", "epoch-two", 4, LOUNGE), art(6, "\"b7\""));
 
             assertThat(Fixture.lines(store)).containsExactly(HOME + " snapshot 3 0", LOUNGE + " snapshot 3 0",
-                STUDY + " snapshot 3 0", LOUNGE + " live 2 0", STUDY + " live 3 0", LOUNGE + " live 4 0");
-            assertThat(store.events(0, 10)).extracting(StoredEvent::found).containsExactly("{\"online\":true}",
-                "{\"volume\":5}", "{\"volume\":20}", null, "{\"volume\":25}", null);
-            assertThat(store.events(0, 10).get(4).notBefore()).isEqualTo("2027-01-10T08:00:10.000Z");
+                STUDY + " snapshot 3 0", HOME + " snapshot 1 0", LOUNGE + " live 2 0",
+                STUDY + " live 3 0", LOUNGE + " live 4 0");
+            assertThat(store.events(0, 10)).extracting(StoredEvent::found).containsExactly("[\"online\"]",
+                "[\"volume\"]", "[\"volume\"]", null, null, "[\"volume\"]", null);
+            assertThat(store.events(0, 10).get(5).notBefore()).isEqualTo("2027-01-10T08:00:10.000Z");
             assertThat(reasons(store)).containsExactly("first", "service-restarted");
         }
     }
@@ -129,11 +131,12 @@ class SnapshotTest {
             fixture.snapshot(store, Fixture.HUE, "epoch-two", 1, LOUNGE,
                 Fixture.state("{\"xy\":[1.0,2],\"brightness\":20.0,\"on\":true}", "null"));
             fixture.snapshot(store, Fixture.HUE, "epoch-three", 1);
-            assertThat(store.events(0, 10)).hasSize(1);
+            assertThat(store.events(0, 10)).extracting(StoredEvent::found).last().isNull();
 
             fixture.snapshot(store, Fixture.HUE, "epoch-four", 1, LOUNGE,
                 Fixture.state("{\"online\":false,\"gone\":true}", "null"));
-            assertThat(store.events(0, 10)).hasSize(2);
+            assertThat(store.events(0, 10)).hasSize(3).last().satisfies(row -> assertThat(row.found())
+                .contains("\"gone\""));
         }
     }
 

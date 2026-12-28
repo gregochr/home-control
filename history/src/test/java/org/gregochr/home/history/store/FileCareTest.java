@@ -56,10 +56,10 @@ class FileCareTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"3,disk-low", "5,disk-low", "6,disk-low", "7,disk-low", "8,disk-low", "10,disk-low", "13,disk-low",
-        "14,disk-low", "15,disk-low", "266,disk-low", "11,bad-file", "26,bad-file", "0,fault", "1,fault", "19,fault",
-        "21,fault"})
-    void onlyAnErrorThatCanHealIsCalledADiskTrouble(int code, String trouble) throws Exception {
+    @CsvSource({"3,cannot-write", "5,cannot-write", "6,cannot-write", "7,cannot-write", "8,cannot-write",
+        "10,cannot-write", "14,cannot-write", "15,cannot-write", "266,cannot-write", "13,disk-low", "269,disk-low",
+        "11,bad-file", "26,bad-file", "0,fault", "1,fault", "19,fault", "21,fault"})
+    void onlyAFullDiskIsCalledADiskTrouble(int code, String trouble) throws Exception {
         Fixture fixture = new Fixture(folder);
         Database database = bare(fixture);
         Database.Work<Void> failing = connection -> {
@@ -68,6 +68,22 @@ class FileCareTest {
 
         assertThatThrownBy(() -> database.write(failing)).isInstanceOfSatisfying(StoreException.class,
             failure -> assertThat(failure.trouble().wire()).isEqualTo(trouble));
+    }
+
+    @Test
+    void aMissingTableIsAFaultAndNeitherOfTheOthers() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        Database database = bare(fixture);
+        Database.Work<Void> missing = connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SELECT 1 FROM no_such_table");
+                return null;
+            }
+        };
+
+        assertThatThrownBy(() -> database.write(missing)).isInstanceOfSatisfying(StoreException.class,
+            failure -> assertThat(failure.trouble()).isEqualTo(Trouble.FAULT));
+        database.close();
     }
 
     @Test
@@ -191,10 +207,10 @@ class FileCareTest {
     }
 
     @Test
-    void aFileThatCannotBeCreatedIsDiskLow() throws Exception {
+    void aFileThatCannotBeCreatedIsATroubleOfWriting() throws Exception {
         Fixture fixture = new Fixture(folder.resolve("no-such-folder"));
         try (HistoryStore store = fixture.store()) {
-            refuses(store, Trouble.DISK_LOW);
+            refuses(store, Trouble.CANNOT_WRITE);
         }
     }
 

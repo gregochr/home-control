@@ -23,7 +23,7 @@ class StoringTest {
 
     private static HistoryStore started(Fixture fixture) throws StoreException {
         HistoryStore store = fixture.opened();
-        fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 10, "household/home", Fixture.state("null", "null"));
+        fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 10);
         return store;
     }
 
@@ -68,7 +68,7 @@ class StoringTest {
     void theSameSeqFromTwoServicesIsTwoEvents() throws Exception {
         Fixture fixture = fixture();
         try (HistoryStore store = started(fixture)) {
-            fixture.snapshot(store, Fixture.HUE, Fixture.EPOCH, 10, "bridge/home", Fixture.state("null", "null"));
+            fixture.snapshot(store, Fixture.HUE, Fixture.EPOCH, 10);
             fixture.state(store, Fixture.SONOS, 11, "rooms/lounge", Fixture.room(5, "Invented Song"));
             fixture.state(store, Fixture.HUE, 11, "rooms/lounge", Fixture.state("{\"on\":true}", "null"));
 
@@ -122,7 +122,7 @@ class StoringTest {
     }
 
     @Test
-    void aReportOfNothingMakesTheKnownMembersNullAndAStateThatCannotBeReadChangesNothing() throws Exception {
+    void aReportOfNothingAndAStateThatCannotBeReadChangeNothingThatIsKnown() throws Exception {
         Fixture fixture = fixture();
         try (HistoryStore store = started(fixture)) {
             fixture.state(store, Fixture.SONOS, 11, "rooms/lounge", Fixture.room(5, "Invented Song"));
@@ -131,7 +131,7 @@ class StoringTest {
 
             assertThat(Fixture.lines(store)).containsExactly("rooms/lounge live 11 0", "rooms/lounge live 12 0",
                 "rooms/lounge live 13 0");
-            assertThat(fixture.query("SELECT reported FROM latest")).isEqualTo("{\"volume\":null,\"track\":null}");
+            assertThat(fixture.query("SELECT reported FROM latest")).contains("\"volume\":5");
         }
     }
 
@@ -164,7 +164,7 @@ class StoringTest {
             }
         };
         assertThatThrownBy(() -> database.read(deleting)).isInstanceOfSatisfying(StoreException.class,
-            failure -> assertThat(failure.trouble()).isEqualTo(Trouble.DISK_LOW));
+            failure -> assertThat(failure.trouble()).isEqualTo(Trouble.CANNOT_WRITE));
         assertThat(fixture.query("SELECT count(*) FROM stream")).isEqualTo("1");
     }
 
@@ -198,8 +198,7 @@ class StoringTest {
                 fixture.clock.ticker(), fixture.scheduler, fixture.opener));
             database.write(connection -> {
                 new Writer(connection).latest(Fixture.SONOS, "rooms/lounge",
-                    new Writer.Latest(0, "{}", "[]", "{}", null, Fixture.EPOCH, "t", false,
-                        Settling.NOT_YET));
+                    new Writer.Latest(0, "{}", null, "{}", null, Fixture.EPOCH, false));
                 return null;
             });
             database.close();

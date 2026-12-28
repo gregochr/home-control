@@ -174,7 +174,7 @@ class ThinningTest {
             fixture.snapshot(store, Fixture.HUE, "epoch-two", 1, LOUNGE, light(4));
 
             assertThat(Fixture.lines(store)).containsExactly(LOUNGE + " live 1 0", LOUNGE + " live 2 0",
-                LOUNGE + " live 4 1");
+                LOUNGE + " live 4 1", LOUNGE + " snapshot 1 0");
         }
     }
 
@@ -256,6 +256,20 @@ class ThinningTest {
     }
 
     @Test
+    void whatIsHeldFromATimeTheClockHasSinceSteppedBackOverIsStored() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = started(fixture)) {
+            hue(fixture, store, 1, LOUNGE, light(1));
+            hue(fixture, store, 2, LOUNGE, light(2));
+            assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("1");
+            fixture.clock.jumpTo(Fixture.START.minus(Duration.ofHours(1)));
+            fixture.state(store, Fixture.HUE, 3, ZONE, light(9, null, null, 0));
+
+            assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("0");
+        }
+    }
+
+    @Test
     void aLevelFoundChangedIsNeverHeldBack() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = started(fixture)) {
@@ -263,13 +277,13 @@ class ThinningTest {
             fixture.snapshot(store, Fixture.HUE, "epoch-two", 1, LOUNGE, Fixture.state("null", "null"));
             fixture.advance(Duration.ofSeconds(1));
             store.event(fixture.header(Fixture.HUE, "state", "epoch-two", 2, LOUNGE),
-                Fixture.state("{\"brightness\":null}", "{\"commandId\":\"ramp-2\"}"));
+                Fixture.state("{\"unknown\":[\"brightness\"]}", "{\"commandId\":\"ramp-2\"}"));
             fixture.advance(Duration.ofSeconds(1));
             store.event(fixture.header(Fixture.HUE, "state", "epoch-two", 3, LOUNGE),
                 Fixture.state("{\"brightness\":9}", "{\"commandId\":\"ramp-2\"}"));
 
             assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.found())
-                .isEqualTo("{\"brightness\":9}"));
+                .isEqualTo("[\"brightness\"]"));
             assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("0");
         }
     }

@@ -4,6 +4,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 
 import tools.jackson.databind.node.ObjectNode;
 
@@ -17,10 +18,6 @@ final class Recorder {
 
     /** One resource's state as it arrived: its header, its text, that text as a value, and what was passed over. */
     record Report(EventHeader header, String data, ObjectNode state, long skipped) {
-
-        String time() {
-            return Times.text(header.ts());
-        }
 
         @Override
         public String toString() {
@@ -90,8 +87,7 @@ final class Recorder {
         String resource = report.header().resource();
         Writer.Latest latest = writer.latest(service, resource);
         Members members = Members.of(latest, report.header().epoch());
-        Members.Changes changes = members.take(StateJson.reported(report.state()), false,
-            latest == null ? null : latest.reportedAt(), report.header().ts());
+        Members.Changes changes = members.take(StateJson.reported(report.state()), false, writer.newestGap(service));
         Writer.Stored stored = latest == null ? null : writer.stored(latest.eventId());
         long leftOut = 0;
         long skipped = report.skipped();
@@ -152,17 +148,18 @@ final class Recorder {
     }
 
     /**
-     * One resource of a snapshot: stored if something is found changed, or if its last stored state does not show
-     * what is now known.
+     * One resource of a snapshot: stored if it is its first of the epoch, if something is found changed, or if its
+     * last stored state does not show what is now known and unknown.
      */
     private void seen(Report report) throws SQLException {
         String service = report.header().service();
         Writer.Latest latest = writer.latest(service, report.header().resource());
         Members members = Members.of(latest, report.header().epoch());
-        Members.Changes changes = members.take(StateJson.reported(report.state()), true,
-            latest == null ? null : latest.reportedAt(), report.header().ts());
+        ObjectNode reported = StateJson.reported(report.state());
+        Members.Changes changes = members.take(reported, true, writer.newestGap(service));
+        boolean first = latest == null || !latest.epoch().equals(report.header().epoch());
         long id = latest == null ? 0 : latest.eventId();
-        if (!changes.found().isEmpty() || latest != null && !members.shownBy(shown(latest))) {
+        if (first || !changes.found().isEmpty() || reported != null && !members.shownBy(shown(latest), reported)) {
             long inserted = writer.insert(report.header(), new Writer.Row(received, "snapshot",
                 notBefore(service, changes), found(changes), 0, 0), report.data());
             // a second find at the same position is already there, and the one stored stays the last
@@ -172,29 +169,25 @@ final class Recorder {
     }
 
     private ObjectNode shown(Writer.Latest latest) throws SQLException {
-        ObjectNode state = StateJson.state(writer.stored(latest.eventId()).data());
-        return state == null ? StateJson.object(null) : StateJson.reported(state);
+        // what is stored was read as a state before it was stored
+        ObjectNode state = Objects.requireNonNull(StateJson.state(writer.stored(latest.eventId()).data()));
+        ObjectNode reported = StateJson.reported(state);
+        return reported == null ? StateJson.object(null) : reported;
     }
 
     private void keep(Report report, Members members, long eventId) throws SQLException {
         writer.latest(report.header().service(), report.header().resource(),
-            new Writer.Latest(eventId, members.reported(), members.known(), members.unseen(), members.previousAt(),
-                report.header().epoch(), report.time(), StateJson.ramping(report.state()), members.settling()));
+            new Writer.Latest(eventId, members.reported(), members.pending(), members.unseen(), members.mark(),
+                report.header().epoch(), StateJson.ramping(report.state())));
     }
 
     private static String found(Members.Changes changes) {
         return changes.found().isEmpty() ? null : StateJson.text(changes.found());
     }
 
-    /** The earliest moment one of the found members was last surely as it was, before a gap. */
+    /** The earliest moment one of the found members was last surely as it was: the start of the gap after it. */
     private String notBefore(String service, Members.Changes changes) throws SQLException {
-        String earliest = null;
-        for (String sure : changes.since()) {
-            String from = writer.firstGapAfter(service, sure);
-            if (from != null) {
-                earliest = earliest == null ? from : Times.earlier(earliest, from);
-            }
-        }
-        return earliest;
+        Long oldest = changes.since().stream().min(Long::compare).orElse(null);
+        return oldest == null ? null : writer.firstGapAfter(service, oldest);
     }
 }

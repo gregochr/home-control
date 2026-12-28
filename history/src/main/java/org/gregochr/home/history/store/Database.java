@@ -33,8 +33,10 @@ final class Database {
     private static final int SQLITE_NOTADB = 26;
     private static final Duration READ_LIMIT = Duration.ofSeconds(5);
     private static final Duration AGAIN = Duration.ofMillis(100);
-    /** The result codes that trying again later can cure: see docs/STEP-13.md section 4. */
-    private static final Set<Integer> CURABLE = Set.of(3, 5, 6, 7, 8, 10, 13, 14, 15);
+    private static final int SQLITE_FULL = 13;
+    private static final int SQLITE_READONLY = 8;
+    /** The other result codes that trying again later can cure: see docs/STEP-13.md section 4. */
+    private static final Set<Integer> CURABLE = Set.of(3, 5, 6, 7, SQLITE_READONLY, 10, 14, 15);
 
     private final StoreSettings settings;
     private Connection writing;
@@ -162,7 +164,9 @@ final class Database {
 
     /**
      * Looks at a file that is there with a connection that cannot change it, so that one that is not ours, or too
-     * new, is left exactly as it was, a left-over write-ahead log included.
+     * new, is left exactly as it was, a left-over write-ahead log included. A journal left by a kill in the middle of
+     * a change cannot be played back by such a connection: then the file's own header says whether to go on to the
+     * writing one, which plays it back and looks again.
      */
     private void lookFirst() throws SQLException, StoreException {
         try (Connection connection = settings.connections().open(url(), readOnly())) {
@@ -170,6 +174,15 @@ final class Database {
         } catch (StoreException e) {
             remember(e.trouble());
             throw e;
+        } catch (SQLException e) {
+            Path journal = settings.file().resolveSibling(settings.file().getFileName() + "-journal");
+            if ((e.getErrorCode() & 0xff) != SQLITE_READONLY || !Files.exists(journal)) {
+                throw e;
+            }
+            if (!Header.mayBeOurs(settings.file())) {
+                remember(Trouble.BAD_FILE);
+                throw new StoreException(Trouble.BAD_FILE, "not a history database");
+            }
         }
     }
 
@@ -189,7 +202,7 @@ final class Database {
                 Files.createFile(file);
             }
         } catch (IOException e) {
-            throw new StoreException(Trouble.DISK_LOW, "creating the file: " + e.getClass().getSimpleName());
+            throw new StoreException(Trouble.CANNOT_WRITE, "creating the file: " + e.getClass().getSimpleName());
         }
     }
 
@@ -226,7 +239,10 @@ final class Database {
 
     private StoreException failure(SQLException e) {
         int code = e.getErrorCode() & 0xff;
-        Trouble trouble = CURABLE.contains(code) ? Trouble.DISK_LOW : Trouble.FAULT;
+        Trouble trouble = CURABLE.contains(code) ? Trouble.CANNOT_WRITE : Trouble.FAULT;
+        if (code == SQLITE_FULL) {
+            trouble = Trouble.DISK_LOW;
+        }
         if (code == SQLITE_CORRUPT || code == SQLITE_NOTADB) {
             trouble = Trouble.BAD_FILE;
         }

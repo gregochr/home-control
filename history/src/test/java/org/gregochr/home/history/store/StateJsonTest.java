@@ -46,8 +46,9 @@ class StateJsonTest {
         assertThat(StateJson.members("{\"a\":")).isEmpty();
         assertThat(StateJson.state("[1]")).isNull();
         assertThat(StateJson.state("not json")).isNull();
-        assertThat(StateJson.reported(StateJson.state("{\"reported\":null}"))).isEmpty();
-        assertThat(StateJson.reported(StateJson.state("{}"))).isEmpty();
+        assertThat(StateJson.reported(StateJson.state("{\"reported\":null}"))).isNull();
+        assertThat(StateJson.reported(StateJson.state("{}"))).isNull();
+        assertThat(StateJson.reported(StateJson.state("{\"reported\":{\"a\":null}}"))).isEmpty();
         assertThat(StateJson.names("not json")).isEmpty();
         assertThat(StateJson.object("[1]")).isEmpty();
         assertThat(StateJson.object(null)).isEmpty();

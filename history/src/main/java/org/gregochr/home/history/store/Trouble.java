@@ -3,11 +3,13 @@ package org.gregochr.home.history.store;
 /** Why the store could not do something, and so what the caller does about it. */
 public enum Trouble {
 
-    /**
-     * Full, under the free-space floor, read-only, busy or otherwise unable to write for now: pause, probe, then
-     * resume.
-     */
+    /** The disk is full, or under the free-space floor: pause, probe, then resume. */
     DISK_LOW("disk-low", false),
+    /**
+     * Read-only, busy, an I/O error or otherwise unable to write for now, and not known to be the disk's space:
+     * pause, probe, then resume.
+     */
+    CANNOT_WRITE("cannot-write", false),
     /** Corrupt, or not the history's file: stop and never retry. The file is left alone. */
     BAD_FILE("bad-file", true),
     /** Written by a newer app that this one may not write to: leave it alone and read no events. */

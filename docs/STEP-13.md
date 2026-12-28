@@ -58,7 +58,7 @@ version. Every statement is a compile-time constant with bound values.
 event(id INTEGER PRIMARY KEY, service, epoch, seq INTEGER, ts, received, type, resource DEFAULT '', origin, not_before,
       skipped INTEGER, thinned INTEGER, data, found, UNIQUE(service, epoch, seq, resource, type))
                                                        -- all but not_before and found NOT NULL
-latest(service, resource, event_id, reported, known)   -- the last known value of each member of each resource
+latest(service, resource, event_id, reported)          -- the last known value of each member of each resource
 stream(service, epoch, seq, last_heard, connected)     -- the position
 gap(id, service, from_ts, to_ts, reason)
 ```
@@ -68,41 +68,37 @@ gap(id, service, from_ts, to_ts, reason)
 - **The position is saved in the same transaction as the event**, so a crash replays and never skips. Each stream's thread writes its own event and returns only when it is committed: there is no queue in memory to lose.
   `synchronous=FULL`, `busy_timeout` 5 s, `journal_size_limit` 64 MB. Reads have their own read-only connections, one short transaction each with a 5 s limit, as a reader left open stops the WAL being emptied; the
   interrupt is repeated until the read ends, and the read answers `read-too-slow`.
-- **Changes are judged by member of `reported`, never by state as a whole.** After a restart a service reports a resource first as `null`, then with what it has not yet read as `null`, then fills it in. Null and missing are
-  the same, at every depth. `latest.reported` holds the last known value of each member, and `latest.known` which have had a value in this epoch.
-  - Until the resource **settles** in the epoch, a member that is null or missing and **not yet known** says nothing: no change, and the last known value stays. Its **first value in that time is found**, compared with the
-    last known one: if it differs, it is a change found late, never live. Once known, any difference is live, null included.
-  - A resource settles 2 minutes, by the events' own `ts`, after its first non-null `reported` of the epoch with `online` true, or after its first non-null `reported` if it has no `online`. Going offline before then starts
-    the wait again, so an offline resource does not settle. A healthy slow start fills a member within about 15 s (sonos-service waits 10 s for a first event, then reads with 5 s for the calls; hue-service reports whole).
-    A speaker that refuses subscriptions for longer while online would have its nulls taken as said. The time is in the file, so a kill does not lose it, and a clock that steps back neither unsettles nor puts it off.
-  - **A null that has stood until then is said.** No timer: the next event or snapshot of the resource judges it, by its `ts`, before its own content. What was last known is found cleared on that row, and after it every
-    difference is live, from null included. `gone` is different in one way: a resource that reports `online` true without it says it is not gone at once.
+- **Changes are judged by member of `reported`, never by state as a whole.** After a restart a service reports a resource before it has read all of it. **It says which members it does not know yet**, in
+  `reported.unknown`, an optional array of member names: null cannot say that, as it also means empty. Null and missing are the same, at every depth. `latest.reported` holds the last known value of each member.
+  - A member named in `unknown` says nothing, whatever value it shows (`online` included): no change, and the last known value stays.
+  - **Every other member is said**, null and missing included, from the first non-null `reported` of the epoch. A service that sends no `unknown` is taken at its word.
+  - The **first saying** of a member in an epoch is **found**, compared with the last known value: if it differs, a clearing included, it is a change found late, never live. After that a difference is live.
+  - `unknown` itself is never compared as a change, but its rows are stored, so the record shows from when to when a member was not known.
   - Not compared: `art` (its id changes at every restart), and `desired`, `pendingCommandId` and `ramp`.
-  - `event.found` is a JSON object, or null: each member found late in that row, with **the value found**, null for one found cleared. `not_before` speaks of those. `origin` says only how the row came: `snapshot` or
-    `live`. **How to read it:** a member in `found` whose value in the row's data is the same was changed unseen, and nothing about it is live. A member in `found` whose data holds another value was found (cleared) late
-    and then changed live, in that one event. A difference in a member not in `found` is live only if the member had been said before in that epoch: it had a value, or the resource had settled.
+  - `event.found` is a JSON array, or null: the members found late in that row, and `not_before` speaks of those. `origin` says only how the row came: `snapshot` or `live`. **How to read it:** a member in `found` was
+    changed unseen, and nothing about that change is live. A difference in any other member, from the last row where it was not in `unknown`, is live in a `live` row, and unseen in a `snapshot` row.
 - **A `state` event is always stored** (unless thinned), equal or not.
-- **A home resource's placeholders are kept.** After a restart `bridge/home` and `household/home` say `online: false` and empty counts before they are ready, and that is recorded, as hiding it could hide a real outage.
-  **13b.2's timeline folds** a home resource's offline and return right after a `service-restarted` gap into that restart.
-- **A snapshot is not stored whole.** Each resource in it is stored if something is found changed (every difference in a snapshot is found, not seen), or if its last stored row does not show what is now known.
-  Missing from a snapshot means "not known", never "removed". Only `gone: true` says a resource left. A renamed room is one gone and one new.
+- **A snapshot is not stored whole.** Each resource in it is stored if it is the resource's first row of the epoch, equal or not; if something is found changed (every difference in a snapshot is found, not seen); if its
+  `unknown` differs from the last stored row's; or if that row does not show what is now known. So the stored rows alone show what each run of a service said. Missing from a snapshot means "not known", never
+  "removed". Only `gone: true` says a resource left. A renamed room is one gone and one new.
 - **`gap`: every snapshot writes one, whatever the reason it came**, unless its epoch and `seq` equal the saved position. It runs from when the stream was last heard to the snapshot's `ts`. An event or snapshot proves the
   stream only up to its own `ts`; a heartbeat proves it up to now. Last heard is what was heard **last**, not the latest time, so a clock that steps back does not stretch a gap; if the ends are still reversed they are
   swapped. It is saved at most once a minute and at a disconnect. The follower sends no heartbeat before the connection's first snapshot, unless the connection resumed, as that would shorten the snapshot's gap.
-  Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `disk`, `file-replaced`. `disk` is only for a service whose own write failed and which lost events by it, cleared by its next committed
-  event, snapshot or heartbeat; and, when the app could not write from its start, for each service not yet written. A gap still open has no row, so every answer also says how far each service has been followed.
+  Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `disk`, `cannot-write`, `file-replaced`. `disk` (with `disk-low`) and `cannot-write` are only for a service whose own write failed and which lost
+  events by it, cleared by its next committed event, snapshot or heartbeat; and, when the app could not write from its start, for each service not yet written. A gap still open has no row, so every answer also says how far each service has been followed.
 - **A running ramp is thinned**: a state whose only change from the last **stored** one is `brightness`, `mirek` or `volume`, with the same `ramp.commandId`, is stored at most every 30 s per resource. Rooms and zones share
   lights and a zone reports no ramp, so a state whose only change is `brightness` or `mirek` is also thinned while any resource of the service has a ramp that is not only `scheduled`. A state that finds a change is never
   thinned. No state stays held back for long: any write for that service first stores what has been held for more than 30 s, and the held one is written when the ramp ends and before a pause or shutdown. `thinned` says
   how many were left out, and `skipped` carries the sum of what a stored row replaces. The position moves past a thinned event as past a stored one.
 - **Views**: `command` (the outcome's columns, read from `event` with `json_extract`, so there is nothing to keep in step) and `what_happened`.
-- **Order** is `ts`, then `id`. Within one service and epoch `seq` is the true order. Indexes on `(ts, id)`, `(service, resource, ts)`, the command's id, and `gap(service, from_ts)`.
+- **Order** is `ts`, then `id`. Within one service and epoch `seq` is the true order. Indexes on `(ts, id)`, `(service, resource, ts)`, the command's id, `gap(service, from_ts)` and `gap(service, id)`.
 - **A day is a day at home**: `history.zone` (required), so two days a year have 23 or 25 hours.
 
 **As built in 13b.1a** (ADR-0044). Added to the table above: `held` (the state a ramp's thinning is holding back, in
 the file so a kill loses nothing), `schema_meta` (the oldest app that may write, and the probe's write), and in
-`latest` the `epoch`, `reported_at`, `unseen` and `previous_at` (when each member was last surely as it is, for
-`not_before`), `ramping`, and `settles_at` and `settled`. The `command`
+`latest` the `epoch`, `pending` (the members only named unknown so far in the epoch), `unseen` and `mark` (the newest
+gap when each member was last surely as it is; `not_before` is the start of the first gap after it, chosen by the gaps'
+order, never by a clock), and `ramping`. The `command`
 view exists; `what_happened` needs the causes and comes with 13b.2. The gap reason `file-replaced` is not written yet:
 nothing tells the store a restored copy apart until 13b.2 makes the copies.
 
@@ -131,16 +127,19 @@ one with no client id as "a client that did not say".
   occurrence's. `from` and `to` need an offset, `before` is an opaque cursor. `raw=true` gives the stored events. No SQL over HTTP.
 - `GET /v1/history/days?name=&resource=&from=&to=`: counts a day, **each with the minutes of gap in it**, so a day not listened to never reads as a day with none.
 - `GET /v1/history/at?time=`: every resource's state at a moment, and whether that moment is in a gap or a thinned ramp.
-- `GET /v1/history/status`: `ok`, `disk-low`, `bad-file`, `schema-newer` or `fault`; for each stream whether it is caught up and when last written; the last copy's time. No resource, name or path.
+- `GET /v1/history/status`: `ok`, `disk-low`, `cannot-write`, `bad-file`, `schema-newer` or `fault`; for each stream whether it is caught up and when last written; the last copy's time. No resource, name or path.
 
 Answers carry `Cache-Control: no-store`. A problem names the bad parameter, never its value; an SQL error is logged by its class and code only. It is not put behind `tailscale serve`: admin-app is the way to see it.
 
 ### When something is wrong
 
 - **Disk full, or under 5 GB free** (`disk-low`): the transaction rolls back, the streams pause and a small write is tried every 30 s; then they resume from the saved position. What the services no longer hold is a gap.
-  Only errors that trying again can cure are called this (SQLite's 3, 5, 6, 7, 8, 10, 13, 14 and 15).
-- **Any other database error** (`fault`), such as the driver's native library not loading: tried again like the above, but not reported as a disk problem. A fault in a read does not stop the writer.
+  Only the free-space floor and SQLite's "full" (13) are called this.
+- **Cannot write for now** (`cannot-write`): the other errors that trying again can cure (SQLite's 3, 5, 6, 7, 8, 10, 14 and 15: busy, read-only, an I/O error, cannot open). Handled the same way, without blaming the disk's space.
+- **Any other database error** (`fault`), such as the driver's native library not loading: tried again like the above, but not reported as either of them. A fault in a read does not stop the writer.
 - **A corrupt file, or not ours** (`bad-file`): it stops, never retries, and never deletes or replaces the file. An existing file is first looked at read-only, so looking changes nothing, a left-over `-wal` included.
+  A `-journal` left by a kill while the file was first made cannot be played back by a read-only look: then the file's own header decides. Ours, or one page at most without a mark, goes on to the writing open, which
+  looks again before it changes anything; anything else is `bad-file`, both files untouched.
   A new file is created `0640`, and SQLite gives its `-wal` and `-shm` the same.
 - **An older app on a newer schema** (`schema-newer`, after a roll-back): it leaves the file alone, reads no events and stays healthy.
 - One log line when it starts, one an hour, one when it ends: when each write that failed has itself worked, not merely a probe or another stream's. Process health stays UP (ADR-0016).
@@ -198,7 +197,7 @@ All of it is additive, with no address. The deck and admin-app don't change.
 | 13c | The radio's cuts in sonos-service | 12.3a |
 | 13d | A History page in admin-app: day, room and client (GET forms, as in 12.3e), the timeline with its gaps, cuts a day | 13b.2, 12.3e |
 
-13a.1, 13b.1a, 13b.1b and 13c get two review lenses each. The history writes its own pacts for each service it follows, and 13d adds admin-app's with the history. 13b.1a brings an ADR (SQLite, the schema and roll-back rule;
+13a.1, 13b.1a, 13b.1b and 13c get two review lenses each. The history writes its own pacts for each service it follows, and 13d adds admin-app's with the history. 13b.1b's pacts include a state whose `reported` has `unknown`, as state event and in a snapshot. 13b.1a brings an ADR (SQLite, the schema and roll-back rule;
 ADR-0044) and updates CLAUDE.md, PLAN and `AGENTS.md`; the first writable mount comes with 13b.3.
 
 ## 9. Tests that matter
@@ -212,6 +211,8 @@ ADR-0044) and updates CLAUDE.md, PLAN and `AGENTS.md`; the first writable mount 
 - a `command` that arrives after the state it caused; one command running with another queued: the change is the running one's, whatever `pendingCommandId` says; two possible causes; none; `merged`, `noop` and `failed`;
 - disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; pruned by age and by size with a resource last changed before the cut, which then changes: `at` is right on both sides, and just after the cut; a year's end, a clock step back, both clock changes;
 - a new app migrates, the old one starts, the new one returns; a restore from last night's copy with an old `-wal` beside it;
+- a first read that fails and then works: unknown, then the value as found, never a cleared state; an idle room read as empty, its music live hours later; two restarts before a member is read;
+- a process really killed at every boundary of the set-up; a journal left by a kill, ours and another program's;
 - no resource, name or value in a log line, a problem or the status.
 
 ## 10. For the owner
