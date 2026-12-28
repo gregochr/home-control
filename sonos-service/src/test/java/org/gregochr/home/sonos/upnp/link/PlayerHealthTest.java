@@ -406,10 +406,10 @@ class PlayerHealthTest {
     @Test
     void aPlayerBackBeforeAnyoneLooksIsStillSaidToHaveBeenUnusable() {
         PlayerId player = FakeIds.player(1);
-        List<PlayerId> deaf = new ArrayList<>();
+        List<PlayerId> unusable = new ArrayList<>();
         health.track(player);
         health.reachable(player, health.mark(player));
-        health.onUnusable(deaf::add);
+        health.onUnusable(unusable::add);
         AtomicBoolean back = new AtomicBoolean();
         health.watch(new HealthWatcher() {
             @Override
@@ -435,6 +435,6 @@ class PlayerHealthTest {
         health.hardFailure(player, health.mark(player));
 
         assertThat(health.usable(player)).isTrue();
-        assertThat(deaf).containsExactly(player);
+        assertThat(unusable).containsExactly(player);
     }
 }
