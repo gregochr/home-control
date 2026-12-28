@@ -221,7 +221,8 @@ final class Truth {
     void shownPlaying(int number) {
         Room room = room(number);
         room.seen = true;
-        room.startHeard |= !room.pressedHere && room.lastShownStill;
+        // After a pause of ours, only a stop seen since it went out is one the start can be told from.
+        room.startHeard |= !room.pressedHere && (room.silences > 0 ? room.stillSincePause : room.lastShownStill);
         // A stop or pause seen since ours went out: this PLAYING is a start, and ends the silence.
         if (CROSSING.equals(room.doubt) && room.stillSincePause) {
             room.silenced = false;
