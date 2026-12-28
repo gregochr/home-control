@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -241,18 +242,36 @@ class OrderedSetPushTest {
         assertThat(sent).containsExactly("play=", "name=name-b", "item=item-b", "play=play-b");
     }
 
+    /** What a stopping pusher does with a Companion that takes everything, and no wanted body may stay empty. */
+    private void stop(PushBook stopping, String wanted, boolean leftByAnotherRun) {
+        Set<String> givenUp = new HashSet<>();
+        for (Optional<Push> push = stopping.nextToFinish(givenUp); push.isPresent();
+                push = stopping.nextToFinish(givenUp)) {
+            companion.put(push.get().name(), push.get().value());
+            assertNeverAMismatch("while stopping");
+            stopping.record(push.get(), OK);
+        }
+        boolean blocked = Stream.of("name", "item", "play").map(stopping::status)
+            .anyMatch(status -> status == PushStatus.MISSING || status == PushStatus.PARKED);
+        if (!wanted.isEmpty() && !blocked && !leftByAnotherRun) {
+            assertThat(companion.get("play")).as("after a stop: " + sent).isNotEqualTo("");
+        }
+    }
+
     /**
-     * A seeded run of anything that can happen, against the model: offers, every kind of answer, resyncs and a
-     * restart of the adapter over what Companion keeps. The mismatch check runs after every request.
+     * A seeded run of anything that can happen, against the model: offers, every kind of answer, resyncs, stops and
+     * restarts of the adapter, clean or not, over what Companion keeps. The mismatch check runs after every request.
      */
     @Test
-    void noRandomRunOfChangesFailuresResyncsAndRestartsLeavesAMismatch() {
+    void noRandomRunOfChangesFailuresResyncsStopsAndRestartsLeavesAMismatch() {
         Random random = new Random(20261228L);
         List<String> versions = List.of("a", "b", "c", "");
         List<PushResult> failures = List.of(DOWN, new PushResult.Missing(), new PushResult.Rejected(400),
             new PushResult.Interrupted());
         PushBook running = book;
         String wanted = "a";
+        // Whether an adapter that was killed left the body empty, which a new one has not touched yet.
+        boolean leftEmpty = false;
         for (int round = 0; round < 40_000; round++) {
             int what = random.nextInt(100);
             if (what < 8) {
@@ -260,7 +279,11 @@ class OrderedSetPushTest {
                 version(wanted).forEach(running::offer);
             } else if (what < 12) {
                 running.resync();
-            } else if (what < 13) {
+            } else if (what < 14) {
+                if (what == 12) {
+                    stop(running, wanted, leftEmpty);
+                }
+                leftEmpty = "".equals(companion.get("play"));
                 running = new PushBook(Set.of("name", "item", "play"), List.of(SET));
                 version(wanted).forEach(running::offer);
             } else {
@@ -269,6 +292,7 @@ class OrderedSetPushTest {
                 boolean arrives = !fails || random.nextBoolean() && !(result instanceof PushResult.Missing)
                     && !(result instanceof PushResult.Rejected);
                 step(running, result, arrives);
+                leftEmpty &= sent.stream().noneMatch(request -> request.startsWith("play="));
             }
             sent.clear();
         }

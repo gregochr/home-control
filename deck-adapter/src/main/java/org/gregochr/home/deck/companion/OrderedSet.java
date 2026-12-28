@@ -40,6 +40,12 @@ public record OrderedSet(List<String> parts, String guard) {
             && wanted.get(name).equals(confirmed.get(name)));
     }
 
+    /** How many requests are left until Companion holds the set as wanted, the guard filled. */
+    long left(Map<String, String> wanted, Map<String, String> confirmed) {
+        long stale = parts.stream().filter(part -> !wanted.get(part).equals(confirmed.get(part))).count();
+        return stale + 1 + (stale > 0 && !EMPTY.equals(confirmed.get(guard)) ? 1 : 0);
+    }
+
     /**
      * What to send next, given what is wanted and what Companion is known to hold.
      *

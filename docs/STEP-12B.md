@@ -147,8 +147,10 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
 (a timeout, an interrupt), Companion is back after being down, a missing or parked variable is there again, or the adapter has just started. A request
 that fails stops the set there, to be retried from there; a newer change replaces the rest and starts with the empty `_play` again. A removal empties
 `_play` first too. So a key pressed in between does nothing, never the wrong thing, also after a stop in the middle. **The periodic resync empties
-nothing**: a set Companion took as wanted is sent again as it is. At a stop, a set that has begun is finished first, in at most half the shutdown
-budget, and no new one is begun. An adapter that starts while music-service is away writes nothing of an entry, so saved values stay. Accepted: values
+nothing**: a set Companion took as wanted is sent again as it is. At a stop, every set whose `_play` the adapter has emptied (or
+may have: an unknown result counts) and not yet refilled is finished first, those nearest to done first, in at most half the shutdown budget, whether
+or not a failure interrupted it or Companion went away since; a set never touched stays untouched, one with a missing variable is passed over, and a
+removed entry is done with its `_play` empty. An adapter that starts while music-service is away writes nothing of an entry, so saved values stay. Accepted: values
 changed in Companion behind the adapter's back (an old backup imported) may not match for the moment until the re-send is through.
 
 As built (12.3d):
