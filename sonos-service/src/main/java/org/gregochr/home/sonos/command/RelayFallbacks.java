@@ -17,6 +17,7 @@ import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.RelayStation;
@@ -221,8 +222,9 @@ final class RelayFallbacks {
     }
 
     private void judge(PlayerId player, RelayRoom room, Mark stop) {
-        boolean moving = transport.transportInfo(player, Deadline.after(ticker, READ_WITHIN))
-            instanceof CallResult.Ok<TransportState> ok && HEARD.contains(ok.value());
+        // A read only: nothing is sent to the coordinator here.
+        boolean moving = transport.playing(player, () -> Deadline.after(ticker, READ_WITHIN))
+            instanceof CallResult.Ok<Playing> ok && HEARD.contains(ok.value().transport());
         if (room.speaker.judged(stop) && !moving) {
             plays.rooms().notes.heard(player, TransportState.STOPPED, SpeakerHistory.Change.STOPPED, stop);
         }
