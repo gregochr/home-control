@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 
+import java.util.OptionalLong;
+import java.util.Set;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.relay.Cut;
 import org.gregochr.home.sonos.relay.RelayCuts;
 import org.junit.jupiter.api.Test;
 
@@ -65,5 +69,58 @@ class RadioCutsCornersTest extends RadioCutsBench {
         at(13);
 
         assertThat(cuts).singleElement().extracting(RadioCuts.Occurrence::count).isEqualTo(2);
+    }
+    /** A drop takes its own station's cuts that are no longer open, and nothing else. */
+    @Test
+    void aDropTakesOnlyItsStationsCutsThatAreNoLongerOpen() {
+        Cut kept = cut(1, 1, 1, LOUNGE);
+        Cut lost = cut(1, 2, 2, LOUNGE);
+        Cut unlisted = cut(2, 1, 3, KITCHEN);
+        opens(kept);
+        opens(lost);
+        opens(unlisted);
+        at(4);
+        assertThat(radio.held()).isEqualTo(5);
+        open.remove(lost);
+        open.remove(unlisted);
+        dropped.put(1L, new RelayCuts.Dropped(1, tickAt(2), tickAt(2)));
+
+        at(5);
+
+        // Two stations' lines, and the cuts other than the one lost.
+        assertThat(radio.held()).isEqualTo(4);
+    }
+
+    /** A cut that ended with no new audio and was not joined is not thereby one that was heard. */
+    @Test
+    void anEndWithNoTimeSaysNothingOfWhetherTheCutWasHeard() {
+        playing(FIRST);
+        at(1);
+        ended.add(new Cut(1L, 101, tickAt(1), OptionalLong.empty(), false, Set.of(LOUNGE)));
+        at(2);
+
+        at(7);
+
+        assertThat(cuts).singleElement().extracting(RadioCuts.Occurrence::hidden).isNull();
+    }
+
+    @Test
+    void aGroupsStopIsLetGoOnceItsCutsAreThoughAnotherGroupsCutIsStillHeld() {
+        playing(FIRST, SECOND);
+        at(1);
+        Cut first = cut(1, 1, 2, LOUNGE);
+        opens(first);
+        at(3);
+        evidence.transport(FIRST, TransportState.STOPPED);
+        at(4);
+        assertThat(stopped).isNotEmpty();
+        ends(first, 5, true);
+        opens(cut(2, 1, 5, KITCHEN));
+        at(10);
+
+        at(100);
+
+        // The other station's line and its cut.
+        assertThat(radio.held()).isEqualTo(2);
     }
 }

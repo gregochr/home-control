@@ -208,4 +208,24 @@ class RadioEvidenceTest {
 
         assertThat(evidence.stopped(GROUP, from, later())).isEqualTo(OptionalLong.of(stopped));
     }
+    @Test
+    void whatIsSaidAtTheVeryStartOfTheTimeIsWhatItBeganWith() {
+        says(TransportState.PLAYING);
+        long from = ticker.getAsLong();
+
+        assertThat(since(from)).isEqualTo(Heard.NO);
+    }
+
+    @Test
+    void aCommandOrAMoveBeforeTheTimeDoesNotHideThatTheGroupWasPlaying() {
+        says(TransportState.PLAYING);
+        later();
+        evidence.commanded(GROUP);
+        assertThat(since(later())).isEqualTo(Heard.NO);
+
+        later();
+        evidence.movedOff(GROUP);
+
+        assertThat(since(later())).isEqualTo(Heard.NO);
+    }
 }
