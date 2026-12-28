@@ -116,4 +116,16 @@ class SourceRowsSubscriptionTest {
         assertThat(harness.seen("SUBSCRIBE")).as("retried").hasSizeGreaterThanOrEqualTo(asked + 3);
         assertThat(harness.lost).containsExactly(KEY);
     }
+
+    @Test
+    void droppingASubscriptionThatWasNeverGrantedLosesNothingMore() {
+        harness.close();
+        harness = new SubHarness(TestTimings.normal(), false);
+        harness.speaker.always(FakeSpeaker.subscribe(PATH), new FakeSpeaker.Answer(500, "", Map.of()));
+        harness.ensure();
+
+        harness.manager.sync(Map.of(), java.util.Set.of());
+
+        assertThat(harness.lost).containsExactly(KEY);
+    }
 }

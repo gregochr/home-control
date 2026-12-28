@@ -56,6 +56,11 @@ class ProjectionKnownTest {
             Arguments.of("favourites not heard", List.of(USABLE), "h", true, false, false, List.of("unresolved")));
     }
 
+    @Test
+    void howTheSpeakersWereFoundIsSaidOnceAnyHaveBeenWhetherTheSearchHasEndedOrNot() {
+        assertThat(home(List.of(USABLE), "h", false, true, false).unknown().names()).doesNotContain("discovery");
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("households")
     void whatIsNamedUnknown(String name, List<PlayerStatus> players, String chosen, boolean searched,

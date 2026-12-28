@@ -90,6 +90,14 @@ class EventingTest {
     }
 
     @Test
+    void withEventingOnTheTopologyAndTheFavouritesAreNotCertainBeforeASubscriptionIsLive() {
+        listening();
+
+        assertThat(rig.heard.marks).containsExactly("lost topology", "lost favourites");
+        assertThat(rig.heard.lostAt).containsExactly(Long.MAX_VALUE);
+    }
+
+    @Test
     void aListeningLinkSubscribesWithItsOwnCallbackAndAppliesWhatTheSpeakerSends() {
         listening();
         assertThat(eventing.off()).isFalse();

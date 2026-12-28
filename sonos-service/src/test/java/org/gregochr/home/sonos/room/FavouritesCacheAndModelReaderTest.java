@@ -247,4 +247,15 @@ class FavouritesCacheAndModelReaderTest {
 
         assertThat(executor.waiting()).isZero();
     }
+
+    @Test
+    void changesDroppedOnTheirWayToTheCacheAskForARead() {
+        answer = new CallResult.Ok<>(List.of());
+        FavouritesCache cache = cache();
+
+        cache.favouritesLost();
+        executor.runAll();
+
+        assertThat(loaded).hasSize(1);
+    }
 }

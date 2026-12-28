@@ -441,11 +441,9 @@ final class PlayerHealth {
             boolean wasOnline = state.online;
             boolean wasDisabled = state.apiDisabled;
             boolean wasContacted = state.contacted;
-            boolean hadAnswered = state.apiAnswered;
             rule.accept(state);
             turned = wasOnline != state.online;
-            notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted
-                || hadAnswered != state.apiAnswered;
+            notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
             line = logLine(state, wasOnline);
         }
         if (line != null) {

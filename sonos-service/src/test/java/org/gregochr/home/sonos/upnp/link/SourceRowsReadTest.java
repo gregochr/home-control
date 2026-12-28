@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,6 +30,8 @@ import org.gregochr.home.sonos.upnp.TransportStates;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** The rows of ADR-0045's table that say what restores a source, and the losses the events themselves show. */
 class SourceRowsReadTest {
@@ -259,5 +263,101 @@ class SourceRowsReadTest {
         clock.advance(PlayerHealth.SILENCE_APART);
         core.health.silent(player, core.health.mark(player));
         assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
+    }
+
+    /** A live that answers each question with the next of these, then the last. */
+    private void live(Boolean... answers) {
+        Deque<Boolean> left = new ArrayDeque<>(List.of(answers));
+        rig.sources.liveness(key -> left.size() > 1 ? left.removeFirst() : left.getFirst());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, true", "true, false", "false, false"})
+    void aReadOfAPlayerNotLiveAllTheWayThroughSaysItsSourceIsLost(boolean before, boolean after) {
+        live(before, after);
+
+        reads.read(av);
+
+        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT");
+        assertThat(rig.heard.reports).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, true", "true, false", "false, false"})
+    void aReadOfTheTopologyNotLiveAllTheWayThroughRestoresNothing(boolean before, boolean after) {
+        live(before, after);
+
+        reads.read(new LinkKey(rig.player(1), EventService.ZONE_GROUP_TOPOLOGY));
+
+        assertThat(rig.heard.lostAt).isEmpty();
+    }
+
+    @Test
+    void aReadOfTheTopologyMadeWhileLiveCountsFromItsOwnNumber() {
+        long earlier = rig.cache.startRead();
+
+        reads.read(new LinkKey(rig.player(1), EventService.ZONE_GROUP_TOPOLOGY));
+
+        assertThat(rig.heard.lostAt).hasSize(1);
+        assertThat(rig.heard.lostAt.getFirst()).isGreaterThan(earlier)
+            .isLessThan(rig.cache.current().orElseThrow().readSeq());
+    }
+
+    @Test
+    void aReadOfTheTopologyThatFailsSaysItIsLost() {
+        rig.speaker(1).fail("GetZoneGroupState", 500, "");
+
+        reads.read(new LinkKey(rig.player(1), EventService.ZONE_GROUP_TOPOLOGY));
+
+        assertThat(rig.heard.marks).containsExactly("lost topology");
+    }
+
+    @Test
+    void aReadOvertakenWhileNothingIsLostIsNotAskedForAgain() throws Exception {
+        List<LinkKey> again = new CopyOnWriteArrayList<>();
+        FullReads asking = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
+            TestPatience.SOCKET, again::add);
+        CountDownLatch gate = rig.speaker(1).gate();
+        rig.speaker(1).always("GetTransportInfo",
+            new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
+        CompletableFuture<Void> running = CompletableFuture.runAsync(() -> asking.read(av));
+        rig.speaker(1).awaitRequest();
+
+        lane(av).offer(event(0));
+        gate.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(again).isEmpty();
+    }
+
+    @Test
+    void theLinkReadsAgainAfterAWaitWhenAnEventOvertookTheReadOfALostSource() throws Exception {
+        LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.empty(),
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), TestTimings.normal(),
+            TestPatience.SOCKET, Optional.empty());
+        ManualClock clock = new ManualClock();
+        ManualScheduler waits = new ManualScheduler(clock);
+        LinkCore core = new LinkCore(settings, new LinkClocks(clock, clock.ticker()), waits, Runnable::run,
+            SpeakerEndpointPolicy.production(), () -> null, () -> null);
+        core.cache.offer(rig.cache.current().orElseThrow());
+        core.health.track(av.player());
+        core.health.reachable(av.player(), core.health.mark(av.player()));
+        core.sources.lost(av);
+        CountDownLatch gate = rig.speaker(1).gate();
+        rig.speaker(1).always("GetTransportInfo",
+            new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
+        CompletableFuture<Void> running = CompletableFuture.runAsync(() -> core.reads.request(av));
+        rig.speaker(1).awaitRequest();
+        synchronized (core.applied.lock(av)) {
+            core.applied.bump(av);
+        }
+        gate.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        rig.speaker(1).answer("GetTransportInfo", Fixtures.text("soap/transport-info.xml"));
+        int before = rig.count("GetTransportInfo");
+
+        waits.advance(TestTimings.normal().subscribeBackoffMin());
+
+        assertThat(rig.count("GetTransportInfo")).isEqualTo(before + 1);
     }
 }

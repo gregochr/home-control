@@ -401,15 +401,4 @@ class PlayerHealthTest {
         assertThat(status.online()).isFalse();
         assertThat(status.apiDisabled()).isFalse();
     }
-
-    @Test
-    void theFirstAnswerOfItsApiAloneIsTold() {
-        track();
-        health.answered(ONE, health.mark(ONE));
-        changes.clear();
-
-        health.reachable(ONE, health.mark(ONE));
-
-        assertThat(changes).containsExactly(ONE);
-    }
 }

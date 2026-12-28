@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import org.gregochr.home.sonos.testing.LogCapture;
@@ -361,5 +362,37 @@ class LaneTest {
     void anEventNeverPrintsItsBodyOrSid() {
         Event event = new Event(SID, 7, "secret body");
         assertThat(event.toString()).doesNotContain("secret").doesNotContain(SID).contains("seq=7");
+    }
+
+    @Test
+    void eventsHeldOverARenewalAreTakenAsReceivedWhenTheNewSubscriptionIsAdopted() {
+        List<Long> stamps = new ArrayList<>();
+        AtomicLong losses = new AtomicLong(1);
+        Lane lane = new Lane(16, Runnable::run, new Lane.Sink() {
+            @Override
+            public Event received(Event event) {
+                return new Event(event.sid(), event.seq(), event.body(), losses.get());
+            }
+
+            @Override
+            public void apply(Event event) {
+                stamps.add(event.losses());
+            }
+
+            @Override
+            public void gap() {
+            }
+        }, false);
+        lane.resolve(SID);
+        // held over a renewal, unstamped until the lane adopts the new SID
+        lane.hold(event(OTHER, 0));
+        lane.hold(event(OTHER, 1));
+        lane.adopt(OTHER);
+
+        losses.set(2);
+        lane.receiveAgain();
+        lane.resume();
+
+        assertThat(stamps).containsExactly(2L, 2L);
     }
 }
