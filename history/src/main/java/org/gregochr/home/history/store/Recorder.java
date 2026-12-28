@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import tools.jackson.databind.node.ObjectNode;
 
@@ -85,10 +86,27 @@ final class Recorder {
         if (state) {
             writer.flush(header.service(), header.resource());
         }
-        long id = writer.insert(header, new Writer.Row(received, "live", null, null, skipped, 0), data);
+        long id = writer.insert(header, new Writer.Row(received, "live", null, skipped, 0), data);
         Writer.Latest latest = state ? writer.latest(header.service(), header.resource()) : null;
         if (latest != null) {
             broken(header.service(), header.resource(), latest.pointingAt(id), heard, latest.ramping());
+        }
+    }
+
+    /**
+     * Breaks the chain of everything of a service: something of it was lost, and what cannot be told.
+     *
+     * @param lastHeard when the stream was last heard before the loss, or null if not since the store was made
+     */
+    void breakAll(String service, String lastHeard) throws SQLException {
+        Followed position = writer.stream(service);
+        if (position == null) {
+            return;
+        }
+        String heard = lastHeard == null ? position.lastHeard() : lastHeard;
+        for (String resource : writer.resources(service)) {
+            Writer.Latest latest = writer.latest(service, resource);
+            broken(service, resource, latest, heard, latest.ramping());
         }
     }
 
@@ -107,7 +125,8 @@ final class Recorder {
         String resource = report.header().resource();
         Writer.Latest latest = writer.latest(service, resource);
         Members members = Members.of(latest);
-        Members.Changes changes = members.take(StateJson.reported(report.state()), false, heard);
+        Members.Changes changes = members.take(StateJson.reported(report.state()), false, heard,
+            Times.text(report.header().ts()));
         Writer.Stored stored = latest == null ? null : writer.stored(latest.eventId());
         long leftOut = 0;
         long skipped = report.skipped();
@@ -132,8 +151,8 @@ final class Recorder {
         } else {
             writer.flush(service, resource);
         }
-        long id = writer.insert(report.header(), new Writer.Row(received, "live", notBefore(changes),
-            found(changes), skipped, leftOut), report.data());
+        long id = writer.insert(report.header(), new Writer.Row(received, "live", found(changes), skipped,
+            leftOut), report.data());
         keep(report, members, id);
     }
 
@@ -192,13 +211,14 @@ final class Recorder {
         Writer.Latest latest = writer.latest(service, report.header().resource());
         Members members = Members.of(latest);
         ObjectNode reported = StateJson.reported(report.state());
-        Members.Changes changes = members.take(reported, true, heard);
-        boolean said = reported != null && StateJson.unknown(reported) != null;
+        Members.Changes changes = members.take(reported, true, heard, Times.text(report.header().ts()));
+        // null if the report says nothing of any member, and then there is nothing it shows that another lacks
+        Set<String> unknown = reported == null ? null : StateJson.unknownNames(reported);
         boolean first = latest == null || !latest.epoch().equals(report.header().epoch());
         long id = latest == null ? 0 : latest.eventId();
-        if (first || !changes.found().isEmpty() || said && !members.shownBy(shown(latest), reported)) {
+        if (first || !changes.found().isEmpty() || unknown != null && !members.shownBy(shown(latest), unknown)) {
             long inserted = writer.insert(report.header(), new Writer.Row(received, "snapshot",
-                notBefore(changes), found(changes), 0, 0), report.data());
+                found(changes), 0, 0), report.data());
             // a second find at the same position is already there, and the one stored stays the last
             id = inserted == 0 ? id : inserted;
         }
@@ -220,10 +240,5 @@ final class Recorder {
 
     private static String found(Members.Changes changes) {
         return changes.found().isEmpty() ? null : StateJson.text(changes.found());
-    }
-
-    /** The earliest moment at which one of the found members last surely held its old value. */
-    private static String notBefore(Members.Changes changes) {
-        return changes.since().stream().min(String::compareTo).orElse(null);
     }
 }

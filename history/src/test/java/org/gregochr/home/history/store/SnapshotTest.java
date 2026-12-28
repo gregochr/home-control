@@ -41,7 +41,9 @@ class SnapshotTest {
 
             assertThat(Fixture.lines(store)).containsExactly(HOME + " snapshot 3 0", LOUNGE + " snapshot 3 0",
                 STUDY + " snapshot 3 0");
-            assertThat(store.events(0, 10)).allSatisfy(row -> assertThat(row.notBefore()).isNull());
+            // found, as each is first said, with no moment it was ever surely otherwise
+            assertThat(store.events(0, 10)).extracting(StoredEvent::found).containsExactly("{\"online\":null}",
+                "{\"volume\":null}", null);
             assertThat(store.events(0, 10).get(1).data()).isEqualTo(art(5, "\"a1\""));
             assertThat(store.gaps()).containsExactly(
                 new Gap("sonos", "2027-01-10T08:00:00.000Z", "2027-01-10T08:00:00.000Z", "first"));
@@ -77,7 +79,7 @@ class SnapshotTest {
                 "2027-01-10T08:20:30.000Z", "too-far-behind"));
             assertThat(store.events(0, 10)).last().satisfies(row -> {
                 assertThat(row.origin()).isEqualTo("snapshot");
-                assertThat(row.notBefore()).isEqualTo("2027-01-10T08:00:30.000Z");
+                assertThat(row.found()).isEqualTo("{\"volume\":\"2027-01-10T08:00:30.000Z\"}");
             });
         }
     }
@@ -115,9 +117,9 @@ class SnapshotTest {
             assertThat(Fixture.lines(store)).containsExactly(HOME + " snapshot 3 0", LOUNGE + " snapshot 3 0",
                 STUDY + " snapshot 3 0", HOME + " snapshot 1 0", LOUNGE + " live 2 0",
                 STUDY + " live 3 0", LOUNGE + " live 4 0");
-            assertThat(store.events(0, 10)).extracting(StoredEvent::found).containsExactly("[\"online\"]",
-                "[\"volume\"]", "[\"volume\"]", null, null, "[\"volume\"]", null);
-            assertThat(store.events(0, 10).get(5).notBefore()).isEqualTo("2027-01-10T08:00:10.000Z");
+            assertThat(store.events(0, 10)).extracting(StoredEvent::found).containsExactly("{\"online\":null}",
+                "{\"volume\":null}", "{\"volume\":null}", null, null,
+                "{\"volume\":\"2027-01-10T08:00:10.000Z\"}", null);
             assertThat(reasons(store)).containsExactly("first", "service-restarted");
         }
     }

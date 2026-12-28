@@ -57,7 +57,7 @@ class RubbishTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, LOUNGE, Fixture.room(30, "a"));
 
             assertThat(fixture.query("SELECT found FROM event WHERE resource = 'rooms/lounge' ORDER BY id DESC "
-                + "LIMIT 1")).isEqualTo("[\"volume\"]");
+                + "LIMIT 1")).startsWith("{\"volume\":");
         }
     }
 

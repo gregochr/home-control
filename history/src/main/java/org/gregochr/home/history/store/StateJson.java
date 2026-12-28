@@ -10,7 +10,10 @@ import java.util.Set;
 import org.gregochr.home.platform.core.json.Fields;
 import org.gregochr.home.platform.core.json.Json;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.JsonParser;
+import tools.jackson.core.ObjectReadContext;
+import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,8 +29,18 @@ final class StateJson {
     private static final long MAX_CHARS = 1_048_576L;
     private static final int MAX_DEPTH = 32;
     private static final JsonMapper MAPPER = Json.mapper(MAX_CHARS, MAX_DEPTH);
-    /** Deeper, only to cut a text into its members: one resource nested too far must not hide the others. */
-    private static final JsonMapper SPLITTER = Json.mapper(MAX_CHARS, 500);
+    /** The most a whole snapshot may be. */
+    static final int MAX_SNAPSHOT_CHARS = 8 * 1024 * 1024;
+    /**
+     * Only to cut a text into its members, so with no limit that one absurd resource could reach: it is then
+     * unreadable by itself, and hides none of the others.
+     */
+    private static final JsonFactory SPLITTER = JsonFactory.builder()
+        .streamReadConstraints(StreamReadConstraints.builder()
+            .maxDocumentLength(MAX_SNAPSHOT_CHARS).maxNestingDepth(MAX_SNAPSHOT_CHARS)
+            .maxNumberLength(MAX_SNAPSHOT_CHARS).maxNameLength(MAX_SNAPSHOT_CHARS)
+            .maxStringLength(MAX_SNAPSHOT_CHARS).build())
+        .build();
     /** The member of {@code reported} that names those the service does not know yet. */
     static final String UNKNOWN = "unknown";
     private static final String REPORTED = "reported";
@@ -45,7 +58,7 @@ final class StateJson {
      */
     static Map<String, String> members(String json) {
         Map<String, String> members = new LinkedHashMap<>();
-        try (JsonParser parser = SPLITTER.createParser(json)) {
+        try (JsonParser parser = SPLITTER.createParser(ObjectReadContext.empty(), json)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 return Map.of();
             }
@@ -124,7 +137,7 @@ final class StateJson {
      * @param reported a state's {@code reported}
      * @return the names, none if it has no {@code unknown}; null if that is not an array of names
      */
-    static Set<String> unknown(ObjectNode reported) {
+    static Set<String> unknownNames(ObjectNode reported) {
         JsonNode member = reported.get(UNKNOWN);
         if (member == null) {
             return new LinkedHashSet<>();

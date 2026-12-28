@@ -20,10 +20,11 @@ class RestartTest {
 
     private static final String LOUNGE = "rooms/lounge";
     private static final String TWO = "epoch-two";
-    private static final String ROWS = "SELECT seq || ' ' || origin || ' ' || coalesce(found, '-') || ' ' "
-        + "|| coalesce(not_before, '-') FROM event WHERE resource = 'rooms/lounge' ORDER BY id";
-    private static final String BEFORE_THE_RESTART = "1 snapshot [\"id\",\"online\",\"apiDisabled\","
-        + "\"coordinator\",\"members\",\"playback\",\"volume\",\"muted\",\"fixedVolume\",\"track\",\"source\"] -";
+    private static final String ROWS = "SELECT seq || ' ' || origin || ' ' || coalesce(found, '-') "
+        + "FROM event WHERE resource = 'rooms/lounge' ORDER BY id";
+    private static final String BEFORE_THE_RESTART = "1 snapshot {\"id\":null,\"online\":null,"
+        + "\"apiDisabled\":null,\"coordinator\":null,\"members\":null,\"playback\":null,\"volume\":null,"
+        + "\"muted\":null,\"fixedVolume\":null,\"track\":null,\"source\":null}";
     private static final String HEARD = "2027-01-10T08:00:10.000Z";
 
     @TempDir
@@ -81,7 +82,7 @@ class RestartTest {
             restarted(fixture, store, "20");
 
             assertThat(fixture.query(ROWS))
-                .isEqualTo(BEFORE_THE_RESTART + ",1 snapshot - -,2 live - -,3 live - -,4 live - -");
+                .isEqualTo(BEFORE_THE_RESTART + ",1 snapshot -,2 live -,3 live -,4 live -");
         }
     }
 
@@ -94,7 +95,7 @@ class RestartTest {
             send(fixture, store, 6, sonos("\"playing\"", "31", "null", "\"queue\""));
 
             assertThat(fixture.query(ROWS)).isEqualTo(BEFORE_THE_RESTART
-                + ",1 snapshot - -,2 live - -,3 live - -,4 live [\"volume\"] " + HEARD + ",5 live - -,6 live - -");
+                + ",1 snapshot -,2 live -,3 live -,4 live {\"volume\":\"" + HEARD + "\"}" + ",5 live -,6 live -");
             assertThat(fixture.query("SELECT json_extract(reported, '$.volume') || ' ' "
                 + "|| coalesce(json_extract(reported, '$.track'), 'cleared') FROM latest")).isEqualTo("31 cleared");
         }
@@ -115,12 +116,11 @@ class RestartTest {
             send(fixture, store, 2, group(false, after));
             send(fixture, store, 3, group(true, after));
 
-            String second = switchedOff ? "[\"online\",\"on\"]" : "[\"online\"]";
+            String since = "\":\"" + HEARD + "\"";
+            String second = "{\"online" + since + (switchedOff ? ",\"on" + since : "") + "}";
             assertThat(fixture.query(ROWS)).isEqualTo(
-                "1 snapshot [\"id\",\"online\",\"on\",\"brightness\",\"mirek\"] -"
-                    + ",1 snapshot - -,2 live " + second + " "
-                    + HEARD
-                    + ",3 live - -");
+                "1 snapshot {\"id\":null,\"online\":null,\"on\":null,\"brightness\":null,\"mirek\":null}"
+                    + ",1 snapshot -,2 live " + second + ",3 live -");
         }
     }
 
@@ -141,7 +141,7 @@ class RestartTest {
             fixture.snapshot(store, Fixture.SONOS, TWO, 80, LOUNGE, playing("20"));
 
             assertThat(fixture.query(ROWS))
-                .isEqualTo(BEFORE_THE_RESTART + ",1 snapshot - -,2 live - -,40 snapshot - -");
+                .isEqualTo(BEFORE_THE_RESTART + ",1 snapshot -,2 live -,40 snapshot -");
         }
     }
 
@@ -155,7 +155,7 @@ class RestartTest {
                 Fixture.state("{\"track\":{\"title\":\"a\"},\"members\":[{}]}", "null"));
 
             assertThat(fixture.query("SELECT coalesce(found, '-') FROM event ORDER BY id"))
-                .isEqualTo("[\"track\",\"members\"],-");
+                .isEqualTo("{\"track\":null,\"members\":null},-");
         }
     }
 
@@ -174,8 +174,8 @@ class RestartTest {
 
             assertThat(store.gaps()).last().satisfies(gap -> assertThat(gap.from())
                 .isEqualTo("2027-01-10T08:05:00.000Z"));
-            assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.notBefore())
-                .isEqualTo("2027-01-10T08:05:00.000Z"));
+            assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.found())
+                .contains("\"2027-01-10T08:05:00.000Z\""));
         }
     }
 
@@ -214,7 +214,7 @@ class RestartTest {
         EventHeader header = new EventHeader("sonos", "state", "e", 1, Fixture.START, "rooms/secret", "e-1");
 
         assertThat(header.toString()).doesNotContain("secret").contains("sonos");
-        assertThat(new StoredEvent(1, header, "t", "live", null, null, 0, 0, "secret data").toString())
+        assertThat(new StoredEvent(1, header, "t", "live", null, 0, 0, "secret data").toString())
             .doesNotContain("secret");
         assertThat(new Writer.Stored("secret data", "t").toString()).doesNotContain("secret");
         assertThat(new Writer.Held(header, "t", 0, 0, "secret data").toString()).doesNotContain("secret");

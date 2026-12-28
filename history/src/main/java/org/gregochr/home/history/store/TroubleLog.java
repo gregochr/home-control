@@ -3,7 +3,9 @@ package org.gregochr.home.history.store;
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -21,6 +23,7 @@ final class TroubleLog {
 
     private final LongSupplier ticker;
     private final Map<String, Trouble> failing = new HashMap<>();
+    private final Set<String> refused = new HashSet<>();
     private final Map<Trouble, Deadline> next = new EnumMap<>(Trouble.class);
 
     TroubleLog(LongSupplier ticker) {
@@ -36,6 +39,17 @@ final class TroubleLog {
             LOG.warn("{}", failure.getMessage());
         }
         ended(before);
+    }
+
+    /** A snapshot that cannot be read at all: said once, until one of the service is stored again. */
+    synchronized void refused(String service) {
+        if (refused.add(service)) {
+            LOG.warn("history store: a snapshot of {} cannot be read", service);
+        }
+    }
+
+    synchronized void taken(String service) {
+        refused.remove(service);
     }
 
     synchronized void worked(String write) {

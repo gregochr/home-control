@@ -28,9 +28,10 @@ the writer is one process, and the queries are a person's.
   not read everything yet, and null also means empty, so no timer can tell the two apart. `reported.unknown` names the
   members not known yet: they say nothing and keep their last value. Every other member is said, null and missing
   included. A difference is live only if the report of the resource directly before it, in the same unbroken stream,
-  said the member; every other is a change found late (`event.found`, the members' names), dated not before the stream
-  was last heard before the chain first broke. That moment is kept per member, so no gap number or clock is needed. A
-  service that sends no `unknown` is taken at its word. The rules are in `docs/STEP-13.md` section 4.
+  said the member; every other is a change found late (`event.found`: each member with its own last moment, or null),
+  dated by when the stream was last heard before the chain first broke. That moment is kept per member, so no gap
+  number or clock is needed. A service that sends no `unknown` is taken at its word. The rules are in
+  `docs/STEP-13.md` section 4.
 - **Errors are called by what they are.** Only the free-space floor and SQLite's "full" are `disk-low`; the other
   errors that trying again can cure are `cannot-write`; corrupt and foreign files are `bad-file`; everything else is
   `fault`.

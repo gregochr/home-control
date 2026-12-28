@@ -83,7 +83,7 @@ final class Schema {
         statement.execute("""
             CREATE TABLE event (id INTEGER PRIMARY KEY, service TEXT NOT NULL, epoch TEXT NOT NULL,
                 seq INTEGER NOT NULL, ts TEXT NOT NULL, received TEXT NOT NULL, type TEXT NOT NULL,
-                resource TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL, not_before TEXT, skipped INTEGER NOT NULL,
+                resource TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL, skipped INTEGER NOT NULL,
                 thinned INTEGER NOT NULL, data TEXT NOT NULL, found TEXT,
                 UNIQUE (service, epoch, seq, resource, type))""");
         statement.execute("""

@@ -28,6 +28,8 @@ class KilledSetupTest {
     private static final String WHOLE = "11";
     /** The boundaries of the set-up as it is; a new step or statement changes it. */
     private static final int BOUNDARIES = 34;
+    /** The last boundary at which the schema is not yet committed. */
+    private static final int BEFORE_THE_COMMIT = 27;
     private static final List<String> FILES = List.of("", "-wal", "-shm", "-journal");
 
     @TempDir
@@ -61,13 +63,16 @@ class KilledSetupTest {
 
     /** While the pragmas are set, and just before the schema is committed. */
     @ParameterizedTest
-    @ValueSource(ints = {8, BOUNDARIES - 4})
+    @ValueSource(ints = {8, BEFORE_THE_COMMIT})
     void aProcessReallyHaltedLeavesAFileThatOpensWhole(int boundary) throws Exception {
         Path home = Files.createDirectory(folder.resolve("halted"));
         Fixture fixture = new Fixture(home);
         Process child = child(home, fixture.file, String.valueOf(boundary));
         String said = new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(child.waitFor()).as("%s", said).isEqualTo(KilledSetup.HALTED);
+        // looked at plainly before the store does: the halt fell before the schema was committed
+        assertThat(fixture.query("PRAGMA user_version")).isEqualTo("0");
+        assertThat(fixture.query("SELECT count(*) FROM sqlite_master")).isEqualTo("0");
 
         assertOpensWhole(fixture.file);
     }

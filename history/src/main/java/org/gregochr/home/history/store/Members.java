@@ -1,8 +1,8 @@
 package org.gregochr.home.history.store;
 
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import tools.jackson.databind.JsonNode;
@@ -22,10 +22,10 @@ import tools.jackson.databind.node.ObjectNode;
 final class Members {
 
     /**
-     * What one report finds late: the members, and of those whose old value was ever known, when it last surely
-     * held.
+     * What one report finds late: each member, with the last moment its old value is known to have held, or null
+     * if that is not known.
      */
-    record Changes(List<String> found, List<String> since) {
+    record Changes(Map<String, String> found) {
     }
 
     /** Left out of every comparison: its id changes at every restart. */
@@ -85,10 +85,11 @@ final class Members {
      * @param reported the report's {@code reported} without its null members, or null if it has none
      * @param snapshot whether it is a snapshot, in which every difference was found and none seen happening
      * @param lastHeard when the stream was last heard before this report
+     * @param at the report's own time
      */
-    Changes take(ObjectNode reported, boolean snapshot, String lastHeard) {
-        Changes changes = new Changes(new ArrayList<>(), new ArrayList<>());
-        Set<String> unknown = reported == null ? null : StateJson.unknown(reported);
+    Changes take(ObjectNode reported, boolean snapshot, String lastHeard, String at) {
+        Changes changes = new Changes(new LinkedHashMap<>());
+        Set<String> unknown = reported == null ? null : StateJson.unknownNames(reported);
         if (unknown == null) {
             broken(lastHeard);
             return changes;
@@ -97,7 +98,7 @@ final class Members {
         Set<String> said = said(reported, unknown);
         for (String name : said) {
             if (snapshot || silent == null || silent.contains(name)) {
-                judge(name, reported.get(name), lastHeard, changes);
+                judge(name, reported.get(name), lastHeard, at, changes);
             }
             keep(name, reported.get(name));
         }
@@ -132,9 +133,8 @@ final class Members {
     }
 
     /** Whether a stored state shows what this report did not know, and every member it said as it is now kept. */
-    boolean shownBy(ObjectNode stored, ObjectNode reported) {
-        Set<String> unknown = StateJson.unknown(reported);
-        return stored != null && unknown.equals(StateJson.unknown(stored)) && values.propertyNames().stream()
+    boolean shownBy(ObjectNode stored, Set<String> unknown) {
+        return stored != null && unknown.equals(StateJson.unknownNames(stored)) && values.propertyNames().stream()
             .filter(name -> !ART.equals(name) && !unknown.contains(name))
             .allMatch(name -> StateJson.same(stored.get(name), last(name)));
     }
@@ -156,11 +156,10 @@ final class Members {
     }
 
     /** A value that was not seen happening: found if it differs from the last known one. */
-    private void judge(String name, JsonNode value, String lastHeard, Changes changes) {
+    private void judge(String name, JsonNode value, String lastHeard, String at, Changes changes) {
         if (ART.equals(name) || StateJson.same(last(name), value)) {
             return;
         }
-        changes.found().add(name);
         String held;
         if (unsure.has(name)) {
             held = unsure.get(name).isNull() ? null : unsure.get(name).asString();
@@ -169,9 +168,8 @@ final class Members {
         } else {
             held = silent.contains(name) ? null : lastHeard;
         }
-        if (held != null) {
-            changes.since().add(held);
-        }
+        // a moment later than the report's own is from a clock that has stepped back, and cannot be ordered
+        changes.found().put(name, held == null || held.compareTo(at) > 0 ? null : held);
     }
 
     private JsonNode last(String name) {

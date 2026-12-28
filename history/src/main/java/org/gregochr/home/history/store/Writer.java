@@ -44,7 +44,7 @@ final class Writer {
     }
 
     /** What is stored of one event beyond its header and data. */
-    record Row(String received, String origin, String notBefore, String found, long skipped, long thinned) {
+    record Row(String received, String origin, String found, long skipped, long thinned) {
     }
 
     private final Connection connection;
@@ -56,8 +56,8 @@ final class Writer {
     /** Stores one event, unless it is there already; returns its number, or 0 if it was. */
     long insert(EventHeader header, Row row, String data) throws SQLException {
         try (PreparedStatement insert = connection.prepareStatement("""
-                INSERT INTO event (service, epoch, seq, ts, received, type, resource, origin, not_before, found,
-                    skipped, thinned, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO event (service, epoch, seq, ts, received, type, resource, origin, found, skipped,
+                    thinned, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (service, epoch, seq, resource, type) DO NOTHING RETURNING id""")) {
             insert.setString(1, header.service());
             insert.setString(2, header.epoch());
@@ -67,11 +67,10 @@ final class Writer {
             insert.setString(6, header.type());
             insert.setString(7, header.resource() == null ? "" : header.resource());
             insert.setString(8, row.origin());
-            insert.setString(9, row.notBefore());
-            insert.setString(10, row.found());
-            insert.setLong(11, row.skipped());
-            insert.setLong(12, row.thinned());
-            insert.setString(13, data);
+            insert.setString(9, row.found());
+            insert.setLong(10, row.skipped());
+            insert.setLong(11, row.thinned());
+            insert.setString(12, data);
             try (ResultSet id = insert.executeQuery()) {
                 return id.next() ? id.getLong(1) : 0;
             }
@@ -204,7 +203,7 @@ final class Writer {
             return;
         }
         long id = insert(held.header(),
-            new Row(held.received(), "live", null, null, held.skipped(), held.thinned()), held.data());
+            new Row(held.received(), "live", null, held.skipped(), held.thinned()), held.data());
         // a state is only held back for a resource with a last one, and at a position not yet stored
         latest(service, resource, latest(service, resource).pointingAt(id));
         release(service, resource);

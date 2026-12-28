@@ -26,6 +26,8 @@ import org.gregochr.home.platform.core.time.Deadline;
 public final class HistoryStore implements AutoCloseable {
 
     private static final Duration HEARD_EVERY = Duration.ofMinutes(1);
+    /** No event that comes next can be trusted to follow on. */
+    private static final long ANY = -1;
 
     private final StoreSettings settings;
     private final Database database;
@@ -34,6 +36,12 @@ public final class HistoryStore implements AutoCloseable {
     private final Map<String, String> heard = new HashMap<>();
     private final Map<String, Deadline> saveHeard = new HashMap<>();
     private final Breaks breaks = new Breaks();
+    /**
+     * The services something of which was lost since their last committed event or snapshot: when each was last
+     * heard stands still until then. The number is that of the one refused event that may come again, or
+     * {@link #ANY}.
+     */
+    private final Map<String, Long> lost = new HashMap<>();
     private volatile boolean closed;
 
     /**
@@ -84,8 +92,21 @@ public final class HistoryStore implements AutoCloseable {
             Instant now = settings.clock().instant();
             String service = header.service();
             String last = heard.get(service);
-            boolean stored = write(storing(service), service,
-                connection -> new Recorder(new Writer(connection), now).event(header, data, last));
+            Long refused = lost.get(service);
+            boolean follows = refused == null || refused == header.seq();
+            boolean stored;
+            try {
+                stored = write(storing(service), service, connection -> {
+                    Recorder recorder = new Recorder(new Writer(connection), now);
+                    if (!follows) {
+                        recorder.breakAll(service, last);
+                    }
+                    return recorder.event(header, data, last);
+                });
+            } catch (StoreException e) {
+                lose(service, header.seq());
+                throw e;
+            }
             if (stored) {
                 saved(service, header.ts());
             }
@@ -100,11 +121,15 @@ public final class HistoryStore implements AutoCloseable {
      * @param header its header
      * @param data the text of its {@code data} member
      * @throws StoreException if it may not have been kept
-     * @throws IllegalArgumentException if the data has no resources that can be read
+     * @throws IllegalArgumentException if the data has no resources that can be read, or is more than 8 MB; it
+     *     then counts as unreadable
      */
     public void snapshot(EventHeader header, String data) throws StoreException {
-        String resources = StateJson.members(data).get("resources");
+        String resources = data.length() > StateJson.MAX_SNAPSHOT_CHARS ? null
+            : StateJson.members(data).get("resources");
         if (resources == null || !resources.startsWith("{")) {
+            log.refused(header.service());
+            unreadable(header.service());
             throw new IllegalArgumentException("A snapshot without resources");
         }
         Map<String, String> states = StateJson.members(resources);
@@ -114,11 +139,17 @@ public final class HistoryStore implements AutoCloseable {
             String service = header.service();
             String last = heard.get(service);
             GapReason why = breaks.why(service);
-            write(storing(service), service, connection -> {
-                new Recorder(new Writer(connection), now).snapshot(header, states, last, why);
-                return null;
-            });
+            try {
+                write(storing(service), service, connection -> {
+                    new Recorder(new Writer(connection), now).snapshot(header, states, last, why);
+                    return null;
+                });
+            } catch (StoreException e) {
+                lose(service, ANY);
+                throw e;
+            }
             saved(service, header.ts());
+            log.taken(service);
         } finally {
             lock.unlock();
         }
@@ -135,7 +166,9 @@ public final class HistoryStore implements AutoCloseable {
         lock.lock();
         try {
             refuseClosed();
-            heard.put(service, Times.text(settings.clock().instant()));
+            if (!lost.containsKey(service)) {
+                heard.put(service, Times.text(settings.clock().instant()));
+            }
             Deadline due = saveHeard.get(service);
             if (due == null || due.hasPassed()) {
                 save(service, true, false);
@@ -178,7 +211,8 @@ public final class HistoryStore implements AutoCloseable {
     }
 
     /**
-     * Notes that an event could not be read, which names the next gap's reason.
+     * Notes that an event could not be read. It names the next gap's reason, and as nothing says which resource it
+     * was of, nothing of the service is taken to follow on from what came before it.
      *
      * @param service the service
      */
@@ -187,6 +221,15 @@ public final class HistoryStore implements AutoCloseable {
         try {
             refuseClosed();
             breaks.unreadable(service);
+            lost.put(service, ANY);
+            Instant now = settings.clock().instant();
+            String last = heard.get(service);
+            write("unreadable:" + service, null, connection -> {
+                new Recorder(new Writer(connection), now).breakAll(service, last);
+                return null;
+            });
+        } catch (StoreException e) {
+            // already logged; the next event that is stored breaks it, as the service stays in the lost ones
         } finally {
             lock.unlock();
         }
@@ -294,8 +337,14 @@ public final class HistoryStore implements AutoCloseable {
         });
     }
 
+    /** A refused event or snapshot: only that same event, sent again, still follows on. */
+    private void lose(String service, long seq) {
+        lost.merge(service, seq, (before, now) -> before.equals(now) ? before : ANY);
+    }
+
     /** After a commit that moved a stream on: what was wrong before it is over. */
     private void saved(String service, Instant ts) {
+        lost.remove(service);
         heard.put(service, Times.text(ts));
         saveHeard.put(service, Deadline.after(settings.ticker(), HEARD_EVERY));
         breaks.stored(service);

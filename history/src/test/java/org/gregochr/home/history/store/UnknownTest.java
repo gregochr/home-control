@@ -13,8 +13,8 @@ class UnknownTest {
 
     private static final String LOUNGE = "rooms/lounge";
     private static final String TWO = "epoch-two";
-    private static final String ROWS = "SELECT seq || ' ' || origin || ' ' || coalesce(found, '-') || ' ' "
-        + "|| coalesce(not_before, '-') FROM event WHERE epoch = 'epoch-two' ORDER BY id";
+    private static final String ROWS = "SELECT seq || ' ' || origin || ' ' || coalesce(found, '-') "
+        + "FROM event WHERE epoch = 'epoch-two' ORDER BY id";
     private static final String KEPT = "SELECT coalesce(json_extract(reported, '$.online'), '-') || ' ' "
         + "|| coalesce(json_extract(reported, '$.volume'), '-') || ' ' "
         + "|| coalesce(json_extract(reported, '$.track'), '-') FROM latest";
@@ -59,10 +59,10 @@ class UnknownTest {
                 said("\"unknown\":[\"online\"],\"online\":false"));
             fixture.state(store, Fixture.SONOS, 3, LOUNGE, room(20, "null"));
 
-            assertThat(fixture.query("SELECT group_concat(origin || ' ' || coalesce(found, '-') || ' ' "
-                + "|| coalesce(not_before, '-'), ',') FROM event"))
+            assertThat(fixture.query("SELECT group_concat(origin || ' ' || coalesce(found, '-'), ',') "
+                + "FROM event"))
                 // the first saying of "online" at all: found, with no time it was ever surely anything else
-                .isEqualTo("snapshot - -,snapshot - -,live [\"online\"] -");
+                .isEqualTo("snapshot -,snapshot -,live {\"online\":null}");
         }
     }
 
@@ -74,7 +74,7 @@ class UnknownTest {
             assertThat(fixture.query(KEPT)).isEqualTo("1 20 one");
             send(fixture, store, Duration.ofMinutes(10), 3, room(30, "\"one\""));
 
-            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot - -,2 live - -,3 live [\"volume\"] " + HEARD);
+            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot -,2 live -,3 live {\"volume\":\"" + HEARD + "\"}");
             assertThat(store.events(0, 10).get(2).data()).contains("unknown");
         }
     }
@@ -87,7 +87,7 @@ class UnknownTest {
             send(fixture, store, Duration.ofSeconds(1), 3, room(20, "null"));
             send(fixture, store, Duration.ofHours(4), 4, room(20, "\"one\""));
 
-            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot - -,2 live - -,3 live - -,4 live - -");
+            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot -,2 live -,3 live -,4 live -");
         }
     }
 
@@ -100,7 +100,7 @@ class UnknownTest {
             send(fixture, store, Duration.ofSeconds(1), 4, room(20, "\"two\""));
 
             assertThat(fixture.query(ROWS))
-                .isEqualTo("1 snapshot - -,2 live - -,3 live [\"track\"] " + HEARD + ",4 live - -");
+                .isEqualTo("1 snapshot -,2 live -,3 live {\"track\":\"" + HEARD + "\"},4 live -");
         }
     }
 
@@ -114,7 +114,7 @@ class UnknownTest {
             assertThat(fixture.query(KEPT)).isEqualTo("1 20 one");
             send(fixture, store, Duration.ofSeconds(1), 4, room(20, "\"one\""));
 
-            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot - -,2 live - -,3 live - -,4 live - -");
+            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot -,2 live -,3 live -,4 live -");
         }
     }
 
@@ -131,8 +131,7 @@ class UnknownTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, room(30, "\"one\""));
 
             assertThat(store.events(0, 10)).last().satisfies(row -> {
-                assertThat(row.found()).isEqualTo("[\"volume\"]");
-                assertThat(row.notBefore()).isEqualTo(HEARD);
+                assertThat(row.found()).isEqualTo("{\"volume\":\"" + HEARD + "\"}");
             });
         }
     }
@@ -149,8 +148,7 @@ class UnknownTest {
             store.event(fixture.header(Fixture.SONOS, "state", "epoch-three", 2, LOUNGE), room(20, "\"one\""));
 
             assertThat(store.events(0, 10)).last().satisfies(row -> {
-                assertThat(row.found()).isEqualTo("[\"track\"]");
-                assertThat(row.notBefore()).isEqualTo(HEARD);
+                assertThat(row.found()).isEqualTo("{\"track\":\"" + HEARD + "\"}");
             });
         }
     }
@@ -172,13 +170,13 @@ class UnknownTest {
                 said("\"unknown\":[\"track\"],\"online\":true,\"volume\":20"));
 
             assertThat(store.events(0, 10)).extracting(row -> row.header().epoch() + " " + row.header().seq()
-                + " " + row.found()).containsExactly("epoch-one 1 [\"online\",\"volume\",\"track\"]",
+                + " " + row.found()).containsExactly("epoch-one 1 {\"online\":null,\"volume\":null,\"track\":null}",
                     "epoch-two 1 null", "epoch-two 9 null");
         }
     }
 
     @Test
-    void aClockSteppedBackDoesNotMoveWhenAValueLastHeld() throws Exception {
+    void aMomentAheadOfTheRowsOwnClockCannotBeOrderedSoIsNotSaid() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, room(20, "\"one\""));
@@ -190,8 +188,9 @@ class UnknownTest {
             fixture.advance(Duration.ofMinutes(20));
             fixture.snapshot(store, Fixture.SONOS, TWO, 5, LOUNGE, room(30, "\"one\""));
 
-            assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.notBefore())
-                .isEqualTo("2027-01-10T08:00:00.000Z"));
+            // the old value held by a clock that was ahead of this row's: the two cannot be ordered
+            assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.found())
+                .isEqualTo("{\"volume\":null}"));
         }
     }
 
@@ -216,7 +215,7 @@ class UnknownTest {
             send(fixture, store, Duration.ofSeconds(1), 2, said("\"online\":false,\"unknown\":[\"online\"]"));
             send(fixture, store, Duration.ofSeconds(5), 3, said("\"online\":true"));
 
-            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot - -,2 live - -,3 live - -");
+            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot -,2 live -,3 live -");
             assertThat(fixture.query(KEPT)).isEqualTo("1 - -");
         }
     }
@@ -227,7 +226,7 @@ class UnknownTest {
         try (HistoryStore store = restarted(fixture, said("\"online\":true"))) {
             send(fixture, store, Duration.ofSeconds(1), 2, said("\"online\":false"));
 
-            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot - -,2 live [\"online\"] " + HEARD);
+            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot -,2 live {\"online\":\"" + HEARD + "\"}");
         }
     }
 
@@ -239,7 +238,8 @@ class UnknownTest {
             send(fixture, store, Duration.ofSeconds(5), 3, said("\"online\":false,\"gone\":true"));
 
             assertThat(fixture.query(ROWS))
-                .isEqualTo("1 snapshot - -,2 live [\"online\",\"volume\",\"gone\"] " + HEARD + ",3 live - -");
+                .isEqualTo("1 snapshot -,2 live {\"online\":\"" + HEARD + "\",\"volume\":\"" + HEARD
+                    + "\",\"gone\":\"" + HEARD + "\"},3 live -");
         }
     }
 
@@ -252,7 +252,7 @@ class UnknownTest {
         try (HistoryStore next = fixture.opened()) {
             send(fixture, next, Duration.ofSeconds(1), 3, room(30, "\"one\""));
 
-            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot - -,2 live - -,3 live [\"volume\"] " + HEARD);
+            assertThat(fixture.query(ROWS)).isEqualTo("1 snapshot -,2 live -,3 live {\"volume\":\"" + HEARD + "\"}");
         }
         killed.close();
     }

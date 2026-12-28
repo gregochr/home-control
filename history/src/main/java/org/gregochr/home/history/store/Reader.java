@@ -16,7 +16,7 @@ final class Reader {
 
     static List<StoredEvent> events(Connection connection, long afterId, int limit) throws SQLException {
         try (PreparedStatement select = connection.prepareStatement("""
-                SELECT id, service, type, epoch, seq, ts, resource, received, origin, not_before, found, skipped,
+                SELECT id, service, type, epoch, seq, ts, resource, received, origin, found, skipped,
                     thinned, data FROM event WHERE id > ? ORDER BY id LIMIT ?""")) {
             select.setLong(1, afterId);
             select.setInt(2, limit);
@@ -27,7 +27,7 @@ final class Reader {
                         row.getLong(5), Instant.parse(row.getString(6)), row.getString(7),
                         row.getString(4) + "-" + row.getLong(5));
                     events.add(new StoredEvent(row.getLong(1), header, row.getString(8), row.getString(9),
-                        row.getString(10), row.getString(11), row.getLong(12), row.getLong(13), row.getString(14)));
+                        row.getString(10), row.getLong(11), row.getLong(12), row.getString(13)));
                 }
                 return events;
             }

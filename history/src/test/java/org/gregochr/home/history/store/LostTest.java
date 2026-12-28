@@ -1,0 +1,168 @@
+package org.gregochr.home.history.store;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Path;
+import java.time.Duration;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * After something was lost the stream is not trusted, whatever the follower does: when it was last heard stands
+ * still until something is stored again, and what follows is found, not seen.
+ */
+class LostTest {
+
+    private static final String LOUNGE = "rooms/lounge";
+    private static final String LAST = "SELECT origin || ' ' || coalesce(found, '-') FROM event "
+        + "ORDER BY id DESC LIMIT 1";
+    private static final String FOUND = "{\"volume\":\"2027-01-10T08:00:00.000Z\"}";
+
+    @TempDir
+    Path folder;
+
+    private static String volume(int volume) {
+        return Fixture.state("{\"volume\":" + volume + "}", "null");
+    }
+
+    private static HistoryStore atEight(Fixture fixture) throws StoreException {
+        HistoryStore store = fixture.opened();
+        fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, volume(20));
+        fixture.advance(Duration.ofMinutes(5));
+        return store;
+    }
+
+    private static void refuse(Fixture fixture, HistoryStore store, long seq) {
+        fixture.free.set(0);
+        assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, seq, LOUNGE, volume(30)))
+            .isInstanceOf(StoreException.class);
+        fixture.free.set(1_000);
+    }
+
+    private static void minuteOnWithAHeartbeat(Fixture fixture, HistoryStore store) throws StoreException {
+        fixture.advance(Duration.ofMinutes(1));
+        store.heartbeat(Fixture.SONOS);
+    }
+
+    @Test
+    void afterARefusedEventTheSnapshotFindsWhatItHeld() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            refuse(fixture, store, 2);
+            minuteOnWithAHeartbeat(fixture, store);
+            fixture.advance(Duration.ofMinutes(4));
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("snapshot " + FOUND);
+            assertThat(store.gaps()).last().extracting(Gap::from).isEqualTo("2027-01-10T08:00:00.000Z");
+        }
+    }
+
+    @Test
+    void afterAnUnreadableEventTheSnapshotFindsWhatItHeld() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.unreadable(Fixture.SONOS);
+            minuteOnWithAHeartbeat(fixture, store);
+            fixture.advance(Duration.ofMinutes(4));
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("snapshot " + FOUND);
+        }
+    }
+
+    @Test
+    void theEventAfterAnUnreadableOneIsFoundNotSeen() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.unreadable(Fixture.SONOS);
+            minuteOnWithAHeartbeat(fixture, store);
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    /** What the store holds in memory is gone with the app, so the break is written at once. */
+    @Test
+    void theBreakForAnUnreadableEventOutlivesARestart() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.unreadable(Fixture.SONOS);
+        }
+        try (HistoryStore store = fixture.opened()) {
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void anUnreadableEventThatCouldNotBeNotedAtOnceStillBreaksWhatFollows() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            fixture.free.set(0);
+            store.unreadable(Fixture.SONOS);
+            fixture.free.set(1_000);
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void anEventPastARefusedOneIsFoundNotSeen() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            refuse(fixture, store, 2);
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(31));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void theRefusedEventSentAgainIsSeenAsItHappened() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            refuse(fixture, store, 2);
+            refuse(fixture, store, 2);
+            fixture.state(store, Fixture.SONOS, 2, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live -");
+        }
+    }
+
+    @Test
+    void anAbsurdResourceIsUnreadableByItselfAndTheOthersAreStored() throws Exception {
+        String[] absurd = {
+            "{\"reported\":{\"volume\":" + "1".repeat(1500) + "}}",
+            "{\"reported\":{\"" + "n".repeat(60_000) + "\":1}}",
+            "{\"reported\":{\"deep\":" + "[".repeat(600) + "]".repeat(600) + "}}"};
+        for (int number = 0; number < absurd.length; number++) {
+            Fixture fixture = new Fixture(java.nio.file.Files.createDirectory(folder.resolve("run" + number)));
+            try (HistoryStore store = fixture.opened()) {
+                fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, absurd[number], "rooms/kitchen",
+                    volume(5));
+
+                assertThat(fixture.query("SELECT group_concat(resource) FROM event")).as("%s", number)
+                    .isEqualTo("rooms/kitchen");
+            }
+        }
+    }
+
+    @Test
+    void aSnapshotOfMoreThanEightMegabytesIsRefusedAsUnreadable() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        String padding = "{\"reported\":{\"volume\":30},\"desired\":\"" + "x".repeat(8 * 1024 * 1024) + "\"}";
+        try (HistoryStore store = atEight(fixture)) {
+            assertThatThrownBy(() -> fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, padding))
+                .isInstanceOf(IllegalArgumentException.class);
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+}

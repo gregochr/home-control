@@ -42,7 +42,7 @@ class StoringTest {
                 assertThat(row.header().eventId()).isEqualTo(Fixture.EPOCH + "-14");
                 assertThat(row.received()).isEqualTo("2027-01-10T08:00:01.500Z");
                 assertThat(row.origin()).isEqualTo("live");
-                assertThat(row.notBefore()).isNull();
+                assertThat(row.found()).isNull();
                 assertThat(row.skipped()).isEqualTo(3);
                 assertThat(row.thinned()).isZero();
             });

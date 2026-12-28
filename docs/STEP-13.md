@@ -55,9 +55,9 @@ SQLite in WAL mode, one file, `/var/lib/home-control/history.db`. No Spring Data
 version. Every statement is a compile-time constant with bound values.
 
 ```sql
-event(id INTEGER PRIMARY KEY, service, epoch, seq INTEGER, ts, received, type, resource DEFAULT '', origin, not_before,
+event(id INTEGER PRIMARY KEY, service, epoch, seq INTEGER, ts, received, type, resource DEFAULT '', origin,
       skipped INTEGER, thinned INTEGER, data, found, UNIQUE(service, epoch, seq, resource, type))
-                                                       -- all but not_before and found NOT NULL
+                                                       -- all but found NOT NULL
 latest(service, resource, event_id, reported)          -- the last known value of each member of each resource
 stream(service, epoch, seq, last_heard, connected)     -- the position
 gap(id, service, from_ts, to_ts, reason)
@@ -73,13 +73,14 @@ gap(id, service, from_ts, to_ts, reason)
   - A member named in `unknown` says nothing, whatever value it shows (`online` included): no change, and the last known value stays.
   - **Every other member is said**, null and missing included. A service that sends no `unknown` is taken at its word.
   - **One rule for live:** a member's difference is live only if the report of this resource directly before it, in the same unbroken stream, said that member, and the difference comes in an event. In every other case it is
-    **found**, and `not_before` is the last moment the old value is known to have held. A difference in a snapshot is always found: no one saw it happen.
+    **found**, with the last moment the old value is known to have held. A difference in a snapshot is always found: no one saw it happen.
   - **The chain breaks** for a member at a gap; while it is in `unknown`; at a snapshot that lacks the resource, or has it unreadable; at an unreadable state event; and at a report with no `reported`, or whose
     `unknown` is not an array of names (such a report says nothing of any member). It mends when a report says the member again.
-  - **The last moment** is when the stream was last heard before whatever broke the chain first. It is fixed then: a later gap, a new run, a restart or the clock never moves it. A member never known has none.
+  - **The last moment** is when the stream was last heard before whatever broke the chain first. It is fixed then: a later gap, a new run, a restart or the clock never moves it. A member never known has none. A moment later than the
+    row's own `ts` is from a clock that has since stepped back, cannot be ordered, and counts as none.
   - `unknown` itself is never compared as a change, but its rows are stored, so the record shows from when to when a member was not known.
   - Not compared: `art` (its id changes at every restart), and `desired`, `pendingCommandId` and `ramp`.
-  - `event.found` is a JSON array, or null: the members found late in that row, and `not_before` speaks of those (the earliest of their last moments). `origin` says only how the row came: `snapshot` or `live`. **How to
+  - `event.found` is a JSON object, or null: each member found late in that row, with its own last moment, or null where that isn't known. A reader takes what it needs from it; there is no column for one moment of the row. The API of 13b.2 gives it as it is (`found: {"volume": "<time>"|null}`). `origin` says only how the row came: `snapshot` or `live`. **How to
     read it:** a member in `found` was changed unseen, and nothing about that change is live. A difference in any other member of a `live` row happened as it was seen.
 - **A `state` event is always stored** (unless thinned), equal or not, and a resource's first of a run is never thinned.
 - **A snapshot is not stored whole.** Each resource in it is stored if it is the resource's first row of the epoch, equal or not; if something is found changed (every difference in a snapshot is found, not seen); if its
@@ -90,6 +91,11 @@ gap(id, service, from_ts, to_ts, reason)
   swapped. It is saved at most once a minute and at a disconnect. The follower sends no heartbeat before the connection's first snapshot, unless the connection resumed, as that would shorten the snapshot's gap.
   Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `disk`, `cannot-write`, `file-replaced`. `disk` (with `disk-low`) and `cannot-write` are only for a service whose own write failed and which lost
   events by it, cleared by its next committed event, snapshot or heartbeat; and, when the app could not write from its start, for each service not yet written. A gap still open has no row, so every answer also says how far each service has been followed.
+- **After something was lost the store does not trust the stream**, whatever the follower does. After a refused write or an event that could not be read, `last_heard` stands still, heartbeats included, until the next
+  committed event or snapshot. An unreadable event breaks the chain of every resource of the service, as whose it was cannot be known; a refused event does too, unless that same event comes again.
+- **One absurd resource costs only itself**: a number, a name or a nesting beyond the read limits makes that resource unreadable and the rest of its snapshot is stored. A snapshot of more than 8 MB is refused as
+  unreadable, logged once.
+- **For the follower (13b.1b):** a heartbeat read after a long stall must not count as now: give the store the time it was due, or leave it out.
 - **A running ramp is thinned**: a state whose only change from the last **stored** one is `brightness`, `mirek` or `volume`, with the same `ramp.commandId`, is stored at most every 30 s per resource. Rooms and zones share
   lights and a zone reports no ramp, so a state whose only change is `brightness` or `mirek` is also thinned while any resource of the service has a ramp that is not only `scheduled`. A state that finds a change is never
   thinned. No state stays held back for long: any write for that service first stores what has been held for more than 30 s, and the held one is written when the ramp ends and before a pause or shutdown. `thinned` says
@@ -215,7 +221,7 @@ ADR-0044) and updates CLAUDE.md, PLAN and `AGENTS.md`; the first writable mount 
 - disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; pruned by age and by size with a resource last changed before the cut, which then changes: `at` is right on both sides, and just after the cut; a year's end, a clock step back, both clock changes;
 - a new app migrates, the old one starts, the new one returns; a restore from last night's copy with an old `-wal` beside it;
 - a first read that fails and then works: unknown, then the value as found, never a cleared state; an idle room read as empty, its music live hours later; two restarts before a member is read;
-- the chain broken by a gap, `unknown`, a missing or unreadable resource and an unreadable event, each also across a restart and a clock step back; every shape of rubbish as an event and in a snapshot;
+- the chain broken by a gap, `unknown`, a missing or unreadable resource and an unreadable event, each also across a restart and a clock step back; every shape of rubbish as an event and in a snapshot; a refused and an unreadable event, then a heartbeat, a snapshot or the next event; an absurd resource and an oversized snapshot;
 - the files as they stand at every boundary of the set-up, copied while a child process waits, and two real halts; a journal left by a kill, ours and another program's;
 - no resource, name or value in a log line, a problem or the status.
 
