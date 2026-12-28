@@ -504,6 +504,8 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
       "art": "0f1e2d3c4b5a6978" }
   ],
   "households": [ { "id": "00112233445566ff", "players": 3, "chosen": true } ],
+  "items": [ { "provider": "apple-music", "types": ["playlist", "album", "track"] },
+             { "provider": "global-player", "types": ["station"] } ],
   "unresolved": []
 }
 ```
@@ -516,6 +518,8 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
 | `favourites[].type` | `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`. |
 | `favourites[].art` | An opaque id of the favourite's artwork, or null when it has none or none the service will fetch. Fetch the image from `GET /v1/favourites/{alias}/art`. It changes when the art does and at every restart. |
 | `favourites[].playable` | `true` when the service has a way to play it. Shortcuts, favourites whose details cannot be read and ones of an unknown kind are `false`. |
+| `favourites[].item` | The item that plays the same station by its number, or null. |
+| `items[]` | What `POST /v1/rooms/{room}/item` can play: `{provider, types}`. |
 | `households[]` | Every household found; `chosen` marks the one followed. |
 | `unresolved[]` | `{kind, id, reason, key?}` for what has no usable key, or a setting that matches nothing. `reason` is `collision` (two rooms or favourites whose names make the same key), `no-key` (a name that makes no usable key), `pin-unmatched` (a pin whose id matches nothing now, with the pinned `key`; for `kind` `household` it is `sonos.household` naming no household found), `no-room` (kind `max-volume-per-room` or `default-coordinator`: a setting that names a room that is not among those found) or `ambiguous` (kind `household`: several households were found and none is chosen). `id` and `key` are absent when the entry has none. |
 
@@ -979,7 +983,8 @@ curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
 
 ### POST /v1/rooms/{room}/item
 
-Plays a music service's playlist, album or track on the room's group, **replacing its queue**. The music service
+Plays a music service's playlist, album or track on the room's group, **replacing its queue**, or a radio station by
+its number (below). The music service
 account is the one added in the Sonos app; the service holds no password or token. It works over the speakers'
 unofficial local interface, so a speaker update can break it. Body (required):
 
@@ -992,8 +997,16 @@ unofficial local interface, so a speaker update can break it. Body (required):
 | `members` | array of room keys, optional | As for favourites. |
 | `volume` | integer 0 to 100, optional | As for favourites. |
 
-`provider` is `apple-music`. `type` is `playlist`, `album` or `track`. `id` is 1 to 20 digits for an album or a track,
-and `pl.` followed by 1 to 64 letters, digits or dashes for a playlist.
+`provider` is `apple-music` or `global-player`. For `apple-music`, `type` is `playlist`, `album` or `track`, and `id` is
+1 to 20 digits for an album or a track and `pl.` followed by 1 to 64 letters, digits or dashes for a playlist. For
+`global-player`, `type` is `station` and `id` is `global_svc_` followed by 1 to 6 digits.
+
+**A station** (`{"provider":"global-player","type":"station","id":"global_svc_374"}`) plays by its number, with no Sonos
+favourite, through the radio relay like a favourite where it can. It leaves the queue alone and `shuffle` is ignored.
+The speaker is given as title the name of a favourite of that station, else your `title`; its art is that favourite's,
+else none. A room's `favourite` is null for a play by number, `item` names the station however it was started (by a
+favourite too), and after a restart `track` carries the station's now-playing text as for a favourite. A favourite's
+`item` in the catalogue is how to find a station's id.
 
 A `link` is an `https://music.apple.com` link with no user information or port:
 `/<country>/playlist/<name>/<id>`, `/<country>/album/<name>/<id>` (with `?i=<song id>` it is that track) or
@@ -1502,7 +1515,7 @@ It listens on `http://127.0.0.1:8785` from the server itself; like the other ser
 and the server's firewall, which has no rule for 8785 yet, is what keeps the LAN out. It plays nothing, calls no other home service and takes no
 commands. The one outside call is to Apple's public search and lookup ([ADR-0042](adr/0042-apples-public-search.md)),
 and only with `music.country` set. **Nothing that plays needs it at that moment:** a client keeps the item beside the entry's key and sends it
-straight to the player (`POST /v1/rooms/{room}/item` on sonos-service; stations follow in step 12.3a).
+straight to the player (`POST /v1/rooms/{room}/item` on sonos-service).
 
 The resources are `entries/{key}` and `library/home`.
 
