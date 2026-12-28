@@ -149,7 +149,7 @@ class SkipsTest {
 
         assertThat(skips.recover()).isFalse();
     }
-    /** A skip in another epoch is the one to get past, however low its seq: what came after the old one says nothing. */
+    /** A skip in another epoch is the one to get past, however low its seq: the old one says nothing of it. */
     @Test
     void aSkipOfAnotherEpochTakesTheMarkWhateverItsSeq() {
         skips.skipped(event("state", RUN, 9), false);
