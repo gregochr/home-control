@@ -99,13 +99,18 @@ final class RelayReloads {
 
             @Override
             public void accept(ReloadSpec.Result result) {
-                note(room, favourite, move, unchanged, result);
-                // Only a move goes to the relay: a resume and a way back go to the station.
-                if (move.relayed() && INTERRUPTING.contains(result) && room.movedOut()) {
-                    LOG.info("A room is left off the relay until it is played again room={}",
-                        entry.get().key().value());
+                // Let go only once all of it is noted: a tick in between would decide on half of it.
+                try {
+                    note(room, favourite, move, unchanged, result);
+                    // Only a move goes to the relay: a resume and a way back go to the station.
+                    if (move.relayed() && INTERRUPTING.contains(result) && room.movedOut()) {
+                        LOG.info("A room is left off the relay until it is played again room={}",
+                            entry.get().key().value());
+                    }
+                    done.accept(result);
+                } finally {
+                    room.release();
                 }
-                done.accept(result);
             }
         };
         ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, unchanged, windows, plays, noted);
@@ -119,7 +124,6 @@ final class RelayReloads {
 
     private static void note(RelayRoom room, ReloadSpec.Target favourite, ReloadSpec.Move move,
                              BooleanSupplier unchanged, ReloadSpec.Result result) {
-        room.release();
         switch (result) {
             case SENT -> {
                 // What was just set, until the speaker's event says so: the next tick must not act on the old address.

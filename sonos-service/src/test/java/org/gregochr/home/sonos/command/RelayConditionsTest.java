@@ -1,9 +1,11 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.TransportState;
@@ -272,6 +274,47 @@ class RelayConditionsTest {
             assertThat(room.capped()).isFalse();
             assertThat(room.mayMove()).isTrue();
             assertThat(room.left).isNull();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"SENT", "FELL_BACK", "OWED"})
+    void theRoomStaysClaimedUntilAllOfAReloadIsNoted(ReloadSpec.Result result) {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayRoom room = given(script);
+            RelayStation station = script.relay.directory.station(identity(script)).orElseThrow();
+            room.movedOut();
+            AtomicBoolean busyInside = new AtomicBoolean();
+            script.answer(result);
+
+            script.reloads.send(RelayScript.player(1),
+                new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, RelayRig.URI, null), move("out"), () -> true,
+                ignored -> {
+                    busyInside.set(room.busy());
+                    room.left = station;
+                });
+
+            assertThat(busyInside).isTrue();
+            assertThat(room.busy()).isFalse();
+            assertThat(room.capped()).isTrue();
+            assertThat(room.left).isSameAs(station);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"SENT", "FELL_BACK", "OWED"})
+    void aCallbackThatThrowsStillLetsTheRoomGo(ReloadSpec.Result result) {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayRoom room = given(script);
+            script.answer(result);
+
+            assertThatThrownBy(() -> script.reloads.send(RelayScript.player(1),
+                new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, RelayRig.URI, null), move("out"), () -> true,
+                ignored -> {
+                    throw new IllegalStateException("told");
+                })).hasMessage("told");
+
+            assertThat(room.busy()).isFalse();
         }
     }
 

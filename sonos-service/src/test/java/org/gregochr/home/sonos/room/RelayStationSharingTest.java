@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.sonos.device.Favourite;
@@ -295,6 +296,20 @@ class RelayStationSharingTest {
 
         assertThat(directory.wantsLearning(ONE, ONE_URI)).isFalse();
         assertThat(directory.offer(ONE)).isPresent();
+    }
+
+    @Test
+    void aFavouriteListedWithNoAddressTakesNoPlaceAndStopsNothingAfterIt() {
+        directory.switchOn();
+        List<String> versions = IntStream.range(0, KeptVersions.MOST)
+            .mapToObj(number -> "x-sonosapi-stream:global_svc_" + (900 + number) + "?sid=279").toList();
+        versions.forEach(uri -> directory.listed(List.of(favourite(ONE, uri))));
+
+        directory.listed(List.of(favourite(ONE, null), favourite(TWO, ONE_URI)));
+
+        assertThat(directory.stationOf(key(ONE, versions.getFirst())))
+            .isEqualTo(StationIds.of(ONE, versions.getFirst()));
+        assertThat(directory.stationOf(key(TWO, ONE_URI))).isEqualTo(StationIds.of(TWO, ONE_URI));
     }
 
     @Test
