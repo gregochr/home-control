@@ -70,3 +70,20 @@ process.
 - `docs/PLAN.md` §3.4 and §3.7; `docs/STEP-2.md` 2a ("State store and event log") and 2c (`GET /v1/events`);
   `docs/STEP-5.md` 5a ("Resume, epoch and ordering").
 - ADR-0004, ADR-0012, ADR-0016.
+
+## Amendment, 2026-12-28: a heartbeat says the service's time
+
+Each heartbeat is followed, in the same write, by a comment of its own: `:ts <time>`, UTC with three decimals, from the
+clock that stamps events, read and queued under the state store's lock. It means every event of the service from before
+that time is ahead of the line, or replaced by a newer `state` event that is. A client that records what it hears (the
+history, STEP-13) can then say how far it has really heard, however late it reads the line.
+
+To keep that true, a new `state` event that replaces a queued one also drops the heartbeats queued behind the replaced
+one. The opening heartbeat says the time the snapshot or replay was taken.
+
+Rejected: the client's own clock with a rule for stalls (leave heartbeats out after a long silence). After a freeze the
+bytes already buffered look as fresh as live ones, so it can claim time that nobody heard. Rejected too: putting the
+time on the heartbeat line itself, as a client that compares the whole line would no longer know it.
+
+The change is additive: the heartbeat line is byte for byte what it was, and the new line is a comment, which a client
+ignores unless it wants it.

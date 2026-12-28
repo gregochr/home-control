@@ -18,6 +18,8 @@ import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.SnapshotData;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Golden JSON for every event and outcome type. */
@@ -226,5 +228,17 @@ class EventCodecTest {
             .withCaller(null, null, null, null);
         assertThat(codec.encode(event(EventType.COMMAND, 22, "rooms/lounge", bare)))
             .endsWith("\"status\":\"succeeded\"}}");
+    }
+    /** The time a heartbeat carries is written as an event's {@code ts} is, so that the two compare as text. */
+    @ParameterizedTest
+    @CsvSource({"2026-12-05T10:00:00Z, 2026-12-05T10:00:00.000Z",
+        "2026-12-05T10:00:00.123999999Z, 2026-12-05T10:00:00.123Z",
+        "2026-12-05T11:00:00.5+01:00, 2026-12-05T10:00:00.500Z"})
+    void aTimeIsWrittenInUtcWithExactlyThreeDecimalsAsAnEventsTsIs(String at, String written) {
+        Instant instant = Instant.parse(at);
+
+        assertThat(EventCodec.timestamp(instant)).isEqualTo(written);
+        assertThat(codec.encode(new Event(EventType.STATE, ResourceKey.of("hue"), "rooms/lounge", 1, EPOCH, instant,
+            ResourceState.EMPTY))).contains("\"ts\":\"" + written + "\"");
     }
 }
