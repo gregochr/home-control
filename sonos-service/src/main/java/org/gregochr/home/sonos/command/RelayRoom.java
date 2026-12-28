@@ -10,6 +10,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.KeptVersions;
@@ -69,6 +70,11 @@ final class RelayRoom {
      */
     record Check(RelayKey key, RelayStation station, long since, Mark load, Deadline due, Set<PlayerId> group,
                  boolean counted, boolean pressed) {
+
+        /** Whether the time the speaker had to connect in was over by then. */
+        boolean over(Mark stop) {
+            return stop.at() - load.at() > Ticker.nanos(RelayPlays.CONNECT_WITHIN);
+        }
 
         /** The check after its miss has been counted. */
         Check missed() {

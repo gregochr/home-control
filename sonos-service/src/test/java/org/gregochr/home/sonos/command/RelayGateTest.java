@@ -12,7 +12,6 @@ import static org.gregochr.home.sonos.command.RelayDebtRulesTest.room;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Set;
 
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.sonos.device.CallResult;
@@ -433,7 +432,7 @@ class RelayGateTest {
 
     @Test
     void onlyTheNewestPlaysThatHadAStopUndoneAreRemembered() {
-        RelayRooms rooms = new RelayRooms(() -> 0L);
+        RelayRooms rooms = new RelayRooms(() -> 0L, null, null);
         for (long play = 1; play <= 65; play++) {
             rooms.undone(play, 100 + play);
         }

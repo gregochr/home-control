@@ -183,13 +183,9 @@ public final class CommandCounts implements CoordinatorHold.Sending {
     }
 
     @Override
-    public void silence(CommandId command, PlayerId coordinator) {
-        intents.press(intent(coordinator, Intents.Wants.SILENCE, moment(command)));
-    }
-
-    @Override
-    public void music(CommandId command, PlayerId coordinator) {
-        intents.press(intent(coordinator, Intents.Wants.MUSIC, moment(command)));
+    public void note(Run run, PlayerId coordinator, boolean music) {
+        intents.press(intent(coordinator, music ? Intents.Wants.MUSIC : Intents.Wants.SILENCE,
+            moment(run.command().id())));
     }
 
     private Intents.Intent intent(PlayerId player, Intents.Wants wants, Mark at) {
@@ -336,5 +332,22 @@ public final class CommandCounts implements CoordinatorHold.Sending {
     private Optional<Set<PlayerId>> members(PlayerId player) {
         return transport.topology().flatMap(topology -> topology.groupOf(player)).map(Group::members)
             .map(Set::copyOf);
+    }
+
+    /** A command that asks for something to play: written down as it arrives. */
+    Mark pressMusic(List<PlayerId> players) {
+        return press(players, () -> Intents.Wants.MUSIC);
+    }
+
+    /**
+     * A transport command, written down as it arrives, before anything can refuse it. A play-or-pause goes by what was
+     * shown.
+     */
+    Mark press(TransportSpec.Action action, PlayerId player, BooleanSupplier shownPlaying) {
+        return press(List.of(player), () -> switch (action) {
+            case PAUSE -> Intents.Wants.SILENCE;
+            case PLAYPAUSE -> shownPlaying.getAsBoolean() ? Intents.Wants.SILENCE : Intents.Wants.MUSIC;
+            case PLAY, NEXT, PREVIOUS -> Intents.Wants.MUSIC;
+        });
     }
 }

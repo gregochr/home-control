@@ -117,7 +117,8 @@ class CoordinatorHoldWaitsTest {
         try (HeldLock lock = wait == Wait.COORDINATOR_LOCK ? coordinatorLockHeld(rig.locks) : null) {
             Thread worker = Thread.ofVirtual().start(() -> {
                 try {
-                    sent.complete(hold.transport(run, ONE, source, HeldLock.deadline(), action, coordinator -> { }));
+                    sent.complete(hold.transport(run, ONE, source, HeldLock.deadline(), action,
+                        CoordinatorHold.Sending.NONE));
                 } catch (InterruptedException | HouseholdLocks.LockWaitException | RuntimeException e) {
                     sent.completeExceptionally(e);
                 }
@@ -147,7 +148,7 @@ class CoordinatorHoldWaitsTest {
             new CallResult.Ok<>(coordinatedBy(3).orElseThrow()));
 
         CoordinatorHold.Result<CallResult<Void>> sent = hold.transport(run, THREE, CoordinatorHold.Source.DIRECT,
-            HeldLock.deadline(), TransportSpec.Action.PLAYPAUSE, coordinator -> { });
+            HeldLock.deadline(), TransportSpec.Action.PLAYPAUSE, CoordinatorHold.Sending.NONE);
 
         assertThat(sent.failure()).isNull();
         assertThat(sent.value()).isEqualTo(OK);
@@ -168,7 +169,7 @@ class CoordinatorHoldWaitsTest {
     @Test
     void aTransportCallIsSentToTheCoordinatorWhenNothingChangesDuringTheWaits() throws Exception {
         assertThat(hold.transport(run, ONE, CoordinatorHold.Source.CACHE, HeldLock.deadline(),
-            TransportSpec.Action.PLAYPAUSE, coordinator -> { }).value()).isEqualTo(OK);
+            TransportSpec.Action.PLAYPAUSE, CoordinatorHold.Sending.NONE).value()).isEqualTo(OK);
 
         verify(transport).pause(eq(ONE), notNull());
     }

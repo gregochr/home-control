@@ -78,7 +78,7 @@ final class TransportRunner {
     private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator, AtomicBoolean paused)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         CoordinatorHold.Result<CallResult<Void>> held = hold.transport(run, coordinator,
-            CoordinatorHold.Source.CACHE, run.lockDeadline(), spec.action(), on -> paused.set(true));
+            CoordinatorHold.Source.CACHE, run.lockDeadline(), spec.action(), (as, on, music) -> paused.set(true));
         if (held.failure() != null) {
             return held.failure();
         }
@@ -106,7 +106,7 @@ final class TransportRunner {
         paused.set(false);
         try {
             retry = hold.transport(run, current.get(), CoordinatorHold.Source.DIRECT, run.commandDeadline(),
-                spec.action(), on -> paused.set(true));
+                spec.action(), (as, on, music) -> paused.set(true));
         } catch (HouseholdLocks.LockWaitException e) {
             // Something has been sent already, so this ends the command: it must not be tried again from the start.
             return DeviceOutcomes.lockWait();

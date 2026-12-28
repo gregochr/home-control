@@ -94,7 +94,7 @@ final class SpeakerHistory {
     }
 
     private Change stopped(Mark at, String uri, boolean old) {
-        if (awaited != null && uri != null && RelayUris.sameMedia(awaited, uri)) {
+        if (awaited != null && shows(uri, awaited)) {
             awaited = null;
             return Change.NONE;
         }
@@ -102,7 +102,7 @@ final class SpeakerHistory {
         armed = false;
         // A stop that shows neither the address last loaded nor the one it replaced is a change of source, as when the
         // room is regrouped, not a stop of that music.
-        if (!old && asked != null && uri != null && !RelayUris.sameMedia(asked, uri)) {
+        if (!old && elsewhere(uri)) {
             return Change.NONE;
         }
         if (after && !ownStop) {
@@ -115,6 +115,15 @@ final class SpeakerHistory {
             return Change.STOPPED;
         }
         return Change.NONE;
+    }
+
+    /** Whether the report shows an address, and it is not the one last loaded. */
+    private boolean elsewhere(String uri) {
+        return asked != null && uri != null && !shows(uri, asked);
+    }
+
+    private static boolean shows(String uri, String address) {
+        return uri != null && RelayUris.sameMedia(address, uri);
     }
 
     /** The quiet a start followed; told once. */

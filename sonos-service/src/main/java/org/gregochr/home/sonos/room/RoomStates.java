@@ -19,8 +19,6 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
-import org.gregochr.home.sonos.device.Group;
-import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
@@ -178,11 +176,7 @@ public final class RoomStates implements DeviceListener {
      * @return true if it is
      */
     public boolean showsPlaying(PlayerId player) {
-        Topology read = built.topology();
-        PlayerId coordinator = read == null ? player
-            : read.groupOf(player).map(Group::coordinator).orElse(player);
-        TransportState state = parts.getOrDefault(coordinator, PlayerParts.EMPTY).transport();
-        return state == TransportState.PLAYING || state == TransportState.TRANSITIONING;
+        return Showing.playing(built.topology(), parts, player);
     }
 
     /**

@@ -224,7 +224,7 @@ final class RelayFallbacks {
         boolean moving = transport.transportInfo(player, Deadline.after(ticker, READ_WITHIN))
             instanceof CallResult.Ok<TransportState> ok && HEARD.contains(ok.value());
         if (room.speaker.judged(stop) && !moving) {
-            plays.noted(player, TransportState.STOPPED, SpeakerHistory.Change.STOPPED, stop);
+            plays.rooms().notes.heard(player, TransportState.STOPPED, SpeakerHistory.Change.STOPPED, stop);
         }
     }
 
