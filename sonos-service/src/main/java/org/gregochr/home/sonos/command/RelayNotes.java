@@ -9,6 +9,7 @@ import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.room.RelayDirectory;
 
 /** Turns what a speaker was seen to do into the record of intents (docs/STEP-11.md 3.5). */
@@ -46,6 +47,13 @@ final class RelayNotes {
         } else if (change == SpeakerHistory.Change.PLAYING) {
             counts.playing(player, rooms.of(player).speaker.playing(at, counts.pending(player, unfinished)));
         }
+    }
+
+    /** A direct read found the coordinator playing what it holds: that is heard, as a report would be. */
+    void readPlaying(PlayerId coordinator) {
+        RelayRoom room = rooms.of(coordinator);
+        RelayUris.key(room.media).ifPresent(key -> room.heard(key, counts.mark()));
+        room.paid();
     }
 
     /**

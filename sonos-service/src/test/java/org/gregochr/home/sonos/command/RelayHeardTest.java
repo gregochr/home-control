@@ -108,15 +108,15 @@ class RelayHeardTest {
     }
 
     @Test
-    void aPausedRoomIsLeftPaused() throws Exception {
+    void aRoomThatWasSeenPlayingAndIsPausedInTheAppIsGivenItsStationAndNotPlayed() throws Exception {
         try (RelayRig relay = moved()) {
             reports(relay, TransportState.PAUSED);
 
             after(relay, 5);
             after(relay, 10);
 
-            assertLeftOnTheRelay(relay);
-            assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.PAUSED);
+            assertThat(relay.loads()).containsExactly("load(1,own,keep)");
+            assertThat(relay.rig.sonos.calls()).doesNotContain("play(1)");
         }
     }
 

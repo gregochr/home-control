@@ -65,6 +65,8 @@ final class SpeakerHistory {
     private long quietSeen;
     /** The last report of playing. */
     private Mark playedAt;
+    /** Whether the speaker has been out of reach since the last load was begun. */
+    private boolean lost;
     /** What was known before the load under way. */
     private TransportState knownBefore;
     /** A stop not yet judged. */
@@ -136,6 +138,11 @@ final class SpeakerHistory {
         return new Intents.Playing(at, changed, stirred, quietSeen, pending);
     }
 
+    /** Whether the speaker has been out of reach since the last load was begun. */
+    synchronized boolean lost() {
+        return lost;
+    }
+
     /** The last report of playing, while the speaker was last known to be. */
     synchronized Optional<Mark> stillPlaying() {
         return settled == TransportState.PLAYING ? Optional.ofNullable(playedAt) : Optional.empty();
@@ -199,6 +206,7 @@ final class SpeakerHistory {
 
     /** Nothing is known of what the speaker does: it could not be reached. */
     synchronized void unknown() {
+        lost = true;
         known = null;
     }
 
@@ -212,6 +220,7 @@ final class SpeakerHistory {
         }
         underLoad = true;
         begun = true;
+        lost = false;
         known = null;
         endsIn = null;
         asked = target;

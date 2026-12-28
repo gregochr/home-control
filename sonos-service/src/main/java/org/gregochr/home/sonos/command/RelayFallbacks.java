@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
-
 import java.util.concurrent.Executor;
 import java.util.function.LongSupplier;
 import java.util.stream.Stream;
@@ -13,7 +12,6 @@ import java.util.stream.Stream;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
-
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -52,6 +50,8 @@ final class RelayFallbacks {
     /** Where a speaker that has connected and not begun to play is found. */
     private static final Set<TransportState> QUIET =
         Set.of(TransportState.TRANSITIONING, TransportState.STOPPED);
+    private static final Set<TransportState> NOT_PLAYING = Set.of(TransportState.TRANSITIONING,
+        TransportState.STOPPED, TransportState.PAUSED);
     /** How long after its load a connected room may take to report that it plays. */
     private static final long HEARD_WITHIN_NANOS = Ticker.nanos(Duration.ofSeconds(10));
     /** The ends of a send back after which its check has nothing left to do. */
@@ -156,27 +156,47 @@ final class RelayFallbacks {
     }
 
     /**
-     * A speaker that has connected may still play nothing: one that stopped, or has not begun in time, is given its
-     * station's own address.
+     * A speaker that has connected may still play nothing: it is given its station's own address. After a move of music
+     * that was seen, one found stopped or paused is a person's doing, and is given it without playing.
      */
     private void connectedCheck(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
-        Recovery may = gate.recovery(coordinator, RecoveryGate.Cause.load(check.load()));
-        Recovery.Answer answer = room.heardSince(check) ? Recovery.Answer.NO : may.ask();
+        boolean moved = movedSeen(coordinator, room, check);
+        boolean paused = moved && room.transport == TransportState.PAUSED;
+        if (paused) {
+            plays.pausedByPerson(coordinator);
+        }
+        Recovery gated = gate.recovery(coordinator, RecoveryGate.Cause.load(check.load()));
+        Recovery may = moved ? gated.quietlyWhere(() -> plays.stoppedInApp(coordinator)) : gated;
+        Recovery.Answer answer = !paused && room.heardSince(check) ? Recovery.Answer.NO : may.ask();
         if (answer.refused() || check.pressed() && room.transport == TransportState.PLAYING) {
             room.swapCheck(check, null);
+        } else if (paused || dueBack(room, check)) {
+            giveBack(coordinator, room, check, moved ? NOT_PLAYING : QUIET, may);
+        }
+    }
+
+    /** A move of music that was seen; a speaker out of reach since is owed its music, whatever it says now. */
+    private boolean movedSeen(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
+        return !check.pressed() && !room.speaker.lost() && plays.seen(coordinator);
+    }
+
+    private boolean dueBack(RelayRoom room, RelayRoom.Check check) {
+        return room.transport == TransportState.STOPPED
+            || ticker.getAsLong() - check.load().at() >= HEARD_WITHIN_NANOS;
+    }
+
+    private void giveBack(PlayerId coordinator, RelayRoom room, RelayRoom.Check check, Set<TransportState> found,
+                          Recovery may) {
+        if (!reloads.ready(coordinator)) {
             return;
         }
-        boolean stopped = room.transport == TransportState.STOPPED;
-        boolean late = ticker.getAsLong() - check.load().at() >= HEARD_WITHIN_NANOS;
-        if ((stopped || late) && reloads.ready(coordinator)) {
-            // The runner reads the speaker first: one found playing after all is not touched.
-            reloads.send(coordinator, reloads.stationTarget(check.key()),
-                ReloadSpec.Move.toStation(QUIET, QUIET), may, result -> {
-                    if (CHECK_OVER.contains(result)) {
-                        room.swapCheck(check, null);
-                    }
-                });
-        }
+        // The runner reads the speaker first: one found playing after all is not touched.
+        reloads.send(coordinator, reloads.stationTarget(check.key()), ReloadSpec.Move.toStation(found, found), may,
+            result -> {
+                if (CHECK_OVER.contains(result)) {
+                    room.swapCheck(check, null);
+                }
+            });
     }
 
     private boolean coordinates(PlayerId coordinator) {

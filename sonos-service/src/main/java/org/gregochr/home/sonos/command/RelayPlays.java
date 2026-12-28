@@ -89,6 +89,35 @@ public final class RelayPlays implements RelayHook {
         }
     }
 
+    /**
+     * A read, after the time to connect, that finds a room we moved stopped or paused though its speaker did connect:
+     * its music was seen before the move, so it is a person's doing (docs/STEP-11.md 3.5).
+     */
+    private void stoppedByPerson(PlayerId coordinator, RelayRoom room, TransportState state, Mark at) {
+        var check = room.check;
+        boolean quiet = state == TransportState.STOPPED || state == TransportState.PAUSED;
+        if (quiet && !room.speaker.lost() && check != null && check.due() != null && check.due().hasPassed()
+                && !check.pressed() && counts.seen(coordinator)
+                && directory.anyConnected(check.station(), check.key(), counts.speakers(), check.since())) {
+            counts.appStopped(coordinator, at);
+        }
+    }
+
+    /** Whether the music last asked of the coordinator has been seen playing. */
+    boolean seen(PlayerId coordinator) {
+        return counts.seen(coordinator);
+    }
+
+    /** The coordinator is reported paused where only a person could have done it. */
+    void pausedByPerson(PlayerId coordinator) {
+        counts.appStopped(coordinator, counts.mark());
+    }
+
+    /** Whether the last intent for the coordinator is a stop made in the app. */
+    boolean stoppedInApp(PlayerId coordinator) {
+        return counts.stoppedInApp(coordinator);
+    }
+
     /** A speaker could not be given, or did not reach, the relay. */
     void miss() {
         rooms.missed(directory.missed());
@@ -175,7 +204,9 @@ public final class RelayPlays implements RelayHook {
     @Override
     public void found(PlayerId coordinator, TransportState state, String uri) {
         var at = counts.mark();
-        rooms.notes.heard(coordinator, state, rooms.of(coordinator).speaker.found(state, at, uri), at);
+        RelayRoom room = rooms.of(coordinator);
+        rooms.notes.heard(coordinator, state, room.speaker.found(state, at, uri), at);
+        stoppedByPerson(coordinator, room, state, at);
     }
 
     @Override

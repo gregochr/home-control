@@ -221,6 +221,17 @@ public final class CommandCounts implements CoordinatorHold.Sending {
         intents.appStop(group(coordinator), coordinator, at);
     }
 
+    /** Whether the music last asked of the player has been seen playing. */
+    boolean seen(PlayerId player) {
+        return intents.of(player).filter(Intents.Held::seen).isPresent();
+    }
+
+    /** Whether the last intent for the player is a stop made in the app. */
+    boolean stoppedInApp(PlayerId player) {
+        return intents.of(player)
+            .filter(held -> held.last().app() && held.last().wants() == Intents.Wants.SILENCE).isPresent();
+    }
+
     /** The coordinator is reported playing. */
     void playing(PlayerId coordinator, Intents.Playing report) {
         intents.playing(group(coordinator), coordinator, report);

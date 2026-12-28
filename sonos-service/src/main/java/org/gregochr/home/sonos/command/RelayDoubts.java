@@ -48,8 +48,13 @@ final class RelayDoubts {
         boolean moving = false;
         try {
             // A read only: nothing is sent to the coordinator here.
-            moving = transport.playing(player, () -> Deadline.after(ticker, READ_WITHIN))
-                instanceof CallResult.Ok<Playing> ok && HEARD.contains(ok.value().transport());
+            if (transport.playing(player, () -> Deadline.after(ticker, READ_WITHIN))
+                    instanceof CallResult.Ok<Playing> ok && HEARD.contains(ok.value().transport())) {
+                moving = true;
+                if (ok.value().transport() == TransportState.PLAYING) {
+                    rooms.notes.readPlaying(player);
+                }
+            }
         } finally {
             // A read that fails, or throws, leaves the stop someone's. The silence is written before the doubt is
             // cleared, so that nothing asking in between finds neither.
