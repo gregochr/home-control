@@ -3,131 +3,17 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalLong;
-import java.util.Set;
 
-import org.gregochr.home.platform.core.testing.ManualTicker;
-import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.Cut;
 import org.gregochr.home.sonos.relay.RelayCuts;
-import org.gregochr.home.sonos.room.ItemValue;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /** What is told of the radio's cuts, and when (docs/STEP-13.md section 6). */
-class RadioCutsTest {
-
-    private static final Instant BEGAN = Instant.parse("2026-12-28T12:00:00Z");
-    private static final InetAddress LOUNGE = address(1);
-    private static final InetAddress KITCHEN = address(2);
-    private static final InetAddress STRANGER = address(9);
-    private static final PlayerId FIRST = new PlayerId("RINCON_00000000000101400");
-    private static final PlayerId SECOND = new PlayerId("RINCON_00000000000201400");
-    private static final ItemValue ITEM = new ItemValue("global-player", "station", "heart");
-    private static final RadioCuts.Group LOUNGE_GROUP =
-        new RadioCuts.Group(FIRST, List.of("lounge", "study"), ITEM, "heart");
-    private static final RadioCuts.Group KITCHEN_GROUP =
-        new RadioCuts.Group(SECOND, List.of("kitchen"), null, null);
-
-    private final ManualTicker ticker = new ManualTicker();
-    private final RadioEvidence evidence = new RadioEvidence(ticker);
-    private final List<Cut> open = new ArrayList<>();
-    private final List<Cut> ended = new ArrayList<>();
-    private final Map<Object, RelayCuts.Dropped> dropped = new HashMap<>();
-    private final Map<InetAddress, RadioCuts.Group> groups =
-        new HashMap<>(Map.of(LOUNGE, LOUNGE_GROUP, KITCHEN, KITCHEN_GROUP));
-    private final List<RadioCuts.Occurrence> cuts = new ArrayList<>();
-    private final List<RadioCuts.Stopped> stopped = new ArrayList<>();
-    private final List<RadioCuts.Totals> totals = new ArrayList<>();
-    private int ids;
-    private final long start = ticker.getAsLong();
-    private final RadioCuts radio = new RadioCuts(source(), speaker -> Optional.ofNullable(groups.get(speaker)),
-        tell(), evidence, ticker, () -> BEGAN.plusNanos(ticker.getAsLong() - start), () -> "id-" + ++ids);
-
-    private static InetAddress address(int last) {
-        try {
-            return InetAddress.getByAddress(new byte[] {(byte) 192, 0, 2, (byte) last});
-        } catch (UnknownHostException e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    private RelayCuts source() {
-        return new RelayCuts() {
-            @Override
-            public List<Cut> openCuts() {
-                return List.copyOf(open);
-            }
-
-            @Override
-            public Taken takeCuts() {
-                Taken taken = new Taken(ended, dropped);
-                ended.clear();
-                dropped.clear();
-                return taken;
-            }
-        };
-    }
-
-    private RadioCuts.Tell tell() {
-        return new RadioCuts.Tell() {
-            @Override
-            public void cut(RadioCuts.Occurrence occurrence) {
-                cuts.add(occurrence);
-            }
-
-            @Override
-            public void stopped(RadioCuts.Stopped word) {
-                stopped.add(word);
-            }
-
-            @Override
-            public void totals(RadioCuts.Totals now) {
-                totals.add(now);
-            }
-        };
-    }
-
-    /** Moves to a number of seconds after the start and ticks. */
-    private void at(double seconds) {
-        ticker.advance(Duration.ofNanos(tickAt(seconds) - ticker.getAsLong()));
-        radio.tick();
-    }
-
-    private long tickAt(double seconds) {
-        return start + Duration.ofMillis((long) (seconds * 1_000)).toNanos();
-    }
-
-    private Cut cut(long station, long number, double from, InetAddress... speakers) {
-        // A cut's number is its own among all stations.
-        return new Cut(station, station * 100 + number, tickAt(from), OptionalLong.empty(), true, Set.of(speakers));
-    }
-
-    private void opens(Cut cut) {
-        open.add(cut);
-    }
-
-    private void ends(Cut cut, double when, boolean joined) {
-        open.removeIf(one -> one.number() == cut.number());
-        ended.add(new Cut(cut.station(), cut.number(), cut.startedAt(), OptionalLong.of(tickAt(when)), joined,
-            cut.speakers()));
-    }
-
-    private void playing(PlayerId... players) {
-        for (PlayerId player : players) {
-            evidence.transport(player, TransportState.PLAYING);
-        }
-    }
+class RadioCutsTest extends RadioCutsBench {
 
     @Test
     void aCutNoRoomHeardIsToldOnceTheSpeakersHaveHadTheirSay() {
@@ -487,4 +373,5 @@ class RadioCutsTest {
                 "\"startedAt\":\"2026-12-28T12:00:10Z\"", "\"durationMs\":2000", "\"rooms\":[]")
             .doesNotContain("hidden", "item", "favourite", "192.0.2", "RINCON");
     }
+
 }

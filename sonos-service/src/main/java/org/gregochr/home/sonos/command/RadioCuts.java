@@ -263,8 +263,8 @@ final class RadioCuts {
             .forEach(cut -> cut.batch = batchOf(line));
     }
 
-    /** Whether a cut of the batch has ended and is only waiting for the speakers' say. */
+    /** Whether a cut of a batch with none added yet has ended and is only waiting for the speakers' say. */
     private boolean settling(RadioBatch batch) {
-        return tracked.values().stream().anyMatch(cut -> cut.batch == batch && cut.closed && !cut.told);
+        return tracked.values().stream().anyMatch(cut -> cut.batch == batch && cut.closed);
     }
 }

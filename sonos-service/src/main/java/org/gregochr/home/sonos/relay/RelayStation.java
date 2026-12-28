@@ -32,8 +32,7 @@ public interface RelayStation {
      *
      * @param station its identity
      */
-    default void identified(Object station) {
-    }
+    void identified(Object station);
 
     /** The verdict so far. */
     Verdict verdict();
