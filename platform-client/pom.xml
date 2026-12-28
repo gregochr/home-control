@@ -139,7 +139,7 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- The test-fixtures jar: only the testing package ships, so no test classes reach a client. -->
+            <!-- The test-fixtures jar: only the helpers ship, no test. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
@@ -152,6 +152,10 @@
                         <configuration>
                             <includes>
                                 <include>org/gregochr/home/platform/client/testing/**</include>
+                                <!-- The follower's test kits: they sit beside it, to reach what is package-private. -->
+                                <include>org/gregochr/home/platform/client/follow/LoopBench*.class</include>
+                                <include>org/gregochr/home/platform/client/follow/FollowKit*.class</include>
+                                <include>org/gregochr/home/platform/client/follow/FreshnessKit*.class</include>
                             </includes>
                         </configuration>
                     </execution>
