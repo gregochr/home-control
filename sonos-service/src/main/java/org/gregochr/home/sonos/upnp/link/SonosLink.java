@@ -44,7 +44,8 @@ public final class SonosLink implements AutoCloseable {
         this.scheduler = scheduler;
         this.executor = executor;
         LinkTimings timings = settings.timings();
-        this.core = new LinkCore(settings, clocks, executor, policy, this::householdStatus, this::deviceStatus);
+        this.core = new LinkCore(settings, clocks, scheduler, executor, policy, this::householdStatus,
+            this::deviceStatus);
         this.eventing = new Eventing(settings, clocks, scheduler, executor, addresses, core.health, core.cache,
             core.hub, core.reads::request, core.applied, core.told, core.sources);
         core.hub.add(new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(),
@@ -56,7 +57,10 @@ public final class SonosLink implements AutoCloseable {
             core.transport::readTopology, scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,
             core.reads::request, executor, scheduler, clocks, timings);
-        core.hub.onOverflow(recovery::onOverflow);
+        core.hub.onOverflow(() -> {
+            core.lostAll();
+            recovery.onOverflow();
+        });
     }
 
     /**
@@ -83,6 +87,15 @@ public final class SonosLink implements AutoCloseable {
      */
     public LinkedTransport transport() {
         return core.transport;
+    }
+
+    /**
+     * Whether a change of the favourites would be heard now.
+     *
+     * @return true with a live subscription, and always with eventing off
+     */
+    public boolean favouritesLive() {
+        return core.favouritesLive();
     }
 
     /** Tells the listeners the household changed (package-private so a test can overflow the hub's queue). */

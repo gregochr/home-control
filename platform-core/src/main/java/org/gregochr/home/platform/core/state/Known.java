@@ -52,7 +52,7 @@ public record Known<T>(boolean said, T value) {
      * @return this member, or the same value marked unknown
      */
     public Known<T> onlyIf(boolean met) {
-        return met || !said ? this : new Known<>(false, value);
+        return met ? this : new Known<>(false, value);
     }
 
     /**

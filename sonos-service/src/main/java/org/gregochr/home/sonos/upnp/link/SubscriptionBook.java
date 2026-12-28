@@ -55,6 +55,11 @@ final class SubscriptionBook {
             return state instanceof SubState.Active;
         }
 
+        /** Whether a SID is held: granted, and not ended. */
+        boolean held() {
+            return state instanceof SubState.Active || state instanceof SubState.Renewing;
+        }
+
         /** Whether a SUBSCRIBE retry is due later than now: the backoff is not over. */
         boolean retryPending() {
             return retryAt != null && !retryAt.hasPassed();
@@ -156,6 +161,10 @@ final class SubscriptionBook {
         entries.remove(entry.key);
         silence.forget(entry.key);
         return silent.remove(entry.key);
+    }
+
+    synchronized boolean silent(LinkKey key) {
+        return silent.contains(key);
     }
 
     synchronized boolean addSilent(LinkKey key) {

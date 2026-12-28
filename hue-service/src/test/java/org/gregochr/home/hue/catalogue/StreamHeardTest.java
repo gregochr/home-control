@@ -55,6 +55,8 @@ class StreamHeardTest {
 
     @Test
     void anOfflineBridgeStaysUnheardUntilAFullReadNotJustUntilItIsOnline() {
+        // every way offline gives the stream up, and says so
+        service.streamLost();
         service.online(false);
         assertThat(group().unknown().names()).contains(GROUP);
 
@@ -69,6 +71,20 @@ class StreamHeardTest {
     }
 
     @Test
+    void anOfflineReportThatOvertakesTheFullReadDoesNotOutlastTheStream() {
+        service.streamLost();
+
+        // the stale-stream timer fires while the read is being delivered, then the stream is told as caught up
+        service.streamHeard();
+        service.cacheChanged(Fx.view());
+        service.online(false);
+        service.online(true);
+
+        assertThat(group().unknown().names()).isEmpty();
+        assertThat(home().unknown().names()).isEmpty();
+    }
+
+    @Test
     void losingAStreamAlreadyLostSaysNothingNew() {
         service.streamLost();
         int reported = sink.of("report").size();
@@ -76,5 +92,16 @@ class StreamHeardTest {
         service.streamLost();
 
         assertThat(sink.of("report")).hasSize(reported);
+    }
+
+    @Test
+    void theKeyAnsweredIsToldAtOnce() {
+        RecordingReports told = new RecordingReports();
+        CatalogueService fresh = new CatalogueService(Pins.NONE, told);
+        fresh.start();
+
+        fresh.keyAnswered();
+
+        assertThat(((HomeState) told.lastReport(HueKinds.HOME)).unknown().names()).doesNotContain("keyRejected");
     }
 }

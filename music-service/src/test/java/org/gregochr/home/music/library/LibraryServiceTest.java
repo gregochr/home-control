@@ -467,6 +467,9 @@ class LibraryServiceTest {
         reports.calls.clear();
         service.namesChanged();
         assertThat(reports.calls).isEmpty();
+        // Another change of status only: every entry is reported again, and no catalogue is announced.
+        take("entries: [");
+        assertThat(reports.calls).contains("report entries/album").doesNotContain(CHANGED);
     }
 
     @Test

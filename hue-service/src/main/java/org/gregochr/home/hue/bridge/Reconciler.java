@@ -92,6 +92,10 @@ final class Reconciler implements Runnable {
                 }
             }
         }
+        if (force) {
+            // said first, so that no corrected value is told as certain from a stream that is being given up
+            health.streamLost();
+        }
         if (changed) {
             health.cacheChanged(cache::current);
         }

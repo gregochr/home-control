@@ -6,11 +6,15 @@ import java.util.List;
 
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Track;
 import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.device.VanishedDevice;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.RecordingReports;
@@ -194,5 +198,100 @@ class ValuesAsOnMainTest {
         assertThat(shown(2)).isEqualTo("online false room_2 [room_2] PLAYING 30 false "
             + "false Invented Song none null null null null");
         assertThat(room(2).unknown().names()).containsExactly(EVERYTHING_HEARD);
+    }
+
+    private static final Favourite RADIO = new Favourite("FV:2/1", "Invented Radio", FavouriteType.INSTANT_PLAY,
+        STATION, "", "", "", null);
+
+    /** The household's members as a client that does not read {@code unknown} has them. */
+    private String household() {
+        HomeState home = (HomeState) sink.latest().get(SonosKinds.HOME);
+        return String.join(" ", String.valueOf(home.id()), home.online() ? "online" : "offline",
+            String.valueOf(home.playersFound()), home.discovery(), String.valueOf(home.apiDisabled()),
+            String.valueOf(home.eventsSilent()), home.unresolved().toString(), home.relay());
+    }
+
+    private List<String> homeUnknown() {
+        return ((HomeState) sink.latest().get(SonosKinds.HOME)).unknown().names();
+    }
+
+    @Test
+    void aQueueFilledFromAFavourite() {
+        states.favouritesLoaded(List.of(RADIO));
+        sonos.publish(Topologies.of(1, 1));
+        sonos.report(1, sound(20));
+
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, STATION));
+
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false false Invented Song queue "
+            + "invented_radio null null null");
+        assertThat(room(1).unknown().names()).isEmpty();
+    }
+
+    @Test
+    void aStreamThisServiceStartedWithItsTitleGoesOfflineAndComesBack() {
+        sonos.publish(Topologies.of(1, 1));
+        sonos.report(1, sound(20));
+        states.playedStream(FakeIds.player(1), "Invented Title", STATION);
+        sonos.report(1, playing(STATION, SourceKind.RADIO, ""));
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false false Invented Song radio "
+            + "null null Invented Title null");
+
+        offline(1);
+        assertThat(shown(1)).isEqualTo("offline false room_1 [room_1] PLAYING 20 false false Invented Song radio "
+            + "null null Invented Title null");
+        assertThat(room(1).unknown().names()).containsExactly(EVERYTHING_HEARD);
+
+        sonos.statusOf(1, true, false);
+        sonos.statusChanged(1);
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false false Invented Song radio "
+            + "null null Invented Title null");
+        assertThat(room(1).unknown().names()).containsExactly(EVERYTHING_HEARD);
+    }
+
+    @Test
+    void aSpeakerFallsAsleep() {
+        twoRooms();
+        Topology one = Topologies.of(2, 1);
+
+        sonos.publish(new Topology(one.players(), one.groups(), List.of(), List.of(
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2));
+
+        assertThat(shown(2)).isEqualTo("offline false null [] null null null null null null null null null null");
+        assertThat(room(2).unknown().names()).containsExactly("apiDisabled", "art",
+            "favourite", "fixedVolume", "item", "muted",
+            "playback", "source", "streamTitle", "track", "volume");
+    }
+
+    @Test
+    void aChangeOfGroupingAndOfTheFavouritesMayHaveBeenMissed() {
+        states.favouritesLoaded(List.of(RADIO));
+        joined();
+
+        sonos.topologyLost(Long.MAX_VALUE);
+        sonos.favouritesLost();
+
+        assertThat(shown(2)).isEqualTo("online false room_1 [room_1, room_2] PLAYING 30 false false Invented Song "
+            + "radio invented_radio null null null");
+        assertThat(household()).isEqualTo("null online 0 ssdp false false [] off");
+        assertThat(room(2).unknown().names()).containsExactly("art", "coordinator",
+            "favourite", "item", "members", "playback",
+            "source", "streamTitle", "track");
+        assertThat(homeUnknown()).containsExactly("id", "playersFound", "relay",
+            "unresolved");
+    }
+
+    @Test
+    void theHouseholdWithARoomOfflineAndOneRefusing() {
+        twoRooms();
+        assertThat(household()).isEqualTo("null online 0 ssdp false false [] off");
+
+        offline(1);
+        assertThat(household()).isEqualTo("null online 0 ssdp false false [] off");
+
+        sonos.statusOf(2, true, true);
+        sonos.statusChanged(2);
+        assertThat(household()).isEqualTo("null offline 0 ssdp true false [] off");
+        assertThat(homeUnknown()).containsExactly("id", "relay");
     }
 }

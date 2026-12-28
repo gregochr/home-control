@@ -99,14 +99,15 @@ public class LinkBeans {
      * @param linkExecutor runs the reads
      * @param ticker the platform's monotonic source
      * @param states takes each list
+     * @param link says whether a change of the favourites would be heard
      * @return the cache
      */
     @Bean
     FavouritesCache favouritesCache(SonosTransport transport, ExecutorService linkExecutor,
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker,
-            RoomStates states) {
+            RoomStates states, SonosLink link) {
         return new FavouritesCache(linkExecutor, transport::favourites, ticker, FAVOURITES_TIMEOUT,
-            states::favouritesLoaded);
+            () -> states.favourites().reading(link::favouritesLive));
     }
 
     /**

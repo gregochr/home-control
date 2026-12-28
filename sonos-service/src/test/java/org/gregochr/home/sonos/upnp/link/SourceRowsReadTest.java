@@ -7,11 +7,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.testing.ZoneXml;
 import org.gregochr.home.sonos.upnp.LastChangeParser;
 import org.gregochr.home.sonos.upnp.TransportStates;
 import org.junit.jupiter.api.AfterEach;
@@ -33,7 +37,7 @@ class SourceRowsReadTest {
     void start() {
         rig = new LinkRig(1, 2);
         reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
-            TestPatience.SOCKET);
+            TestPatience.SOCKET, key -> { });
         processor = new EventProcessor(new LastChangeParser(new TransportStates()), rig.hub, rig.applied, rig.told,
             rig.sources, key -> { });
         av = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
@@ -92,7 +96,7 @@ class SourceRowsReadTest {
         gate.countDown();
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
-        assertThat(rig.heard.marks).isEmpty();
+        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
     }
 
     @Test
@@ -145,5 +149,79 @@ class SourceRowsReadTest {
         processor.sinkFor(new LinkKey(rig.player(1), EventService.CONTENT_DIRECTORY)).gap();
 
         assertThat(rig.heard.marks).containsExactly("lost topology", "lost favourites");
+    }
+
+    @Test
+    void anEventThatArrivedBeforeALossButIsAppliedAfterItRestoresNothing() {
+        List<Runnable> queued = new ArrayList<>();
+        Lane lane = new Lane(10, queued::add, processor.sinkFor(av), false);
+        lane.resolve(SID);
+        lane.offer(event(0));
+
+        rig.sources.lost(av);
+        while (!queued.isEmpty()) {
+            queued.remove(0).run();
+        }
+
+        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT");
+        assertThat(rig.heard.reports).hasSize(1);
+    }
+
+    @Test
+    void aReadOvertakenByAnOrdinaryEventWhileTheSourceIsLostIsAskedForAgain() throws Exception {
+        List<LinkKey> again = new CopyOnWriteArrayList<>();
+        FullReads asking = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
+            TestPatience.SOCKET, again::add);
+        Lane lane = lane(av);
+        lane.offer(event(0));
+        CountDownLatch gate = rig.speaker(1).gate();
+        rig.speaker(1).always("GetTransportInfo",
+            new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
+        rig.sources.lost(av);
+        rig.heard.marks.clear();
+        CompletableFuture<Void> running = CompletableFuture.runAsync(() -> asking.read(av));
+        rig.speaker(1).awaitRequest();
+
+        lane.offer(event(1));
+        gate.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        assertThat(again).containsExactly(av);
+        assertThat(rig.heard.marks).isEmpty();
+
+        asking.read(av);
+
+        assertThat(rig.heard.marks).containsExactly("read AV_TRANSPORT");
+        assertThat(again).containsExactly(av);
+    }
+
+    @Test
+    void theTopologyCountsAgainOnlyFromAReadBegunAfterTheLoss() throws Exception {
+        LinkKey topology = new LinkKey(rig.player(1), EventService.ZONE_GROUP_TOPOLOGY);
+        CountDownLatch gate = rig.speaker(1).gate();
+        rig.speaker(1).always("GetZoneGroupState", new Held(gate, new Answer(200,
+            ZoneXml.answer(Map.of(1, rig.speaker(1).address().getPort(), 2, rig.speaker(2).address().getPort()), 1, 2),
+            Map.of())));
+        CompletableFuture<Void> running = CompletableFuture.runAsync(() -> reads.read(topology));
+        rig.speaker(1).awaitRequest();
+
+        rig.sources.lost(topology);
+        gate.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        assertThat(rig.heard.lostAt).hasSize(1);
+        long lostAt = rig.heard.lostAt.get(0);
+        assertThat(rig.cache.current().orElseThrow().readSeq()).as("the read under way does not count")
+            .isLessThan(lostAt);
+
+        reads.read(topology);
+
+        assertThat(rig.cache.current().orElseThrow().readSeq()).isGreaterThanOrEqualTo(lostAt);
+    }
+
+    @Test
+    void changesDroppedBeforeTheListenersHeardThemLoseEverySource() {
+        rig.sources.lostAll(rig.cache.current().orElseThrow(), rig.player(1));
+
+        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL",
+            "lost AV_TRANSPORT", "lost RENDERING_CONTROL", "lost topology", "lost favourites");
     }
 }

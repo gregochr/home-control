@@ -30,7 +30,7 @@ import org.gregochr.home.sonos.device.Track;
  * @param streamTitle the title of a stream started through the service, or null
  * @param art the keyed id of the coordinator's art (its track's, else what is loaded), or null when there is none or
  *     it can never be fetched; never the reference itself
- * @param unknown the members the service does not know yet (ADR-0045): they are not stood by
+ * @param unknown the members the service does not know (ADR-0045): they are not stood by
  * @param mediaKey what the coordinator has loaded, as {@link MediaUris#key} gives it, or null: never sent to a
  *     client, it lets a ramp tell a change of stream from a change of track (STEP-9 2.4)
  */

@@ -12,6 +12,7 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.testing.Readings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +27,7 @@ class FavouritesCacheMissLimitTest {
     private final FavouritesCache cache = new FavouritesCache(tasks::add, deadline -> {
         reads.incrementAndGet();
         return new CallResult.Ok<>(List.of());
-    }, clock.ticker(), TIMEOUT, list -> { });
+    }, clock.ticker(), TIMEOUT, Readings.into(list -> { }));
 
     private void settle() {
         while (!tasks.isEmpty()) {
@@ -124,7 +125,7 @@ class FavouritesCacheMissLimitTest {
         FavouritesCache refusing = new FavouritesCache(task -> {
             asked.incrementAndGet();
             throw new RejectedExecutionException("full");
-        }, deadline -> new CallResult.Ok<>(List.of()), clock.ticker(), TIMEOUT, list -> { });
+        }, deadline -> new CallResult.Ok<>(List.of()), clock.ticker(), TIMEOUT, Readings.into(list -> { }));
 
         refusing.requestOnMiss();
         refusing.requestOnMiss();
@@ -138,7 +139,7 @@ class FavouritesCacheMissLimitTest {
         FavouritesCache failing = new FavouritesCache(tasks::add, deadline -> {
             asked.incrementAndGet();
             return new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.BROWSE);
-        }, clock.ticker(), TIMEOUT, list -> { });
+        }, clock.ticker(), TIMEOUT, Readings.into(list -> { }));
 
         failing.requestOnMiss();
         settle();

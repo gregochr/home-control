@@ -480,7 +480,7 @@ settling).
 | `eventsSilent` | `true` if a speaker subscription delivered no event: the firewall, or the advertised address, is wrong. |
 | `relay` | The radio relay: `on`, `off` (switched off, or it could not start) or `unreachable` (no speaker could connect to its port; radio plays directly for an hour). |
 | `unresolved` | What matched nothing or collided, as `kind/key` labels, sorted: a pin, the default coordinator, a per-room cap, the household, or two rooms whose names make the same key. They answer 404 until fixed. |
-| `unknown` | Names of the members not known. `id`, `playersFound`, `unresolved`, `online` and `apiDisabled` until a topology has been read (and `discovery` until a first search has ended; `playersFound` and `online` are said once a search has ended with no household); `unresolved` also until the favourites have been read; `playersFound` and `unresolved` while a change of grouping or of the favourites may have been missed; `online` while no player says yes and some have not been reached; `apiDisabled` while no player refuses and not every player has answered or is known to be offline; `relay` until its first status; `eventsSilent` until a subscription exists. |
+| `unknown` | Names of the members not known. `id`, `playersFound`, `unresolved`, `online` and `apiDisabled` until a topology has been read (and `discovery` until a first search has ended; `playersFound` and `online` are said once a search has ended with no household); `unresolved` also until the favourites have been read; `playersFound` and `unresolved` while a change of grouping or of the favourites may have been missed; `online` while no player says yes and some have not been reached; `apiDisabled` while no player refuses and not every player has answered or is known to be offline; `relay` until its first status; `eventsSilent` until a subscription exists, and again when none is left. |
 
 `reported.unknown` for `rooms/{room}` names:
 
@@ -498,6 +498,11 @@ settling).
   nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
 - Everything a speaker that is offline, refusing, asleep or gone held or played, until it is heard whole again (a
   read, or the first event of a new subscription).
+- While events are on, what a speaker's subscription covers is named whenever that subscription is not live (not yet
+  granted, refused, run out, or granted and sending nothing), whatever has been read: the values are the latest read,
+  and the names stay until the subscription is live and the source has been heard whole again.
+- `members` and `coordinator`, and `favourite` where only the list tells, are also named when the last read of the
+  topology or of the favourites failed.
 - What plays, or the volume, mute and fixed output, while events of that service may have been missed; `coordinator`,
   `members` and a group's shared members while a change of grouping may have been; `favourite` while a change of the
   favourites may have been. Without eventing a change is told up to one sweep late.

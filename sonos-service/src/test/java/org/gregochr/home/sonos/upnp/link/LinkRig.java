@@ -63,8 +63,12 @@ final class LinkRig implements AutoCloseable {
             playerReport(player, report);
         }
 
+        /** The number each loss of the topology came with. */
+        final List<Long> lostAt = new CopyOnWriteArrayList<>();
+
         @Override
         public void topologyLost(long readSeq) {
+            lostAt.add(readSeq);
             marks.add("lost topology");
         }
 

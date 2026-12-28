@@ -205,6 +205,7 @@ final class Renewals {
         }
         // the loss first: what the new SID sends is heard after it
         after.add(() -> owner.lost(key));
+        after.add(lane::receiveAgain);
         after.add(lane::resume);
         after.add(() -> owner.fullRead(key));
     }

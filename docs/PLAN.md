@@ -444,7 +444,7 @@ not new conventions.
   below.
 - **A service says what it does not know; null means empty** ([ADR-0045](adr/0045-a-service-says-what-it-does-not-know.md)).
   A third member of `reported` with one meaning everywhere: **`unknown`**, the sorted names of the members the service
-  does not know yet, left out when there are none. A named member shows what it would otherwise and is not stood by;
+  does not know, left out when there are none. A named member shows what it would otherwise and is not stood by;
   every other member is said, null and missing included. A member is known only while its source is heard without a
   break (ADR-0045). A new device service follows it, with `platform-core`'s `Unknown`.
 - **Settling.** A device reports a change after the command succeeds (Hue about 1 s later, spike B6). So a

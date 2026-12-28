@@ -16,15 +16,11 @@ import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
-import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 /**
  * The state assembler: keeps what each player last reported, the topology, the favourites and the models, builds the
  * catalogue and each room's record from them, and hands every change to the {@link DeviceReports}. Every change goes
@@ -45,7 +41,6 @@ public final class RoomStates implements DeviceListener {
     }
 
     static final Map<String, String> CATALOGUE_CHANGED = Map.of("name", "catalogue-changed");
-    private static final Logger LOG = LoggerFactory.getLogger(RoomStates.class);
 
     private final SonosTransport transport;
     private final DeviceReports reports;
@@ -54,13 +49,11 @@ public final class RoomStates implements DeviceListener {
     private final ArtIds artIds;
     private final Set<ResourceId> registered = new HashSet<>();
     private final Map<ResourceId, String> lastIds = new HashMap<>();
-    private final Set<String> warned = new HashSet<>();
+    private final CatalogueLog log = new CatalogueLog();
     private final HeardPlayers players = new HeardPlayers();
     private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
-    private volatile List<Favourite> favourites = List.of();
-    private volatile boolean favouritesKnown;
-    private boolean favouritesLost;
+    private final FavouritesHeld held;
     /** A topology from a read numbered no higher than this may predate a change that was missed. */
     private long topologyLostAt = Long.MIN_VALUE;
     /** Null until the relay's first status. */
@@ -100,6 +93,7 @@ public final class RoomStates implements DeviceListener {
         this.lock = lock;
         this.artIds = artIds;
         this.lookups = StateProjector.Lookups.with(artIds);
+        this.held = new FavouritesHeld(lock, this::refresh, this::publish);
     }
 
     /**
@@ -195,18 +189,6 @@ public final class RoomStates implements DeviceListener {
                 publish();
             }
         });
-    }
-
-    /**
-     * The favourite as the last browse listed it, if it is listed at this URI.
-     *
-     * @param favouriteId the favourite's hashed id
-     * @param uri its own URI
-     * @return the favourite, or empty
-     */
-    public Optional<Favourite> listed(String favouriteId, String uri) {
-        return favourites.stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId)
-            && uri.equals(found.uri())).findFirst();
     }
 
     /**
@@ -323,10 +305,7 @@ public final class RoomStates implements DeviceListener {
 
     @Override
     public void favouritesLost() {
-        lock.run(() -> {
-            favouritesLost = true;
-            publish();
-        });
+        held.lost();
     }
 
     @Override
@@ -340,21 +319,25 @@ public final class RoomStates implements DeviceListener {
      * @return true once a list has been loaded
      */
     public boolean favouritesKnown() {
-        return favouritesKnown;
+        return held.known();
     }
 
     /**
-     * Takes a newly read list of favourites.
+     * Takes a newly read list of favourites, read while what was heard of them was certain.
      *
      * @param loaded the favourites
      */
     public void favouritesLoaded(List<Favourite> loaded) {
-        lock.run(() -> {
-            favourites = List.copyOf(loaded);
-            favouritesKnown = true;
-            favouritesLost = false;
-            refresh();
-        });
+        held.loaded(loaded);
+    }
+
+    /**
+     * The list of favourites held, which a read of them gives its result to.
+     *
+     * @return what is held
+     */
+    public FavouritesHeld favourites() {
+        return held;
     }
 
     /**
@@ -372,12 +355,9 @@ public final class RoomStates implements DeviceListener {
 
     private void refresh() {
         Catalogue previous = built.catalogue();
-        Catalogue next = CatalogueBuilder.build(new CatalogueBuilder.Inputs(topology, favourites, Map.copyOf(models),
+        Catalogue next = CatalogueBuilder.build(new CatalogueBuilder.Inputs(topology, held.list(), Map.copyOf(models),
             transport.household(), previous, artIds), settings);
-        if (published != null) {
-            CatalogueDiff.renames(published, next).forEach(rename -> LOG.info(
-                "key changed kind={} from={} to={}", rename.kind(), rename.from(), rename.to()));
-        }
+        log.renames(published, next);
         next.rooms().forEach(room -> {
             if (!registered.contains(room.resource())) {
                 reports.register(room.resource());
@@ -391,7 +371,7 @@ public final class RoomStates implements DeviceListener {
         publishRooms(next);
         built = new Published(next, topology);
         publishGoneAndHome(next);
-        warnAboutUnresolved(next);
+        log.unresolved(next);
         if (!next.equals(published)) {
             published = next;
             reports.occurrence(SonosKinds.HOME, CATALOGUE_CHANGED);
@@ -409,7 +389,7 @@ public final class RoomStates implements DeviceListener {
             PlayerStatus status = transport.status(room.player());
             reports.report(room.resource(), StateProjector.room(room,
                 new StateProjector.View(current, topology, players.parts(), played, players.foundLoaded(),
-                    favouritesKnown && !favouritesLost, lastReadSeq < topologyLostAt), status,
+                    held.current(), lastReadSeq < topologyLostAt), status,
                 lookups));
         }
     }
@@ -426,14 +406,6 @@ public final class RoomStates implements DeviceListener {
             : topology.players().stream().map(player -> transport.status(player.id())).toList();
         reports.report(SonosKinds.HOME,
             StateProjector.home(current, transport.household(), players, relay,
-                favouritesKnown && !favouritesLost, lastReadSeq < topologyLostAt));
-    }
-
-    private void warnAboutUnresolved(Catalogue next) {
-        for (Catalogue.Unresolved entry : next.unresolved()) {
-            if (warned.add(entry.label() + " " + entry.reason())) {
-                LOG.warn("No usable key kind={} id={} reason={}", entry.kind(), entry.id(), entry.reason());
-            }
-        }
+                held.current(), lastReadSeq < topologyLostAt));
     }
 }

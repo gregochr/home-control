@@ -25,8 +25,13 @@ final class Lane {
      * @param sid the {@code SID} header
      * @param seq the {@code SEQ} header
      * @param body the property set; never printed
+     * @param losses how often its source had been lost when it was received
      */
-    record Event(String sid, long seq, String body) {
+    record Event(String sid, long seq, String body, long losses) {
+
+        Event(String sid, long seq, String body) {
+            this(sid, seq, body, 0);
+        }
 
         @Override
         public String toString() {
@@ -43,6 +48,11 @@ final class Lane {
          * @param event the event
          */
         void apply(Event event);
+
+        /** Notes what was so when the event was received, to be asked when it is processed. */
+        default Event received(Event event) {
+            return event;
+        }
 
         /** An event was lost or discarded: read the service in full. */
         void gap();
@@ -82,7 +92,7 @@ final class Lane {
             }
             overflow = queue.size() >= capacity;
             if (!overflow) {
-                queue.add(event);
+                queue.add(sink.received(event));
             }
             start = !overflow && startDrain();
         }
@@ -176,6 +186,16 @@ final class Lane {
         held.stream().filter(event -> event.sid().equals(newSid)).forEach(queue::add);
         held.clear();
         return !queue.isEmpty();
+    }
+
+    /**
+     * Takes what is queued as received now: a renewal's events were held before the loss that a new SID is, and are
+     * what the new subscription says after it.
+     */
+    synchronized void receiveAgain() {
+        for (int left = queue.size(); left > 0; left--) {
+            queue.add(sink.received(queue.poll()));
+        }
     }
 
     /** Starts processing what is queued, if it is not being processed already. */

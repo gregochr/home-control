@@ -42,7 +42,7 @@ final class StateJson {
             .maxNumberLength(MAX_SNAPSHOT_CHARS).maxNameLength(MAX_SNAPSHOT_CHARS)
             .maxStringLength(MAX_SNAPSHOT_CHARS).build())
         .build();
-    /** The member of {@code reported} that names those the service does not know yet. */
+    /** The member of {@code reported} that names those the service does not know. */
     static final String UNKNOWN = "unknown";
     private static final String REPORTED = "reported";
     private static final List<String> LIGHT_LEVELS = List.of("brightness", "mirek");

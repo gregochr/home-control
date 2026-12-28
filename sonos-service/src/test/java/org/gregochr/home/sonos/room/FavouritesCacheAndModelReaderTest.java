@@ -14,8 +14,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
@@ -27,6 +25,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.testing.Readings;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
@@ -72,12 +71,12 @@ class FavouritesCacheAndModelReaderTest {
             deadlines.add(deadline);
             return answer;
         };
-        return new FavouritesCache(executor, source, clock.ticker(), TIMEOUT, list -> {
+        return new FavouritesCache(executor, source, clock.ticker(), TIMEOUT, Readings.into(list -> {
             if (sinkFailure != null) {
                 throw sinkFailure;
             }
             loaded.add(list);
-        });
+        }));
     }
 
     @Test
@@ -188,7 +187,7 @@ class FavouritesCacheAndModelReaderTest {
         FavouritesCache cache = new FavouritesCache(task -> {
             refused.add(task);
             throw new RejectedExecutionException("full");
-        }, deadline -> answer, clock.ticker(), TIMEOUT, loaded::add);
+        }, deadline -> answer, clock.ticker(), TIMEOUT, Readings.into(loaded::add));
 
         cache.request();
         cache.request();
@@ -247,23 +246,5 @@ class FavouritesCacheAndModelReaderTest {
         reader.householdChanged();
 
         assertThat(executor.waiting()).isZero();
-    }
-
-    @Test
-    void aListReadUnderWayWhenAChangeWasMissedIsDroppedForTheOneThatFollows() {
-        List<List<Favourite>> passed = new ArrayList<>();
-        AtomicReference<FavouritesCache> cache = new AtomicReference<>();
-        AtomicInteger reads = new AtomicInteger();
-        cache.set(new FavouritesCache(Runnable::run, deadline -> {
-            if (reads.incrementAndGet() == 1) {
-                cache.get().favouritesLost();
-            }
-            return new CallResult.Ok<>(List.of());
-        }, System::nanoTime, Duration.ofSeconds(1), passed::add));
-
-        cache.get().request();
-
-        assertThat(reads).hasValue(2);
-        assertThat(passed).hasSize(1);
     }
 }

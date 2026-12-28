@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
+import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.HouseholdStatus;
@@ -32,7 +33,8 @@ final class LinkCore {
     final Sources sources;
     private final FullReads fullReads;
 
-    LinkCore(LinkSettings settings, LinkClocks clocks, Executor executor, SpeakerEndpointPolicy policy,
+    LinkCore(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, Executor executor,
+             SpeakerEndpointPolicy policy,
              Supplier<HouseholdStatus> household, Supplier<DeviceStatus> status) {
         this.hub = new ListenerHub(executor);
         this.cache = new TopologyCache(hub::topologyChanged);
@@ -45,7 +47,9 @@ final class LinkCore {
         this.transport = new LinkedTransport(calls, health, cache, hub, reads::request, this::triggerTopology,
             this::anchorId, household, status);
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),
-            settings.timings().callTimeout());
+            settings.timings().callTimeout(),
+            // after a wait, so that a speaker sending events all the time is not read all the time
+            key -> scheduler.schedule(() -> reads.request(key), settings.timings().subscribeBackoffMin()));
     }
 
     private void statusTurned(PlayerId player) {
@@ -53,6 +57,15 @@ final class LinkCore {
             sources.silenced(player);
         }
         hub.statusChanged(player);
+    }
+
+    /** Changes were dropped before the listeners heard them. */
+    void lostAll() {
+        cache.current().ifPresent(topology -> anchorId().ifPresent(anchor -> sources.lostAll(topology, anchor)));
+    }
+
+    boolean favouritesLive() {
+        return anchorId().filter(id -> sources.live(new LinkKey(id, EventService.CONTENT_DIRECTORY))).isPresent();
     }
 
     private void readFull(LinkKey key) {

@@ -246,6 +246,16 @@ public final class FakeSonos extends FakeRelayCalls {
         listeners.forEach(listener -> listener.playerRead(FakeIds.player(player), service, report));
     }
 
+    /** Tells every listener that a change of grouping may have been missed, up to a read number. */
+    public void topologyLost(long readSeq) {
+        listeners.forEach(listener -> listener.topologyLost(readSeq));
+    }
+
+    /** Tells every listener that a change to the favourites may have been missed. */
+    public void favouritesLost() {
+        listeners.forEach(DeviceListener::favouritesLost);
+    }
+
     /** Tells every listener that a player's status changed. */
     public void statusChanged(int player) {
         listeners.forEach(listener -> listener.statusChanged(FakeIds.player(player)));

@@ -76,7 +76,7 @@ final class PlayRelay {
     private void note(PlayerId coordinator, FavouriteSpec favourite, String uri) {
         String id = favourite.favouriteId();
         relay.send(coordinator, RelayKey.of(id, uri), () -> {
-            states.listed(id, uri).ifPresent(copy -> relay.took(id, favourite.alias(), copy));
+            states.favourites().listed(id, uri).ifPresent(copy -> relay.took(id, favourite.alias(), copy));
             states.relayHolds(id, uri);
             return null;
         }, () -> null);

@@ -111,6 +111,8 @@ class EventingTest {
         String request = RawHttp.request("NOTIFY", "/notify/" + tokenOfSubscribe(), "Host: " + host,
             "NT: upnp:event", "NTS: upnp:propchange", "SID: " + SID, "SEQ: 0",
             "Content-Length: " + (256 * 1024 + 1));
+        // what was marked before the subscription was held is not what this is about
+        rig.heard.marks.clear();
         assertThat(post(request)).isEqualTo(413);
         assertThat(reads).containsExactly(key);
         assertThat(rig.heard.marks).as("lost by an oversized NOTIFY").containsExactly("lost AV_TRANSPORT");

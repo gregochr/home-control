@@ -77,4 +77,12 @@ class KnownTest {
         assertThatThrownBy(() -> Unknown.from(State.class, new Failing(Known.unknown())))
             .isInstanceOf(IllegalStateException.class);
     }
+
+    private record Mixed(boolean a, String b) {
+    }
+
+    @Test
+    void onlyTheMemberThatCannotBeNullIsHeldToHavingAValue() {
+        assertThat(Unknown.from(Mixed.class, new Members(Known.of("true"), Known.of(null)))).isEqualTo(Unknown.NONE);
+    }
 }

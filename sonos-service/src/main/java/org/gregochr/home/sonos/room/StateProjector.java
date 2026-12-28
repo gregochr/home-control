@@ -76,7 +76,7 @@ final class StateProjector {
         // while the topology and a speaker's own transport disagree about who leads, neither is believed
         boolean settled = !Following.contradicts(own.source(), own.avTransportUri(), room.player(), coordinator)
             && view.parts().getOrDefault(coordinator, PlayerParts.EMPTY).source() != SourceKind.MEMBER
-            && (grouped || grouping.members().size() < 2);
+            && (grouped || coordinator.equals(room.player()));
         Loaded loaded = Loaded.of(view, coordinator, settled, lookups);
         return RoomState.of(new RoomState.Said(Known.of(room.id()), status.saidUsable(), status.refuses(),
             Known.of(grouping.coordinator()).onlyIf(grouped), Known.of(grouping.members()).onlyIf(grouped),
@@ -166,7 +166,7 @@ final class StateProjector {
     private static boolean inherited(View view, PlayerParts shared) {
         String key = MediaUris.key(shared.mediaUri());
         return (shared.source() == SourceKind.STREAM || shared.source() == SourceKind.RADIO)
-            && key != null && view.foundLoaded().contains(key);
+            && view.foundLoaded().contains(key);
     }
 
     /**

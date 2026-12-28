@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -30,11 +31,12 @@ final class FullReads {
     private final AppliedCounters applied;
     private final LastTold told;
     private final Sources sources;
+    private final Consumer<LinkKey> again;
     private final LongSupplier ticker;
     private final Duration timeout;
 
     FullReads(LinkedTransport transport, ListenerHub hub, AppliedCounters applied, LastTold told, Sources sources,
-              LongSupplier ticker, Duration timeout) {
+              LongSupplier ticker, Duration timeout, Consumer<LinkKey> again) {
         this.sources = sources;
         this.transport = transport;
         this.hub = hub;
@@ -42,10 +44,12 @@ final class FullReads {
         this.told = told;
         this.ticker = ticker;
         this.timeout = timeout;
+        this.again = again;
     }
 
     void read(LinkKey key) {
         long mark = applied.get(key);
+        boolean certain = sources.live(key);
         long losses = sources.losses(key);
         Deadline deadline = Deadline.after(ticker, timeout);
         PlayerId player = key.player();
@@ -53,7 +57,7 @@ final class FullReads {
             case AV_TRANSPORT -> transportReport(player, deadline);
             case RENDERING_CONTROL -> renderingReport(player, deadline);
             case ZONE_GROUP_TOPOLOGY -> {
-                transport.readTopology(player, deadline);
+                readTopology(key, deadline, certain, losses);
                 yield Optional.empty();
             }
             case CONTENT_DIRECTORY -> {
@@ -67,14 +71,35 @@ final class FullReads {
         synchronized (applied.lock(key)) {
             if (applied.get(key) != mark) {
                 LOG.debug("A full read was discarded because a newer event was applied key={}", key);
+                if (sources.unheard(key)) {
+                    // only a whole read makes up for a loss, and the event that overtook this one is not one
+                    again.accept(key);
+                }
                 return;
             }
             told.update(player, report.get());
-            // one begun before a loss still says what it saw, but restores nothing
-            if (!sources.unlessLost(key, losses, () -> hub.playerRead(player, key.service(), report.get()))) {
-                hub.playerReport(player, report.get());
-            }
+            apply(key, losses, certain && sources.live(key), report.get());
         }
+    }
+
+    /** An event may have asked for it, so if it fails what is held is what it was before. */
+    private void readTopology(LinkKey key, Deadline deadline, boolean certain, long losses) {
+        long before = sources.readMark();
+        if (!(transport.readTopology(key.player(), deadline) instanceof CallResult.Ok<?>)) {
+            sources.lost(key);
+        } else if (certain && sources.live(key)) {
+            sources.topologyRead(key, losses, before);
+        }
+    }
+
+    /** A read restores only if the source was certain all the way through: else it gives values and no more. */
+    private void apply(LinkKey key, long losses, boolean certain, PlayerReport report) {
+        if (!certain) {
+            sources.lost(key);
+        } else if (sources.unlessLost(key, losses, () -> hub.playerRead(key.player(), key.service(), report))) {
+            return;
+        }
+        hub.playerReport(key.player(), report);
     }
 
     private Optional<PlayerReport> transportReport(PlayerId player, Deadline deadline) {

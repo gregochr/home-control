@@ -167,7 +167,7 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      * @return the field
      */
     public static FieldSpec unknownMembers() {
-        return strings(Unknown.MEMBER).describe("The members the service does not know yet, sorted; left out when "
+        return strings(Unknown.MEMBER).describe("The members the service does not know, sorted; left out when "
             + "it knows them all. A member named here is not stood by: it shows the last value heard or a "
             + "placeholder. Every other member is the service's word, null meaning empty");
     }

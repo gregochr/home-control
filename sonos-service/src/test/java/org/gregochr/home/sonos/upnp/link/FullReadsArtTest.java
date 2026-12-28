@@ -29,7 +29,7 @@ class FullReadsArtTest {
     void start() {
         rig = new LinkRig(1, 2);
         reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources,
-            rig.ticker, TestPatience.SOCKET);
+            rig.ticker, TestPatience.SOCKET, key -> { });
         av = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
     }
 

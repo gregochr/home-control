@@ -79,6 +79,8 @@ final class Eventing {
         }
         try {
             listener.start();
+            sources.liveness(subscriptions::live);
+            sources.startUnheard();
             LOG.info("Events are sent to the local address chosen: {}", local.reason());
         } catch (IOException e) {
             LOG.error("The NOTIFY listener could not start: {}. Eventing is off", e.getClass().getSimpleName());

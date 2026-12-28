@@ -14,6 +14,9 @@ import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -73,8 +76,8 @@ class ProjectionKnownTest {
             Arguments.of(List.of(REFUSING, OFFLINE), false, true, true, true),
             Arguments.of(List.of(REFUSING, UNTRIED), false, false, true, true),
             Arguments.of(List.of(USABLE, ONLINE_UNTRIED), true, true, false, false),
-            Arguments.of(List.of(ONCE_USABLE), true, false, false, false),
-            Arguments.of(List.of(ONCE_USABLE, OFFLINE), true, false, false, false),
+            Arguments.of(List.of(ONCE_USABLE), true, false, false, true),
+            Arguments.of(List.of(ONCE_USABLE, OFFLINE), true, false, false, true),
             Arguments.of(List.of(USABLE, ONCE_USABLE), true, true, false, true));
     }
 
@@ -93,11 +96,31 @@ class ProjectionKnownTest {
     @Test
     void aRoomWithNoTopologyDoesNotSayHowItIsGrouped() {
         Catalogue.RoomEntry room = new Catalogue.RoomEntry(ResourceKey.of("room_1"), "id", FakeIds.player(1),
-            "Room 1", null, 50, false);
+            "Room 1", null, 50, false, false);
         RoomState state = StateProjector.room(room,
             new StateProjector.View(Catalogue.EMPTY, null, Map.of(), Map.of(), Set.of(), true, false), USABLE,
             StateProjector.Lookups.with(ArtIds.random(TestSettings.defaults().artRules())));
 
         assertThat(state.unknown().names()).contains("coordinator", "members");
+    }
+
+    @Test
+    void aRoomFollowingASpeakerWithNoRoomOfItsOwnDoesNotStandByWhatItPlaysWhileTheGroupingIsNotKnown() {
+        RoomState state = StateProjector.room(ROOM, followingUnkeyed(true), USABLE,
+            StateProjector.Lookups.with(new ArtIds(new byte[32])));
+
+        assertThat(state.unknown().names()).contains("playback", "source");
+    }
+
+    private static final Catalogue.RoomEntry ROOM = new Catalogue.RoomEntry(ResourceKey.of("room_2"), "id",
+        FakeIds.player(2), "Room 2", null, 50, false, false);
+
+    /** Player 2 in a group whose coordinator, player 1, the catalogue has no room for. */
+    private static StateProjector.View followingUnkeyed(boolean topologyLost) {
+        Catalogue catalogue = new Catalogue(List.of(ROOM), List.of(), List.of(), List.of());
+        PlayerParts playing = new PlayerParts(TransportState.PLAYING, "x-rincon-mp3radio://radio.invalid/one",
+            SourceKind.RADIO, null, null, null, null, null, null, null, false, false, PlayerParts.EMPTY.heard());
+        return new StateProjector.View(catalogue, Topologies.grouped(1, 1, 2),
+            Map.of(FakeIds.player(1), playing), Map.of(), Set.of(), true, topologyLost);
     }
 }

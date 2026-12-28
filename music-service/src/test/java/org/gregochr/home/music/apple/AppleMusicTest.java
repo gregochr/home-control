@@ -61,6 +61,8 @@ class AppleMusicTest {
             scheduler.advance(Duration.ofDays(3));
 
             assertThat(apple.names().artist(ALBUM)).isEqualTo(Known.unknown());
+            assertThat(apple.names().artist(new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.PLAYLIST,
+                "pl.abc"))).isEqualTo(Known.of(null));
             assertRefused(() -> apple.searcher().requireAvailable(), ProblemType.SOURCE_UNAVAILABLE,
                 "music.country");
             assertRefused(() -> apple.searcher().search(MusicItem.Type.ALBUM, "x"), ProblemType.SOURCE_UNAVAILABLE,

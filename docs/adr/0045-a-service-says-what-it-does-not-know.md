@@ -31,40 +31,56 @@ Only the service knows which it is.
   the coordinator's sources and a settled grouping: while the topology and a player's own transport disagree about who
   leads, or the coordinator itself says it follows another, they are unknown.
 
+**With eventing on, a source is known only while its subscription is live**: granted, renewed in time, and not one that
+was granted and then sent nothing. Refused, expired or not yet granted is unknown, steadily: a read still brings the
+value, but restores nothing, so nothing alternates between known and unknown. When `eventsSilent` becomes true, that is
+a loss of the sources it covers, and reads restore nothing until an event has been heard.
+
 | Source | Certain while | Lost by | Restored by |
 | --- | --- | --- | --- |
-| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and the stream has not dropped since | the stream ending, its stall limit, a reconnect, the bridge offline | a full read begun after the stream connected again |
-| Sonos AVTransport of a player (what is played) | its subscription is live and renewed in time, same SID, `SEQ` without a gap | a `SEQ` gap (a wrap, a duplicate or an old one is none); a renewal that failed or came after the expiry; a new SID; an oversized or unreadable NOTIFY; a dropped or refused subscription; the player silent to two checks in a row, offline, refusing, asleep or gone | a successful read begun after the loss, or the first event of a new subscription (`SEQ` 0); not an ordinary event, which may hold only what changed |
+| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by a failed call or by reconciliation, said before any corrected value; every way offline gives the stream up and so says this first | a full read on a new stream connection |
+| Sonos AVTransport of a player (what is played) | its subscription is live, same SID, `SEQ` without a gap | a `SEQ` gap (a wrap, a duplicate or an old one is none); a renewal that failed or came after the expiry; a new SID; an oversized or unreadable NOTIFY; a dropped, refused or silent subscription; the player silent to two checks in a row, offline, refusing, asleep or gone; changes dropped because a listener queue overflowed | a successful read begun after the loss, with the subscription live before and after it, or the first event of a new subscription (`SEQ` 0) that arrived after the loss; not an ordinary event, which may hold only what changed |
 | Sonos RenderingControl of a player (`volume`, `muted`, `fixedVolume`) | as AVTransport | as AVTransport; it takes nothing from what is played | as AVTransport |
-| Sonos topology (`coordinator`, `members`, `playersFound`, the shared members of a group) | the anchor's subscription | as AVTransport, on the anchor's subscription | a topology from a read begun after the loss |
-| Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription | as AVTransport, on the anchor's subscription | the list from a read begun after the loss |
+| Sonos topology (`coordinator`, `members`, `playersFound`, the shared members of a group) | the anchor's subscription is live and the read its last event asked for succeeded | as AVTransport, on the anchor's subscription; a failed read of the topology | a topology from a read begun after the loss, with the subscription live |
+| Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription is live and the last read of the list succeeded | as AVTransport, on the anchor's subscription; a failed read of the list | the list from a read begun after the loss, with the subscription live. A list read is always shown; only its certainty depends on this |
+| A Sonos household's or room's `online` and `apiDisabled` | enough players have answered a check to say it: one usable or refusing says it, "none" needs every player to have answered | a player that had answered no longer being heard | the next answer |
+| `relay` | the relay has given its status | (never lost) | the first status |
+| `eventsSilent` | at least one subscription is held, live or known to be silent | no subscription being left | the next subscription |
+| Music `artist` | the item has been looked up, or is of a kind that has no artist | (never lost) | a successful look-up; with no country set, never |
 
 The tests of the rows:
 
 - Hue bridge: `StreamHeardTest`, `EventStreamLoopEdgesTest.theCacheIsLostWhenTheStreamDropsAndHeardAgain...`,
-  `BridgeHealthDeliveryTest.theCacheIsLostAsSoonAsTheStreamIsGivenUp`.
+  `BridgeHealthDeliveryTest`, `ReconcilerReconnectLogTest.theStreamIsSaidToBeLostBeforeTheCorrectedValuesAreTold`.
+- The eventing rule, end to end over one speaker: `LinkRulesTest` (refused, silent, a topology read that fails, an hour
+  of renewals that sends nothing).
 - Sonos AVTransport and RenderingControl: `SourceRowsSubscriptionTest` (subscriptions), `SourceRowsReadTest` (gaps,
-  unreadable NOTIFY, what restores), `EventingTest` (oversized NOTIFY), `SourceRowsRoomTest` (what each loss takes,
-  offline, refusing, gone).
-- Sonos topology and favourites: `SourceRowsReadTest.lostOnTheTopologyAndTheFavouritesAsOnAPlayer`,
-  `SourceRowsRoomTest.lostOnTheTopology...` and `lostOnTheFavourites...`.
-- A quiet hour changes and sends nothing: `QuietHourTest`. Values are as they were before the member:
-  `ValuesAsOnMainTest`.
+  unreadable NOTIFY, what restores, a read overtaken, dropped changes), `EventingTest` (oversized NOTIFY),
+  `SourceRowsRoomTest` (what each loss takes, offline, refusing, gone).
+- Sonos topology and favourites: `SourceRowsReadTest`, `SourceRowsRoomTest.lostOnTheTopology...` and
+  `lostOnTheFavourites...`, `FavouritesCacheAndModelReaderTest`.
+- The household's members: `ProjectionKnownTest`, `HouseholdUnknownTest`. Music: `ArtistLookupsTest`,
+  `LibraryServiceTest`.
+- Values are as they were before the member: `ValuesAsOnMainTest`.
 
 - The player silent to the checks counts after **two** checks in a row, not one: a single slow answer loses no event,
   and a lost one shows in `SEQ`. So that loss may be noticed one check late.
-- What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says; after a loss they stay unknown
-  until an event says it again.
-- **Without eventing** the periodic read is the source: known from read to read, so a change is told up to one sweep
-  late. A player whose leader changed in the topology is also asked once what it is loaded with, and the sweep asks any
-  member whose own word contradicts the topology.
+- What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says. After a loss they stay unknown
+  for as long as no event names the queue's source again, which may be a long time.
+- **With eventing switched off** the periodic read is the source: known from read to read, so a change is told up to one
+  sweep late. Only then is that enough.
+- A player whose leader changed in the topology is asked once what it is loaded with, and the sweep asks any member whose
+  own word contradicts the topology.
 - A search that has ended with no household to follow has found nothing, and knows it: `playersFound` 0 and `online`
   false are said.
 - The construction keeps the rule: each member is a `Known` (said or not, carrying the value shown either way), each
   state type has one builder that must be given every member, and `unknown` is derived from them, so the two cannot
   disagree.
 - The member is additive. It changes no other member's value or meaning, and emits no event of its own beyond those where
-  `unknown` itself changes. Its one new device call is the read of a player whose leader changed.
+  `unknown` itself changes. It does cost device calls, and these are all of them: a read of a player whose leader
+  changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; the sweep's read
+  of members that contradict the topology; and one more read, after the shortest subscribe back-off, when an ordinary
+  event overtook a full read of a source that was still lost.
 - Commands, `desired` and settling do not read it.
 - A client that shows the current state may ignore it. A client that records or compares must not take a named
   member as a change.

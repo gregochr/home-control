@@ -10,7 +10,7 @@ import java.util.stream.Collectors;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
- * The members of a reported state that the service does not know yet, sent as {@code reported.unknown} (ADR-0045).
+ * The members of a reported state that the service does not know, sent as {@code reported.unknown} (ADR-0045).
  * <b>What a service does not know, it says; null means empty.</b> A member named here is not stood by: it shows
  * what it would without this member, which is the last value heard or a placeholder. Every other member is the
  * service's word. A state carries it as {@code @JsonInclude(JsonInclude.Include.NON_EMPTY) Unknown unknown}, so it
@@ -76,9 +76,6 @@ public record Unknown(@JsonValue List<String> names) {
      * @throws IllegalArgumentException if a name is not a member of the state
      */
     public static Unknown of(Class<? extends Record> state, Collection<String> names) {
-        if (names.isEmpty()) {
-            return NONE;
-        }
         Set<String> members = Arrays.stream(state.getRecordComponents()).map(RecordComponent::getName)
             .collect(Collectors.toSet());
         for (String name : names) {

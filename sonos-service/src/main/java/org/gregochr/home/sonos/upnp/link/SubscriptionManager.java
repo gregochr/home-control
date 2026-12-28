@@ -129,6 +129,8 @@ final class SubscriptionManager {
                     drop(entry, false, after);
                 }
             }
+            // not heard until the first event or a read made while it is live
+            after.add(() -> owner.lost(key));
             generation = book.begin(key, address, bootSeq, token,
                 new Lane(timings.laneCapacity(), executor, owner.sinkFor(key), true),
                 timings.subscribeBackoffMin()).generation;
@@ -250,6 +252,14 @@ final class SubscriptionManager {
         }
         after.forEach(Runnable::run);
         restarts.forEach(this::restart);
+    }
+
+    /** Whether a subscription is held and its events arrive. */
+    boolean live(LinkKey key) {
+        synchronized (book) {
+            Entry entry = book.get(key);
+            return entry != null && entry.held() && !book.silent(key);
+        }
     }
 
     /** How many subscriptions are active or renewing. */
@@ -378,8 +388,12 @@ final class SubscriptionManager {
      * silence left over from an earlier refusal ends here. The refusal stays noted, so a later grant is logged.
      */
     private void fail(Entry entry, boolean retry, Sent answer, List<Runnable> after) {
+        // only a subscription that was held is lost: one still being asked for was never heard
+        boolean held = entry.held();
         Lane lane = book.absent(entry);
-        after.add(() -> owner.lost(entry.key));
+        if (held) {
+            after.add(() -> owner.lost(entry.key));
+        }
         after.add(lane::discard);
         after.add(lane::close);
         if (retry) {
@@ -418,6 +432,8 @@ final class SubscriptionManager {
             owner.fullRead(key);
         }
         if (newlySilent) {
+            // granted, but nothing arrives: a change would not be heard
+            owner.lost(key);
             warning.run();
             owner.silenceChanged();
         }
@@ -440,8 +456,11 @@ final class SubscriptionManager {
      * whole lease; when the first one worked, the speaker answers 412, which is expected and logged at DEBUG.
      */
     private void drop(Entry entry, boolean release, List<Runnable> after) {
+        boolean live = entry.held();
         List<Lapsing> held = book.takeSids(entry, clocks);
-        after.add(() -> owner.lost(entry.key));
+        if (live) {
+            after.add(() -> owner.lost(entry.key));
+        }
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
         }

@@ -48,6 +48,11 @@ final class EventProcessor {
     Lane.Sink sinkFor(LinkKey key) {
         return new Lane.Sink() {
             @Override
+            public Lane.Event received(Lane.Event event) {
+                return new Lane.Event(event.sid(), event.seq(), event.body(), sources.losses(key));
+            }
+
+            @Override
             public void apply(Lane.Event event) {
                 handle(key, event);
             }
@@ -95,10 +100,10 @@ final class EventProcessor {
         synchronized (applied.lock(key)) {
             applied.bump(key);
             told.update(key.player(), report);
-            // the first event of a subscription says everything; any later one only what changed
-            if (event.seq() == 0) {
-                hub.playerRead(key.player(), key.service(), report);
-            } else {
+            // The first event of a subscription says everything, so it makes up for a loss, unless there has been
+            // one since it arrived; any later one says only what changed.
+            if (event.seq() != 0 || !sources.unlessLost(key, event.losses(),
+                    () -> hub.playerRead(key.player(), key.service(), report))) {
                 hub.playerReport(key.player(), report);
             }
         }

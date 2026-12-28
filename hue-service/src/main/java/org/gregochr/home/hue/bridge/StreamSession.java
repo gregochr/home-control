@@ -82,9 +82,7 @@ final class StreamSession {
         try {
             return connect();
         } finally {
-            if (caughtUp) {
-                health.streamLost();
-            }
+            health.streamLost();
             control.detach();
             subscriber.cancel();
         }

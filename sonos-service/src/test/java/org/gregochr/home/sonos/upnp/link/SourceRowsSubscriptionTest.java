@@ -26,6 +26,8 @@ class SourceRowsSubscriptionTest {
         harness.grant(SID, LEASE);
         harness.acceptUnsubscribe();
         harness.ensure();
+        assertThat(harness.lost).as("not heard before it is granted").containsExactly(KEY);
+        harness.lost.clear();
     }
 
     @AfterEach
@@ -98,6 +100,20 @@ class SourceRowsSubscriptionTest {
     void lostByTheSubscriptionBeingDropped() {
         harness.manager.sync(Map.of(), java.util.Set.of());
 
+        assertThat(harness.lost).containsExactly(KEY);
+    }
+
+    @Test
+    void renewalsThatGoOnFailingSayTheSourceIsLostOnce() {
+        harness.speaker.always(FakeSpeaker.subscribe(PATH), new FakeSpeaker.Answer(500, "", Map.of()));
+        renew();
+        int asked = harness.seen("SUBSCRIBE").size();
+
+        for (int round = 0; round < 3; round++) {
+            harness.scheduler.advance(Duration.ofMinutes(10));
+        }
+
+        assertThat(harness.seen("SUBSCRIBE")).as("retried").hasSizeGreaterThanOrEqualTo(asked + 3);
         assertThat(harness.lost).containsExactly(KEY);
     }
 }

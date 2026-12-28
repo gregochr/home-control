@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
@@ -39,13 +40,11 @@ public final class FavouritesCache implements DeviceListener {
     private final Function<Deadline, CallResult<List<Favourite>>> source;
     private final LongSupplier ticker;
     private final Duration timeout;
-    private final Consumer<List<Favourite>> sink;
+    private final Supplier<Consumer<CallResult<List<Favourite>>>> reading;
     private final AtomicReference<ScheduledHandle> poll = new AtomicReference<>();
     private boolean running;
     private boolean pending;
     private boolean topologySeen;
-    /** How often a change to the list may have been missed: a read begun before the last loss is not passed on. */
-    private long losses;
     private Deadline missesHeldUntil;
 
     /**
@@ -55,15 +54,16 @@ public final class FavouritesCache implements DeviceListener {
      * @param source reads the list from the speakers, by deadline
      * @param ticker the monotonic source the read's deadline is measured on
      * @param timeout how long one read may take
-     * @param sink takes each list that was read
+     * @param reading called as a read begins, for what takes its result
      */
     public FavouritesCache(Executor executor, Function<Deadline, CallResult<List<Favourite>>> source,
-                           LongSupplier ticker, Duration timeout, Consumer<List<Favourite>> sink) {
+                           LongSupplier ticker, Duration timeout,
+                           Supplier<Consumer<CallResult<List<Favourite>>>> reading) {
         this.executor = executor;
         this.source = source;
         this.ticker = ticker;
         this.timeout = timeout;
-        this.sink = sink;
+        this.reading = reading;
     }
 
     /**
@@ -161,15 +161,12 @@ public final class FavouritesCache implements DeviceListener {
     }
 
     private void read() {
-        long before = losses();
+        Consumer<CallResult<List<Favourite>>> into = reading.get();
         CallResult<List<Favourite>> result = source.apply(Deadline.after(ticker, timeout));
-        if (before != losses()) {
-            LOG.debug("The favourites read began before a change was missed; the one that follows counts");
-        } else if (result instanceof CallResult.Ok<List<Favourite>> ok) {
-            sink.accept(ok.value());
-        } else {
+        if (!(result instanceof CallResult.Ok<List<Favourite>>)) {
             LOG.debug("The favourites could not be read result={}", result.kind());
         }
+        into.accept(result);
     }
 
     @Override
@@ -184,15 +181,8 @@ public final class FavouritesCache implements DeviceListener {
         }
     }
 
-    private synchronized long losses() {
-        return losses;
-    }
-
     @Override
     public void favouritesLost() {
-        synchronized (this) {
-            losses++;
-        }
         request();
     }
 

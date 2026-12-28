@@ -448,4 +448,11 @@ class ArtistLookupsTest {
 
         assertThat(refused.artist(album(1)).value()).isEqualTo("artist1");
     }
+
+    @Test
+    void anItemThatHasNoArtistIsKnownToHaveNoneBeforeAnyLookUp() {
+        MusicItem playlist = new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.PLAYLIST, "pl.abc");
+
+        assertThat(lookups.artist(playlist)).isEqualTo(Known.of(null));
+    }
 }

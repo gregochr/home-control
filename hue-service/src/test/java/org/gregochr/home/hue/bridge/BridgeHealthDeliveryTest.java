@@ -319,4 +319,24 @@ class BridgeHealthDeliveryTest {
 
         assertThat(views).containsExactly(read);
     }
+
+    @Test
+    void aFailureThatForcesAReconnectSaysTheCacheIsLost() {
+        online();
+
+        health.record(unreachable(Reason.CONNECT_REFUSED));
+
+        assertThat(listener.stream()).containsExactly("lost");
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void nothingOfAReadIsDeliveredOnceClosed() {
+        online();
+        health.close();
+
+        health.cacheHeard(CacheView::empty);
+
+        assertThat(listener.stream()).isEmpty();
+    }
 }
