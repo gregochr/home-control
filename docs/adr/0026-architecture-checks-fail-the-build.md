@@ -125,6 +125,6 @@ be exempt too (a nit, in `docs/NITS.md`). The core and starter fixture packages 
 
 ## Amendment (2026-12-28, STEP-13 13a.2): platform-client
 
-The client rule now also allows `platform-client` ([ADR-0044](0044-platform-client-holds-what-clients-share.md)): in
+The client rule now also allows `platform-client` ([ADR-0046](0046-platform-client-holds-what-clients-share.md)): in
 `ClientRules` and in each client's enforcer list. platform-client has its own layer, cycle, wall-clock and test rules,
 and its pom bans every `org.gregochr.home` module but platform-core.

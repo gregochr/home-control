@@ -2,6 +2,7 @@ package org.gregochr.home.hue.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -45,7 +46,7 @@ class StateEventsTest {
             }
 
             @Override
-            public void sendHeartbeat() {
+            public void sendHeartbeat(Instant at) {
             }
 
             @Override

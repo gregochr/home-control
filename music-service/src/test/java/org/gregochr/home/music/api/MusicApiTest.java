@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -20,7 +21,10 @@ import org.gregochr.home.music.library.LibraryKinds;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.SseFraming;
+import org.gregochr.home.platform.web.sse.SseSessions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -44,6 +48,9 @@ import com.jayway.jsonpath.JsonPath;
 @ActiveProfiles("test")
 @Import(ManualTime.class)
 class MusicApiTest {
+
+    @Autowired
+    private SseSessions sessions;
 
     private static final Path FILE = listFile();
 
@@ -169,4 +176,16 @@ class MusicApiTest {
     void theEventStreamNeedsAClientId() throws Exception {
         mvc.perform(get("/v1/events")).andExpect(status().isBadRequest());
     }
+    @Test
+    void theStreamSendsTheServicesTimeBehindEachHeartbeat() throws Exception {
+        MockHttpServletResponse response = mvc.perform(get("/v1/events").header("Accept", "text/event-stream")
+            .header("X-Client-Id", "deck_adapter")).andReturn().getResponse();
+        try {
+            Eventually.await("the heartbeat", () -> SseFraming.HEARTBEAT
+                .matcher(new String(response.getContentAsByteArray(), StandardCharsets.UTF_8)).find());
+        } finally {
+            sessions.closeAll(Duration.ofSeconds(5));
+        }
+    }
+
 }

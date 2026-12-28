@@ -104,7 +104,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   platform-core's test fixtures, which also bans platform-core's `state`, `codec` and `command` plumbing), never on a
   service's code or the rest of the starter; its pom bans every `org.gregochr.home` module except platform-core, platform-client
   and the starter through the enforcer. platform-client itself depends on platform-core only
-  ([ADR-0044](docs/adr/0044-platform-client-holds-what-clients-share.md)). The rules every module shares are written once in platform-core's test fixtures
+  ([ADR-0046](docs/adr/0046-platform-client-holds-what-clients-share.md)). The rules every module shares are written once in platform-core's test fixtures
   (H6e.1, D5): `ServiceRules` (no sibling services, Spring and the starter's `web` package only in `api` and `config`,
   the four general coding rules, and `DeviceReports`, `CommandQueues`, `StateStore` and `HouseholdLocks` kept to the
   packages and the one assembler that may use them, each matched by exact fully qualified name, plus `Name$`
@@ -158,6 +158,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service
   boundaries from the start, and the cross-process cost is accepted (owner, 2026-12-05).
   [ADR-0002](docs/adr/0002-three-apps-one-maven-repo.md)
+- The event history ([ADR-0044](docs/adr/0044-sqlite-event-history.md), `docs/STEP-13.md`): SQLite through
+  `java.sql` in `history.store` alone, no Spring Data or migration tool. A bad or foreign file is never deleted or
+  replaced; a newer schema that forbids writing is left alone. A running ramp is thinned by the events' own times, so a
+  replay thins as the live stream did, and the state held back lives in the file, not in memory. A thinned state still
+  moves the position. Changes are judged by member of `reported`: a member named in `reported.unknown` says nothing and
+  keeps its last value; every other is said, null and missing included. A difference is live only if the resource's
+  report directly before it, in the same unbroken stream, said the member; else it is found, each member with its own
+  moment (null if unknown or ahead of the row's clock), from when the stream was last heard before the chain first
+  broke. A service that sends no `unknown` is taken at its word; no timer guesses. Nothing a service sends may throw.
+  `sqlite-jdbc` overrides Boot's version for four
+  CVEs until Boot catches up. History is kept 2 years, and everyone at home is happy with it recording which rooms were used
+  and when, never who (owner, 2026-12-27).
 - `music-service` is a fifth app with the shape of a device service although it has no device: it owns the owner's
   list of things to play, takes no commands, and a wrong list file is state, never ill health. The list is a file on
   the box because there is no login, so no write API. Don't ask for a write endpoint or a health failure for a bad
@@ -671,6 +683,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   pacts test something real. [ADR-0012](docs/adr/0012-companion-on-host-deck-adapter.md)
 - The deck shows intent: a field that belongs to a command family shows `desired` before `reported`, so a key
   changes on the press and flips back if the command fails.
+- A heartbeat (`:heartbeat`, unchanged) is followed by `:ts <time>`, the service's time, read and queued under the
+  state store's lock; a `state` event that replaces a queued one drops the heartbeats behind the replaced one. Both
+  lines are comments a client may ignore. [ADR-0008](docs/adr/0008-sse-events-snapshot-epoch-seq.md)
 - deck-adapter doesn't detect gaps in `seq`: each subscriber's queue keeps only the latest `state` event per
   resource, so gaps are normal. A resumed stream is caught up at its first heartbeat (queued behind the replay). A
   protocol error never resets the reconnect backoff, and a join timeout never opens a second connection.
@@ -790,7 +805,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - admin-app reads the services **on request, not from the event streams**: each page makes a few parallel loopback
   GETs with a 2 s deadline, and the Devices and Commands pages refresh themselves (15 s by default). It holds no
   mirror and no subscriber slot. Don't copy the stream follower into it; a client that needs one uses
-  `platform-client` ([ADR-0044](docs/adr/0044-platform-client-holds-what-clients-share.md), D31).
+  `platform-client` ([ADR-0046](docs/adr/0046-platform-client-holds-what-clients-share.md), D31).
   [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md)
 - admin-app listens on **`127.0.0.1:8784` only**: `server.address` is fixed in `application.yaml`, and `BindCheck`
   fails startup unless it (and any separate management address) is a loopback IP literal, and if the bound address

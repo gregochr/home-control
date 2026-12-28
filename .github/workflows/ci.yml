@@ -262,6 +262,9 @@ jobs:
           - shard: music-service
             module: music-service
             extra: ''
+          - shard: history
+            module: history
+            extra: ''
           - shard: hue-service-bridge
             module: hue-service
             extra: '-Dpit.targetClasses=org.gregochr.home.hue.bridge.*'

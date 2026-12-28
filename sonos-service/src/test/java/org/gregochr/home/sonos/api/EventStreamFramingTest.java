@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Instant;
+import java.util.regex.Matcher;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.SseFraming;
 import org.gregochr.home.platform.web.sse.SseSessions;
@@ -50,6 +52,12 @@ class EventStreamFramingTest extends SonosApiTestBase {
             assertThat(JsonPath.<String>read(frame.data(), "$.type")).isEqualTo("snapshot");
             assertThat(frame.id()).isEqualTo(JsonPath.<String>read(frame.data(), "$.epoch") + "-"
                 + JsonPath.<Integer>read(frame.data(), "$.seq"));
+            // Behind it the heartbeat, its line as it always was, then the service's time
+            Eventually.await("the heartbeat", () -> SseFraming.HEARTBEAT.matcher(text(response)).find());
+            Matcher heartbeat = SseFraming.HEARTBEAT.matcher(text(response));
+            assertThat(heartbeat.find()).isTrue();
+            assertThat(Instant.parse(heartbeat.group(1)))
+                .isAfterOrEqualTo(Instant.parse(JsonPath.<String>read(frame.data(), "$.ts")));
         } finally {
             sessions.closeAll(Duration.ofSeconds(5));
         }

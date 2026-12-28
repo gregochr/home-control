@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceKey;
@@ -73,6 +74,11 @@ final class EventLog {
         return event;
     }
 
+    /** Queues a heartbeat saying the time it is now, on the clock that stamps events. */
+    void heartbeat(Subscriber subscriber) {
+        subscriber.heartbeat(clock.instant());
+    }
+
     /**
      * Decides how a stream resumes. It replays only if the ID parses, its epoch is the current one, its {@code seq}
      * is not ahead of the service, and the event right after it is still in the ring, so nothing in between has
@@ -113,7 +119,8 @@ final class EventLog {
      *
      * @throws CommandRejectedException with {@code subscriber-limit} if {@value #MAX_SUBSCRIBERS} are connected
      */
-    Subscriber subscribe(String lastEventId, Map<String, ResourceState> states, SubscriberSink sink) {
+    Subscriber subscribe(String lastEventId, Map<String, ResourceState> states, SubscriberSink sink,
+            Consumer<Subscriber> beat) {
         if (subscribers.size() >= MAX_SUBSCRIBERS) {
             throw new CommandRejectedException(new Problem(ProblemType.SUBSCRIBER_LIMIT, "Too many subscribers",
                 "At most " + MAX_SUBSCRIBERS + " clients can follow the event stream at once", null));
@@ -122,7 +129,8 @@ final class EventLog {
             case Resumption.Replay replay -> replay.events();
             case Resumption.Snapshot snapshot -> List.of(snapshot.event());
         };
-        Subscriber subscriber = new Subscriber(sink, ticker, scheduler, subscribers::remove, opening);
+        Subscriber subscriber = new Subscriber(sink, ticker, scheduler, subscribers::remove, beat,
+            new Subscriber.Opening(opening, clock.instant()));
         subscribers.add(subscriber);
         return subscriber;
     }

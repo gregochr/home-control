@@ -155,7 +155,7 @@ class EventLogTest {
     void subscribingOpensWithTheSnapshotThenDeliversLaterEventsInOrder() {
         append(2);
         RecordingSubscriber sink = new RecordingSubscriber();
-        log.subscribe(null, STATES, sink).start();
+        log.subscribe(null, STATES, sink, one -> { }).start();
         Event later = log.append(EventType.STATE, "rooms/lounge", new ResourceState("later", null, null, null));
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
         assertThat(sink.events().get(0).type()).isEqualTo(EventType.SNAPSHOT);
@@ -168,7 +168,7 @@ class EventLogTest {
     void subscribingWithAValidIdOpensWithTheReplay() {
         List<Event> appended = append(4);
         RecordingSubscriber sink = new RecordingSubscriber();
-        log.subscribe(EPOCH + "-2", STATES, sink).start();
+        log.subscribe(EPOCH + "-2", STATES, sink, one -> { }).start();
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
         assertThat(sink.events()).isEqualTo(appended.subList(2, 4));
     }
@@ -177,7 +177,7 @@ class EventLogTest {
     void aFullRingReplayDoesNotOverflowTheSubscriberQueue() {
         List<Event> appended = append(EventLog.RING_CAPACITY);
         RecordingSubscriber sink = new RecordingSubscriber();
-        Subscriber subscriber = log.subscribe(EPOCH + "-0", STATES, sink);
+        Subscriber subscriber = log.subscribe(EPOCH + "-0", STATES, sink, one -> { });
         subscriber.start();
         await().atMost(PATIENCE)
             .untilAsserted(() -> assertThat(sink.events()).hasSize(EventLog.RING_CAPACITY));
@@ -189,10 +189,10 @@ class EventLogTest {
     void thirtyTwoSubscribersFitAndTheThirtyThirdIsRefused() {
         List<Subscriber> subscribers = new ArrayList<>();
         for (int i = 0; i < EventLog.MAX_SUBSCRIBERS; i++) {
-            subscribers.add(log.subscribe(null, STATES, new RecordingSubscriber()));
+            subscribers.add(log.subscribe(null, STATES, new RecordingSubscriber(), one -> { }));
         }
         assertThat(log.subscriberCount()).isEqualTo(32);
-        assertThatThrownBy(() -> log.subscribe(null, STATES, new RecordingSubscriber()))
+        assertThatThrownBy(() -> log.subscribe(null, STATES, new RecordingSubscriber(), one -> { }))
             .isInstanceOfSatisfying(CommandRejectedException.class, e -> {
                 assertThat(e.problem().type()).isEqualTo(ProblemType.SUBSCRIBER_LIMIT);
                 assertThat(e.problem().status()).isEqualTo(503);
@@ -204,7 +204,7 @@ class EventLogTest {
 
         subscribers.get(7).close();
         assertThat(log.subscriberCount()).isEqualTo(31);
-        subscribers.add(log.subscribe(null, STATES, new RecordingSubscriber()));
+        subscribers.add(log.subscribe(null, STATES, new RecordingSubscriber(), one -> { }));
         assertThat(log.subscriberCount()).isEqualTo(32);
         subscribers.forEach(Subscriber::close);
         assertThat(log.subscriberCount()).isZero();
