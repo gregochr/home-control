@@ -88,6 +88,7 @@ class StreamWakeTest {
         rig.loop.pause();
 
         LoopBench.until("the loop to park", rig.loop::parked);
+        assertThat(rig.server.requests()).hasSize(1);
     }
 
     @Test
@@ -97,6 +98,7 @@ class StreamWakeTest {
         rig.loop.markStopped();
 
         LoopBench.until("the loop to end", rig.loop::ended);
+        assertThat(rig.server.requests()).hasSize(1);
     }
 
     @Test
