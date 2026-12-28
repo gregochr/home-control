@@ -2,6 +2,7 @@ package org.gregochr.home.platform.client.follow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.net.URI;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -206,5 +207,29 @@ class StreamLoopResumeTest {
         } finally {
             loop.close();
         }
+    }
+    /** A replay may stop anywhere, so only a comment says that a resumed connection has all of it. */
+    @Test
+    void aReplayedStateAloneDoesNotCatchAResumedConnectionUp() throws Exception {
+        rig = FollowerRig.from(new StreamPosition(RUN, 7, "run1-7"));
+        rig.loop.start();
+        Connection connection = open(1);
+
+        connection.send(state(8) + state(9));
+
+        rig.awaitAnnouncements(2);
+        assertThat(rig.link()).isEqualTo(LinkState.SYNCING);
+    }
+
+    @Test
+    void aServiceThatStartedAgainCountsOneChangeOfEpoch() throws Exception {
+        rig = FollowerRig.hue();
+        online().end();
+        rig.reconnect(Duration.ofSeconds(1));
+
+        open(2).send(Envelopes.frame("run2", 1, Envelopes.snapshot("hue", "run2", 1, LOUNGE)));
+
+        rig.awaitAnnouncements(1);
+        assertThat(rig.loop.epochChanges()).isEqualTo(1);
     }
 }
