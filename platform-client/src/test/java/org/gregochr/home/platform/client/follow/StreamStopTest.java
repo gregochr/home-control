@@ -2,6 +2,7 @@ package org.gregochr.home.platform.client.follow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.gregochr.home.platform.client.testing.Envelopes;
@@ -142,5 +143,22 @@ class StreamStopTest {
         } finally {
             release.countDown();
         }
+    }
+    @Test
+    void closingALoopShutsItsHttpClientDown() throws Exception {
+        List<Thread> others = selectors();
+        online(FollowerRig.of(LoopBench.patientSettings()));
+        List<Thread> own = selectors().stream().filter(thread -> !others.contains(thread)).toList();
+        assertThat(own).isNotEmpty();
+
+        rig.loop.close();
+
+        LoopBench.until("the client's selector thread to end", () -> own.stream().noneMatch(Thread::isAlive));
+    }
+
+    /** The one thread each HTTP client has for its sockets, which ends when the client is shut down. */
+    private static List<Thread> selectors() {
+        return Thread.getAllStackTraces().keySet().stream()
+            .filter(thread -> thread.getName().endsWith("-SelectorManager")).toList();
     }
 }

@@ -128,7 +128,8 @@ class StreamPauseTest {
         try (LogCapture log = new LogCapture()) {
             // A headers timeout far beyond the test's patience: only the pause can end this connect in time.
             rig = FollowerRig.of(LoopBench.shortTimeouts(Duration.ofMinutes(5), 1_048_576L));
-            rig.server.script(rig.server.holdHeaders(release));
+            // Held far longer than the test waits, so that the service never ends the wait for it.
+            rig.server.script((socket, connection) -> release.await(3 * TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS));
             rig.loop.start();
             rig.server.awaitRequest(1);
 

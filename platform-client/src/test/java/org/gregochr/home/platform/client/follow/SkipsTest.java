@@ -149,4 +149,15 @@ class SkipsTest {
 
         assertThat(skips.recover()).isFalse();
     }
+    /** A skip in another epoch is the one to get past, however low its seq: the old one says nothing of it. */
+    @Test
+    void aSkipOfAnotherEpochTakesTheMarkWhateverItsSeq() {
+        skips.skipped(event("state", RUN, 9), false);
+        skips.skipped(event("snapshot", "run2", 3), true);
+
+        skips.taken(event("state", "run2", 2), false);
+
+        assertThat(skips.recover()).isFalse();
+    }
+
 }

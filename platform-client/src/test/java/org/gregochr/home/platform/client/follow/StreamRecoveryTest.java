@@ -135,4 +135,27 @@ class StreamRecoveryTest {
         rig.server.awaitConnection(4);
         assertThat(rig.server.requests()).hasSize(4);
     }
+    /** On a resumed connection every comment says it is caught up; the 60 good seconds count from the first. */
+    @Test
+    void theCommentsOfAResumedConnectionDoNotPutItsRecoveryBack() throws Exception {
+        rig = FollowerRig.hue();
+        rig.loop.start();
+        rig.server.awaitConnection(1).send(snapshot(1) + state("run9", 2));
+        rig.reconnect(Duration.ofSeconds(1));
+        Connection second = rig.server.awaitConnection(2);
+        second.send(snapshot(3));
+        LoopBench.until("the snapshot", () -> rig.given.size() == 2);
+        second.end();
+        rig.reconnect(Duration.ofSeconds(2));
+        Connection resumed = rig.server.awaitConnection(3);
+        resumed.send(": heartbeat\n\n");
+        LoopBench.until("the first comment", () -> rig.heartbeats.get() == 1);
+
+        rig.keepAliveFor(resumed, 90);
+        resumed.end();
+
+        rig.reconnect(Duration.ofSeconds(1));
+        rig.server.awaitConnection(4);
+        assertThat(rig.server.requests()).hasSize(4);
+    }
 }
