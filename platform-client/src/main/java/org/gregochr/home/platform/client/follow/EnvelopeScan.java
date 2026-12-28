@@ -30,6 +30,12 @@ record EnvelopeScan(String type, String epoch, long seq, String ts, String resou
         }
     }
 
+    /** Whether this is an envelope's header: a type, an epoch, a whole seq, and the resource a state is of. */
+    boolean isHeader() {
+        return type != null && epoch != null && !epoch.isEmpty() && seq >= 0
+            && (!"state".equals(type) || resource != null);
+    }
+
     private static final class Members {
 
         private String type;

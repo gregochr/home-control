@@ -118,7 +118,9 @@ class EventReaderTest {
         "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":99999999999999999999}",
         "{\"type\":\"x\",\"epoch\":\"\",\"seq\":1}", "{\"epoch\":\"e\",\"seq\":1}",
         "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1.5}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":-2}",
-        "{\"type\":\"x\",\"seq\":1}", "{\"type\":7,\"epoch\":\"e\",\"seq\":1}"})
+        "{\"type\":\"x\",\"seq\":1}", "{\"type\":7,\"epoch\":\"e\",\"seq\":1}", "", "7", "[]", "{", "{\"type\"",
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1,}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1]",
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1}x"})
     void whenOnlyTheHeaderIsReadAPayloadThatIsNotAnEnvelopeIsStillRefused(String payload) {
         assertThat(HEADERS.read(payload, null)).isEmpty();
     }

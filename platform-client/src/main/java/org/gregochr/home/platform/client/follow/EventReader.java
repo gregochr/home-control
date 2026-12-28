@@ -82,8 +82,7 @@ public final class EventReader {
     /** The header alone, read as it streams past; a snapshot's resources are for its handler to judge. */
     private Optional<StreamEvent> scanned(String payload, String id) {
         EnvelopeScan scan = EnvelopeScan.of(mapper, payload);
-        if (scan == null || scan.type() == null || scan.epoch() == null || scan.epoch().isEmpty() || scan.seq() < 0
-                || "state".equals(scan.type()) && scan.resource() == null) {
+        if (scan == null || !scan.isHeader()) {
             return Optional.empty();
         }
         String resource = SNAPSHOT.equals(scan.type()) ? null : scan.resource();

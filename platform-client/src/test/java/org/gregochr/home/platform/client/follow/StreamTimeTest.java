@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.client.follow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -175,5 +176,17 @@ class StreamTimeTest {
         resumed.send(":ts " + NINE + "\n\n");
 
         LoopBench.until("the time", () -> rig.heard.contains(Instant.parse(NINE)));
+    }
+    /** A handler that only takes events is given everything else to no effect. */
+    @Test
+    void aHandlerNeedOnlyTakeEvents() {
+        StreamHandler bare = event -> StreamHandler.NOTHING;
+
+        assertThatCode(() -> {
+            bare.heartbeat();
+            bare.heardUpTo(Instant.EPOCH);
+            bare.disconnected();
+            bare.unreadable();
+        }).doesNotThrowAnyException();
     }
 }
