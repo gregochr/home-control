@@ -17,7 +17,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 /** What a group's reports say of a time: whether it heard a cut, and whether it stopped unexplained. */
 class RadioEvidenceTest {
 
-    private static final PlayerId GROUP = new PlayerId("RINCON_A");
+    private static final PlayerId GROUP = new PlayerId("RINCON_00000000000101400");
 
     private final ManualTicker ticker = new ManualTicker();
     private final RadioEvidence evidence = new RadioEvidence(ticker);
@@ -157,7 +157,7 @@ class RadioEvidenceTest {
         evidence.retain(List.of(GROUP));
         assertThat(since(from)).isEqualTo(Heard.NO);
 
-        evidence.retain(List.of(new PlayerId("RINCON_B")));
+        evidence.retain(List.of(new PlayerId("RINCON_00000000000201400")));
 
         assertThat(since(from)).isEqualTo(Heard.CANNOT_TELL);
     }

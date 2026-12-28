@@ -31,8 +31,8 @@ class RadioCutsTest {
     private static final InetAddress LOUNGE = address(1);
     private static final InetAddress KITCHEN = address(2);
     private static final InetAddress STRANGER = address(9);
-    private static final PlayerId FIRST = new PlayerId("RINCON_A");
-    private static final PlayerId SECOND = new PlayerId("RINCON_B");
+    private static final PlayerId FIRST = new PlayerId("RINCON_00000000000101400");
+    private static final PlayerId SECOND = new PlayerId("RINCON_00000000000201400");
     private static final ItemValue ITEM = new ItemValue("global-player", "station", "heart");
     private static final RadioCuts.Group LOUNGE_GROUP =
         new RadioCuts.Group(FIRST, List.of("lounge", "study"), ITEM, "heart");
