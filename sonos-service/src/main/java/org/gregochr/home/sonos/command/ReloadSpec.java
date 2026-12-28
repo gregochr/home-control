@@ -2,7 +2,6 @@ package org.gregochr.home.sonos.command;
 
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.gregochr.home.sonos.device.Favourite;
@@ -24,7 +23,7 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param gate asked before a relay address is sent
  * @param done told what became of it, before the gate is let go
  */
-public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, BooleanSupplier unchanged,
+public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Claim unchanged,
                          ReloadWindows windows, RelayGate gate, Done done) implements SonosSpec {
 
     /** The client a reload is queued as. */

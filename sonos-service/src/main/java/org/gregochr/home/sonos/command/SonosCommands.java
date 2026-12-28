@@ -96,7 +96,7 @@ public final class SonosCommands {
         boolean wish = action == TransportSpec.Action.PLAY || action == TransportSpec.Action.PLAYPAUSE;
         List<PlayerId> players = List.of(entry.player());
         return queues.enqueueTelling(SonosKinds.room(entry.key()), new TransportSpec(action), clientId, command -> {
-            counts.accepted(players);
+            counts.told(players);
             counts.pressed(players, command.id());
             if (wish) {
                 counts.wished(command, players);
@@ -318,7 +318,7 @@ public final class SonosCommands {
         List<PlayerId> players = players(entry, members);
         return queues.enqueueTelling(SonosKinds.room(entry.key()),
             new StreamSpec(Validation.stream(body), members, volume), clientId, command -> {
-                counts.accepted(players);
+                counts.told(players);
                 counts.pressed(players, command.id());
                 counts.wished(command, players);
             });
@@ -345,7 +345,7 @@ public final class SonosCommands {
         var spec = Validation.itemSpec(target, members, volume);
         return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId,
             command -> {
-                counts.accepted(players);
+                counts.told(players);
                 counts.pressed(players, command.id());
                 counts.wished(command, players);
             });

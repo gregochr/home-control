@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.command;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.gregochr.home.platform.core.command.CommandId;
@@ -83,7 +82,7 @@ final class RelayReloads {
      * @return the command's id, or empty if the coordinator has no room or the queue refused it
      */
     Optional<CommandId> send(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,
-                             BooleanSupplier unchanged, Consumer<ReloadSpec.Result> done) {
+                             Claim unchanged, Consumer<ReloadSpec.Result> done) {
         Optional<Catalogue.RoomEntry> entry = states.catalogue().roomOf(coordinator);
         RelayRoom room = plays.rooms().of(coordinator);
         if (entry.isEmpty()) {
@@ -123,7 +122,7 @@ final class RelayReloads {
     }
 
     private static void note(RelayRoom room, ReloadSpec.Target favourite, ReloadSpec.Move move,
-                             BooleanSupplier unchanged, ReloadSpec.Result result) {
+                             Claim unchanged, ReloadSpec.Result result) {
         switch (result) {
             case SENT -> {
                 // What was just set, until the speaker's event says so: the next tick must not act on the old address.

@@ -43,6 +43,9 @@ stopped the music counts towards the reload limit whether it worked or not; a ro
 off until it is played again or the station is learned again; nothing is moved until 10 s after the last command for its
 group; and, whatever the cause, one play is moved at most twice, however long it lasts. A play
 that gets no audio marks a station stale and never forgets it, so no room's failure can leave another's address unserved.
+Nor is a room left silent by us forgotten for a command that says nothing of what to play: a ramp or a grouping command
+ends the reload under way, and the room is started again after it. A speaker that connects and plays nothing is given its
+station (STEP-11 3.5).
 
 ## Options considered
 

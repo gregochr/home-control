@@ -57,7 +57,7 @@ public final class RelaySupervisor {
             parts.windows());
         this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport());
         this.fallbacks = new RelayFallbacks(parts.directory(), parts.plays(), reloads, parts.counts(),
-            parts.transport());
+            parts.transport(), ticker);
         this.learning = new RelayLearning(parts.directory(), parts.plays(), reloads, parts.counts(), parts.states(),
             parts.transport(), judges, ticker);
         this.handBack = new RelayHandBack(reloads, parts.plays(), parts.counts(), parts.transport());
@@ -84,6 +84,7 @@ public final class RelaySupervisor {
                 return;
             }
             handBack.recover();
+            fallbacks.passOnDebts();
             fallbacks.checkConnections();
             coordinators().stream().filter(coordinator -> !parts.plays().rooms().of(coordinator).leftOver)
                 .forEach(coordinator -> {

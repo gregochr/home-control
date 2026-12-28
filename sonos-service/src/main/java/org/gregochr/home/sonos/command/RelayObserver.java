@@ -68,7 +68,12 @@ final class RelayObserver implements DeviceListener {
             if (now == TransportState.PLAYING) {
                 room.paid();
             }
-            RelayUris.key(room.media).ifPresent(key -> log(player, room, key, before, now));
+            RelayUris.key(room.media).ifPresent(key -> {
+                if (now == TransportState.PLAYING) {
+                    room.heard(key);
+                }
+                log(player, room, key, before, now);
+            });
         }
     }
 

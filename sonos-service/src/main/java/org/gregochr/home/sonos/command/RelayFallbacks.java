@@ -2,12 +2,14 @@ package org.gregochr.home.sonos.command;
 
 import java.net.InetAddress;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.time.Ticker;
 
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -43,20 +45,27 @@ final class RelayFallbacks {
     /** A speaker that could not connect may already show it has stopped. */
     private static final Set<TransportState> TRIED =
         Set.of(TransportState.PLAYING, TransportState.TRANSITIONING, TransportState.STOPPED);
+    /** Where a speaker that has connected and not begun to play is found. */
+    private static final Set<TransportState> QUIET =
+        Set.of(TransportState.TRANSITIONING, TransportState.STOPPED);
+    /** How long after its send began a connected room may take to report that it plays. */
+    private static final long HEARD_WITHIN_NANOS = Ticker.nanos(Duration.ofSeconds(10));
 
     private final RelayDirectory directory;
     private final RelayPlays plays;
     private final RelayReloads reloads;
     private final CommandCounts counts;
     private final SonosTransport transport;
+    private final LongSupplier ticker;
 
     RelayFallbacks(RelayDirectory directory, RelayPlays plays, RelayReloads reloads, CommandCounts counts,
-                   SonosTransport transport) {
+                   SonosTransport transport, LongSupplier ticker) {
         this.directory = directory;
         this.plays = plays;
         this.reloads = reloads;
         this.counts = counts;
         this.transport = transport;
+        this.ticker = ticker;
     }
 
     /** Checks that speakers connected. */
@@ -65,18 +74,26 @@ final class RelayFallbacks {
     }
 
     /**
-     * A check stays until the speaker connects, the room holds something else, or the station has been sent back to
-     * it. A command since it was made only takes away the right to start a stopped room.
+     * A check stays until the room has reported PLAYING or paused, holds something else, or the station has been sent
+     * back to it. A command since it was made only takes away the right to start a stopped room.
      */
     private void checkConnection(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Check check = room.check;
         if (check == null || !check.due().hasPassed()) {
             return;
         }
-        if (ended(coordinator, check)) {
+        if (!coordinates(coordinator)) {
             room.swapCheck(check, null);
-            return;
+        } else if (connected(coordinator, check)) {
+            directory.connected();
+            connectedCheck(coordinator, room, check);
+        } else {
+            unconnectedCheck(coordinator, room, check);
         }
+    }
+
+    private void unconnectedCheck(PlayerId coordinator, RelayRoom room, RelayRoom.Check due) {
+        RelayRoom.Check check = due;
         if (!check.counted()) {
             plays.miss();
             RelayRoom.Check counted = check.missed();
@@ -88,18 +105,31 @@ final class RelayFallbacks {
         }
     }
 
-    /** Whether there is nothing left to check: the speaker connected, or it coordinates no group now. */
-    private boolean ended(PlayerId coordinator, RelayRoom.Check check) {
-        boolean coordinates = transport.topology().flatMap(topology -> topology.groupOf(coordinator))
+    /**
+     * A speaker that has connected may still play nothing: one that stopped, or has not begun in time, is given its
+     * station's own address, unless the room was paused or commanded meanwhile.
+     */
+    private void connectedCheck(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
+        if (room.heardSince(check) || room.transport == TransportState.PAUSED || !check.unchanged().unsaid()) {
+            room.swapCheck(check, null);
+            return;
+        }
+        boolean stopped = room.transport == TransportState.STOPPED;
+        boolean late = ticker.getAsLong() - check.since() >= HEARD_WITHIN_NANOS;
+        if ((stopped || late) && reloads.ready(coordinator)) {
+            // The runner reads the speaker first: one found playing after all is not touched.
+            reloads.send(coordinator, reloads.stationTarget(check.key()),
+                ReloadSpec.Move.toStation(QUIET, QUIET), check.unchanged().heldBy(coordinator), result -> {
+                    if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON) {
+                        room.swapCheck(check, null);
+                    }
+                });
+        }
+    }
+
+    private boolean coordinates(PlayerId coordinator) {
+        return transport.topology().flatMap(topology -> topology.groupOf(coordinator))
             .map(Group::coordinator).filter(coordinator::equals).isPresent();
-        if (!coordinates) {
-            return true;
-        }
-        if (!connected(coordinator, check)) {
-            return false;
-        }
-        directory.connected();
-        return true;
     }
 
     /**
@@ -152,7 +182,7 @@ final class RelayFallbacks {
      * before it is sent: a play that ends meanwhile opens a check, and the address is then that play's.
      */
     private void quietly(PlayerId coordinator, RelayRoom room, RelayKey key) {
-        BooleanSupplier unchanged = counts.unchanged(coordinator);
+        Claim unchanged = counts.unchanged(coordinator);
         reloads.send(coordinator, reloads.stationTarget(key), ReloadSpec.Move.toStation(SILENT, Set.of()),
             () -> unchanged.getAsBoolean() && untouched(room), result -> { });
     }
@@ -173,13 +203,50 @@ final class RelayFallbacks {
             result -> { });
     }
 
+    /**
+     * Sees that each debt is still its room's. A room that joined another group is owed nothing: that group's
+     * coordinator decides. One that left while it coordinated may have handed what it held to another of its group,
+     * which is then owed in its place if it is stopped holding it.
+     */
+    void passOnDebts() {
+        if (transport.topology().isPresent()) {
+            plays.rooms().all().forEach(this::passOnDebt);
+        }
+    }
+
+    private void passOnDebt(PlayerId owner, RelayRoom room) {
+        RelayRoom.Owed owed = room.owed;
+        if (owed == null) {
+            return;
+        }
+        Optional<PlayerId> heir = owed.unchanged().group().stream()
+            .filter(player -> !player.equals(owner) && coordinates(player) && holds(player, owed.key()))
+            .findFirst();
+        if (heir.isEmpty() && coordinates(owner)) {
+            return;
+        }
+        room.swapOwed(owed, null);
+        heir.filter(player -> owed.unchanged().unsaid())
+            .map(player -> Map.entry(player, plays.rooms().of(player)))
+            .filter(found -> found.getValue().transport == TransportState.STOPPED)
+            .ifPresent(found -> found.getValue().owe(owed.key(), owed.unchanged().heldBy(found.getKey())));
+    }
+
+    /** Whether the player holds what a debt's room was given: the relay's address, or the station's own. */
+    private boolean holds(PlayerId player, RelayKey key) {
+        String media = plays.rooms().of(player).media;
+        String station = reloads.stationTarget(key).uri();
+        return RelayUris.key(media).filter(key::equals).isPresent()
+            || media != null && station != null && RelayUris.sameMedia(station, media);
+    }
+
     /** Starts a room that was left stopped, unless anyone has commanded it since. */
     private boolean owed(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Owed owed = room.owed;
         if (owed == null) {
             return false;
         }
-        if (!owed.unchanged().getAsBoolean()) {
+        if (!owed.unchanged().unsaid()) {
             room.swapOwed(owed, null);
             return false;
         }
@@ -194,7 +261,7 @@ final class RelayFallbacks {
         // A room still heard on a station that has failed is moved off it too: the load that was to do so was lost.
         Set<TransportState> from = stillOnAFailedStation(coordinator, room, owed.key()) ? TRIED : STOPPED;
         Optional<CommandId> queued = reloads.send(coordinator, reloads.stationTarget(owed.key()),
-            new ReloadSpec.Move(null, from, from, true), owed.unchanged(), result -> {
+            new ReloadSpec.Move(null, from, from, true), owed.unchanged().heldBy(coordinator), result -> {
                 // A reload that was sent has paid it already.
                 if (result == ReloadSpec.Result.MOVED_ON) {
                     room.paid();

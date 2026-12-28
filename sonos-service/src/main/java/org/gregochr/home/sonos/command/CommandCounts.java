@@ -11,10 +11,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -43,6 +44,8 @@ public final class CommandCounts {
     private final AtomicLong sequence = new AtomicLong();
     private final Map<PlayerId, Long> last = new ConcurrentHashMap<>();
     private final Map<PlayerId, Long> lastPlay = new ConcurrentHashMap<>();
+    /** The number of the last command that said what each room is to play. */
+    private final Map<PlayerId, Long> lastTold = new ConcurrentHashMap<>();
 
     private final Map<PlayerId, Wish> wishes = new ConcurrentHashMap<>();
     private final Map<PlayerId, Press> presses = new ConcurrentHashMap<>();
@@ -123,12 +126,22 @@ public final class CommandCounts {
         players.forEach(player -> last.merge(player, number, Math::max));
     }
 
+    /** Numbers a command that says what the rooms are to play: transport, a stream or an item. */
+    void told(Collection<PlayerId> players) {
+        long number = sequence.incrementAndGet();
+        players.forEach(player -> {
+            last.merge(player, number, Math::max);
+            lastTold.merge(player, number, Math::max);
+        });
+    }
+
     /** Numbers a favourite's play, which is remembered as the rooms' last. */
     void acceptedPlay(Collection<PlayerId> players) {
         long number = sequence.incrementAndGet();
         players.forEach(player -> {
             last.merge(player, number, Math::max);
             lastPlay.merge(player, number, Math::max);
+            lastTold.merge(player, number, Math::max);
         });
     }
 
@@ -158,7 +171,7 @@ public final class CommandCounts {
      * @return true for as long as the group has the same players and none of them is commanded again; false at once
      *     if the player is in no known group
      */
-    BooleanSupplier unchanged(PlayerId player) {
+    Claim unchanged(PlayerId player) {
         return unchangedSince(player, sequence.get());
     }
 
@@ -166,19 +179,62 @@ public final class CommandCounts {
      * As {@link #unchanged}, counting from the last favourite play accepted for a room of the group, so that a command
      * accepted while that play was still running is seen.
      */
-    BooleanSupplier unchangedSincePlay(PlayerId player) {
+    Claim unchangedSincePlay(PlayerId player) {
         long played = members(player).orElse(Set.of()).stream().mapToLong(room -> lastPlay.getOrDefault(room, 0L))
             .max().orElse(0L);
         return unchangedSince(player, played == 0 ? sequence.get() : played);
     }
 
-    private BooleanSupplier unchangedSince(PlayerId player, long since) {
-        Optional<Set<PlayerId>> members = members(player);
-        if (members.isEmpty()) {
-            return () -> false;
+    private Claim unchangedSince(PlayerId player, long since) {
+        return members(player)
+            .<Claim>map(group -> new Stamp(player, group, since, since, group))
+            .orElse(() -> false);
+    }
+
+    /**
+     * The group of {@code player} as it was: {@code group} commanded no later than {@code since}, and none of
+     * {@code toldOf} told what to play after {@code toldSince}.
+     */
+    private final class Stamp implements Claim {
+
+        private final PlayerId player;
+        private final Set<PlayerId> members;
+        private final long since;
+        private final long toldSince;
+        private final Set<PlayerId> toldOf;
+
+        private Stamp(PlayerId player, Set<PlayerId> members, long since, long toldSince, Set<PlayerId> toldOf) {
+            this.player = player;
+            this.members = members;
+            this.since = since;
+            this.toldSince = toldSince;
+            this.toldOf = toldOf;
         }
-        return () -> members(player).equals(members)
-            && members.get().stream().allMatch(room -> last.getOrDefault(room, 0L) <= since);
+
+        @Override
+        public boolean getAsBoolean() {
+            return members(player).filter(members::equals).isPresent()
+                && members.stream().allMatch(room -> last.getOrDefault(room, 0L) <= since)
+                && unsaid();
+        }
+
+        @Override
+        public boolean unsaid() {
+            return toldOf.stream().allMatch(room -> lastTold.getOrDefault(room, 0L) <= toldSince);
+        }
+
+        @Override
+        public Set<PlayerId> group() {
+            return members;
+        }
+
+        @Override
+        public Claim heldBy(PlayerId holder) {
+            long now = sequence.get();
+            return members(holder).<Claim>map(group -> new Stamp(holder, group, now, toldSince,
+                Stream.concat(toldOf.stream(), group.stream()).collect(Collectors.toUnmodifiableSet())))
+                .orElse(() -> false);
+        }
     }
 
     private Optional<Set<PlayerId>> members(PlayerId player) {

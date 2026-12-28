@@ -94,9 +94,10 @@ final class RelayHandBack {
             .map(Group::coordinator).filter(coordinator::equals).isPresent();
         if (coordinates) {
             RelayRoom.Owed owed = room.owed;
-            if (owed != null && owed.unchanged().getAsBoolean()) {
+            if (owed != null && owed.unchanged().unsaid()) {
                 reloads.send(coordinator, reloads.stationTarget(owed.key()),
-                    new ReloadSpec.Move(null, STOPPED, STOPPED, true), owed.unchanged(), result -> { });
+                    new ReloadSpec.Move(null, STOPPED, STOPPED, true),
+                    owed.unchanged().heldBy(coordinator), result -> { });
             }
             // Left on the relay by an earlier run: known only from what the speaker has reported.
             RelayUris.key(room.media).ifPresent(addresses::add);

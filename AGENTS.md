@@ -513,6 +513,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is true at each tick, but never within 10 s of a command for its group, every move that may have stopped the music
   counts towards the reload limit, and one play is moved to the relay at most twice, however long it lasts
   (STEP-11 3.2). A station that gives no audio in time is marked stale, never forgotten.
+  A room left stopped is owed its music until it is told what to play: a volume, ramp or grouping command ends the
+  reload under way and not the debt. A connection check lasts until the room reports `PLAYING` or `PAUSED` (STEP-11 3.5).
   [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md) (amended 2026-12-27)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.

@@ -4,7 +4,6 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -108,7 +107,7 @@ public final class RelayPlays implements RelayHook {
 
     /** Notes a check that the coordinator connects to the station it was just given. */
     void check(PlayerId coordinator, RelayKey key, RelayStation station, long since,
-               BooleanSupplier unchanged) {
+               Claim unchanged) {
         rooms.of(coordinator).check = new RelayRoom.Check(key, station, since,
             Deadline.after(ticker, CONNECT_WITHIN), unchanged, false, false);
     }

@@ -57,7 +57,7 @@ final class RelayRoom {
     }
 
     /** A speaker given a relay address that has not yet been seen to connect. */
-    record Check(RelayKey key, RelayStation station, long since, Deadline due, BooleanSupplier unchanged,
+    record Check(RelayKey key, RelayStation station, long since, Deadline due, Claim unchanged,
                  boolean counted, boolean restamped) {
 
         /** The check after its miss has been counted. */
@@ -66,13 +66,17 @@ final class RelayRoom {
         }
 
         /** The check guarded from now: the room has been commanded since, so nothing may start it. */
-        Check restamp(BooleanSupplier fromNow) {
+        Check restamp(Claim fromNow) {
             return new Check(key, station, since, due, fromNow, counted, true);
         }
     }
 
+    /** The last report of the room playing a relay address: which, and when. */
+    record Heard(RelayKey key, long at) {
+    }
+
     /** Music this service stopped and has not started again. */
-    record Owed(RelayKey key, BooleanSupplier unchanged, int tries) {
+    record Owed(RelayKey key, Claim unchanged, int tries) {
 
         Owed tried() {
             return new Owed(key, unchanged, tries + 1);
@@ -80,7 +84,7 @@ final class RelayRoom {
     }
 
     /** A move to the relay that waits for the room to be ready for it. */
-    record Pending(StationId station, BooleanSupplier unchanged) {
+    record Pending(StationId station, Claim unchanged) {
     }
 
     /** The moves to the relay one play allows, however long it lasts. */
@@ -113,6 +117,7 @@ final class RelayRoom {
     volatile Pending pending;
     /** The name a play or a move of the room's was last offered, or null. */
     volatile RelayKey offered;
+    private volatile Heard heard;
     /** The station the room last came off, or could not reach: it is not moved to that one again. */
     volatile RelayStation left;
     /** After a read of this room's that failed or did not match, when the same station may be read for it again. */
@@ -201,6 +206,17 @@ final class RelayRoom {
         return new LinkedHashSet<>(sent);
     }
 
+    /** Notes a report that the room plays this relay address. */
+    void heard(RelayKey key) {
+        heard = new Heard(key, ticker.getAsLong());
+    }
+
+    /** Whether the room has reported that it plays what the check is of, since the check's send began. */
+    boolean heardSince(Check check) {
+        Heard last = heard;
+        return last != null && last.key().equals(check.key()) && last.at() - check.since() >= 0;
+    }
+
     /** Changes the check, unless another has taken its place. */
     synchronized void swapCheck(Check expected, Check next) {
         if (check == expected) {
@@ -272,7 +288,7 @@ final class RelayRoom {
     }
 
     /** Remembers that the room is owed its music; the tries already made at it are kept. */
-    synchronized void owe(RelayKey key, BooleanSupplier unchanged) {
+    synchronized void owe(RelayKey key, Claim unchanged) {
         if (owed == null || !owed.key().equals(key) || !owed.unchanged().getAsBoolean()) {
             owed = new Owed(key, unchanged, 0);
         }

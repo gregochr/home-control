@@ -88,7 +88,7 @@ final class ReloadSend {
                            String target) {
         PlayerId coordinator = spec.coordinator();
         if (ReloadGuard.overtaken(spec, transport)) {
-            return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
+            return owed(spec, failure, true);
         }
         // Shutting down: the relay's address is not played again, but the station may still be loaded.
         if (spec.move().relayed() && spec.gate().closed()) {
@@ -128,7 +128,7 @@ final class ReloadSend {
         PlayerId coordinator = spec.coordinator();
         Sent fellBack = new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
         if (ReloadGuard.overtaken(spec, transport)) {
-            return fellBack;
+            return owed(spec, failure, true);
         }
         if (hold.load(run, coordinator, favourite, null, true) instanceof CallResult.Ok<Void>) {
             return fellBack;
@@ -145,9 +145,12 @@ final class ReloadSend {
         return leftBe ? fellBack : owed(spec, failure, true);
     }
 
-    /** The room is owed its music, unless a later command or a regroup has ended the claim on it. */
+    /**
+     * The room is owed its music, unless it has since been told what to play. Nothing more is sent here once it has
+     * been commanded or regrouped, but a ramp or a grouping command leaves the debt to be paid after it.
+     */
     private Sent owed(ReloadSpec spec, CallResult.Failure<?> failure, boolean loaded) {
-        if (!ReloadGuard.overtaken(spec, transport)) {
+        if (spec.unchanged().unsaid()) {
             return new Sent(ReloadSpec.Result.OWED, failure, loaded);
         }
         return new Sent(loaded ? ReloadSpec.Result.FELL_BACK : ReloadSpec.Result.FAILED, failure, loaded);
