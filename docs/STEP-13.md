@@ -139,11 +139,18 @@ right for all of the kept time. The one it replaces goes. Gaps go once they end 
 
 ## 6. The radio's cuts (13c)
 
-New in sonos-service: the relay notes when a station's connection was cut, when its audio came back and whether a room ran dry.
+New in sonos-service: the relay notes when a station's connection was cut, when its audio came back and whether a room heard it.
 
-- An `occurrence` on `household/home`, once per cut, as the connection is one however many rooms listen: `{"name":"radio-cut","cutId":"…","rooms":["lounge"],"hidden":true,"durationMs":2140}`. `radio-stopped` names the room, and the `cutId` if known.
-- `household/home` also gains `radioCuts` (`count` since the service started, `lastAt`), as ADR-0008 asks for an occurrence that must not be missed. So a gap still shows how many were missed.
-- At most one a minute per station, with a `count`, so a flapping line can't push other events out of the 1,000.
+**A cut** starts when the connection of a station that has played ends (closed, reset, silent past its patience, or a change of codec) while someone listens. It is timed from the last audio before it, not from when it was noticed. It ends with the first **new** audio: a reconnect that brings only a replay does not end it. The last listener leaving does not end it, as a speaker that has run dry drops its connection and comes back; a station that stops first ends it with no `durationMs`. Not a cut: the first connect and its tries, learning with nobody listening, an unsuitable station, a quiet spell within the patience, shutdown.
+
+**Leaving the relay package:** the station records a cut under its lock and offers it, once the lock is free, to a queue of 32 that the supervisor's tick empties. A full queue only counts what it cannot keep.
+
+- An `occurrence` on `household/home`: `{"name":"radio-cut","cutId":"…","rooms":["lounge"],"hidden":true,"count":1,"startedAt":"…","durationMs":2140,"item":{…},"favourite":"…"}`. `startedAt` is when its first cut began; the event's `ts` is when it was sent, which can be over a minute later. `item` and `favourite` mean what they do in room state, are each optional and are read from it, never from the station's address.
+- **At most one a minute for each station**, so a flapping line can't push other events out of the 1,000. The first is sent once the speakers have had 5 s after the audio returns; the cuts of the next minute become one, with `count`, the sum of their lengths and every room. A cut still open at the minute's end goes in the next. Each occurrence has one `cutId`, given when its first cut starts.
+- **`hidden`** is `true` if no room heard any of the cuts, `false` if one did, and absent if that can't be told. A room heard a cut if it left playing with no command to explain it, if the service's own recovery moved it off the relay, or if audio was skipped because the new connection could not be matched. A group a command acted on, one that paused, one whose reports were lost or unknown and a speaker of no known room say nothing either way. Cuts that were dropped make `hidden` and `durationMs` absent, and are in `count`.
+- `rooms` are all the rooms of every group that listened at any time during the cuts, joiners and leavers included.
+- **`radio-stopped`** `{"name","room","cutId"}`: the room stopped (`STOPPED`, not paused) during a cut or within 30 s after one, with no command, pause or move of the service's before it. It does not say the cut was the cause: a stop made in the Sonos app looks the same.
+- `household/home` also gains `radioCuts` (`count` since the service started, `lastAt`), as ADR-0008 asks for an occurrence that must not be missed. It changes only when a `radio-cut` is sent, and is absent until the first. So a gap still shows how many were missed.
 - **The relay sees a cut only while a room plays through it**, so a room's state also gains `relayed`, and the answer is always cuts **and** hours: "3 cuts in 21 hours; 6 hours played directly, where cuts are not seen".
 
 All of it is additive, with no address. The deck and admin-app don't change.

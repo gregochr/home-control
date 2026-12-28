@@ -246,6 +246,18 @@ class StationCutTest {
     }
 
     @Test
+    void closingAStationThatPlaysIsNoCut() {
+        ScriptedUpstream.Connection connection = rig.upstream.connection().chunks(BEFORE, PART);
+        Station station = playing();
+        station.listen(Rig.SPEAKER).orElseThrow();
+        connection.awaitParked();
+
+        station.close();
+
+        assertNoCut();
+    }
+
+    @Test
     void aFullQueueCountsWhatItDoesNotKeep() {
         for (int number = 1; number <= Stations.CUTS_MOST + 2; number++) {
             rig.stations.offer(new Cut(1, number, 0, OptionalLong.of(1), true, Set.of()));
