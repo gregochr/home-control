@@ -283,12 +283,12 @@ class RelayRecoveryTest {
         assertThat(RelayHook.NONE.offer("id", ONE)).isEmpty();
         assertThat(RelayHook.NONE.<String>send(ONE, named("id"), () -> "open", () -> "closed")).isEqualTo("open");
         RelayHook.NONE.took("id", "alias", null);
-        // With no relay nothing is stamped or seen: every load is as old as any other.
         Mark stamp = RelayHook.NONE.loading(ONE, "uri");
         RelayHook.NONE.found(ONE, TransportState.PLAYING, null);
         RelayHook.NONE.ended(ONE, true);
         RelayHook.NONE.begin(ONE, null);
-        RelayHook.NONE.stamp(ONE); RelayHook.NONE.unstamp(ONE);
+        RelayHook.NONE.stamp(ONE);
+        RelayHook.NONE.unstamp(ONE);
         assertThat(stamp).isEqualTo(new Mark(0, 0));
         assertThat(RelayHook.NONE.seenSince(ONE, stamp)).isFalse();
         assertThat(new RelayDirectory.Held("alias", RelayRig.radio("FV:2/1", "One", "u")))

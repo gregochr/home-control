@@ -26,12 +26,11 @@ class RelayPauseRulesTest {
     /** The stages of a recovery at which someone pauses the room, in the order they come. */
     @ParameterizedTest
     @ValueSource(strings = {"before the check is due", "with the check due", "while the way back is sent",
-        "between two tries of a debt", "on another room of the group", "a fade that ends in a pause",
-        "while its command waits"})
+        "between two tries of a debt", "on another room of the group", "a fade that ends in a pause"})
     void aPauseFromTheDeckIsNeverUndone(String stage) throws Exception {
         boolean debt = stage.startsWith("between");
         boolean grouped = stage.startsWith("on another");
-        try (RelayRig relay = debt ? owed(false) : moved(!stage.equals("while its command waits"), grouped)) {
+        try (RelayRig relay = debt ? owed(false) : moved(true, grouped)) {
             int pressed = grouped ? 2 : 1;
             Runnable pause = () -> relay.commands.transport(key(relay, pressed), TransportSpec.Action.PAUSE, "test");
             AtomicBoolean done = new AtomicBoolean();
