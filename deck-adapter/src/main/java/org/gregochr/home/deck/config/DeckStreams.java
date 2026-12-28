@@ -17,7 +17,10 @@ import org.gregochr.home.deck.follow.StreamSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** The two services' mirrors, freshness states and stream loops, built from the layout and the settings. */
+/**
+ * The services' mirrors, freshness states and stream loops, built from the layout and the settings. Every service has
+ * a mirror and a freshness state; only those the deck follows have a loop.
+ */
 final class DeckStreams {
 
     private static final Logger LOG = LoggerFactory.getLogger(DeckStreams.class);
@@ -28,6 +31,7 @@ final class DeckStreams {
     private final Map<ServiceName, Freshness> freshness = new EnumMap<>(ServiceName.class);
     private final Map<ServiceName, StreamLoop> loops = new EnumMap<>(ServiceName.class);
     private final List<MirrorListener> listeners = new CopyOnWriteArrayList<>();
+    private final List<ServiceName> services;
 
     DeckStreams(DeckLayout layout, StreamSettings settings, StreamEnvironment environment) {
         for (ServiceName service : ServiceName.values()) {
@@ -35,8 +39,11 @@ final class DeckStreams {
             Freshness state = new Freshness(settings.freshWindow(), environment.ticker());
             mirrors.put(service, mirror);
             freshness.put(service, state);
+        }
+        services = layout.services();
+        for (ServiceName service : services) {
             loops.put(service, new StreamLoop(MirrorFeed.stream(service, layout.eventsUri(service)), settings,
-                environment, state, new MirrorFeed(mirror, layout.clientId())));
+                environment, freshness.get(service), new MirrorFeed(mirrors.get(service), layout.clientId())));
         }
     }
 
@@ -55,6 +62,11 @@ final class DeckStreams {
                     e.getClass().getSimpleName());
             }
         }
+    }
+
+    /** The services with a stream loop. */
+    List<ServiceName> services() {
+        return services;
     }
 
     Mirror mirror(ServiceName service) {

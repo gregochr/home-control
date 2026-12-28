@@ -1,13 +1,16 @@
 package org.gregochr.home.deck.events;
 
-/** The two device services the adapter follows. */
+/** The services the adapter follows; the music service only when it is configured. */
 public enum ServiceName {
 
     /** The Hue service. */
     HUE("hue"),
 
     /** The Sonos service. */
-    SONOS("sonos");
+    SONOS("sonos"),
+
+    /** The music service, which holds the owner's list of things to play. */
+    MUSIC("music");
 
     private final String wire;
 
@@ -18,7 +21,7 @@ public enum ServiceName {
     /**
      * Returns the service's name as it appears in logs, thread names and variable names.
      *
-     * @return {@code hue} or {@code sonos}
+     * @return {@code hue}, {@code sonos} or {@code music}
      */
     public String wire() {
         return wire;

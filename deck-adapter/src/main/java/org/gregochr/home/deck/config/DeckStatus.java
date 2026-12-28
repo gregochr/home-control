@@ -24,7 +24,7 @@ final class DeckStatus implements DeviceStatusProvider {
     @Override
     public Map<String, Object> devices() {
         Map<String, Object> devices = new LinkedHashMap<>();
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : streams.services()) {
             Freshness.Reading reading = streams.freshness(service).read();
             StreamLoop loop = streams.loop(service);
             UnresolvedKeys.Counts keys = unresolved.read(service);

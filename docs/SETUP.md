@@ -382,6 +382,26 @@ A pin that matches nothing is listed under `unresolved` and retried, and does no
 - `deck.client-id` is the buttons' `X-Client-Id` (a key, not `deck_adapter`).
 - `deck.variables.sonos-rooms`, `hue-rooms`, `hue-zones` and `hue-scenes` list the keys the deck shows, from the
   catalogues above. Each key becomes Companion variables (section 10).
+- `deck.music-url` (`http://127.0.0.1:8785`) and `deck.variables.music-entries` (entry keys of `music.yaml`) are
+  optional and go together: the entries without the URL stop the adapter. Without them the deck shows nothing of the
+  music list.
+
+**To show entries of the music list on the deck**, in this order:
+
+1. Deploy a release that has this, and have the entries in `music.yaml` (below).
+2. See what `config.yaml` already has: `grep -n 'music-url\|music-entries' /opt/home-control/config.yaml`. Then
+   **edit the lines in the `deck` section** in an editor; never append a second `deck:` block to the file.
+
+   ```yaml
+     music-url: http://127.0.0.1:8785      # under deck
+       music-entries: [calm, dinner]       # under deck.variables
+   ```
+
+3. `cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml restart deck-adapter`.
+4. Make the new variables in Companion straight away (section 10), with "Persist value" ticked on each entry's three,
+   or the nightly backup fails.
+
+Each step can be run again without harm.
 
 ### The music list
 
@@ -627,7 +647,7 @@ made from the real list:
 1. On the owner's Mac, write a Companion import file from the adapter's list (custom variables only):
 
    ```bash
-   ssh <host> 'curl -s http://127.0.0.1:8783/v1/variables' | jq '{version: 12, type: "full", custom_variables: ([.variables[].name] | to_entries | map({key: .value, value: {description: "Written by deck-adapter", defaultValue: "", persistCurrentValue: false, sortOrder: .key}}) | from_entries)}' > home-control-deck.companionconfig
+   ssh <host> 'curl -s http://127.0.0.1:8783/v1/variables' | jq '{version: 12, type: "full", custom_variables: ([.variables[].name] | to_entries | map({key: .value, value: {description: "Written by deck-adapter", defaultValue: "", persistCurrentValue: (.value | test("^music_[a-z0-9_]+_(name|item|play)$")), sortOrder: .key}}) | from_entries)}' > home-control-deck.companionconfig
    ```
 
 2. **Export a backup first** (Import / Export → Export): importing custom variables **replaces** every existing custom
@@ -641,7 +661,8 @@ The list on the box is the source of truth, because it follows the `deck` sectio
 curl -s http://127.0.0.1:8783/v1/variables | jq -r '.variables[].name'
 ```
 
-For the example configuration (`sonos-rooms: [lounge]`, `hue-zones: [lounge]`, `hue-scenes: [lounge_relax]`, no Hue rooms) the names are:
+For the example configuration (`sonos-rooms: [lounge]`, `hue-zones: [lounge]`, `hue-scenes: [lounge_relax]`, no Hue rooms,
+`music-entries: [calm, dinner]`) the names are:
 
 ```
 deck_last_error
@@ -652,6 +673,15 @@ hue_scene_lounge_relax_active
 hue_sync_ts
 hue_zone_lounge_brightness
 hue_zone_lounge_on
+music_calm_item
+music_calm_name
+music_calm_play
+music_dinner_item
+music_dinner_name
+music_dinner_play
+music_link
+music_online
+music_sync_ts
 sonos_link
 sonos_online
 sonos_room_lounge_favourite
@@ -668,6 +698,12 @@ sonos_sync_ts
 Other keys give the same shapes: `hue_room_<key>_on` and `_brightness`, `hue_zone_<key>_on` and `_brightness`,
 `hue_scene_<key>_active`, and `sonos_room_<key>_online`, `_playing`, `_grouped`, `_muted`, `_volume`, `_track`, `_favourite` (the key of the favourite the room is loaded with, or empty) and `_item`
 (`<provider>:<type>:<id>` of the music item it is loaded with, or empty).
+
+A music entry has `music_<key>_name`, `_item` and `_play`, and **these three have "Persist value" ticked**; the
+music service also has `music_online`, `music_link` and `music_sync_ts`. They stay `unpushed` while the adapter has no
+right list to take them from, and keep what Companion holds (`companion/README.md`); only `_play` is emptied for a moment around a change or a resync. Importing the file replaces every
+custom variable with an empty one, the persisted ones too: the adapter fills them again within a minute, if the music
+service answers with a right list.
 
 On/off values are `1` and `0`, never `true` and `false`: a feedback compares with `1` (`_on`, `_playing`,
 `_grouped`, `_muted`, `_online`, `hue_scene_<key>_active`). The `_link` variables hold `ok`, `syncing`, `stale` or `offline`.

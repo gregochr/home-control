@@ -5,10 +5,12 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +26,11 @@ import org.slf4j.LoggerFactory;
  * {@code confirmed}. When a request ends the variable is judged again against {@code wanted}, so a value that
  * changed back meanwhile is sent again. {@code pending}, {@code confirmed}, {@code missing} and {@code parked} hold
  * only the configured names, so they are bounded by the layout. Nothing here logs a value.
+ *
+ * <p>Variables of an {@link OrderedSet} are sent only in that set's order, whichever of them comes up first. A set
+ * that has begun is finished before anything else, while Companion takes each request, so that its guard stays empty
+ * no longer than the few requests take. Anything but a 2xx ends that: the set's variables join the back of the queue
+ * (or wait, with a missing or parked one, for the resync), so a set never holds other variables up.
  */
 final class PushBook {
 
@@ -39,6 +46,9 @@ final class PushBook {
     private static final Logger LOG = LoggerFactory.getLogger(PushBook.class);
 
     private final Set<String> names;
+    private final Map<String, OrderedSet> sets = new HashMap<>();
+    /** The set whose last request Companion took, to be carried on with; null if none. */
+    private OrderedSet begun;
     private final Map<String, String> wanted = new LinkedHashMap<>();
     private final Map<String, String> confirmed = new HashMap<>();
     private final Set<String> pending = new LinkedHashSet<>();
@@ -50,7 +60,19 @@ final class PushBook {
     private Reach reach = Reach.UNKNOWN;
 
     PushBook(Set<String> names) {
+        this(names, List.of());
+    }
+
+    PushBook(Set<String> names, List<OrderedSet> ordered) {
         this.names = Set.copyOf(names);
+        for (OrderedSet set : ordered) {
+            requireKnown(set.guard());
+            sets.put(set.guard(), set);
+            set.parts().forEach(part -> {
+                requireKnown(part);
+                sets.put(part, set);
+            });
+        }
     }
 
     /** Checks that a name is one of the configured variables. */
@@ -67,17 +89,30 @@ final class PushBook {
         judge(name);
     }
 
-    /** Takes the first pending variable that is neither missing nor parked, and marks it in flight. */
+    /**
+     * Takes the next request of a set that has begun, else of the first pending variable that can be sent, and marks
+     * it in flight.
+     */
     Optional<Push> next() {
-        for (Iterator<String> each = pending.iterator(); each.hasNext();) {
+        Optional<Push> push = begun == null ? Optional.empty() : ofSet(begun);
+        for (Iterator<String> each = pending.iterator(); push.isEmpty() && each.hasNext();) {
             String name = each.next();
-            if (!missing.contains(name) && !parked.contains(name)) {
-                each.remove();
-                inFlight = new Push(name, wanted.get(name));
-                return Optional.of(inFlight);
-            }
+            OrderedSet set = sets.get(name);
+            push = set == null ? sendable(new Push(name, wanted.get(name))) : ofSet(set);
         }
-        return Optional.empty();
+        push.ifPresent(taken -> {
+            pending.remove(taken.name());
+            inFlight = taken;
+        });
+        return push;
+    }
+
+    private Optional<Push> ofSet(OrderedSet set) {
+        return set.next(wanted, confirmed).flatMap(this::sendable);
+    }
+
+    private Optional<Push> sendable(Push push) {
+        return missing.contains(push.name()) || parked.contains(push.name()) ? Optional.empty() : Optional.of(push);
     }
 
     /** Records how the request in flight ended, and judges that variable against what is wanted now. */
@@ -119,6 +154,16 @@ final class PushBook {
             case PushResult.Interrupted _ -> confirmed.remove(push.name());
         }
         judge(push.name());
+        carryOn(sets.get(push.name()), result instanceof PushResult.Ok);
+    }
+
+    /** Carries a set on after a request Companion took; otherwise its variables give way to the others. */
+    private void carryOn(OrderedSet set, boolean taken) {
+        begun = taken && set != null && set.next(wanted, confirmed).isPresent() ? set : null;
+        if (set != null && !taken) {
+            Stream.concat(set.parts().stream(), Stream.of(set.guard())).filter(pending::remove).toList()
+                .forEach(pending::add);
+        }
     }
 
     /**

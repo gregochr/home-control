@@ -16,6 +16,7 @@ import org.gregochr.home.deck.follow.LinkState;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.http.BaseUrl;
 import org.gregochr.home.platform.core.media.MusicItem;
+import tools.jackson.databind.json.JsonMapper;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 
 /**
@@ -61,7 +62,8 @@ class DeckArchitectureTest {
 
     /** The only classes of {@code events} the projection may read: the mirror, its views and two small types. */
     private static final Set<String> EVENTS_READ_BY_DECK = Set.of("View", "HueGroupView", "HueHomeView",
-        "SonosRoomView", "SonosHomeView", "Mirror", "Mirror$Contents", "CommandOutcome", "ServiceName");
+        "SonosRoomView", "SonosHomeView",
+        "MusicEntryView", "MusicHomeView", "Mirror", "Mirror$Contents", "CommandOutcome", "ServiceName");
 
     private static final DescribedPredicate<JavaClass> READ_ONLY_PARTS_OF_EVENTS = new DescribedPredicate<>(
         "the mirror, its read-only views, CommandOutcome and ServiceName") {
@@ -79,8 +81,9 @@ class DeckArchitectureTest {
         .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.deck..", "java..",
             "org.slf4j..", "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.time..")
             .or(READ_ONLY_PARTS_OF_EVENTS).or(equivalentTo(LinkState.class)).or(equivalentTo(ResourceKey.class))
-            .or(equivalentTo(BaseUrl.class))
-            .or(equivalentTo(MusicItem.class)))
+            .or(equivalentTo(BaseUrl.class)).or(equivalentTo(MusicItem.class))
+            .or(equivalentTo(MusicItem.Provider.class)).or(equivalentTo(MusicItem.Type.class))
+            .or(equivalentTo(JsonMapper.class)))
         .because("the projection is pure Java over the mirror's read-only views; the module table lists these");
 
     @ArchTest

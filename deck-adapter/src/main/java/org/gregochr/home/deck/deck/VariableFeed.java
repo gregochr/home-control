@@ -132,7 +132,7 @@ public final class VariableFeed {
      */
     public Map<String, String> shutdownValues() {
         Map<String, String> values = new LinkedHashMap<>();
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : layout.services()) {
             values.put(VariableNames.link(service), OFFLINE);
         }
         return values;
@@ -196,12 +196,15 @@ public final class VariableFeed {
             // Nothing is known about a service before its first snapshot: only its link is pushed (STEP-5).
             return;
         }
-        values.putAll(service == ServiceName.HUE ? projector.hue(contents.views())
-            : projector.sonos(contents.views()));
+        values.putAll(switch (service) {
+            case HUE -> projector.hue(contents.views());
+            case SONOS -> projector.sonos(contents.views());
+            case MUSIC -> projector.music(contents.views());
+        });
     }
 
     private void linksInto(Map<String, String> values) {
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : layout.services()) {
             LinkState state = links.link(service);
             LinkState before = lastLink.put(service, state);
             values.put(VariableNames.link(service), state.wire());
@@ -213,7 +216,7 @@ public final class VariableFeed {
 
     private void syncInto(Map<String, String> values) {
         values.put(VariableNames.DECK_SYNC_TS, now());
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : layout.services()) {
             if (links.link(service) == LinkState.OK) {
                 values.put(VariableNames.syncTs(service), now());
             }
@@ -242,7 +245,7 @@ public final class VariableFeed {
         values.put(VariableNames.DECK_LAST_ERROR, errorText);
     }
 
-    /** The failure that ended last, of either service, among those that say when they ended. */
+    /** The failure that ended last, of any service, among those that say when they ended. */
     private CommandOutcome newestFailure() {
         CommandOutcome newest = null;
         for (ServiceName service : ServiceName.values()) {

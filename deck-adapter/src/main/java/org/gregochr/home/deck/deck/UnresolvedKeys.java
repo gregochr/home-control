@@ -10,6 +10,7 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.deck.events.HueHomeView;
 import org.gregochr.home.deck.events.Mirror;
+import org.gregochr.home.deck.events.MusicHomeView;
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.View;
@@ -141,11 +142,15 @@ public final class UnresolvedKeys {
     }
 
     private boolean homeOnline(ServiceName service) {
-        View home = mirrors.apply(service).views().get(service == ServiceName.HUE ? "bridge/home"
-            : "household/home");
+        View home = mirrors.apply(service).views().get(switch (service) {
+            case HUE -> "bridge/home";
+            case SONOS -> "household/home";
+            case MUSIC -> "library/home";
+        });
         return switch (home) {
             case HueHomeView hue -> Boolean.TRUE.equals(hue.online());
             case SonosHomeView sonos -> Boolean.TRUE.equals(sonos.online());
+            case MusicHomeView music -> Boolean.TRUE.equals(music.online());
             case null, default -> false;
         };
     }

@@ -1,0 +1,440 @@
+{
+  "consumer": {
+    "name": "deck-adapter"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.MusicEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "reported": {
+              "gone": true
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "entries/dinner",
+          "seq": 3,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for an entry taken out of the list",
+      "key": "55635a0f",
+      "matchingRules": {
+        "body": {
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an entry is taken out of the list"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.MusicEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "reported": {
+              "item": {
+                "id": "1234567890",
+                "provider": "apple-music",
+                "type": "album"
+              },
+              "name": "Dinner",
+              "online": true,
+              "shuffle": null
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "entries/dinner",
+          "seq": 2,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for an entry that has changed",
+      "key": "46e018fd",
+      "matchingRules": {
+        "body": {
+          "$.data.reported.item.id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9]{1,20}"
+              }
+            ]
+          },
+          "$.data.reported.name": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an entry of the list is changed to an album"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.MusicEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "reported": {
+              "list": "stale",
+              "online": true
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "library/home",
+          "seq": 4,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a list that is stale",
+      "key": "285191d7",
+      "matchingRules": {
+        "body": {
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the list file has a mistake in one entry"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.MusicEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "seq": 5,
+          "type": "occurrence"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "an occurrence for a catalogue change",
+      "key": "b02e4286",
+      "matchingRules": {
+        "body": {
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the list is changed"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.MusicEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "resources": {
+              "entries/calm": {
+                "reported": {
+                  "item": {
+                    "id": "global_svc_374",
+                    "provider": "global-player",
+                    "type": "station"
+                  },
+                  "name": "Dinner",
+                  "online": true,
+                  "shuffle": null
+                }
+              },
+              "entries/dinner": {
+                "reported": {
+                  "item": {
+                    "id": "pl.0123456789abcdef0123456789abcdef",
+                    "provider": "apple-music",
+                    "type": "playlist"
+                  },
+                  "name": "Dinner",
+                  "online": true,
+                  "shuffle": true
+                }
+              },
+              "library/home": {
+                "reported": {
+                  "list": "ok",
+                  "online": true
+                }
+              }
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "seq": 1,
+          "type": "snapshot"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a snapshot with a station, a shuffled playlist and a list that is ok",
+      "key": "982b784d",
+      "matchingRules": {
+        "body": {
+          "$.data.resources['entries/calm'].reported.item.id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "global_svc_[0-9]{1,6}"
+              }
+            ]
+          },
+          "$.data.resources['entries/calm'].reported.name": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.data.resources['entries/dinner'].reported.item.id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "pl\\.[A-Za-z0-9-]{1,64}"
+              }
+            ]
+          },
+          "$.data.resources['entries/dinner'].reported.name": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the list is right and has a station and a shuffled playlist"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.MusicEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "description": "a request to follow the events from an address that holds eight streams",
+      "key": "f2067e79",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "this address already holds 8 event streams"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "X-Client-Id": [
+            "deck_adapter"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/events"
+      },
+      "response": {
+        "headers": {
+          "Retry-After": [
+            "30"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Retry-After": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{1,6}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 503
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    },
+    "plugins": [
+
+    ]
+  },
+  "provider": {
+    "name": "music-service"
+  }
+}
