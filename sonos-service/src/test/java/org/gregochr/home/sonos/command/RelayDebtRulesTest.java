@@ -26,7 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** When a room left silent is started, and whose it is after its group has changed (docs/STEP-11.md 3.5). */
 class RelayDebtRulesTest {
 
-    private static final CallResult.TimedOut<Void> LOST = new CallResult.TimedOut<>(Step.PLAY);
+    static final CallResult.TimedOut<Void> LOST = new CallResult.TimedOut<>(Step.PLAY);
     static final String QUEUE = "x-rincon-queue:1";
     private static final String BACK = "load(1,own,play)";
 
@@ -355,8 +355,13 @@ class RelayDebtRulesTest {
             relay.tick();
             reportsAndTicks(relay, 1);
 
-            assertThat(relay.loads()).doesNotContain(BACK);
-            assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.STOPPED);
+            // A move has no half minute: one that never connected, its check still open, is our failed move.
+            if (connected) {
+                assertThat(relay.loads()).doesNotContain(BACK);
+                assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.STOPPED);
+            } else {
+                assertThat(relay.loads()).containsOnlyOnce(BACK);
+            }
         }
     }
 

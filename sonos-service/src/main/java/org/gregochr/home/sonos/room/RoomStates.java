@@ -55,6 +55,8 @@ public final class RoomStates implements DeviceListener {
     private final StateLock lock;
     private final ArtIds artIds;
     private final Set<ResourceId> registered = new HashSet<>();
+    /** The player each room key has last stood for: kept when the room has vanished. */
+    private final Map<String, PlayerId> lastPlayers = new ConcurrentHashMap<>();
     private final Map<ResourceId, String> lastIds = new HashMap<>();
     private final Set<String> warned = new HashSet<>();
     private final Map<PlayerId, PlayerParts> parts = new ConcurrentHashMap<>();
@@ -336,6 +338,16 @@ public final class RoomStates implements DeviceListener {
         });
     }
 
+    /**
+     * The player a room key stands for, or last stood for before its room vanished.
+     *
+     * @param key a room key
+     * @return the player, or empty for a key never known
+     */
+    public Optional<PlayerId> lastPlayer(String key) {
+        return Optional.ofNullable(lastPlayers.get(key));
+    }
+
     private void refresh() {
         Catalogue previous = built.catalogue();
         Catalogue next = CatalogueBuilder.build(new CatalogueBuilder.Inputs(topology, favourites, Map.copyOf(models),
@@ -350,6 +362,7 @@ public final class RoomStates implements DeviceListener {
                 registered.add(room.resource());
             }
             lastIds.put(room.resource(), room.id());
+            lastPlayers.put(room.key().value(), room.player());
         });
         // A reader that finds a room in the catalogue must find its live state, and one that no longer finds a room
         // there must not still be told it is live: the live rooms' states first, then the catalogue, then the gone

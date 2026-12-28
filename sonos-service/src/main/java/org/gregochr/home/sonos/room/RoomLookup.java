@@ -48,6 +48,16 @@ public final class RoomLookup {
     }
 
     /**
+     * The player a room key stands for, or last stood for before its room vanished.
+     *
+     * @param key a room key, which may be malformed or unknown
+     * @return the player, or empty for a key never known
+     */
+    public Optional<PlayerId> lastPlayer(String key) {
+        return states.lastPlayer(key);
+    }
+
+    /**
      * Whether a player's group is shown playing: its coordinator last reported playing, or on the way to it.
      *
      * @param player any player of the group

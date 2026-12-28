@@ -123,6 +123,7 @@ final class RelayObserver implements DeviceListener {
 
     @Override
     public void topologyChanged(Topology topology) {
-        // Rooms are read from the topology when they are needed.
+        // Who leads is read when it is needed; only the record of intents follows a room into a group.
+        plays.rooms().notes.regrouped(topology);
     }
 }

@@ -57,7 +57,8 @@ public final class CommandCounts implements CoordinatorHold.Sending {
     private final Map<PlayerId, Wish> wishes = new ConcurrentHashMap<>();
     private final Map<PlayerId, Press> presses = new ConcurrentHashMap<>();
     private final LongSupplier ticker;
-    private final Intents intents = new Intents();
+    /** The record of intents; a test holds it to ask what is true while a silence is being written. */
+    final Intents intents = new Intents();
     /** The moment of each press still to be sent, the oldest forgotten first. */
     private final Map<CommandId, Mark> moments = new LinkedHashMap<>() {
         @Override
@@ -184,8 +185,9 @@ public final class CommandCounts implements CoordinatorHold.Sending {
 
     @Override
     public void note(Run run, PlayerId coordinator, boolean music) {
-        intents.press(intent(coordinator, music ? Intents.Wants.MUSIC : Intents.Wants.SILENCE,
-            moment(run.command().id())));
+        Mark pressed = moment(run.command().id());
+        intents.press(intent(coordinator, music ? Intents.Wants.MUSIC : Intents.Wants.SILENCE, pressed));
+        intents.sent(group(coordinator), pressed, mark());
     }
 
     private Intents.Intent intent(PlayerId player, Intents.Wants wants, Mark at) {
@@ -219,14 +221,14 @@ public final class CommandCounts implements CoordinatorHold.Sending {
         intents.appStop(group(coordinator), coordinator, at);
     }
 
-    /** A change into playing seen at the coordinator. */
-    void appStarted(PlayerId coordinator, Mark quiet, Mark at) {
-        intents.appStart(group(coordinator), coordinator, quiet, at);
+    /** The coordinator is reported playing. */
+    void playing(PlayerId coordinator, Intents.Playing report) {
+        intents.playing(group(coordinator), coordinator, report);
     }
 
-    /** The coordinator's music was seen playing. */
-    void seenPlaying(PlayerId coordinator) {
-        group(coordinator).forEach(intents::seen);
+    /** A room has joined a group: it takes the group's record. */
+    void joined(PlayerId member, PlayerId coordinator) {
+        intents.joined(member, coordinator);
     }
 
     /** The app's stop of the player's group is undone. */

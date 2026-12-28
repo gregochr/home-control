@@ -92,17 +92,17 @@ class SpeakerHistoryTest {
         long stopped = number;
         reports(TransportState.TRANSITIONING, NEW);
 
-        assertThat(reports(TransportState.PLAYING, NEW)).isEqualTo(Change.STARTED);
-        assertThat(speaker.follows()).map(Mark::seq).contains(stopped);
-        assertThat(speaker.follows()).isEmpty();
+        assertThat(reports(TransportState.PLAYING, NEW)).isEqualTo(Change.PLAYING);
+        assertThat(speaker.playing(new Mark(0, 0), false).changed()).isTrue();
+        assertThat(speaker.playing(new Mark(0, 0), false).quietSeen()).isEqualTo(stopped);
     }
 
     @Test
-    void aPlayOfOurOwnLoadIsNoStart() {
+    void aPlayOfOurOwnLoadIsReportedForTheRecordToJudge() {
         reports(TransportState.PLAYING, OLD);
         reports(TransportState.STOPPED, OLD);
         speaker.begin(NEW, OLD);
 
-        assertThat(reports(TransportState.PLAYING, NEW)).isEqualTo(Change.NONE);
+        assertThat(reports(TransportState.PLAYING, NEW)).isEqualTo(Change.PLAYING);
     }
 }

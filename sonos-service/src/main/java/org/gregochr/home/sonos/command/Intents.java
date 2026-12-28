@@ -43,8 +43,21 @@ final class Intents {
      * @param play the last that asked for music, or null
      * @param seen whether that music has been seen playing
      * @param quiet the number of the last silence, or zero
+     * @param sent the number of the moment the last intent's own call went out, or zero if none has
      */
-    record Held(Intent last, Intent play, boolean seen, long quiet) {
+    record Held(Intent last, Intent play, boolean seen, long quiet, long sent) {
+    }
+
+    /**
+     * A coordinator's report of playing.
+     *
+     * @param at when it was reported
+     * @param changed whether the speaker was last known stopped or paused
+     * @param stirred the number of the first report of opening or playing since it was last stopped or paused
+     * @param quietSeen the number of its last report of stopped or paused, or zero
+     * @param pending whether a play, pause or stop of the group has still to run
+     */
+    record Playing(Mark at, boolean changed, long stirred, long quietSeen, boolean pending) {
     }
 
     private final Map<PlayerId, Held> rooms = new LinkedHashMap<>();
@@ -63,8 +76,8 @@ final class Intents {
     }
 
     private static Held fresh(Intent intent) {
-        return intent.wants() == Wants.MUSIC ? new Held(intent, intent, false, 0)
-            : new Held(intent, null, false, intent.at().seq());
+        return intent.wants() == Wants.MUSIC ? new Held(intent, intent, false, 0, 0)
+            : new Held(intent, null, false, intent.at().seq(), 0);
     }
 
     private static Held add(Held held, Intent next) {
@@ -72,8 +85,15 @@ final class Intents {
         if (next.at().seq() < last || next.at().seq() == last && next.wants() == held.last().wants()) {
             return held;
         }
-        return next.wants() == Wants.MUSIC ? new Held(next, next, false, held.quiet())
-            : new Held(next, held.play(), held.seen(), next.at().seq());
+        return next.wants() == Wants.MUSIC ? new Held(next, next, false, held.quiet(), 0)
+            : new Held(next, held.play(), held.seen(), next.at().seq(), 0);
+    }
+
+    /** The call of the intent pressed at {@code at} went out: only from now can what is seen be its doing. */
+    synchronized void sent(Collection<PlayerId> players, Mark at, Mark out) {
+        players.forEach(player -> rooms.computeIfPresent(player, (key, held) ->
+            held.last().at().seq() == at.seq()
+                ? new Held(held.last(), held.play(), held.seen(), held.quiet(), out.seq()) : held));
     }
 
     /**
@@ -87,23 +107,47 @@ final class Intents {
     }
 
     /**
-     * A change into playing seen in the app, after the room was reported stopped or paused at {@code quiet}: it ends
-     * a silence that was asked before that report.
+     * The coordinator reports playing. A stop seen in the app cannot stand against that. A pause pressed here ends
+     * only on a change into playing that nothing of our own explains: not while a command of the group has still to
+     * run, not while an earlier play of ours may yet bring its music, and not before the speaker has said it paused.
+     * Music asked for is seen once its own call has gone out.
      */
-    synchronized void appStart(Collection<PlayerId> players, PlayerId leader, Mark quiet, Mark at) {
-        Intent start = new Intent(Wants.MUSIC, at, true, leader, Set.copyOf(players));
-        players.forEach(player -> {
-            Held held = rooms.get(player);
-            if (held != null && held.last().wants() == Wants.SILENCE && quiet.seq() >= held.last().at().seq()) {
-                rooms.put(player, new Held(start, start, true, held.quiet()));
+    synchronized void playing(Collection<PlayerId> players, PlayerId leader, Playing report) {
+        Intent start = new Intent(Wants.MUSIC, report.at(), true, leader, Set.copyOf(players));
+        players.forEach(player -> rooms.computeIfPresent(player, (key, held) -> {
+            if (held.last().wants() == Wants.MUSIC) {
+                return held.sent() != 0 && report.at().seq() > held.sent()
+                    ? new Held(held.last(), held.play(), true, held.quiet(), held.sent()) : held;
             }
-        });
+            return ends(held, report) ? new Held(start, start, true, held.quiet(), report.at().seq()) : held;
+        }));
     }
 
-    /** The room's music was seen playing. */
-    synchronized void seen(PlayerId player) {
-        rooms.computeIfPresent(player, (key, held) -> held.last().wants() == Wants.MUSIC
-            ? new Held(held.last(), held.play(), true, held.quiet()) : held);
+    private static boolean ends(Held held, Playing report) {
+        Intent silence = held.last();
+        if (report.at().seq() <= silence.at().seq()) {
+            return false;
+        }
+        if (silence.app()) {
+            return true;
+        }
+        // Once the speaker has said our pause took, what plays next is no longer an earlier play's.
+        boolean tookEffect = held.sent() != 0 && report.quietSeen() > held.sent();
+        boolean earlierPlay = !tookEffect && held.play() != null && !held.seen()
+            && held.play().at().seq() < silence.at().seq();
+        // It was opening or playing when our pause went out, and has not said it paused: the report is of before.
+        boolean late = held.sent() != 0 && report.quietSeen() < held.sent() && report.stirred() < held.sent();
+        return report.changed() && !report.pending() && !earlierPlay && !late;
+    }
+
+    /** A room that joins a group takes over the group's record; one that leaves keeps its own. */
+    synchronized void joined(PlayerId member, PlayerId coordinator) {
+        Held group = rooms.get(coordinator);
+        if (group == null) {
+            rooms.remove(member);
+        } else {
+            rooms.put(member, group);
+        }
     }
 
     /** An app's stop is undone: the music the person asked for is wanted again, as it was. */
@@ -114,7 +158,7 @@ final class Intents {
             }
             Intent again = new Intent(Wants.MUSIC, held.last().at(), true, held.play().leader(),
                 held.play().group());
-            return new Held(again, held.play(), false, held.quiet());
+            return new Held(again, held.play(), false, held.quiet(), held.sent());
         });
     }
 

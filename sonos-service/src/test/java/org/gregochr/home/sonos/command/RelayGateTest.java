@@ -288,7 +288,7 @@ class RelayGateTest {
 
     @Test
     void aStopThatOurOwnLoadCausedIsNotTheFirstStopOnceTheRoomWasOpening() throws Exception {
-        try (RelayRig relay = moved(false, false)) {
+        try (RelayRig relay = moved(true, false)) {
             reports(relay, TransportState.STOPPED);
             reports(relay, TransportState.TRANSITIONING);
             relay.advance(Duration.ofSeconds(40));

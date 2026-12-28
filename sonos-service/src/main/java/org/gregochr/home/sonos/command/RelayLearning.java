@@ -166,7 +166,7 @@ final class RelayLearning {
     private void decide(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Intent intent = room.intent;
         if (intent == null || !free(room) || !direct(room, intent) || !coordinates(coordinator)
-                || !settled(coordinator)) {
+                || !settled(coordinator) || counts.silent(coordinator)) {
             return;
         }
         directory.offer(intent.favouriteId())
@@ -202,7 +202,8 @@ final class RelayLearning {
         Optional<ReloadSpec.Target> favourite = intent == null
             ? Optional.empty() : reloads.target(intent.favouriteId());
         TransportState now = room.transport;
-        if (favourite.isEmpty() || !stillWanted(room, move, favourite.get())) {
+        // A room whose last intent is silence plays on only because a pause was not carried out: it is not moved.
+        if (favourite.isEmpty() || counts.silent(coordinator) || !stillWanted(room, move, favourite.get())) {
             room.pending = null;
             return;
         }
@@ -242,16 +243,25 @@ final class RelayLearning {
             plays.noAudioInTime(favourite.id(), known);
             return;
         }
-        reloads.send(coordinator, favourite,
-            ReloadSpec.Move.toRelay(known.relayUri(), PLAYING), move.unchanged(), result -> {
+        plays.checking(coordinator, favourite.key(), known.station(), since);
+        boolean queued = reloads.send(coordinator, favourite,
+            ReloadSpec.Move.toRelay(known.relayUri(), PLAYING),
+            // Asked again at the send: a pause may have been pressed since.
+            () -> move.unchanged().getAsBoolean() && !counts.silent(coordinator), result -> {
                 if (result == ReloadSpec.Result.SENT) {
                     plays.movedToRelay(coordinator, favourite.key(), known.station());
-                    plays.check(coordinator, favourite.key(), known.station(), since);
-                } else if (result == ReloadSpec.Result.FELL_BACK || result == ReloadSpec.Result.OWED) {
+                    plays.checked(coordinator);
+                    return;
+                }
+                plays.unchecked(coordinator);
+                if (result == ReloadSpec.Result.FELL_BACK || result == ReloadSpec.Result.OWED) {
                     // The speaker would not take it: not tried again with this station.
                     plays.rooms().of(coordinator).leftOff(known.station());
                 }
-            });
+            }).isPresent();
+        if (!queued) {
+            plays.unchecked(coordinator);
+        }
     }
 
     private Set<PlayerId> members(PlayerId coordinator) {

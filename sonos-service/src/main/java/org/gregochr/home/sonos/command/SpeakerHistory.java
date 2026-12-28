@@ -26,8 +26,8 @@ final class SpeakerHistory {
         STOPPED,
         /** A stop that may be our own load's, arriving late: the speaker is to be read. */
         DOUBTED,
-        /** The room went from stopped or paused to playing by someone else's doing. */
-        STARTED
+        /** The room is reported playing. */
+        PLAYING
     }
 
     /** When the room was last reported or found playing or paused. */
@@ -55,8 +55,18 @@ final class SpeakerHistory {
     private String awaited;
     /** Whether this service has loaded anything here since it started. */
     private boolean begun;
-    /** The last report of stopped or paused that no play has followed. */
-    private Mark quiet;
+    /** The last state known that was not merely opening: it outlasts a spell out of reach. */
+    private TransportState settled;
+    /** Whether the last report was a change into playing. */
+    private boolean changed;
+    /** The number of the first report of opening or playing since it was last stopped or paused. */
+    private long stirred;
+    /** The number of the last report of stopped or paused. */
+    private long quietSeen;
+    /** The last report of playing. */
+    private Mark playedAt;
+    /** What was known before the load under way. */
+    private TransportState knownBefore;
     /** A stop not yet judged. */
     private Mark doubt;
 
@@ -87,10 +97,7 @@ final class SpeakerHistory {
             armed = false;
             doubt = null;
         }
-        if (state == TransportState.PAUSED) {
-            quiet = at;
-        }
-        return state == TransportState.PLAYING && !underLoad && quiet != null ? Change.STARTED : Change.NONE;
+        return state == TransportState.PLAYING && !old ? Change.PLAYING : Change.NONE;
     }
 
     private Change stopped(Mark at, String uri, boolean old) {
@@ -106,12 +113,10 @@ final class SpeakerHistory {
             return Change.NONE;
         }
         if (after && !ownStop) {
-            quiet = at;
             doubt = at;
             return Change.DOUBTED;
         }
         if (after || known != null && MOVING.contains(known)) {
-            quiet = at;
             return Change.STOPPED;
         }
         return Change.NONE;
@@ -126,11 +131,14 @@ final class SpeakerHistory {
         return uri != null && RelayUris.sameMedia(address, uri);
     }
 
-    /** The quiet a start followed; told once. */
-    synchronized Optional<Mark> follows() {
-        Optional<Mark> was = Optional.ofNullable(quiet);
-        quiet = null;
-        return was;
+    /** The last report, if it said playing, as the record of intents takes it. */
+    synchronized Intents.Playing playing(Mark at, boolean pending) {
+        return new Intents.Playing(at, changed, stirred, quietSeen, pending);
+    }
+
+    /** The last report of playing, while the speaker was last known to be. */
+    synchronized Optional<Mark> stillPlaying() {
+        return settled == TransportState.PLAYING ? Optional.ofNullable(playedAt) : Optional.empty();
     }
 
     /** The stop still to be judged, if any. */
@@ -167,6 +175,21 @@ final class SpeakerHistory {
     }
 
     private void note(TransportState state, Mark at, boolean old) {
+        // Opening is no state of its own, and what was never known is no change.
+        changed = state == TransportState.PLAYING && (settled == TransportState.STOPPED
+            || settled == TransportState.PAUSED);
+        if (state != TransportState.TRANSITIONING) {
+            settled = state;
+        }
+        if (state == TransportState.STOPPED || state == TransportState.PAUSED) {
+            quietSeen = at.seq();
+            stirred = 0;
+        } else if (stirred == 0) {
+            stirred = at.seq();
+        }
+        if (state == TransportState.PLAYING && !old) {
+            playedAt = at;
+        }
         known = state;
         knownOld = old;
         if (!old && SEEN.contains(state)) {
@@ -184,6 +207,9 @@ final class SpeakerHistory {
      * until it ends is our doing, and a report that still shows the address it replaces is of what was there before.
      */
     synchronized void begin(String target, String media) {
+        if (!underLoad) {
+            knownBefore = known;
+        }
         underLoad = true;
         begun = true;
         known = null;
@@ -193,7 +219,6 @@ final class SpeakerHistory {
         ownStop = false;
         armed = false;
         awaited = null;
-        quiet = null;
         doubt = null;
         replaced = target == null || media == null || RelayUris.sameMedia(media, target) ? null : media;
     }
@@ -207,6 +232,10 @@ final class SpeakerHistory {
         }
         if (endsIn == TransportState.STOPPED) {
             known = endsIn;
+        }
+        if (!played && known == null) {
+            // Nothing was heard, and nothing was to change what the speaker does.
+            known = knownBefore;
         }
         // A load without a Play stops nothing that was playing, so no late stop of it is anyone's to judge.
         armed = took && played && !started && endsIn == null;

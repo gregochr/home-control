@@ -49,6 +49,9 @@ final class PlayRelay {
             public void end(PlayerId coordinator, CallResult<FavouritePlay> result) {
                 relay.ended(coordinator, result instanceof CallResult.Ok<FavouritePlay>);
                 // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
+                if (result instanceof CallResult.Failure<FavouritePlay>) {
+                    relay.unchecked(coordinator);
+                }
                 if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
                     relay.unstamp(coordinator);
                 }
@@ -64,7 +67,8 @@ final class PlayRelay {
                 // Only a favourite is offered the relay.
                 RelayKey key = RelayKey.of(((FavouriteSpec) spec).favouriteId(), offer.source().favouriteUri());
                 return relay.send(coordinator, key, () -> {
-                    // The load's stamp, taken before its Play can go out.
+                    // The load's stamp, taken before its Play can go out, and with it the check.
+                    relay.checking(coordinator, key, offer.station(), offer.since());
                     relay.stamp(coordinator);
                     return relayed.get();
                 }, direct);

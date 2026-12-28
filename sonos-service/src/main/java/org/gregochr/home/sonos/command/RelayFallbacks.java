@@ -14,10 +14,8 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 
-import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.RelayStation;
@@ -114,7 +112,8 @@ final class RelayFallbacks {
 
     private void checkConnection(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Check check = room.check;
-        if (check == null) {
+        // One whose load is still on its way is not yet due for anything.
+        if (check == null || check.due() == null) {
             return;
         }
         if (brokenUp(coordinator, room, check)) {
@@ -207,29 +206,6 @@ final class RelayFallbacks {
     }
 
     /** Looks at a coordinator: starts it again if owed, else moves it off the relay if its station has failed. */
-    /**
-     * Judges each stop that may have been our own load's, arriving late: the speaker is read once, away from the
-     * tick. One found playing or opening was that; one found stopped, or not read, is someone's stop, of when it was
-     * reported.
-     */
-    void judgeStops() {
-        plays.rooms().all().forEach((player, room) -> room.speaker.doubt()
-            .filter(stop -> room.judging != stop.seq())
-            .ifPresent(stop -> {
-                room.judging = stop.seq();
-                judges.execute(() -> judge(player, room, stop));
-            }));
-    }
-
-    private void judge(PlayerId player, RelayRoom room, Mark stop) {
-        // A read only: nothing is sent to the coordinator here.
-        boolean moving = transport.playing(player, () -> Deadline.after(ticker, READ_WITHIN))
-            instanceof CallResult.Ok<Playing> ok && HEARD.contains(ok.value().transport());
-        if (room.speaker.judged(stop) && !moving) {
-            plays.rooms().notes.heard(player, TransportState.STOPPED, SpeakerHistory.Change.STOPPED, stop);
-        }
-    }
-
     void watch(PlayerId coordinator) {
         RelayRoom room = plays.rooms().of(coordinator);
         if (owed(coordinator, room)) {
@@ -341,7 +317,8 @@ final class RelayFallbacks {
         if (heir.isPresent()) {
             room.swapOwed(kept, null);
             plays.debts().owe(heir.get(), kept.key(), kept.cause(), kept.tries(), members(heir.get()));
-        } else if (!kept.standing().waiting()) {
+        } else if (!kept.standing().waiting() && !members(owner).isEmpty()) {
+            // One in no group at all is out of reach, and keeps its debt until it is too old.
             room.swapOwed(kept, null);
         }
     }
@@ -359,7 +336,9 @@ final class RelayFallbacks {
         } else if (holding && !before.waiting()) {
             grace = null;
         }
-        return new RelayRoom.Standing(group, Set.copyOf(known), grace, before.doubted() && !regrouped, !leads);
+        // Away is led by another: one in no group has only vanished.
+        return new RelayRoom.Standing(group, Set.copyOf(known), grace, before.doubted() && !regrouped,
+            !leads && !group.isEmpty());
     }
 
     private boolean takesOver(PlayerId player, RelayRoom.Owed owed) {

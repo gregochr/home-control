@@ -196,8 +196,9 @@ class RelayFallbackDecisionTest {
     }
 
     private static RelayRoom.Check due(RelayScript script, FakeStation station) {
+        script.relay.plays.checking(RelayScript.player(1), RelayKeys.listed(), station, 0L);
         script.relay.plays.loading(RelayScript.player(1), RelayRig.URI);
-        script.relay.plays.check(RelayScript.player(1), RelayKeys.listed(), station, 0L);
+        script.relay.plays.checked(RelayScript.player(1));
         script.relay.advance(RelayPlays.CONNECT_WITHIN.plusSeconds(1));
         return script.room(1).check;
     }
