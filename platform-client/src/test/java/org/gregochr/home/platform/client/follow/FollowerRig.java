@@ -32,7 +32,8 @@ final class FollowerRig extends LoopBench {
         follow(service, settings, target, custom, beforeTail, handler(), start);
     }
 
-    private StreamHandler handler() {
+    /** What the rig records a handler being told. */
+    StreamHandler handler() {
         return new StreamHandler() {
             @Override
             public Runnable handle(StreamEvent event) {

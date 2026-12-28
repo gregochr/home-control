@@ -54,10 +54,9 @@ record EnvelopeScan(String type, String epoch, long seq, String ts, String resou
                 default -> {
                 }
             }
+            // A string has been read through by getString above, and every other scalar by nextToken.
             if (value.isStructStart()) {
                 parser.skipChildren();
-            } else {
-                parser.finishToken();
             }
             if ("data".equals(name)) {
                 from = start;

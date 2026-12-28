@@ -2,6 +2,7 @@ package org.gregochr.home.platform.client.follow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.Instant;
 
 import org.gregochr.home.platform.client.testing.Envelopes;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The time a service says in a {@code :ts} comment, as a handler is given it. */
 class StreamTimeTest {
@@ -62,7 +64,8 @@ class StreamTimeTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {":heartbeat", ": heartbeat", ":ts yesterday", ":ts ", ":ts",
-        ":tsunami 2027-01-10T09:00:00.000Z"})
+        ":tsunami 2027-01-10T09:00:00.000Z",
+        ":at 2027-01-10T09:00:00.000Z", ":  ts 2027-01-10T09:00:00.000Z"})
     void anyOtherCommentGivesNoTimeAndIsStillAHeartbeat(String line) throws Exception {
         Connection connection = following();
 
@@ -136,5 +139,41 @@ class StreamTimeTest {
 
         LoopBench.until("the snapshot", () -> !rig.given.isEmpty());
         assertThat(rig.given.get(0).data()).isEqualTo("{\"resources\":" + resources + "}");
+    }
+    /**
+     * The time would say that everything before it had been heard, so it must not follow an event that was not taken,
+     * even one sent with it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"skipped", "failed", "unreadable"})
+    void aTimeBehindAnEventThatWasNotTakenIsNotPassedOn(String how) throws Exception {
+        Connection connection = following();
+        rig.onEvent = event -> {
+            if ("skipped".equals(how)) {
+                throw new UnusableEvent("never");
+            }
+            if ("failed".equals(how)) {
+                throw new IllegalStateException("not now");
+            }
+        };
+        String next = "unreadable".equals(how) ? "data: nonsense\n\n"
+            : Envelopes.frame(RUN, 2, Envelopes.state("hue", RUN, 2, "rooms/lounge", Envelopes.HUE_DARK, "null"));
+
+        connection.send(next + ":ts " + NINE + "\n\n");
+
+        LoopBench.until("the connection to end", () -> rig.disconnects.get() == 1);
+        assertThat(rig.heard).isEmpty();
+    }
+
+    /** A replay is sent ahead of any time that covers it, so a resumed connection needs no event first. */
+    @Test
+    void aResumedConnectionPassesOnATimeBeforeAnyEvent() throws Exception {
+        following().end();
+        rig.reconnect(Duration.ofSeconds(1));
+        Connection resumed = rig.server.awaitConnection(2);
+
+        resumed.send(":ts " + NINE + "\n\n");
+
+        LoopBench.until("the time", () -> rig.heard.contains(Instant.parse(NINE)));
     }
 }

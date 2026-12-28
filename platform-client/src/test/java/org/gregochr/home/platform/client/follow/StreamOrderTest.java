@@ -3,6 +3,7 @@ package org.gregochr.home.platform.client.follow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -23,6 +24,7 @@ class StreamOrderTest {
     private final AtomicBoolean failing = new AtomicBoolean();
     private final AtomicInteger heartbeats = new AtomicInteger();
     private final AtomicInteger unreadables = new AtomicInteger();
+    private final List<Instant> heard = new ArrayList<>();
     private final StreamHandler handler = new StreamHandler() {
         @Override
         public Runnable handle(StreamEvent event) {
@@ -41,6 +43,11 @@ class StreamOrderTest {
         @Override
         public void unreadable() {
             unreadables.incrementAndGet();
+        }
+
+        @Override
+        public void heardUpTo(Instant upTo) {
+            heard.add(upTo);
         }
     };
     private final StreamOrder order = new StreamOrder(handler, null);
@@ -322,9 +329,11 @@ class StreamOrderTest {
         order.close();
 
         assertThat(apply(generation, state(RUN, 2))).isEqualTo(Result.DROPPED);
+        order.heardUpTo(generation, Instant.EPOCH);
         order.heartbeat(generation);
         order.sequenceBroken(generation);
 
+        assertThat(heard).isEmpty();
         assertThat(given).hasSize(1);
         assertThat(heartbeats).hasValue(0);
         assertThat(unreadables).hasValue(0);
@@ -338,9 +347,11 @@ class StreamOrderTest {
         order.begin();
 
         assertThat(apply(earlier, state(RUN, 2))).isEqualTo(Result.DROPPED);
+        order.heardUpTo(earlier, Instant.EPOCH);
         order.heartbeat(earlier);
         order.sequenceBroken(earlier);
 
+        assertThat(heard).isEmpty();
         assertThat(given).hasSize(1);
         assertThat(heartbeats).hasValue(0);
         assertThat(unreadables).hasValue(0);

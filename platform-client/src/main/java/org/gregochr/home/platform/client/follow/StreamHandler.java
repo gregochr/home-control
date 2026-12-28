@@ -45,11 +45,14 @@ public interface StreamHandler {
     }
 
     /**
-     * The service said that everything it made before {@code upTo} has been sent, in a {@code :ts} comment (the one
-     * behind each heartbeat). Every event before that line has been handed to {@link #handle}, one that was skipped
-     * apart. The time is the service's own wall clock: compare it only with times of the same service. Not every
-     * service says it, and a comment whose time cannot be read is not passed here. It is gated as
-     * {@link #heartbeat()} is, and that is called for the same comment too.
+     * The service said, in a {@code :ts} comment (the one behind each heartbeat), that every event of it from before
+     * {@code upTo} has been sent before that line, or replaced by a newer {@code state} event that has been. What came
+     * on this connection ahead of the line has been handed to {@link #handle}: an event that is not taken ends the
+     * connection, and no time follows it. What happened before the connection's snapshot is in the snapshot only. An
+     * event of the same millisecond may follow, and a clock set back gives later events earlier times. The time is the
+     * service's own wall clock: compare it only with times of the same service. Not every service says it, and a
+     * comment whose time cannot be read is not passed here. It is gated as {@link #heartbeat()} is, and that is called
+     * for the same comment too.
      *
      * @param upTo the time the service gave
      */

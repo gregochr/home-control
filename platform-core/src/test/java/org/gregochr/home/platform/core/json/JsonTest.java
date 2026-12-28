@@ -59,4 +59,15 @@ class JsonTest {
             .isInstanceOf(StreamConstraintsException.class);
         assertThat(loose.readTree("{\"a\":\"0123456789\"}").path("a").stringValue()).isEqualTo("0123456789");
     }
+    @Test
+    void anUnjudgingMapperIsLimitedByTheDocumentsSizeAlone() {
+        JsonMapper mapper = Json.unjudging(4_000L);
+        String deep = "[".repeat(1_500) + "]".repeat(1_500);
+
+        assertThat(mapper.readTree(deep).size()).isEqualTo(1);
+        assertThatThrownBy(() -> mapper.readTree("\"" + "x".repeat(4_000) + "\""))
+            .isInstanceOf(StreamConstraintsException.class);
+        assertThatThrownBy(() -> Json.unjudging(0L)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("limit");
+    }
 }

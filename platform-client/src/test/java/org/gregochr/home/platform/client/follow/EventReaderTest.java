@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.client.follow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 
@@ -116,7 +117,8 @@ class EventReaderTest {
         "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1,\"data\":NaN}",
         "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":99999999999999999999}",
         "{\"type\":\"x\",\"epoch\":\"\",\"seq\":1}", "{\"epoch\":\"e\",\"seq\":1}",
-        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1.5}"})
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1.5}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":-2}",
+        "{\"type\":\"x\",\"seq\":1}", "{\"type\":7,\"epoch\":\"e\",\"seq\":1}"})
     void whenOnlyTheHeaderIsReadAPayloadThatIsNotAnEnvelopeIsStillRefused(String payload) {
         assertThat(HEADERS.read(payload, null)).isEmpty();
     }
@@ -136,5 +138,29 @@ class EventReaderTest {
         assertThat(new EventReader("sonos", 100, EventReading.CHECKED).read(payload, null)).isEmpty();
         assertThat(new EventReader("sonos", 100, EventReading.HEADER_ONLY).read(payload, null)).isEmpty();
         assertThat(new EventReader("sonos", 1_000, EventReading.CHECKED).read(payload, null)).isPresent();
+    }
+    @Test
+    void theHeaderAloneNamesNoResourceForASnapshotAndSaysNullForNoData() {
+        StreamEvent event = HEADERS.read(envelope("snapshot", ",\"resource\":\"rooms/a\""), "run1-5").orElseThrow();
+
+        assertThat(event.resource()).isNull();
+        assertThat(event.data()).isEqualTo("null");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    void aDepthThatIsNotPositiveIsRefused(int depth) {
+        assertThatThrownBy(() -> new EventReading(depth, false)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("maxDepth");
+    }
+
+    @Test
+    void theCheckedReadingStopsAtThirtyTwoDeep() {
+        String within = "[".repeat(31) + "]".repeat(31);
+        String over = "[".repeat(32) + "]".repeat(32);
+        EventReader checked = new EventReader("sonos", 1_000, EventReading.CHECKED);
+
+        assertThat(checked.read(envelope("occurrence", ",\"data\":" + within), null)).isPresent();
+        assertThat(checked.read(envelope("occurrence", ",\"data\":" + over), null)).isEmpty();
     }
 }
