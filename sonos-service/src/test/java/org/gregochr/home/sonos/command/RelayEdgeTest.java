@@ -126,7 +126,7 @@ class RelayEdgeTest {
     }
 
     @Test
-    void aStationWithNoAudioWhenTheRoomWouldMoveIsForgotten() throws Exception {
+    void aStationWithNoAudioWhenTheRoomWouldMoveIsNoLongerOffered() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.onNewStation = station -> station.audio = false;
             relay.playsDirectly(1);
@@ -134,7 +134,8 @@ class RelayEdgeTest {
             relay.tick();
 
             assertThat(relay.loads()).isEmpty();
-            assertThat(relay.directory.station(RelayRig.id())).isEmpty();
+            assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
+            assertThat(relay.directory.wantsLearning(RelayRig.id(), RelayRig.URI)).isTrue();
         }
     }
 
@@ -155,15 +156,17 @@ class RelayEdgeTest {
     }
 
     @Test
-    void aRoomPausedBeforeItsMoveIsNeverMoved() throws Exception {
+    void aRoomPausedBeforeItsMoveIsMovedOnlyOnceItPlaysAgain() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.duringVerdict(() -> relay.shows(1, TransportState.PAUSED, RelayRig.URI));
             relay.playsDirectly(1);
             relay.tick();
+            assertThat(relay.loads()).isEmpty();
+
             relay.shows(1, TransportState.PLAYING, RelayRig.URI);
             relay.tick();
 
-            assertThat(relay.loads()).isEmpty();
+            assertThat(relay.loads()).containsExactly("load(1,relay,play)");
         }
     }
 
@@ -273,7 +276,7 @@ class RelayEdgeTest {
     void aRoomWhoseReloadFailsIsNotTriedAgainForFiveSeconds() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
-            Current.forget(relay.directory, RelayRig.id());
+            Current.replaced(relay.directory, RelayRig.id());
             relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));
             int before = relay.reloads().size();
 

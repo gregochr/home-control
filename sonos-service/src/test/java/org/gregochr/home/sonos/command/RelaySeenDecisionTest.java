@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
@@ -212,7 +213,8 @@ class RelaySeenDecisionTest {
     void aPlayThroughTheRelayStaysNamedWhenItsFavouriteLeavesTheList() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.listed();
-            relay.directory.judged(RelayRig.id(), relay.directory.learn(RelayRig.id(), RelayRig.URI,
+            relay.directory.judged(StationIds.of(RelayRig.id(), null), relay.directory.learn(RelayRig.id(),
+                RelayRig.URI,
                 TrackAddress.of(RelayRig.TRACK).orElseThrow()), Verdict.SUITABLE);
             relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(RelayRig.URI)));
             relay.rig.runQueued(1, relay.spec());

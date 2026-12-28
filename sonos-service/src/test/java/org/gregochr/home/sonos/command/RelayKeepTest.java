@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -226,6 +227,8 @@ class RelayKeepTest {
         throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
             relay.shows(1, state, relay.relayUri());
             relay.tick();
             assertThat(relay.loads()).containsExactly("load(1,relay,play)");
@@ -250,13 +253,17 @@ class RelayKeepTest {
             relay.playsDirectly(2);
 
             assertThat(relayPlays(relay)).containsExactly("playFavourite(2)");
-            assertThat(relay.directory.station(RelayRig.id())).contains(station);
+            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).contains(station);
             assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
+            // Learned again at once from the room playing directly, and it fails again: it rests.
             relay.tick();
             assertThat(relay.loads()).isEmpty();
-            // Read again from the room playing directly: the same address, so the same station, offered again.
             station.audio = true;
             relay.advance(Duration.ofSeconds(31));
+            relay.tick();
+            assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
+            // Read again after the rest: the same address, so the same station, offered again.
+            relay.advance(Duration.ofMinutes(5));
             relay.tick();
             assertThat(relay.stations).hasSize(1);
             assertThat(relay.directory.offer(RelayRig.id())).isPresent();
@@ -284,7 +291,8 @@ class RelayKeepTest {
     @Test
     void threePlaysThatFailedThroughTheRelayLeaveItAloneForAnHour() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.directory.judged(RelayRig.id(), relay.directory.learn(RelayRig.id(), RelayRig.URI,
+            relay.directory.judged(StationIds.of(RelayRig.id(), null), relay.directory.learn(RelayRig.id(),
+                RelayRig.URI,
                 new StationAddress("https://stream.example.com/one")), Verdict.SUITABLE);
             relay.listed();
             relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(

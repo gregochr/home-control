@@ -193,8 +193,9 @@ class RelayOwedTest {
         }
     }
 
-    @Test
-    void aMoveWhoseEveryCallFailsIsStillOwed() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aMoveWhoseEveryCallFailsIsStillOwed(boolean tickedWhileTheStartRuns) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.playsDirectly(1);
             relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));
@@ -203,6 +204,17 @@ class RelayOwedTest {
             relay.rig.sonos.clearCalls();
 
             relay.advance(Duration.ofSeconds(5));
+            if (tickedWhileTheStartRuns) {
+                var start = relay.rig.sonos.hold(Step.PLAY, 1);
+                relay.supervisor.tick();
+                start.awaitEntered();
+                relay.supervisor.tick();
+                start.release();
+                relay.settle();
+            } else {
+                relay.tick();
+            }
+            // Whichever came first, the start or the tick's look at the room, it is not moved again.
             relay.tick();
 
             assertThat(sends(relay)).containsExactly(BACK, PLAY);

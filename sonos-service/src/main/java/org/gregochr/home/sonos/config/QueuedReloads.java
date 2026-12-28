@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.sonos.command.RampCover;
@@ -35,6 +36,11 @@ public final class QueuedReloads implements ReloadQueue {
         } catch (CommandRejectedException refused) {
             return Optional.empty();
         }
+    }
+
+    @Override
+    public boolean unfinished(CommandId command) {
+        return queues.status(command).filter(status -> status.phase() != CommandStatus.Phase.FINAL).isPresent();
     }
 
     @Override

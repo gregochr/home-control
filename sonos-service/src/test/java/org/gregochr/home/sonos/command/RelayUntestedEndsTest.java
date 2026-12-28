@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.config.QueuedReloads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
@@ -123,7 +124,8 @@ class RelayUntestedEndsTest {
     }
 
     private static FakeStation learned(RelayScript script) {
-        script.relay.directory.judged(RelayRig.id(), script.relay.directory.learn(RelayRig.id(), RelayRig.URI,
+        script.relay.directory.judged(StationIds.of(RelayRig.id(), null), script.relay.directory.learn(RelayRig.id(),
+            RelayRig.URI,
             TrackAddress.of(RelayRig.TRACK).orElseThrow()), Verdict.SUITABLE);
         return script.relay.stations.get(0);
     }

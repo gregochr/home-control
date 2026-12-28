@@ -80,12 +80,15 @@ class RelayMoveTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"pause", "play", "next", "ramp", "group", "member", "stream", "favourite"})
-    void aCommandToTheGroupBetweenLearningAndTheReloadMeansNothingIsSent(String command) throws Exception {
+    void aCommandToTheGroupBetweenTheDecisionAndTheReloadMeansNothingIsSent(String command) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
-            relay.duringVerdict(() -> send(relay, command));
+            // The move is decided as soon as the station is judged, and waits to be sent.
+            relay.duringVerdict(() -> relay.judgeAtOnce = false);
             relay.playsDirectly(1);
             relay.tick();
-            relay.tick();
+            send(relay, command);
+            relay.releaseJudges();
+            relay.settle();
 
             assertThat(relay.loads()).isEmpty();
         }
@@ -166,11 +169,13 @@ class RelayMoveTest {
     @Test
     void aRegroupSeenByTheLinkStopsTheSend() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1, 2))) {
-            relay.duringVerdict(() -> relay.rig.sonos.publish(Topologies.grouped(2, 1, 2)));
+            relay.duringVerdict(() -> relay.judgeAtOnce = false);
             relay.playsDirectly(1);
             relay.tick();
+            relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
 
-            relay.tick();
+            relay.releaseJudges();
+            relay.settle();
 
             assertThat(relay.loads()).isEmpty();
         }
@@ -281,6 +286,7 @@ class RelayMoveTest {
 
             RampPump.advance(relay.rig, 2, 8);
             Eventually.await("the ramp to end", () -> relay.rig.queues.ledger().ramp(relay.rig.room(2)).isEmpty());
+            relay.advance(Duration.ofSeconds(10));
             relay.tick();
 
             assertThat(relay.loads()).containsExactly("load(1,relay,play)");

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -100,6 +101,8 @@ class RelayRecoveryTest {
     void aStoppedRoomWhoseStationAddressFailsToLoadIsNotPlayed() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
             relay.shows(1, TransportState.STOPPED, relay.relayUri());
             Current.unsuitable(relay.directory, RelayRig.id());
             relay.rig.sonos.clearCalls();
@@ -423,7 +426,17 @@ class RelayRecoveryTest {
             }
 
             assertThat(relay.loads()).isEmpty();
-            assertThat(relay.plays.rooms().of(ONE).pending == null).isEqualTo("grouped away".equals(why));
+            // A move is noted only for a room that nothing is under way for; backing off, it is noted and waits.
+            var room = relay.plays.rooms().of(ONE);
+            assertThat(room.pending != null).isEqualTo("backing off".equals(why));
+            room.release();
+            room.settled();
+            if ("working".equals(why)) {
+                room.endWork();
+            }
+            relay.tick();
+
+            assertThat(relay.loads()).hasSize("grouped away".equals(why) ? 0 : 1);
         }
     }
 
@@ -453,7 +466,7 @@ class RelayRecoveryTest {
 
             relay.tick();
 
-            assertThat(relay.directory.station(RelayRig.id())).isPresent();
+            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).isPresent();
             assertThat(relay.stations).hasSize(1);
         }
     }
