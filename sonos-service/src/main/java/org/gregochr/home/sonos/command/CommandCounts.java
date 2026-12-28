@@ -33,7 +33,7 @@ import org.gregochr.home.sonos.device.SonosTransport;
  * <p>It also remembers, per room, the newest accepted command that wished for music (a play, a play-or-pause, a
  * favourite, a stream or an item), so that a pause which has waited can tell that it is the older wish.
  */
-public final class CommandCounts {
+public final class CommandCounts implements CoordinatorHold.Noting {
 
     /** How long after the last command accepted for a room of its group a room is left where it is. */
     static final Duration SETTLE = Duration.ofSeconds(10);
@@ -50,8 +50,15 @@ public final class CommandCounts {
     private final Map<PlayerId, Wish> wishes = new ConcurrentHashMap<>();
     private final Map<PlayerId, Press> presses = new ConcurrentHashMap<>();
     private final LongSupplier ticker;
-    /** When a play, pause or stop last ran for each player. */
-    private final Map<PlayerId, Mark> acted = new ConcurrentHashMap<>();
+    /** A pause that has been accepted, and when. */
+    private record Pause(PlayerId player, Mark pressed) {
+    }
+
+    /** The pauses not yet seen to have run. */
+    private final Map<CommandId, Pause> pauses = new ConcurrentHashMap<>();
+    /** When silence, and when music, was last asked of each player. */
+    private final Map<PlayerId, Mark> silenced = new ConcurrentHashMap<>();
+    private final Map<PlayerId, Mark> sounded = new ConcurrentHashMap<>();
     /** The plays, pauses and stops accepted for each player, to be asked whether they have run. */
     private final Map<PlayerId, ConcurrentLinkedDeque<CommandId>> toRun = new ConcurrentHashMap<>();
 
@@ -144,20 +151,62 @@ public final class CommandCounts {
         return new Mark(sequence.incrementAndGet(), ticker.getAsLong());
     }
 
-    /**
-     * A play, pause or stop is about to be sent: it is noted for every player of the group as it is now, so that a
-     * recovery need ask only of the player it would load.
-     */
-    void acting(PlayerId coordinator) {
+    /** A pause is about to go out to the coordinator: silence is asked of its whole group. */
+    void silencing(PlayerId coordinator) {
+        note(silenced, coordinator);
+    }
+
+    /** A play, a move on or something new to play is about to go out: music is asked of the whole group. */
+    void sounding(PlayerId coordinator) {
+        note(sounded, coordinator);
+    }
+
+    @Override
+    public void accept(PlayerId coordinator) {
+        silencing(coordinator);
+    }
+
+    @Override
+    public void music(PlayerId coordinator) {
+        sounding(coordinator);
+    }
+
+    private void note(Map<PlayerId, Mark> marks, PlayerId coordinator) {
         Mark now = mark();
-        group(coordinator).forEach(player -> acted.merge(player, now,
+        group(coordinator).forEach(player -> marks.merge(player, now,
             (held, offered) -> offered.seq() > held.seq() ? offered : held));
     }
 
-    /** When a play, pause or stop last ran for the player. */
-    Optional<Mark> acted(PlayerId player) {
-        return Optional.ofNullable(acted.get(player));
+    /** A pause was accepted for the player: it has to be seen to go out. */
+    void pausing(PlayerId player, CommandId command) {
+        pauses.put(command, new Pause(player, mark()));
     }
+
+    /**
+     * Ends the watch of each pause that has run. One that ended without going out (dropped, expired, failed before it
+     * was sent) was asked for all the same: silence from now, for the pressed room's group as it now is, unless music
+     * has been asked of the room since the press.
+     */
+    void settle(Predicate<CommandId> unfinished) {
+        pauses.forEach((command, pause) -> {
+            if (!unfinished.test(command) && pauses.remove(command, pause)
+                    && silenced(pause.player()).map(Mark::seq).orElse(0L) < pause.pressed().seq()
+                    && sounded(pause.player(), pause.pressed().seq()).isEmpty()) {
+                silencing(pause.player());
+            }
+        });
+    }
+
+    /** The last time silence was asked of the player's group, if ever. */
+    Optional<Mark> silenced(PlayerId player) {
+        return Optional.ofNullable(silenced.get(player));
+    }
+
+    /** The last time music was asked of the player's group, after the mark numbered {@code after}. */
+    Optional<Mark> sounded(PlayerId player, long after) {
+        return Optional.ofNullable(sounded.get(player)).filter(asked -> asked.seq() > after);
+    }
+
 
     /**
      * A play, pause or stop was accepted for the players. It is kept before it can be seen as finished, and every one
@@ -201,11 +250,6 @@ public final class CommandCounts {
         return players.stream().map(wishes::get).filter(Objects::nonNull)
             .filter(wish -> wish.sequence() > sequence)
             .max(Comparator.comparingLong(Wish::sequence)).map(Wish::id);
-    }
-
-    /** Whether no room of the player's group has been commanded since the service started. */
-    boolean uncommanded(PlayerId player) {
-        return unchangedSince(player, 0L).getAsBoolean();
     }
 
     /**

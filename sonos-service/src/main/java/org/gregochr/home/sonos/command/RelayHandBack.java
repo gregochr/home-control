@@ -33,15 +33,12 @@ final class RelayHandBack {
     private final RelayReloads reloads;
     private final RelayPlays plays;
     private final RecoveryGate gate;
-    private final CommandCounts counts;
     private final SonosTransport transport;
 
-    RelayHandBack(RelayReloads reloads, RelayPlays plays, RecoveryGate gate, CommandCounts counts,
-                  SonosTransport transport) {
+    RelayHandBack(RelayReloads reloads, RelayPlays plays, RecoveryGate gate, SonosTransport transport) {
         this.gate = gate;
         this.reloads = reloads;
         this.plays = plays;
-        this.counts = counts;
         this.transport = transport;
     }
 
@@ -62,9 +59,10 @@ final class RelayHandBack {
     }
 
     private void recover(PlayerId player, RelayRoom room, RelayKey key) {
-        // A room is started again only if it was playing and nobody has commanded it since the service started.
-        boolean untouched = counts.uncommanded(player);
-        Set<TransportState> playIn = untouched && room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
+        // A room is started again only if it was playing; whether it may still be is the gate's to say.
+        Set<TransportState> playIn = room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
+        // Counted before the reload is queued: it may run, and give the try back, before this returns.
+        room.countRecovery();
         Optional<CommandId> queued = reloads.send(player, reloads.stationTarget(key),
             ReloadSpec.Move.toStation(ANY, playIn), gate.leftOver(player).orQuietly(), result -> {
                 // A room left stopped is from now on owed its music, which has tries of its own.
@@ -72,12 +70,12 @@ final class RelayHandBack {
                         || result == ReloadSpec.Result.OWED) {
                     room.leftOver = false;
                 } else if (result == ReloadSpec.Result.WAIT) {
-                    room.recoveries--;
+                    room.giveBackRecovery();
                 }
             });
         // A reload the queue refused was no try.
-        if (queued.isPresent()) {
-            room.recoveries++;
+        if (queued.isEmpty()) {
+            room.giveBackRecovery();
         }
     }
 
@@ -104,6 +102,9 @@ final class RelayHandBack {
         }
         // Queued too after a debt: the Play that seemed to fail may have worked. No command count stands in its way,
         // only what the speaker says under the lock.
+        // No gate for a room that plays: the read and the start are under the coordinator's lock, so a pause accepted
+        // before shutdown has run (the read finds it paused), runs after the start and wins, or is dropped with its
+        // queue.
         addresses.forEach(key -> reloads.send(coordinator, reloads.stationTarget(key),
             ReloadSpec.Move.toStation(ANY, HEARD), () -> true, result -> { }));
     }
@@ -121,9 +122,11 @@ final class RelayHandBack {
 
     private void start(PlayerId coordinator, RelayKey key, RecoveryGate.Cause cause) {
         Recovery may = gate.recovery(coordinator, cause);
-        if (may.ask() == Recovery.Answer.START) {
-            reloads.send(coordinator, reloads.stationTarget(key), new ReloadSpec.Move(null, STOPPED, STOPPED, true),
-                may, result -> { });
+        Recovery.Answer answer = may.ask();
+        // One that must wait is queued all the same, behind what it waits for: there is no later tick.
+        if (answer == Recovery.Answer.START || answer == Recovery.Answer.WAIT) {
+            reloads.sendLast(coordinator, reloads.stationTarget(key),
+                new ReloadSpec.Move(null, STOPPED, STOPPED, true), may, result -> { });
         }
     }
 }

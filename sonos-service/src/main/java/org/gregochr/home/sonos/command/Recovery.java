@@ -13,10 +13,19 @@ public interface Recovery {
         START,
         /** Load it, but leave a stopped room stopped. */
         QUIET,
+        /** Load it and never start it: silence was asked of the room, or seen on it. */
+        HUSH,
         /** Send nothing. */
         NO,
-        /** A play, pause or stop is still to run: send nothing now, and ask again later. */
-        WAIT
+        /** Send nothing, because of a silence: a load that must go anyway is a {@link #HUSH} one. */
+        SILENCED,
+        /** A play or pause is still to run: send nothing now, and ask again later. */
+        WAIT;
+
+        /** Whether nothing is to be sent. */
+        boolean refused() {
+            return this == NO || this == SILENCED;
+        }
     }
 
     /**
@@ -33,7 +42,11 @@ public interface Recovery {
             @Override
             public Recovery.Answer ask() {
                 Recovery.Answer may = all.ask();
-                return may == Recovery.Answer.NO ? Recovery.Answer.QUIET : may;
+                return switch (may) {
+                    case NO -> Recovery.Answer.QUIET;
+                    case SILENCED -> Recovery.Answer.HUSH;
+                    default -> may;
+                };
             }
 
             @Override

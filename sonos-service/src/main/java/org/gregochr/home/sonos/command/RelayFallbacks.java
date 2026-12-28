@@ -74,7 +74,32 @@ final class RelayFallbacks {
 
     /** Checks that speakers connected. */
     void checkConnections() {
-        plays.rooms().all().forEach(this::checkConnection);
+        plays.rooms().all().forEach((coordinator, room) -> {
+            pressed(coordinator, room);
+            checkConnection(coordinator, room);
+        });
+    }
+
+    /**
+     * A press of play on a room that holds a relay address is owed its music as a load would be: if the room is found
+     * stopped, or has not begun in 10 s, the station's own address is given it. A debt already open is counted from the
+     * press by the gate.
+     */
+    private void pressed(PlayerId coordinator, RelayRoom room) {
+        // One that loaded something has a check of its own.
+        Optional<Mark> press = gate.press(coordinator, Math.max(room.pressSeen, room.speaker.loaded().seq()));
+        Optional<RelayKey> key = RelayUris.key(room.media);
+        if (press.isEmpty() || !coordinates(coordinator)) {
+            return;
+        }
+        room.pressSeen = press.get().seq();
+        if (key.isPresent() && room.owed == null && room.check == null) {
+            Optional<RelayStation> station = room.stationGivenFor(key.get()).or(() -> directory.served(key.get()));
+            if (station.isPresent()) {
+                room.check = new RelayRoom.Check(key.get(), station.get(), press.get().at(), press.get(),
+                    Deadline.after(ticker, RecoveryGate.PRESS_WAIT), members(coordinator), true, true);
+            }
+        }
     }
 
     /**
@@ -88,12 +113,14 @@ final class RelayFallbacks {
             return;
         }
         if (brokenUp(coordinator, room, check)) {
-            plays.debts().owe(coordinator, check.key(), check.load(), true, check.group());
+            plays.debts().owe(coordinator, check.key(), check.load(), check.group());
             room.swapCheck(check, null);
         } else if (!check.due().hasPassed()) {
             return;
         } else if (!coordinates(coordinator)) {
             room.swapCheck(check, null);
+        } else if (check.pressed()) {
+            connectedCheck(coordinator, room, check);
         } else if (connected(coordinator, check)) {
             directory.connected();
             connectedCheck(coordinator, room, check);
@@ -103,7 +130,7 @@ final class RelayFallbacks {
     }
 
     private boolean brokenUp(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
-        if (room.heardSince(check) || room.seenSince(check.load()) || room.transport == TransportState.PAUSED
+        if (room.heardSince(check) || room.speaker.seenSince(check.load())
                 || transport.topology().isEmpty()) {
             return false;
         }
@@ -130,9 +157,8 @@ final class RelayFallbacks {
      */
     private void connectedCheck(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
         Recovery may = gate.recovery(coordinator, RecoveryGate.Cause.load(check.load()));
-        Recovery.Answer answer = room.heardSince(check) || room.transport == TransportState.PAUSED
-            ? Recovery.Answer.NO : may.ask();
-        if (answer == Recovery.Answer.NO) {
+        Recovery.Answer answer = room.heardSince(check) ? Recovery.Answer.NO : may.ask();
+        if (answer.refused() || check.pressed() && room.transport == TransportState.PLAYING) {
             room.swapCheck(check, null);
             return;
         }
@@ -223,13 +249,22 @@ final class RelayFallbacks {
         long now = ticker.getAsLong();
         long silent = judged(coordinator, room, key).map(RelayStation::silence)
             .filter(silence -> silence.compareTo(SILENCE_MOST) >= 0).map(Ticker::nanos).orElse(0L);
-        long since = now - silent;
-        if (room.loaded().seq() > 0 && room.loaded().at() - since > 0) {
-            since = room.loaded().at();
+        // Music asked for with nothing loaded since: it is given its ten seconds. A load has a wait of its own.
+        long load = room.speaker.loaded().seq();
+        if (gate.justPressed(coordinator, load)) {
+            return;
         }
-        RecoveryGate.Cause cause = new RecoveryGate.Cause(new Mark(plays.mark().seq(), since), false, false, now);
+        long since = now - silent;
+        Optional<Mark> press = gate.press(coordinator, load);
+        if (press.isPresent() && press.get().at() - since > 0) {
+            since = press.get().at();
+        }
+        if (room.speaker.loaded().seq() > 0 && room.speaker.loaded().at() - since > 0) {
+            since = room.speaker.loaded().at();
+        }
+        RecoveryGate.Cause cause = new RecoveryGate.Cause(new Mark(plays.mark().seq(), since), false, null, now);
         Recovery may = gate.recovery(coordinator, cause);
-        if (may.ask() != Recovery.Answer.NO) {
+        if (!may.ask().refused()) {
             reloads.send(coordinator, reloads.stationTarget(key), ReloadSpec.Move.toStation(HEARD, HEARD), may,
                 result -> { });
         }
@@ -255,7 +290,7 @@ final class RelayFallbacks {
         }
         RelayRoom.Standing before = owed.standing();
         boolean gone = before.away() && !before.waiting();
-        if (gone || gate.expired(owed.cause())) {
+        if (gone || gate.expired(owner, owed.cause())) {
             room.swapOwed(owed, null);
             return;
         }
@@ -266,7 +301,7 @@ final class RelayFallbacks {
         room.swapOwed(owed, kept);
         if (!holding) {
             handOn(owner, room, kept);
-        } else if (gate.told(owner, kept.cause()) || gate.over(room, kept.cause())) {
+        } else if (gate.told(owner, kept.cause()) || gate.over(owner, kept.cause())) {
             room.swapOwed(kept, null);
         }
     }
@@ -302,7 +337,7 @@ final class RelayFallbacks {
     private boolean takesOver(PlayerId player, RelayRoom.Owed owed) {
         RelayRoom room = plays.rooms().of(player);
         return coordinates(player) && holds(player, owed.key()) && room.transport == TransportState.STOPPED
-            && !gate.over(room, owed.cause()) && !gate.told(player, owed.cause());
+            && !gate.over(player, owed.cause()) && !gate.told(player, owed.cause());
     }
 
     private Set<PlayerId> members(PlayerId player) {
@@ -331,7 +366,7 @@ final class RelayFallbacks {
         if (answer == Recovery.Answer.WAIT) {
             return true;
         }
-        if (answer == Recovery.Answer.NO) {
+        if (answer.refused()) {
             if (holds(coordinator, owed.key())) {
                 room.swapOwed(owed, null);
             }

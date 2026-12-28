@@ -21,13 +21,15 @@ final class RelayDebts {
     }
 
     /** The room is owed its music, for what {@code since} stamps. */
-    void owe(PlayerId coordinator, RelayKey key, Mark since, boolean quick, Set<PlayerId> group) {
-        owe(coordinator, key, new RecoveryGate.Cause(since, true, quick, ticker.getAsLong()), 0, group);
+    void owe(PlayerId coordinator, RelayKey key, Mark since, Set<PlayerId> group) {
+        owe(coordinator, key, new RecoveryGate.Cause(since, true,
+            counts.sounded(coordinator, 0).filter(asked -> asked.seq() < since.seq()).orElse(since),
+            ticker.getAsLong()), 0, group);
     }
 
     /** As {@link #owe}, for a debt that another room takes over: its cause and tries go with it. */
     void owe(PlayerId coordinator, RelayKey key, RecoveryGate.Cause cause, int tries, Set<PlayerId> group) {
-        long told = counts.acted(coordinator).map(Mark::seq).orElse(0L);
+        long told = counts.silenced(coordinator).map(Mark::seq).orElse(0L);
         rooms.of(coordinator).owe(new RelayRoom.Owed(key, cause, tries,
             new RelayRoom.Standing(group, group, null, false, false)), told);
     }

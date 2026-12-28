@@ -105,13 +105,10 @@ class RelayRecordDecisionTest {
     }
 
     @Test
-    void aRoomIsCommandedOnlyOnceACommandNamesIt() {
+    void withNoPlayAcceptedSinceMeansFromNow() {
         try (RelayScript script = new RelayScript(1)) {
-            assertThat(script.relay.counts.uncommanded(ONE)).isTrue();
-
             script.relay.counts.accepted(Set.of(ONE));
 
-            assertThat(script.relay.counts.uncommanded(ONE)).isFalse();
             assertThat(script.relay.counts.unchangedSincePlay(ONE).getAsBoolean())
                 .as("with no play accepted, counted from now").isTrue();
         }

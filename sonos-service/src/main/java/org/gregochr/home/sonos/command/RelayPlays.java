@@ -9,12 +9,11 @@ import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.StationIds;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * What plays and the relay supervisor share: the record of each coordinator, which starts with the favourite this
@@ -27,8 +26,6 @@ public final class RelayPlays implements RelayHook {
     static final Duration AUDIO_WAIT = Duration.ofSeconds(2);
     /** How long after a play or reload the speaker must have connected. */
     static final Duration CONNECT_WITHIN = Duration.ofSeconds(5);
-
-    private static final Logger LOG = LoggerFactory.getLogger(RelayPlays.class);
 
     private final RelayDirectory directory;
     private final CommandCounts counts;
@@ -94,34 +91,48 @@ public final class RelayPlays implements RelayHook {
 
     /** A speaker could not be given, or did not reach, the relay. */
     void miss() {
-        if (directory.missed()) {
-            LOG.warn("No speaker can connect to the relay (is its port open in the firewall?): radio plays directly "
-                + "for an hour");
-        }
+        rooms.missed(directory.missed());
     }
 
     /** Notes a check that the coordinator connects to the station it was just given. */
     void check(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
         RelayRoom room = rooms.of(coordinator);
-        room.check = new RelayRoom.Check(key, station, since, room.loaded(),
-            Deadline.after(ticker, CONNECT_WITHIN), counts.groupOf(coordinator), false);
+        room.check = new RelayRoom.Check(key, station, since, room.speaker.loaded(),
+            Deadline.after(ticker, CONNECT_WITHIN), counts.groupOf(coordinator), false, false);
     }
 
     @Override
-    public Mark loading(PlayerId coordinator, boolean relayed) {
+    public Mark loading(PlayerId coordinator, String target) {
         Mark now = counts.mark();
-        rooms.of(coordinator).loading(now, relayed);
+        RelayRoom room = rooms.of(coordinator);
+        room.speaker.loading(now);
+        room.speaker.begin(target, room.media);
         return now;
     }
 
     @Override
-    public void found(PlayerId coordinator) {
-        rooms.of(coordinator).reportedSeen(counts.mark());
+    public void begin(PlayerId coordinator, String target) {
+        rooms.of(coordinator).speaker.begin(target, rooms.of(coordinator).media);
+    }
+
+    @Override
+    public void ended(PlayerId coordinator, boolean took) {
+        rooms.of(coordinator).speaker.end(took);
+    }
+
+    @Override
+    public void stamp(PlayerId coordinator) {
+        rooms.of(coordinator).speaker.loading(counts.mark());
+    }
+
+    @Override
+    public void found(PlayerId coordinator, TransportState state, String uri) {
+        rooms.of(coordinator).speaker.found(state, counts.mark(), uri);
     }
 
     @Override
     public boolean seenSince(PlayerId coordinator, Mark since) {
-        return rooms.of(coordinator).seenSince(since);
+        return rooms.of(coordinator).speaker.seenSince(since);
     }
 
     /** What the relay owes its rooms. */

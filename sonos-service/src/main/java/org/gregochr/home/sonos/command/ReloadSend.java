@@ -50,7 +50,20 @@ final class ReloadSend {
         PlayerId coordinator = spec.coordinator();
         String relayUri = spec.move().relayUri();
         // Taken before Play can go out: what is reported from here on is of this load.
-        Mark stamp = spec.gate().loading(coordinator, spec.move().relayed());
+        Mark stamp = spec.gate().loading(coordinator, relayUri == null ? favourite.uri() : relayUri);
+        boolean took = false;
+        try {
+            Sent sent = send(run, spec, favourite, play, stamp);
+            took = sent.loaded();
+            return sent;
+        } finally {
+            spec.gate().ended(coordinator, took);
+        }
+    }
+
+    private Sent send(Run run, ReloadSpec spec, Favourite favourite, boolean play, Mark stamp) {
+        PlayerId coordinator = spec.coordinator();
+        String relayUri = spec.move().relayUri();
         CallResult<Void> first = hold.load(run, coordinator, favourite, relayUri, play);
         if (!(first instanceof CallResult.Failure<Void> failure)) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
@@ -66,7 +79,7 @@ final class ReloadSend {
                          Mark stamp) {
         PlayerId coordinator = spec.coordinator();
         String relayUri = spec.move().relayUri();
-        Optional<Playing> now = read(run, coordinator);
+        Optional<Playing> now = read(run, spec);
         if (now.isEmpty()) {
             return owed(failure, false);
         }
@@ -76,14 +89,15 @@ final class ReloadSend {
             return spec.move().resume() || !DeviceOutcomes.notDelivered(failure)
                 ? owed(failure, false) : new Sent(ReloadSpec.Result.FAILED, failure, false);
         }
-        if (now.get().transport() == TransportState.PLAYING) {
-            spec.gate().found(coordinator);
-        }
-        if (heard(now.get()) || spec.gate().seenSince(coordinator, stamp)) {
+        if (heard(now.get())) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
+        // Asked before what was seen: that it is paused now is what counts, though pausing is seeing it.
         if (now.get().transport() == TransportState.PAUSED) {
             return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
+        }
+        if (spec.gate().seenSince(coordinator, stamp)) {
+            return new Sent(ReloadSpec.Result.SENT, null, true);
         }
         return playAgain(run, spec, favourite, failure, target, stamp);
     }
@@ -108,18 +122,22 @@ final class ReloadSend {
     /** Play failed twice. Read again: only a room found stopped with what was set is sent anything more. */
     private Sent playedTwice(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
                              String target, Mark stamp) {
-        Optional<Playing> now = read(run, spec.coordinator());
+        Optional<Playing> now = read(run, spec);
         if (now.isEmpty() || now.get().mediaUri() == null) {
             return owed(failure, true);
         }
         if (!RelayUris.sameMedia(target, now.get().mediaUri())) {
             return new Sent(ReloadSpec.Result.MOVED_ON, failure, false);
         }
-        if (heard(now.get()) || spec.gate().seenSince(spec.coordinator(), stamp)) {
+        if (heard(now.get())) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
+        // Asked before what was seen: that it is paused now is what counts, though pausing is seeing it.
         if (now.get().transport() == TransportState.PAUSED) {
             return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
+        }
+        if (spec.gate().seenSince(spec.coordinator(), stamp)) {
+            return new Sent(ReloadSpec.Result.SENT, null, true);
         }
         if (now.get().transport() != TransportState.STOPPED || !spec.move().relayed()) {
             return owed(failure, true);
@@ -135,10 +153,12 @@ final class ReloadSend {
         if (!mayPlay(spec)) {
             return owed(failure, true);
         }
+        // The station's own address is a load of its own to the speaker's reports.
+        spec.gate().begin(coordinator, favourite.uri());
         if (hold.load(run, coordinator, favourite, null, true) instanceof CallResult.Ok<Void>) {
             return fellBack;
         }
-        Optional<Playing> now = read(run, coordinator);
+        Optional<Playing> now = read(run, spec);
         if (now.isEmpty() || now.get().mediaUri() == null) {
             return owed(failure, true);
         }
@@ -161,9 +181,12 @@ final class ReloadSend {
         return new Sent(ReloadSpec.Result.OWED, failure, loaded);
     }
 
-    private Optional<Playing> read(Run run, PlayerId coordinator) {
-        return transport.playing(coordinator, run::callDeadline) instanceof CallResult.Ok<Playing> ok
-            ? Optional.of(ok.value()) : Optional.empty();
+    private Optional<Playing> read(Run run, ReloadSpec spec) {
+        if (!(transport.playing(spec.coordinator(), run::callDeadline) instanceof CallResult.Ok<Playing> ok)) {
+            return Optional.empty();
+        }
+        spec.gate().found(spec.coordinator(), ok.value().transport(), ok.value().mediaUri());
+        return Optional.of(ok.value());
     }
 
     private static boolean heard(Playing now) {

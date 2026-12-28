@@ -99,6 +99,9 @@ public final class SonosCommands {
             counts.accepted(players);
             counts.pressed(players, command.id());
             counts.asked(players, command.id());
+            if (action == TransportSpec.Action.PAUSE) {
+                counts.pausing(entry.player(), command.id());
+            }
             if (wish) {
                 counts.wished(command, players);
             }

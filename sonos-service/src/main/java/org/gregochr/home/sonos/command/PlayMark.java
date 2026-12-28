@@ -11,6 +11,12 @@ interface PlayMark {
 
     void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
 
+    /** The play is about to go out to the speaker. */
+    void begin(PlayerId coordinator);
+
+    /** The play has come back; {@code took} is whether the speaker did what was asked. */
+    void end(PlayerId coordinator, boolean took);
+
     /** The relay address to play instead of the favourite's own, or null. */
     RelaySource relay();
 

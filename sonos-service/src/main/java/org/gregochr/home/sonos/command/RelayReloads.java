@@ -90,6 +90,12 @@ final class RelayReloads {
         return send(coordinator, favourite, move, () -> true, may, plays.debts().unchanged(coordinator), done);
     }
 
+    /** As {@link #send} for a recovery, at shutdown: queued even while it must wait, and asked again when it runs. */
+    void sendLast(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move, Recovery may,
+                  Consumer<ReloadSpec.Result> done) {
+        send(coordinator, favourite, move, () -> true, may, plays.debts().unchanged(coordinator), done);
+    }
+
     /**
      * Queues a reload on the coordinator's queue.
      *
@@ -168,7 +174,7 @@ final class RelayReloads {
                 // A try of a debt keeps the debt it has, and never makes one afresh.
                 if (!move.resume()) {
                     RelayDebts debts = plays.debts();
-                    debts.owe(coordinator, favourite.key(), room.loaded(), false, debts.groupOf(coordinator));
+                    debts.owe(coordinator, favourite.key(), room.speaker.loaded(), debts.groupOf(coordinator));
                 }
             }
             case WAIT -> {

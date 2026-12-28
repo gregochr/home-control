@@ -29,6 +29,16 @@ final class PlayRelay {
         }
         return new PlayMark() {
             @Override
+            public void begin(PlayerId coordinator) {
+                relay.begin(coordinator, offer == null ? null : offer.source().relayUri());
+            }
+
+            @Override
+            public void end(PlayerId coordinator, boolean took) {
+                relay.ended(coordinator, took);
+            }
+
+            @Override
             public RelaySource relay() {
                 return offer == null ? null : offer.source();
             }
@@ -39,7 +49,7 @@ final class PlayRelay {
                 RelayKey key = RelayKey.of(((FavouriteSpec) spec).favouriteId(), offer.source().favouriteUri());
                 return relay.send(coordinator, key, () -> {
                     // The load's stamp, taken before its Play can go out.
-                    relay.loading(coordinator, true);
+                    relay.stamp(coordinator);
                     return relayed.get();
                 }, direct);
             }

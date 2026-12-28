@@ -65,13 +65,14 @@ final class RelayRoom {
      * @param since when the send began, to look for a connection from
      * @param load the load's stamp
      * @param group the players of the group when the check was made
+     * @param pressed whether it follows a press of play, which the connection test says nothing of
      */
     record Check(RelayKey key, RelayStation station, long since, Mark load, Deadline due, Set<PlayerId> group,
-                 boolean counted) {
+                 boolean counted, boolean pressed) {
 
         /** The check after its miss has been counted. */
         Check missed() {
-            return new Check(key, station, since, load, due, group, true);
+            return new Check(key, station, since, load, due, group, true, pressed);
         }
     }
 
@@ -111,6 +112,8 @@ final class RelayRoom {
     /** The moves to the relay one play allows, however long it lasts. */
     static final int MOVES_MOST = 2;
 
+    /** What its speaker has been known to do, and what our own loads have done to it. */
+    final SpeakerHistory speaker = new SpeakerHistory();
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
     private final Set<RelayKey> sent = new LinkedHashSet<>();
@@ -136,16 +139,11 @@ final class RelayRoom {
     volatile Check check;
     volatile Owed owed;
     volatile Pending pending;
+    /** The last press of play, by number, that a check has been made for. */
+    long pressSeen;
     /** The name a play or a move of the room's was last offered, or null. */
     volatile RelayKey offered;
     private Heard heard;
-    /** When the room was last reported or found playing or paused. */
-    private Mark seen;
-    /** The first report of stopped since it was last seen, was opening, or was loaded anew. */
-    private Mark stopped;
-    /** The load whose stop has been undone, by number; zero if none has since the room was played. */
-    private long startedAfter;
-    private Mark loaded = new Mark(0, 0);
     /** The station the room last came off, or could not reach: it is not moved to that one again. */
     volatile RelayStation left;
     /** After a read of this room's that failed or did not match, when the same station may be read for it again. */
@@ -239,57 +237,14 @@ final class RelayRoom {
         heard = new Heard(key, at);
     }
 
-    /** A speaker reported that it is stopped. */
-    synchronized void reportedStopped(Mark at) {
-        if (stopped == null) {
-            stopped = at;
-        }
+    /** Counts a try at starting a room left over from an earlier run. */
+    synchronized void countRecovery() {
+        recoveries++;
     }
 
-    /** A speaker reported that it is opening what it has: a stop before that was not the last word. */
-    synchronized void reportedOpening() {
-        stopped = null;
-    }
-
-    /** A speaker reported that it plays or is paused: what was stopped before is over. */
-    synchronized void reportedSeen(Mark at) {
-        seen = at;
-        stopped = null;
-    }
-
-    /** A load is about to be sent; after one of the relay's address, an earlier stop is no longer its. */
-    synchronized void loading(Mark at, boolean relayed) {
-        loaded = at;
-        if (relayed) {
-            stopped = null;
-        }
-    }
-
-    /** The stamp of the last load. */
-    synchronized Mark loaded() {
-        return loaded;
-    }
-
-    /** The first stop reported after the load, if the room has not since been seen or been opening. */
-    synchronized Optional<Mark> stoppedSince(Mark load) {
-        return Optional.ofNullable(stopped).filter(at -> at.seq() > load.seq());
-    }
-
-    /** A recovery is about to start a room whose load was {@code load}: its stop is undone this once. */
-    synchronized void starting(Mark load) {
-        if (stoppedSince(load).isPresent()) {
-            startedAfter = load.seq();
-        }
-    }
-
-    /** Whether a stop of another load's has been undone since the room was last played. */
-    synchronized boolean startedOtherThan(Mark load) {
-        return startedAfter != 0 && startedAfter != load.seq();
-    }
-
-    /** Whether the room has been seen playing or paused since. */
-    synchronized boolean seenSince(Mark since) {
-        return seen != null && seen.seq() > since.seq();
+    /** Gives back a try that was none: nothing was queued, or the reload had to wait. */
+    synchronized void giveBackRecovery() {
+        recoveries--;
     }
 
     /** Whether the room has reported that it plays what the check is of, since the check's load. */
@@ -315,7 +270,6 @@ final class RelayRoom {
         movesOut = 0;
         leftOver = false;
         check = null;
-        startedAfter = 0;
         pending = null;
         inFlight = null;
         settled();

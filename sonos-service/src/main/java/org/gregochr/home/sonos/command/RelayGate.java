@@ -4,6 +4,7 @@ import java.util.function.Supplier;
 
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayKey;
 
 /**
@@ -47,15 +48,30 @@ public interface RelayGate {
      * A load of this coordinator is about to be sent: the next moment in the one order, which is the load's stamp.
      *
      * @param coordinator the player
-     * @param relayed whether the relay's address is being loaded
+     * @param target the address loaded
      * @return the stamp
      */
-    default Mark loading(PlayerId coordinator, boolean relayed) {
+    default Mark loading(PlayerId coordinator, String target) {
         return new Mark(0, 0);
     }
 
-    /** The coordinator was found, read directly, playing. */
-    default void found(PlayerId coordinator) {
+    /** A play of our own is about to go out; {@code target} is the address it loads, or null. */
+    default void begin(PlayerId coordinator, String target) {
+        // Only the relay keeps what it saw.
+    }
+
+    /** The relay's address is about to be sent: the load's stamp. */
+    default void stamp(PlayerId coordinator) {
+        // Only the relay keeps stamps.
+    }
+
+    /** The load has ended; {@code took} is whether the speaker holds what was loaded. */
+    default void ended(PlayerId coordinator, boolean took) {
+        // Only the relay keeps what it saw.
+    }
+
+    /** The coordinator was read directly, and held {@code uri} in this state. */
+    default void found(PlayerId coordinator, TransportState state, String uri) {
         // Only the relay keeps what it saw.
     }
 

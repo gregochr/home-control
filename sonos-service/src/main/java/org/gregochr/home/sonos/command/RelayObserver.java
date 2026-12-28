@@ -67,18 +67,21 @@ final class RelayObserver implements DeviceListener {
         }
     }
 
+    @Override
+    public void statusChanged(PlayerId player) {
+        if (!transport.status(player).online()) {
+            plays.rooms().of(player).speaker.unknown();
+        }
+    }
+
     private void transportReported(PlayerId player, RelayRoom room, TransportState now) {
         TransportState before = room.transport;
         room.transport = now;
-        // Once it has played or been paused, a stop is someone's own.
-        boolean seen = now == TransportState.PLAYING || now == TransportState.PAUSED;
-        if (seen) {
-            room.reportedSeen(plays.mark());
-        } else if (now == TransportState.STOPPED) {
-            room.reportedStopped(plays.mark());
-        } else if (now == TransportState.TRANSITIONING) {
-            room.reportedOpening();
+        // A report of what our load replaces says nothing of the load.
+        if (room.speaker.observed(now, plays.mark(), room.media)) {
+            return;
         }
+        boolean seen = now == TransportState.PLAYING || now == TransportState.PAUSED;
         RelayUris.key(room.media).ifPresent(key -> {
             if (seen) {
                 room.heard(key, plays.mark());

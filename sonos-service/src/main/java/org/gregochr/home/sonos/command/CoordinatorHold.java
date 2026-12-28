@@ -132,7 +132,13 @@ final class CoordinatorHold {
     @FunctionalInterface
     interface Noting {
 
+        /** A call that asks for silence: a pause. */
         void accept(PlayerId coordinator);
+
+        /** A call that asks for music: a play, a move on, or something new to play. */
+        default void music(PlayerId coordinator) {
+            accept(coordinator);
+        }
     }
 
     private final HouseholdLocks locks;
@@ -337,8 +343,8 @@ final class CoordinatorHold {
         return switch (action) {
             case PLAY -> Step.sent(play(run, coordinator));
             case PAUSE -> pauseUnlessOvertaken(run, group);
-            case NEXT -> Step.sent(acting(coordinator).next(coordinator, run.callDeadline()));
-            case PREVIOUS -> Step.sent(acting(coordinator).previous(coordinator, run.callDeadline()));
+            case NEXT -> Step.sent(asking(coordinator).next(coordinator, run.callDeadline()));
+            case PREVIOUS -> Step.sent(asking(coordinator).previous(coordinator, run.callDeadline()));
             case PLAYPAUSE -> playOrPause(run, source, coordinator, pausing);
         };
     }
@@ -371,22 +377,35 @@ final class CoordinatorHold {
         });
     }
 
-    /** The speakers, as one is about to be told to play, pause or stop: noted before the call goes out. */
-    private SonosTransport acting(PlayerId coordinator) {
-        acting.accept(coordinator);
+    /** The speakers, as one is about to be asked for music: noted before the call goes out. */
+    private SonosTransport asking(PlayerId coordinator) {
+        acting.music(coordinator);
         return transport;
     }
 
     private CallResult<Void> play(Run run, PlayerId coordinator) {
-        return acting(coordinator).play(coordinator, run.callDeadline());
+        return asking(coordinator).play(coordinator, run.callDeadline());
     }
 
     private CallResult<Void> pause(Run run, PlayerId coordinator) {
-        return acting(coordinator).pause(coordinator, run.callDeadline());
+        acting.accept(coordinator);
+        return transport.pause(coordinator, run.callDeadline());
     }
 
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
-        acting.accept(coordinator);
+        acting.music(coordinator);
+        mark.begin(coordinator);
+        boolean took = false;
+        try {
+            CallResult<FavouritePlay> played = sent(run, spec, coordinator, mark);
+            took = played instanceof CallResult.Ok<FavouritePlay>;
+            return played;
+        } finally {
+            mark.end(coordinator, took);
+        }
+    }
+
+    private CallResult<FavouritePlay> sent(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
         return switch (spec) {
             case FavouriteSpec favourite -> {
                 if (mark.relay() == null) {

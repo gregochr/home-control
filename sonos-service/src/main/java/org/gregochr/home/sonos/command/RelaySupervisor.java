@@ -61,7 +61,7 @@ public final class RelaySupervisor {
             parts.transport(), ticker);
         this.learning = new RelayLearning(parts.directory(), parts.plays(), reloads, parts.counts(), parts.states(),
             parts.transport(), judges, ticker);
-        this.handBack = new RelayHandBack(reloads, parts.plays(), gate, parts.counts(), parts.transport());
+        this.handBack = new RelayHandBack(reloads, parts.plays(), gate, parts.transport());
     }
 
     /**

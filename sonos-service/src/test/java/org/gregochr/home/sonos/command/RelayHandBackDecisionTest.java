@@ -24,18 +24,19 @@ class RelayHandBackDecisionTest {
 
     @ParameterizedTest
     @CsvSource({"PLAYING, false, true", "PLAYING, true, false", "STOPPED, false, false", "PAUSED, false, false"})
-    void aStoppedRoomIsStartedOnlyIfItWasPlayingAndNobodyHasCommandedIt(TransportState first, boolean commanded,
-                                                                         boolean started) {
+    void aStoppedRoomIsStartedOnlyIfItWasPlayingAndNothingHasToldItToBeQuiet(TransportState first, boolean told,
+                                                                              boolean started) {
         try (RelayScript script = new RelayScript(1)) {
             leftOver(script).firstTransport = first;
-            if (commanded) {
-                script.relay.counts.accepted(Set.of(RelayScript.player(1)));
+            if (told) {
+                script.relay.counts.silencing(RelayScript.player(1));
             }
 
             script.handBack.recover();
 
             assertThat(script.sent).singleElement().satisfies(spec ->
-                assertThat(spec.move().playIn().contains(TransportState.STOPPED)).isEqualTo(started));
+                assertThat(spec.move().playIn().contains(TransportState.STOPPED)
+                    && spec.recovery().ask() == Recovery.Answer.START).isEqualTo(started));
         }
     }
 
@@ -94,7 +95,7 @@ class RelayHandBackDecisionTest {
             RelayRoom room = script.room(1);
             room.media = RelayRig.URI;
             room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
-            script.relay.counts.acting(RelayScript.player(1));
+            script.relay.counts.silencing(RelayScript.player(1));
 
             script.handBack.handBack();
 

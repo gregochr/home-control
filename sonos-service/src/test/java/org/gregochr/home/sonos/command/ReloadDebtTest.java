@@ -125,8 +125,8 @@ class ReloadDebtTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"ramp, true", "pause, false", "play, false", "next, false", "previous, false", "favourite, false"})
-    void onlyACommandThatSaysWhatToPlayEndsADebtAlreadyOwed(String what, boolean paid) throws Exception {
+    @CsvSource({"ramp, true", "pause, false", "play, true", "next, true", "previous, true", "favourite, false"})
+    void aPauseOrALoadOfSomethingElseEndsADebtAlreadyOwed(String what, boolean paid) throws Exception {
         try (RelayRig relay = owedAfterIt(false)) {
             relay.tick();
             assertThat(relay.plays.rooms().of(RelayScript.player(1)).owed).isNotNull();

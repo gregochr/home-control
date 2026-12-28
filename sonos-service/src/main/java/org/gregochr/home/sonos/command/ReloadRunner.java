@@ -134,24 +134,31 @@ final class ReloadRunner {
             return Attempt.failed(failure);
         }
         Playing now = ((CallResult.Ok<Playing>) playing).value();
+        spec.gate().found(spec.coordinator(), now.transport(), now.mediaUri());
         Optional<ReloadSpec.Result> held = held(spec, favourite, group, now, catalogue, ramps);
         if (held.isPresent()) {
             return Attempt.skipped(held.get());
         }
         // Asked last: what a recovery may do is decided here and nowhere earlier.
         Recovery.Answer may = spec.recovery() == null ? Recovery.Answer.START : spec.recovery().ask();
-        if (may == Recovery.Answer.WAIT || may == Recovery.Answer.NO) {
+        if (may == Recovery.Answer.WAIT || may.refused()) {
             return Attempt.skipped(may == Recovery.Answer.WAIT ? ReloadSpec.Result.WAIT : ReloadSpec.Result.SKIPPED);
         }
-        boolean stopped = now.transport() == TransportState.STOPPED;
-        boolean play = spec.move().playIn().contains(now.transport())
+        boolean play = starts(spec, now.transport(), may);
+        List<String> rooms = group.orElseThrow().members().stream()
+            .flatMap(player -> catalogue.roomOf(player).stream()).map(Catalogue.RoomEntry::id).toList();
+        return send(run, spec, favourite.orElse(null), rooms, play, done);
+    }
+
+    /** Whether the load is to start the room; a stop that a recovery undoes by it is noted. */
+    private static boolean starts(ReloadSpec spec, TransportState now, Recovery.Answer may) {
+        boolean stopped = now == TransportState.STOPPED;
+        boolean play = spec.move().playIn().contains(now) && may != Recovery.Answer.HUSH
             && !(may == Recovery.Answer.QUIET && stopped);
         if (play && stopped && spec.recovery() != null) {
             spec.recovery().starting();
         }
-        List<String> rooms = group.orElseThrow().members().stream()
-            .flatMap(player -> catalogue.roomOf(player).stream()).map(Catalogue.RoomEntry::id).toList();
-        return send(run, spec, favourite.orElse(null), rooms, play, done);
+        return play;
     }
 
     /** The final checks, none of which waits for anything: why nothing is sent, or empty to send. */

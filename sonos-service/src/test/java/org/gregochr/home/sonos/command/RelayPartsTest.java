@@ -78,7 +78,6 @@ class RelayPartsTest {
 
             assertThat(counts.unchanged(FakeIds.player(9)).getAsBoolean()).isFalse();
             assertThat(counts.unchangedSincePlay(FakeIds.player(9)).getAsBoolean()).isFalse();
-            assertThat(counts.uncommanded(FakeIds.player(1))).isTrue();
         }
     }
 

@@ -32,6 +32,12 @@ class RelayGateTest {
 
     private static final CallResult.TimedOut<Void> LOST = new CallResult.TimedOut<>(Step.PLAY);
 
+    /** The speaker opens the station and is then stopped by someone else. */
+    private static void stoppedByAnother(RelayRig relay, RelayRoom room) {
+        room.speaker.observed(TransportState.TRANSITIONING, relay.counts.mark(), null);
+        room.speaker.observed(TransportState.STOPPED, relay.counts.mark(), null);
+    }
+
     /** The loads that start the room. */
     private static List<String> started(RelayRig relay) {
         return relay.loads().stream().filter(load -> load.endsWith(",play)")).toList();
@@ -386,18 +392,17 @@ class RelayGateTest {
             RelayRoom room = room(relay, 1);
             RecoveryGate gate = new RecoveryGate(relay.counts, relay.plays, command -> false,
                 relay.rig.time.ticker());
-            Mark first = relay.plays.loading(RelayScript.player(1), true);
-            room.reportedStopped(relay.counts.mark());
+            Mark first = relay.plays.loading(RelayScript.player(1), relay.relayUri());
+            relay.plays.ended(RelayScript.player(1), true);
+            stoppedByAnother(relay, room);
             Recovery one = gate.recovery(RelayScript.player(1), RecoveryGate.Cause.load(first));
             assertThat(one.ask()).isEqualTo(Recovery.Answer.START);
             one.starting();
             assertThat(one.ask()).as("the same undoing, tried again").isEqualTo(Recovery.Answer.START);
 
-            Mark second = relay.plays.loading(RelayScript.player(1), true);
-            room.reportedStopped(relay.counts.mark());
+            stoppedByAnother(relay, room);
 
-            assertThat(gate.recovery(RelayScript.player(1), RecoveryGate.Cause.load(second)).ask())
-                .isEqualTo(Recovery.Answer.NO);
+            assertThat(one.ask()).isEqualTo(Recovery.Answer.SILENCED);
         }
     }
 

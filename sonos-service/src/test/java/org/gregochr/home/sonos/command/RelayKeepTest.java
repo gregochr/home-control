@@ -62,13 +62,17 @@ class RelayKeepTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"PLAYING, 'load(1,own,play)'", "STOPPED, 'load(1,own,keep)'"})
-    void aCommandBeforeTheCheckOnlyTakesAwayTheRightToStartAStoppedRoom(TransportState now, String load)
+    @CsvSource({"PLAYING, 'load(1,own,play)'", "STOPPED, 'load(1,own,play)'"})
+    void aSkipBeforeTheCheckAsksForMusicSoAStoppedRoomIsStillStarted(TransportState now, String load)
         throws Exception {
         try (RelayRig relay = unconnected()) {
             relay.commands.transport("room_1", TransportSpec.Action.NEXT, "test");
             relay.settle();
             relay.rig.sonos.transportOf(1, now);
+            relay.advance(Duration.ofSeconds(9));
+            relay.tick();
+            assertThat(relay.loads()).as("the press has its ten seconds").isEmpty();
+            relay.advance(Duration.ofSeconds(1));
 
             relay.tick();
 

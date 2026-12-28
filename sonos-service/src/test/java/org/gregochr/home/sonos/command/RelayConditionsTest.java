@@ -366,7 +366,7 @@ class RelayConditionsTest {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = quietOnAStaleStation(script, TransportState.STOPPED);
             room.check = new RelayRoom.Check(RelayKey.of(FavouriteIds.of("any"), "any"), null, 0, new Mark(0, 0),
-                null, Set.of(), false);
+                null, Set.of(), false, false);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -385,7 +385,7 @@ class RelayConditionsTest {
             RelayKey key = RelayKey.of(FavouriteIds.of("any"), "any");
 
             if ("a check".equals(what)) {
-                room.check = new RelayRoom.Check(key, null, 0, new Mark(0, 0), null, Set.of(), false);
+                room.check = new RelayRoom.Check(key, null, 0, new Mark(0, 0), null, Set.of(), false, false);
             } else {
                 room.owed = Debts.debt(script.relay, key, 0);
             }

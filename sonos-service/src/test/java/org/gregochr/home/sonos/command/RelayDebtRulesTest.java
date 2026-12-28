@@ -340,6 +340,7 @@ class RelayDebtRulesTest {
     @ValueSource(booleans = {true, false})
     void aStopFirstReportedAfterHalfAMinuteIsNeverUndone(boolean connected) throws Exception {
         try (RelayRig relay = moved(connected, false)) {
+            reports(relay, TransportState.TRANSITIONING);
             relay.advance(Duration.ofSeconds(31));
             reports(relay, TransportState.STOPPED);
 
@@ -376,6 +377,7 @@ class RelayDebtRulesTest {
             report(relay, 2, null, held);
             relay.shows(1, TransportState.STOPPED, QUEUE);
             after(relay, 1);
+            report(relay, 2, TransportState.TRANSITIONING, null);
             relay.advance(Duration.ofSeconds(seconds - 1L));
             report(relay, 2, TransportState.STOPPED, null);
 
@@ -420,6 +422,7 @@ class RelayDebtRulesTest {
                 reports(relay, TransportState.PLAYING);
                 reports(relay, TransportState.STOPPED);
             } else if ("stopped too late".equals(why)) {
+                reports(relay, TransportState.TRANSITIONING);
                 relay.advance(Duration.ofSeconds(31));
                 reports(relay, TransportState.STOPPED);
             } else if (why.endsWith("deck") || why.endsWith("to play")) {

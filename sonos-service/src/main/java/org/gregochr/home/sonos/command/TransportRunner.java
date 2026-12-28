@@ -31,7 +31,7 @@ final class TransportRunner {
     TransportRunner(SonosTransport transport, HouseholdLocks locks, SonosRamps ramps, CommandCounts counts) {
         this.ramps = ramps;
         this.latePause = new LatePause(counts, transport);
-        this.hold = new CoordinatorHold(locks, transport, counts::acting);
+        this.hold = new CoordinatorHold(locks, transport, counts);
         this.transport = transport;
         this.locks = locks;
     }

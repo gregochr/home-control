@@ -140,7 +140,7 @@ class RelayRecoveryTest {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
             Debts.owe(relay, ONE, RelayKeys.listed());
-            relay.counts.acting(ONE);
+            relay.counts.silencing(ONE);
             relay.rig.sonos.clearCalls();
 
             relay.supervisor.giveBack(Duration.ZERO);
@@ -217,7 +217,7 @@ class RelayRecoveryTest {
             assertThat(room.owed.tries()).isZero();
             // One that a command has since voided is replaced, so the new debt has its own stamp and tries.
             room.owed = Debts.debt(relay, named("two"), 3);
-            relay.counts.acting(ONE);
+            relay.counts.silencing(ONE);
             Debts.owe(relay, ONE, named("two"));
             assertThat(room.owed.tries()).isZero();
 
@@ -284,8 +284,11 @@ class RelayRecoveryTest {
         assertThat(RelayHook.NONE.<String>send(ONE, named("id"), () -> "open", () -> "closed")).isEqualTo("open");
         RelayHook.NONE.took("id", "alias", null);
         // With no relay nothing is stamped or seen: every load is as old as any other.
-        Mark stamp = RelayHook.NONE.loading(ONE, true);
-        RelayHook.NONE.found(ONE);
+        Mark stamp = RelayHook.NONE.loading(ONE, "uri");
+        RelayHook.NONE.found(ONE, TransportState.PLAYING, null);
+        RelayHook.NONE.ended(ONE, true);
+        RelayHook.NONE.begin(ONE, null);
+        RelayHook.NONE.stamp(ONE);
         assertThat(stamp).isEqualTo(new Mark(0, 0));
         assertThat(RelayHook.NONE.seenSince(ONE, stamp)).isFalse();
         assertThat(new RelayDirectory.Held("alias", RelayRig.radio("FV:2/1", "One", "u")))
