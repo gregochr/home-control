@@ -145,7 +145,8 @@ class StreamWakeTest {
         rig = FollowerRig.of(LoopBench.hueSettings(), SIGNALLED, () -> {
             held.countDown();
             try {
-                release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
+                // Longer than the wait below, so that only the loop can have cancelled by then.
+                release.await(3 * TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
