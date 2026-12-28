@@ -52,6 +52,7 @@ public final class RelaySupervisor {
      */
     public RelaySupervisor(Parts parts, Executor judges, LongSupplier ticker) {
         this.parts = Objects.requireNonNull(parts, "parts");
+        parts.directory().inUse(parts.plays().rooms()::namesInUse);
         RelayReloads reloads = new RelayReloads(parts.queue(), parts.states(), parts.directory(), parts.plays(),
             parts.windows());
         this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport());
@@ -78,6 +79,7 @@ public final class RelaySupervisor {
         }
         try {
             parts.states().relayStatus(parts.directory().status());
+            parts.directory().listed(parts.states().catalogue().favourites());
             if (parts.plays().closed()) {
                 return;
             }

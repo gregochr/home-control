@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.Step;
@@ -26,7 +27,7 @@ class RelayShutdownSendTest {
     private static RelayRig knowsTheStation(int... players) {
         RelayRig relay = new RelayRig(SonosRig.of(players));
         relay.listed();
-        relay.directory.judged(RelayRig.id(), relay.directory.learn(RelayRig.id(), RelayRig.URI,
+        relay.directory.judged(StationIds.of(RelayRig.id(), null), relay.directory.learn(RelayRig.id(), RelayRig.URI,
             TrackAddress.of(RelayRig.TRACK).orElseThrow()), Verdict.SUITABLE);
         relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(RelayRig.URI)));
         return relay;

@@ -11,8 +11,11 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.KeptVersions;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
+import org.gregochr.home.sonos.room.StationId;
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.relay.RelayStation;
 
 /**
@@ -37,6 +40,11 @@ final class RelayRoom {
 
     /** A favourite this service played here. */
     record Intent(String favouriteId, String uri, boolean relayed, boolean seen) {
+
+        /** The identity of the station the favourite plays. */
+        StationId station() {
+            return StationIds.of(favouriteId, uri);
+        }
 
         @Override
         public String toString() {
@@ -72,12 +80,17 @@ final class RelayRoom {
     }
 
     /** A move to the relay that waits for the room to be ready for it. */
-    record Pending(String favouriteId, BooleanSupplier unchanged) {
+    record Pending(StationId station, BooleanSupplier unchanged) {
     }
+
+    /** The moves to the relay one play allows, however long it lasts. */
+    static final int MOVES_MOST = 2;
 
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
     private final Set<RelayKey> sent = new LinkedHashSet<>();
+    /** The moves to the relay that may have interrupted the music, since the room was last played. */
+    private int movesOut;
     private Deadline directUntil;
     private Deadline inFlight;
     private boolean running;
@@ -98,6 +111,12 @@ final class RelayRoom {
     volatile Check check;
     volatile Owed owed;
     volatile Pending pending;
+    /** The name a play or a move of the room's was last offered, or null. */
+    volatile RelayKey offered;
+    /** The station the room last came off, or could not reach: it is not moved to that one again. */
+    volatile RelayStation left;
+    /** After a read of this room's that failed or did not match, when the same station may be read for it again. */
+    final KeptVersions<Deadline> readAfter = new KeptVersions<>();
 
     RelayRoom(LongSupplier ticker) {
         this.ticker = ticker;
@@ -126,6 +145,58 @@ final class RelayRoom {
         }
     }
 
+    /** Every name this room is on, or was given and may still be starting: none of them may be forgotten. */
+    synchronized Set<RelayKey> namesInUse() {
+        Set<RelayKey> names = new LinkedHashSet<>(sent);
+        RelayUris.key(media).ifPresent(names::add);
+        Optional.ofNullable(offered).ifPresent(names::add);
+        Given last = given;
+        Check due = check;
+        Owed debt = owed;
+        if (last != null) {
+            names.add(last.key());
+        }
+        if (due != null) {
+            names.add(due.key());
+        }
+        if (debt != null) {
+            names.add(debt.key());
+        }
+        return names;
+    }
+
+    /** The room is being given the name. */
+    void offer(RelayKey key) {
+        offered = key;
+    }
+
+    /** The room was taken off the station it was last given or seen on; a room given none notes nothing. */
+    synchronized void cameOff() {
+        Given last = given;
+        if (last != null) {
+            left = last.station();
+        }
+    }
+
+    /** The room came off this station, or could not be given it: it is not moved to it again. */
+    synchronized void leftOff(RelayStation station) {
+        left = station;
+    }
+
+    /**
+     * The station was learned again, so a room of it that came off may be moved once more. The room's note is asked
+     * under the lock it is changed under, so that the two cannot be split.
+     */
+    synchronized void learnedAgain(StationId identity) {
+        if (intent != null && identity.equals(intent.station())) {
+            left = null;
+        }
+    }
+
+    synchronized boolean working() {
+        return working;
+    }
+
     synchronized Set<RelayKey> sentToRelay() {
         return new LinkedHashSet<>(sent);
     }
@@ -144,6 +215,8 @@ final class RelayRoom {
      */
     synchronized void played(Intent played) {
         intent = played;
+        left = null;
+        movesOut = 0;
         leftOver = false;
         check = null;
         owed = null;
@@ -260,6 +333,22 @@ final class RelayRoom {
 
     synchronized boolean direct() {
         return directUntil != null && !directUntil.hasPassed();
+    }
+
+    /**
+     * A move of the room to the relay may have interrupted it: after the second the room is left off the relay until
+     * it is played again. A way back is never refused by this.
+     *
+     * @return true if that was the second
+     */
+    synchronized boolean movedOut() {
+        movesOut++;
+        return movesOut == MOVES_MOST;
+    }
+
+    /** Whether the room has been moved as often as one play allows. */
+    synchronized boolean capped() {
+        return movesOut >= MOVES_MOST;
     }
 
     /** Whether the room may be moved to the relay: only if a reload back would still fit within the limit. */

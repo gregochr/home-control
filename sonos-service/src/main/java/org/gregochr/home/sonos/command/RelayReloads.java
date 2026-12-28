@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -11,9 +12,17 @@ import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RoomStates;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Queues reloads, and notes on the coordinator's record what became of each. */
 final class RelayReloads {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RelayReloads.class);
+
+    /** The results after which the speaker may have been made to stop. */
+    private static final Set<ReloadSpec.Result> INTERRUPTING =
+        Set.of(ReloadSpec.Result.SENT, ReloadSpec.Result.FELL_BACK, ReloadSpec.Result.OWED);
 
     private final ReloadQueue queue;
     private final RoomStates states;
@@ -54,6 +63,10 @@ final class RelayReloads {
         return states.favouritesKnown();
     }
 
+    boolean unfinished(CommandId command) {
+        return queue.unfinished(command);
+    }
+
     boolean rampCovers(Collection<PlayerId> players) {
         return queue.rampCovers(states.catalogue(), players);
     }
@@ -86,8 +99,18 @@ final class RelayReloads {
 
             @Override
             public void accept(ReloadSpec.Result result) {
-                note(room, favourite, move, unchanged, result);
-                done.accept(result);
+                // Let go only once all of it is noted: a tick in between would decide on half of it.
+                try {
+                    note(room, favourite, move, unchanged, result);
+                    // Only a move goes to the relay: a resume and a way back go to the station.
+                    if (move.relayed() && INTERRUPTING.contains(result) && room.movedOut()) {
+                        LOG.info("A room is left off the relay until it is played again room={}",
+                            entry.get().key().value());
+                    }
+                    done.accept(result);
+                } finally {
+                    room.release();
+                }
             }
         };
         ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, unchanged, windows, plays, noted);
@@ -101,7 +124,6 @@ final class RelayReloads {
 
     private static void note(RelayRoom room, ReloadSpec.Target favourite, ReloadSpec.Move move,
                              BooleanSupplier unchanged, ReloadSpec.Result result) {
-        room.release();
         switch (result) {
             case SENT -> {
                 // What was just set, until the speaker's event says so: the next tick must not act on the old address.
@@ -109,11 +131,7 @@ final class RelayReloads {
                 room.settled();
                 room.paid();
                 if (!move.relayed()) {
-                    // It can be moved again, once the station is learned again.
                     room.onRelay(false);
-                }
-                if (!move.resume()) {
-                    room.reloaded();
                 }
             }
             case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
@@ -123,6 +141,14 @@ final class RelayReloads {
             }
             case RAMP -> {
                 // Tried again when the ramp has ended.
+            }
+        }
+        // A resume is neither a move nor a way off a station. Any other that may have interrupted the music counts,
+        // and one back to the station says which station the room came off.
+        if (!move.resume() && INTERRUPTING.contains(result)) {
+            room.reloaded();
+            if (!move.relayed()) {
+                room.cameOff();
             }
         }
     }

@@ -97,6 +97,7 @@ public final class SonosCommands {
         List<PlayerId> players = List.of(entry.player());
         return queues.enqueueTelling(SonosKinds.room(entry.key()), new TransportSpec(action), clientId, command -> {
             counts.accepted(players);
+            counts.pressed(players, command.id());
             if (wish) {
                 counts.wished(command, players);
             }
@@ -115,8 +116,9 @@ public final class SonosCommands {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         available(entry, topology, false);
-        return queues.enqueue(SonosKinds.room(entry.key()),
-            new VolumeStepSpec(direction, 1, settings.volumeStep(), entry.volumeCap()), clientId);
+        return queues.enqueueTelling(SonosKinds.room(entry.key()),
+            new VolumeStepSpec(direction, 1, settings.volumeStep(), entry.volumeCap()), clientId,
+                counts.pressing(named(entry)));
     }
 
     /**
@@ -131,7 +133,8 @@ public final class SonosCommands {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         available(entry, topology, false);
-        return queues.enqueue(SonosKinds.room(entry.key()), new MuteSpec(action), clientId);
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), new MuteSpec(action), clientId,
+            counts.pressing(named(entry)));
     }
 
     /**
@@ -147,7 +150,9 @@ public final class SonosCommands {
         Catalogue.RoomEntry entry = rooms.find(room);
         int value = Validation.volume(body);
         available(entry, topology, false);
-        return queues.enqueue(SonosKinds.room(entry.key()), new SetVolumeSpec(value, entry.volumeCap()), clientId);
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), new SetVolumeSpec(value, entry.volumeCap()),
+            clientId,
+            counts.pressing(named(entry)));
     }
 
     /**
@@ -164,7 +169,7 @@ public final class SonosCommands {
         Catalogue.RoomEntry entry = rooms.find(room);
         RampSpec spec = intake.spec(body);
         available(entry, topology, false);
-        return queues.enqueue(SonosKinds.room(entry.key()), spec, clientId, counted(entry));
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId, counts.counting(named(entry)));
     }
 
     /**
@@ -177,6 +182,7 @@ public final class SonosCommands {
      */
     public RampCommands.Cancellation cancelRamp(String room, String rampKey) {
         Catalogue.RoomEntry entry = rooms.find(room);
+        counts.pressed(List.of(entry.player()), null);
         return RampCommands.cancel(queues, SonosKinds.room(entry.key()), rampKey);
     }
 
@@ -193,7 +199,8 @@ public final class SonosCommands {
         Catalogue.RoomEntry entry = rooms.find(room);
         int value = Validation.volume(body);
         available(entry, topology, false);
-        return queues.enqueue(SonosKinds.room(entry.key()), new GroupVolumeSpec(value), clientId);
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), new GroupVolumeSpec(value), clientId,
+            counts.pressing(named(entry)));
     }
 
     /**
@@ -217,8 +224,9 @@ public final class SonosCommands {
         }
         available(entry, topology, false);
         available(target, topology, true);
-        return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.group(entry.key().value(), to), clientId,
-            counted(entry, target));
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), GroupingSpec.group(entry.key().value(), to),
+            clientId,
+            counts.counting(named(entry, target)));
     }
 
     /**
@@ -232,8 +240,8 @@ public final class SonosCommands {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         available(entry, topology, false);
-        return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.ungroup(entry.key().value()), clientId,
-            counted(entry));
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), GroupingSpec.ungroup(entry.key().value()), clientId,
+            counts.counting(named(entry)));
     }
 
     /**
@@ -255,8 +263,9 @@ public final class SonosCommands {
         }
         available(entry, topology, false);
         available(target, topology, !together(entry, target, topology));
-        return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.toggle(entry.key().value(), to), clientId,
-            counted(entry, target));
+        return queues.enqueueTelling(SonosKinds.room(entry.key()), GroupingSpec.toggle(entry.key().value(), to),
+            clientId,
+            counts.counting(named(entry, target)));
     }
 
     /**
@@ -284,6 +293,7 @@ public final class SonosCommands {
         return queues.enqueueTelling(SonosKinds.room(entry.key()),
             new FavouriteSpec(favourite.key().value(), favourite.id(), members, volume), clientId, command -> {
                 counts.acceptedPlay(players);
+                counts.pressed(players, command.id());
                 counts.wished(command, players);
             });
     }
@@ -309,6 +319,7 @@ public final class SonosCommands {
         return queues.enqueueTelling(SonosKinds.room(entry.key()),
             new StreamSpec(Validation.stream(body), members, volume), clientId, command -> {
                 counts.accepted(players);
+                counts.pressed(players, command.id());
                 counts.wished(command, players);
             });
     }
@@ -335,17 +346,17 @@ public final class SonosCommands {
         return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId,
             command -> {
                 counts.accepted(players);
+                counts.pressed(players, command.id());
                 counts.wished(command, players);
             });
     }
 
     /**
-     * What counts a command against its rooms. The queue runs it when it accepts the command, before the command can
-     * run, so that a reload decided earlier sends nothing, and a command the queue refuses ends no claim on a room.
+     * The rooms a command names. The queue counts them when it accepts the command, before the command can run, so that
+     * a reload decided earlier sends nothing, and a command the queue refuses ends no claim on a room.
      */
-    private Runnable counted(Catalogue.RoomEntry... named) {
-        List<PlayerId> players = Arrays.stream(named).map(Catalogue.RoomEntry::player).toList();
-        return () -> counts.accepted(players);
+    private static List<PlayerId> named(Catalogue.RoomEntry... rooms) {
+        return Arrays.stream(rooms).map(Catalogue.RoomEntry::player).toList();
     }
 
     private List<PlayerId> players(Catalogue.RoomEntry entry, List<String> members) {

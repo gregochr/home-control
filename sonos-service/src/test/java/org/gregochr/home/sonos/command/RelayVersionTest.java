@@ -134,6 +134,9 @@ class RelayVersionTest {
     @Test
     void aPausedRoomWhoseAddressIsServedNoMoreIsGivenTheVersionItHoldsAndStaysPaused() throws Exception {
         try (RelayRig relay = oneOnTheRelay()) {
+            // The move's connection check has ended.
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
             relay.shows(1, TransportState.PAUSED, relay.rig.sonos.mediaNow(1));
 
             bothOnTheRelay(relay);

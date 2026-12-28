@@ -4,6 +4,7 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.command.CommandId;
@@ -141,11 +142,30 @@ final class RelayFallbacks {
         }
         if (HEARD.contains(now) && failed(coordinator, room, key.get())) {
             back(coordinator, key.get(), ReloadSpec.Move.toStation(HEARD, HEARD));
-        } else if (SILENT.contains(now) && (!directory.servable(key.get())
-                || judged(coordinator, room, key.get()).filter(RelayStation::refused).isPresent())) {
-            // Nothing will serve this address when the room is started: give it the favourite's own, silently.
-            back(coordinator, key.get(), ReloadSpec.Move.toStation(SILENT, Set.of()));
+        } else if (SILENT.contains(now) && untouched(room) && quiet(coordinator, room, key.get())) {
+            quietly(coordinator, room, key.get());
         }
+    }
+
+    /**
+     * Nothing will serve this address when the room is started: gives it the favourite's own, silently. Asked again
+     * before it is sent: a play that ends meanwhile opens a check, and the address is then that play's.
+     */
+    private void quietly(PlayerId coordinator, RelayRoom room, RelayKey key) {
+        BooleanSupplier unchanged = counts.unchanged(coordinator);
+        reloads.send(coordinator, reloads.stationTarget(key), ReloadSpec.Move.toStation(SILENT, Set.of()),
+            () -> unchanged.getAsBoolean() && untouched(room), result -> { });
+    }
+
+    /** Whether neither a check nor a debt is open: each would find the address gone and give the room up. */
+    private static boolean untouched(RelayRoom room) {
+        return room.check == null && room.owed == null;
+    }
+
+    /** Whether a quiet room's address should be its favourite's own by the time it is started again. */
+    private boolean quiet(PlayerId coordinator, RelayRoom room, RelayKey key) {
+        return !directory.servable(key) || directory.idleStale(key)
+            || judged(coordinator, room, key).filter(RelayStation::refused).isPresent();
     }
 
     private void back(PlayerId coordinator, RelayKey key, ReloadSpec.Move move) {
@@ -241,11 +261,11 @@ final class RelayFallbacks {
         }
         RelayStation found = judged.get();
         if (found.verdict() == Verdict.UNSUITABLE || found.failedJoins() >= JOINS_MOST) {
-            directory.unsuitable(key.favouriteId(), found);
+            directory.unsuitable(directory.stationOf(key), found);
             return true;
         }
         if (found.silence().compareTo(SILENCE_MOST) >= 0) {
-            directory.noAudio(key.favouriteId(), found);
+            directory.noAudio(directory.stationOf(key), found);
             return true;
         }
         return found.refused();

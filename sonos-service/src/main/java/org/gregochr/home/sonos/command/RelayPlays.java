@@ -15,6 +15,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
+import org.gregochr.home.sonos.room.StationIds;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,10 +57,11 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public Optional<Offer> offer(String favouriteId, PlayerId coordinator) {
-        if (closed || !rooms.of(coordinator).mayMove()) {
+        RelayRoom room = rooms.of(coordinator);
+        if (closed || !room.mayMove()) {
             return Optional.empty();
         }
-        Optional<RelayDirectory.Known> known = directory.offer(favouriteId);
+        Optional<RelayDirectory.Known> known = directory.offer(favouriteId, room::offer);
         if (known.isEmpty()) {
             return Optional.empty();
         }
@@ -71,16 +73,9 @@ public final class RelayPlays implements RelayHook {
         return Optional.of(Offer.of(known.get(), since));
     }
 
-    /**
-     * The address may be out of date: the next direct play learns it again. A station that others are listening to is
-     * kept and served meanwhile.
-     */
+    /** The station gave a play or a move no audio in time. */
     void noAudioInTime(String favouriteId, RelayDirectory.Known known) {
-        if (known.station().listening()) {
-            directory.stale(favouriteId, known.station());
-        } else {
-            directory.forget(favouriteId, known.station());
-        }
+        directory.noAudioInTime(StationIds.of(favouriteId, known.favouriteUri()), known.station());
     }
 
     @Override
@@ -92,6 +87,7 @@ public final class RelayPlays implements RelayHook {
         }
         room.played(new RelayRoom.Intent(favourite.favouriteId(), result.uri(), result.relayed(), false));
         if (result.missedRelay()) {
+            room.leftOff(offer.station());
             miss();
         }
         if (result.relayed()) {

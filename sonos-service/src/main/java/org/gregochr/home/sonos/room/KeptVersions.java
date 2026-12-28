@@ -4,13 +4,14 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
- * What is kept of each version of a favourite the relay has taken a room with. The {@link #MOST} versions taken last
- * are kept per favourite. Dropping one only when no room holds, was sent, is owed or awaits it would have to be agreed
- * with every move in progress; a version is added only when a favourite's URI is edited and a room is then moved, so
- * {@code MOST} edits while one room still holds the oldest are not to be expected, and that room would then be given
- * the favourite as it is listed. The same bound holds for any other note made of each version.
+ * What is kept of each version of a favourite. The {@link #MOST} versions kept last are kept per favourite. Where the
+ * caller says which versions are wanted (the relay's directory, for the names rooms are on or were given, and the
+ * copies they are given back), a wanted one is not dropped; else the oldest goes, which a room holding it through
+ * {@code MOST} edits would notice by being given the favourite as it is listed. The same bound holds for any other
+ * note made of each version.
  *
  * @param <V> what is kept
  */
@@ -26,13 +27,41 @@ public final class KeptVersions<V> {
      * @param key the favourite and its version
      * @param value what to keep
      */
-    public synchronized void keep(RelayKey key, V value) {
-        Map<String, V> versions = kept.computeIfAbsent(key.favouriteId(), id -> new LinkedHashMap<>());
+    public void keep(RelayKey key, V value) {
+        keep(key, value, never -> false);
+    }
+
+    /**
+     * As {@link #keep(RelayKey, Object)}, but the one dropped is the oldest that is not wanted. If every other is
+     * wanted, none is dropped: they are bounded by the rooms that want them.
+     *
+     * @param key the favourite and its version
+     * @param value what to keep
+     * @param wanted whether a version must stay
+     */
+    synchronized void keep(RelayKey key, V value, Predicate<RelayKey> wanted) {
+        put(key.favouriteId(), key.version(), value,
+            version -> wanted.test(new RelayKey(key.favouriteId(), version)));
+    }
+
+    /**
+     * Keeps a note of a station or of a favourite's version.
+     *
+     * @param key what the note is of
+     * @param value what to keep
+     */
+    public void keep(NoteKey key, V value) {
+        put(key.station(), key.version(), value, never -> false);
+    }
+
+    private synchronized void put(String group, String version, V value, Predicate<String> wanted) {
+        Map<String, V> versions = kept.computeIfAbsent(group, id -> new LinkedHashMap<>());
         // Taken again, it is the newest again.
-        versions.remove(key.version());
-        versions.put(key.version(), value);
+        versions.remove(version);
+        versions.put(version, value);
         if (versions.size() > MOST) {
-            versions.remove(versions.keySet().iterator().next());
+            versions.keySet().stream().filter(old -> !old.equals(version) && !wanted.test(old))
+                .findFirst().ifPresent(versions::remove);
         }
     }
 
@@ -53,7 +82,21 @@ public final class KeptVersions<V> {
      * @param key the favourite and its version
      * @return it, or empty
      */
-    public synchronized Optional<V> get(RelayKey key) {
-        return Optional.ofNullable(kept.getOrDefault(key.favouriteId(), Map.of()).get(key.version()));
+    public Optional<V> get(RelayKey key) {
+        return find(key.favouriteId(), key.version());
+    }
+
+    /**
+     * What is kept under a note's key.
+     *
+     * @param key what the note is of
+     * @return it, or empty
+     */
+    public Optional<V> get(NoteKey key) {
+        return find(key.station(), key.version());
+    }
+
+    private synchronized Optional<V> find(String group, String version) {
+        return Optional.ofNullable(kept.getOrDefault(group, Map.of()).get(version));
     }
 }

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.config.QueuedReloads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
@@ -67,7 +68,8 @@ class RelaySurvivorTest {
             String own = relay.reported(1).mediaKey();
             relay.shows(1, TransportState.STOPPED, "");
             // The station is already known, so the first play goes through the relay.
-            relay.directory.judged(RelayRig.id(), relay.directory.learn(RelayRig.id(), RelayRig.URI,
+            relay.directory.judged(StationIds.of(RelayRig.id(), null), relay.directory.learn(RelayRig.id(),
+                RelayRig.URI,
                 TrackAddress.of(RelayRig.TRACK).orElseThrow()), Verdict.SUITABLE);
             relay.rig.sonos.failAfterApplying(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI));
             relay.rig.sonos.failAlways(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY));
