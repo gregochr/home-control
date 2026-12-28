@@ -32,7 +32,7 @@ final class Sources {
         switch (key.service()) {
             case AV_TRANSPORT, RENDERING_CONTROL -> hub.sourceLost(key.player(), key.service());
             case ZONE_GROUP_TOPOLOGY -> hub.topologyLost(cache.startRead());
-            case CONTENT_DIRECTORY -> hub.favouritesLost();
+            default -> hub.favouritesLost(); // the content directory
         }
     }
 

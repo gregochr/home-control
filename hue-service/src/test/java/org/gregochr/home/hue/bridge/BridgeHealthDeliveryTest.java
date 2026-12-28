@@ -290,4 +290,33 @@ class BridgeHealthDeliveryTest {
         assertThat(listener.stream()).containsExactly("lost");
         assertThat(reconnects).hasValue(1);
     }
+
+    @Test
+    void aListenerThatTakesNoNoticeOfTheStreamIsStillToldTheView() {
+        List<CacheView> views = new CopyOnWriteArrayList<>();
+        CacheView read = CacheView.empty();
+        BridgeHealth plain = new BridgeHealth(new BridgeStatusListener() {
+            @Override
+            public void online(boolean online) {
+            }
+
+            @Override
+            public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
+            public void cacheChanged(CacheView view) {
+                views.add(view);
+            }
+        });
+
+        plain.streamLost();
+        plain.cacheHeard(() -> read);
+
+        assertThat(views).containsExactly(read);
+    }
 }
