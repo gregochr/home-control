@@ -230,4 +230,15 @@ class PusherSetShutdownTest {
         assertThat(rig.companion.pushed()).containsExactly("c=", "c=", "a=1", "b=1", "c=go", "hue_link=offline",
             "sonos_link=offline");
     }
+
+    @Test
+    void aSetThatFailsAtAStopIsNotTriedAgain() throws Exception {
+        interruptTheSet();
+        rig.companion.answerNext(DOWN);
+
+        stopAndSend(null, 5);
+
+        assertThat(rig.companion.pushed()).containsExactly("c=", "a=1", "a=1", "hue_link=offline",
+            "sonos_link=offline");
+    }
 }
