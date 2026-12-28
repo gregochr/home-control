@@ -57,7 +57,7 @@ final class ReloadSend {
             took = sent.loaded();
             return sent;
         } finally {
-            spec.gate().ended(coordinator, took);
+            spec.gate().ended(coordinator, took, play);
         }
     }
 

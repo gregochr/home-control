@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import org.gregochr.home.platform.core.time.Ticker;
 import java.util.stream.Stream;
 import java.util.Set;
 import java.net.InetAddress;
@@ -120,7 +121,12 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public void ended(PlayerId coordinator, boolean took) {
-        rooms.of(coordinator).speaker.end(took);
+        ended(coordinator, took, true);
+    }
+
+    @Override
+    public void ended(PlayerId coordinator, boolean took, boolean played) {
+        rooms.of(coordinator).speaker.end(took, played);
     }
 
     @Override
@@ -147,8 +153,11 @@ public final class RelayPlays implements RelayHook {
         if (change == SpeakerHistory.Change.STALE || !counts.leads(player)) {
             return;
         }
-        if (change == SpeakerHistory.Change.STOPPED) {
-            if (!neverGotIt(player)) {
+        if (change == SpeakerHistory.Change.DOUBTED && neverGotIt(player, at)) {
+            // Ours either way, so there is nothing to read the speaker for.
+            rooms.of(player).speaker.judged(at);
+        } else if (change == SpeakerHistory.Change.STOPPED) {
+            if (!neverGotIt(player, at)) {
                 counts.appStopped(player, at);
             }
         } else if (change == SpeakerHistory.Change.STARTED) {
@@ -163,10 +172,11 @@ public final class RelayPlays implements RelayHook {
      * Whether a move's connection check is open and no speaker has connected to its station since: a stop is then our
      * failed move, not anyone's doing. A connection that may be another room's counts as this room's, to be quiet.
      */
-    private boolean neverGotIt(PlayerId coordinator) {
+    private boolean neverGotIt(PlayerId coordinator, Mark stop) {
         RelayRoom room = rooms.of(coordinator);
         RelayRoom.Check check = room.check;
-        if (check == null || check.pressed() || room.heardSince(check)) {
+        if (check == null || check.pressed() || room.heardSince(check)
+                || stop.at() - check.load().at() > Ticker.nanos(CONNECT_WITHIN)) {
             return false;
         }
         Set<InetAddress> speakers = counts.speakers();

@@ -24,7 +24,7 @@ class SpeakerHistoryTest {
 
     private void load(boolean took) {
         speaker.begin(NEW, OLD);
-        speaker.end(took);
+        speaker.end(took, true);
     }
 
     @Test
@@ -68,7 +68,7 @@ class SpeakerHistoryTest {
     void aStopAfterTheLoadsOwnWasSeenIsSomeonesWithNoDoubt() {
         speaker.begin(NEW, OLD);
         reports(TransportState.STOPPED, NEW);
-        speaker.end(true);
+        speaker.end(true, true);
 
         assertThat(reports(TransportState.STOPPED, NEW)).isEqualTo(Change.STOPPED);
         assertThat(speaker.doubt()).isEmpty();

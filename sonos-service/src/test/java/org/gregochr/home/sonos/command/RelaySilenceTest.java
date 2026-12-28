@@ -266,19 +266,13 @@ class RelaySilenceTest {
     }
 
     @Test
-    void aQuickStopAfterAMoveThatFailedIsUndoneOnceAndNotTwice() throws Exception {
+    void aQuickStopAfterAMoveThatFailedStaysAsTheRoomWasPlaying() throws Exception {
         try (RelayRig relay = moveFailed()) {
             relay.advance(Duration.ofSeconds(5));
             report(relay, 1, TransportState.STOPPED, RelayRig.URI);
             relay.rig.sonos.transportOf(1, TransportState.STOPPED);
-            relay.rig.sonos.failAlways(Step.SET_URI, 1, LOST_URI);
-            after(relay, 5);
-            assertThat(started(relay)).isNotEmpty();
 
-            reports(relay, TransportState.TRANSITIONING);
-            reports(relay, TransportState.STOPPED);
-            relay.rig.sonos.healAll();
-            relay.rig.sonos.clearCalls();
+            after(relay, 5);
             minutes(relay, 3);
 
             assertThat(started(relay)).isEmpty();
@@ -319,12 +313,12 @@ class RelaySilenceTest {
     void aLateReportOfOurOwnStopAfterALoadThatTookIsNotSomeones() throws Exception {
         try (RelayRig relay = moved(true, false)) {
             relay.advance(Duration.ofSeconds(40));
-            reports(relay, TransportState.STOPPED);
-            relay.rig.sonos.clearCalls();
+            report(relay, 1, TransportState.STOPPED, relay.rig.sonos.mediaNow(1));
+            relay.rig.sonos.transportOf(1, TransportState.PLAYING);
 
             relay.tick();
 
-            assertThat(started(relay)).containsExactly(BACK);
+            assertThat(relay.counts.silent(RelayScript.player(1))).isFalse();
         }
     }
 
@@ -340,7 +334,6 @@ class RelaySilenceTest {
             relay.supervisor.tick();
             load.awaitEntered();
             relay.advance(Duration.ofSeconds(31));
-            report(relay, 1, TransportState.TRANSITIONING, relay.relayUri());
             report(relay, 1, TransportState.STOPPED, relay.relayUri());
             load.release();
             relay.settle();
@@ -399,6 +392,8 @@ class RelaySilenceTest {
     @Test
     void theStopUndoneBeforeARegroupIsStillThePlaysOnlyOneOnTheRoomThatTakesOver() throws Exception {
         try (RelayRig relay = moved(true, true)) {
+            relay.commands.favourite(key(relay, 1), RelayRig.ALIAS, null, "test");
+            relay.settle();
             reports(relay, TransportState.TRANSITIONING);
             relay.advance(Duration.ofSeconds(3));
             reports(relay, TransportState.STOPPED);

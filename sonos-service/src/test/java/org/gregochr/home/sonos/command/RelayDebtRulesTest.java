@@ -411,7 +411,7 @@ class RelayDebtRulesTest {
 
     @Test
     void shutdownStartsARoomStoppedOnAStationItWasNeverHeardOn() throws Exception {
-        try (RelayRig relay = moved(true, false)) {
+        try (RelayRig relay = moved(false, false)) {
             reports(relay, TransportState.STOPPED);
 
             relay.supervisor.giveBack(Duration.ofSeconds(2));

@@ -136,7 +136,7 @@ class RelayRecoveryTest {
     }
 
     @Test
-    void shutdownHandsBackARoomWhoseOwedMusicSomeoneHasSinceCommanded() throws Exception {
+    void shutdownHandsBackARoomToldToBeSilentWithoutPlayingIt() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
             Debts.owe(relay, ONE, RelayKeys.listed());
@@ -146,7 +146,7 @@ class RelayRecoveryTest {
             relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
 
-            assertThat(sends(relay)).containsExactly("load(1,own,play)", "play(1)");
+            assertThat(sends(relay)).containsExactly("load(1,own,keep)");
         }
     }
 

@@ -53,6 +53,8 @@ final class SpeakerHistory {
     private boolean armed;
     /** The address of a load that failed, which may yet arrive and stop the room. */
     private String awaited;
+    /** Whether this service has loaded anything here since it started. */
+    private boolean begun;
     /** The last report of stopped or paused that no play has followed. */
     private Mark quiet;
     /** A stop not yet judged. */
@@ -80,7 +82,7 @@ final class SpeakerHistory {
         if (state == TransportState.STOPPED) {
             return stopped(at, uri, old);
         }
-        if (MOVING.contains(state)) {
+        if (MOVING.contains(state) && !old) {
             started |= underLoad;
             armed = false;
             doubt = null;
@@ -141,8 +143,9 @@ final class SpeakerHistory {
      * at any other time it is as good as a report.
      */
     synchronized Change found(TransportState state, Mark at, String uri) {
-        if (!underLoad && armed && state == TransportState.STOPPED) {
-            // Only a report is judged against the load: a read that finds it stopped says nobody stopped it.
+        if (!underLoad && (armed || !begun) && state == TransportState.STOPPED) {
+            // A read says nobody stopped it: only a report is judged against a load, and a room an earlier run left
+            // on the relay stopped when that run's relay went.
             note(state, at, stale(uri));
             return Change.NONE;
         }
@@ -173,6 +176,7 @@ final class SpeakerHistory {
      */
     synchronized void begin(String target, String media) {
         underLoad = true;
+        begun = true;
         known = null;
         endsIn = null;
         asked = target;
@@ -186,7 +190,7 @@ final class SpeakerHistory {
     }
 
     /** The load has ended; {@code took} says whether its calls were all accepted. */
-    synchronized void end(boolean took) {
+    synchronized void end(boolean took, boolean played) {
         underLoad = false;
         if (took && knownOld) {
             // What was last heard is of before a load the speaker holds: its own stop may still be on the way.
@@ -195,7 +199,8 @@ final class SpeakerHistory {
         if (endsIn == TransportState.STOPPED) {
             known = endsIn;
         }
-        armed = took && !started && endsIn == null;
+        // A load without a Play stops nothing that was playing, so no late stop of it is anyone's to judge.
+        armed = took && played && !started && endsIn == null;
         awaited = took ? null : asked;
     }
 
