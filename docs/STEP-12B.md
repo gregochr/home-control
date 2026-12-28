@@ -52,6 +52,9 @@ music-service right"), so the first rule is about what happens when it is not th
   station back after a crash (nothing to be "cleared"); a request for it serves only a station already learned, and starts nothing. This is most
   of 12.3a, and it gets two review lenses. **A station is not offered as an item until the relay takes it.**
 - There is no fallback through a favourite: the station played by its number (section 7).
+- A station that no favourite lists is learned from a speaker found playing it, whoever started it (the strict read),
+  as a favourite's station is; a favourite of the station still goes first. The way back is then by number. For both
+  kinds, only a room this service played it in is moved to the relay (STEP-11 section 9).
 - How it plays is a detail inside sonos-service: clients name the station.
 - `shuffle` is ignored for a station. Its `title` is used, as any item's: without a favourite the Sonos app would show
   the id. The order is the caller's title, else the name of a favourite of the station, else the id; every later load of

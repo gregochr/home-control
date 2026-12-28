@@ -183,3 +183,9 @@ from hue-service: the event stream, the commands and the ramps cover it.
   Hue has a natural-light scene of its own (not checked recently). If Apple Home becomes a client of these services,
   exactly one thing must own adaptive behaviour per room, or they will fight.
 - Which rooms, the curve's end points, and whether brightness follows too: owner decisions.
+
+## Put a handed-back room on the relay again after a deploy
+
+A room handed back at shutdown keeps playing its station directly until it is played again, for favourites and stations
+by number alike. It is not moved today because after a restart the service cannot tell its own hand-back from a station
+started in the Sonos app, which is never moved (STEP-11 section 9).

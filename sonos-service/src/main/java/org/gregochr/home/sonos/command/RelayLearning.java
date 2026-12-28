@@ -113,7 +113,9 @@ final class RelayLearning {
 
     /**
      * What is loaded: the station this service started by its number, if it is that, which no favourite need list;
-     * else the favourite this service started, if it is that, else any favourite of that URI.
+     * else the favourite this service started, if it is that, else any favourite of that URI; else the Global Player
+     * station the address names, by its number. So a station no favourite lists is learned again after a restart, or
+     * on a player that took it over, though only a room with an intent is moved.
      */
     private Optional<Source> source(RelayRoom room, String mediaUri) {
         RelayRoom.Intent intent = room.intent;
@@ -124,7 +126,9 @@ final class RelayLearning {
         return states.catalogue().favourites().stream()
             .filter(entry -> RelayUris.isRadio(entry.uri()) && RelayUris.sameMedia(entry.uri(), mediaUri))
             .sorted((first, second) -> Boolean.compare(started(intent, second), started(intent, first)))
-            .findFirst().map(entry -> new Source(entry.id(), entry.uri()));
+            .findFirst().map(entry -> new Source(entry.id(), entry.uri()))
+            .or(() -> GlobalPlayer.read(mediaUri)
+                .map(station -> new Source(station.id(), GlobalPlayer.uri(station.id()))));
     }
 
     private static boolean started(RelayRoom.Intent intent, Catalogue.FavouriteEntry entry) {

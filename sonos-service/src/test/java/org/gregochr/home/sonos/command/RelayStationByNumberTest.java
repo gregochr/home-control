@@ -12,12 +12,16 @@ import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.ItemValue;
+import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.SonosRig;
+import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A station played by its number, with no favourite (docs/STEP-12B.md section 3): the relay takes it as it takes the
@@ -210,6 +214,92 @@ class RelayStationByNumberTest {
 
             assertThat(relay.loads()).containsExactly("load(1,own,play)");
             assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(SENT);
+        }
+    }
+
+    /** The speaker plays an address this service did not give it: after a restart, or started in the Sonos app. */
+    private static void playsUnasked(RelayRig relay, int room, String uri) {
+        relay.rig.sonos.loadedOf(room, uri, RelayRig.TRACK);
+        relay.shows(room, TransportState.PLAYING, uri);
+    }
+
+    @Test
+    void aStationNoFavouriteListsThatNothingHereStartedIsLearnedSoItsNextPlayUsesTheRelay() throws Exception {
+        try (RelayRig relay = rig()) {
+            playsUnasked(relay, 1, REPORTED);
+            assertNamesTheStationAndNoFavourite(relay.reported(1));
+
+            relay.tick();
+
+            assertThat(relay.stations).hasSize(1);
+            // It is left as it is, as any station this service did not start is.
+            assertThat(relay.loads()).isEmpty();
+            assertNamesTheStationAndNoFavourite(relay.reported(1));
+            playsByNumber(relay, 2);
+            assertThat(calls(relay, "playStation(")).containsExactly("playStation(2,relay)");
+        }
+    }
+
+    @Test
+    void thePlayerThatTakesTheStationOverLearnsItWithoutHavingBeenAskedForIt() throws Exception {
+        try (RelayRig relay = rig()) {
+            relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
+            playsByNumber(relay, 1);
+            relay.rig.sonos.publish(Topologies.groups(60, new int[] {2}, new int[] {1}));
+            playsUnasked(relay, 2, REPORTED);
+
+            relay.tick();
+
+            assertThat(relay.stations).hasSize(1);
+            assertThat(relay.loads()).isEmpty();
+            relay.rig.sonos.clearCalls();
+            playsByNumber(relay, 2);
+            assertThat(calls(relay, "playStation(")).containsExactly("playStation(2,relay)");
+        }
+    }
+
+    @Test
+    void aFavouriteOfTheStationIsStillWhatItIsLearnedBy() throws Exception {
+        try (RelayRig relay = rig(favourite())) {
+            playsUnasked(relay, 1, REPORTED);
+
+            relay.tick();
+
+            assertThat(relay.stations).hasSize(1);
+            assertThat(relay.directory.offer(FavouriteIds.of(FAVOURITE))).get()
+                .extracting(RelayDirectory.Known::favouriteUri).isEqualTo(FAVOURITE_URI);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"x-sonosapi-stream:global_svc_901?sid=254&flags=40&sn=1",
+        "x-sonosapi-stream:global_svc_abc?sid=279&flags=40", "x-sonosapi-stream:global_svc_1234567?sid=279",
+        "x-sonosapi-stream:s901?sid=279"})
+    void anotherServicesOrAMalformedNumberIsNotTakenForAStation(String uri) throws Exception {
+        try (RelayRig relay = rig()) {
+            playsUnasked(relay, 1, uri);
+
+            relay.tick();
+
+            assertThat(relay.stations).isEmpty();
+        }
+    }
+
+    @Test
+    void aPauseWhileTheStationIsBeingLearnedLeavesTheRoomQuiet() throws Exception {
+        try (RelayRig relay = rig()) {
+            playsUnasked(relay, 1, REPORTED);
+            String key = relay.rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow().key().value();
+            relay.duringVerdict(() -> relay.commands.transport(key, TransportSpec.Action.PAUSE, SonosRig.CLIENT));
+
+            relay.tick();
+            relay.advance(Duration.ofSeconds(30));
+            relay.tick();
+
+            assertThat(relay.stations).hasSize(1);
+            assertThat(relay.loads()).isEmpty();
+            assertThat(calls(relay, "pause(")).containsExactly("pause(1)");
+            assertThat(calls(relay, "play(")).isEmpty();
         }
     }
 

@@ -528,7 +528,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   title (`StationTitles`, in memory; after a restart the favourite's name or the id); identity and state never depend on
   it, and `shuffle` is ignored. A station address
   can carry a token, so it is never in state, events, problems, logs or a `toString`. A favourite's play makes the same
-  calls as before. What is learned of a station is every room's; what happens to a room (a failed play or read, a
+  calls as before. A station that no favourite lists is learned from a speaker found playing its address, whoever
+  started it (a favourite of the station goes first; the way back is by number), and, as with a favourite's station,
+  only a room this service played is moved. What is learned of a station is every room's; what happens to a room (a failed play or read, a
   missed move) is its own, and never removes, blocks or delays what another room depends on; a room is moved from what
   is true at each tick, but never within 10 s of a command for its group, every move that may have stopped the music
   counts towards the reload limit, and one play is moved to the relay at most twice, however long it lasts

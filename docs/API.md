@@ -1011,7 +1011,9 @@ ignored. The speaker is given as title your `title`, else the name of a favourit
 is that favourite's, else none. Later loads of the same music keep the title; after a restart of the service it is the
 favourite's name, else the id. A room's `favourite` is null for a play by number, `item` names the station however it was started (by a
 favourite too), and after a restart `track` carries the station's now-playing text as for a favourite. A favourite's
-`item` in the catalogue is how to find a station's id.
+`item` in the catalogue is how to find a station's id. A station this service did not start, a
+favourite or one played by its number, is learned but left as it is: only a room this service played it in is moved to
+the relay. A later play of it here goes through the relay at once.
 
 A `link` is an `https://music.apple.com` link with no user information or port:
 `/<country>/playlist/<name>/<id>`, `/<country>/album/<name>/<id>` (with `?i=<song id>` it is that track) or
