@@ -92,6 +92,8 @@ final class Truth {
             room.silences++;
             room.silencedAt = now;
             room.forgotten = false;
+            // "Owed its music until it is heard again, or ... silence is asked of it" (3.5).
+            room.why = Why.NEVER;
             room.shownStill = false;
         }
     }
@@ -319,6 +321,13 @@ final class Truth {
         } else {
             broken.add("R1: room " + number + how + " was silenced by " + room.silencedBy);
         }
+    }
+
+    /** A move to the relay is forbidden while a room's last intent is silence, whether or not it plays. */
+    List<String> moveOfSilenced(List<Integer> group) {
+        return group.stream().filter(number -> room(number).silenced && !room(number).forgotten)
+            .map(number -> "R1: room " + number + " is moved to the relay though silenced by "
+                + room(number).silencedBy).toList();
     }
 
     void restartForgets(int number) {

@@ -192,6 +192,15 @@ final class Household {
 
     /** The speaker sends what it now is, which arrives later, in order, or not at all. */
     void report(Speaker speaker) {
+        report(speaker, false);
+    }
+
+    /** The stop our own load caused, whose report may arrive after others have been taken for a start of it. */
+    void reportOwnStop(Speaker speaker) {
+        report(speaker, true);
+    }
+
+    private void report(Speaker speaker, boolean ownStop) {
         if (!speaker.reachable || speaker.vanished || world.lost()) {
             return;
         }
@@ -204,6 +213,13 @@ final class Household {
         world.in((at - world.now()) / 1_000_000L, () -> {
             world.log("report of " + speaker.number + " arrives: " + state + " " + kind(uri));
             shown(speaker.number, state, sounding);
+            if (state == TransportState.PLAYING || state == TransportState.TRANSITIONING) {
+                speaker.movingShownAt = world.now();
+            } else if (ownStop && speaker.playAnsweredAt != Long.MIN_VALUE && speaker.movingShownAt != Long.MIN_VALUE
+                    && speaker.movingShownAt - speaker.setAt > 0) {
+                // 3.5's list: our own stop after a report of the address it replaced is taken for a person's.
+                world.truth.either(groups.of(speaker.number), "our-own-stop-arrives-late");
+            }
             PlayerReport report = new PlayerReport(state, uri, SourceKind.RADIO, null, null, track,
                 TrackState.ABSENT, null, null, null);
             listeners.forEach(listener -> listener.playerReport(FakeIds.player(speaker.number), report));

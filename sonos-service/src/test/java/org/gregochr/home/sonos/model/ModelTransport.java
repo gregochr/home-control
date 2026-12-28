@@ -38,6 +38,8 @@ final class ModelTransport implements SonosTransport {
     boolean reloading;
     /** Told what a command really sent: true for a Play, false for a Pause. */
     Consumer<Boolean> sent = play -> { };
+    /** The last reload whose load with play was judged. */
+    private CommandId judged;
     /** The command running now. */
     CommandId running;
     private final Household household;
@@ -99,8 +101,12 @@ final class ModelTransport implements SonosTransport {
                 stoppedByOurLoad(speaker, uri, moving, play);
             }
             speaker.uri = uri;
+            speaker.setAt = world.now();
+            speaker.playAnsweredAt = Long.MIN_VALUE;
             speaker.track = Household.isRelayAddress(uri) ? uri : Household.TRACK;
-            if (moving) {
+            if (moving && reloading) {
+                household.reportOwnStop(speaker);
+            } else if (moving) {
                 household.report(speaker);
             }
             return new CallResult.Ok<>(null);
@@ -120,18 +126,23 @@ final class ModelTransport implements SonosTransport {
     }
 
     private CallResult<Void> sendPlay(PlayerId player, boolean ofAMove) {
-        return write(player, Step.PLAY, "Play", () -> {
+        CallResult<Void> answered = write(player, Step.PLAY, "Play", () -> {
             Speaker speaker = speaker(player);
             if (!speaker.uri.isEmpty() && speaker.state != TransportState.PLAYING) {
                 household.start(speaker, true, ofAMove);
             }
             return new CallResult.Ok<>(null);
         });
+        speaker(player).playAnsweredAt = world.now();
+        return answered;
     }
 
     @Override
     public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
-        if (reloading) {
+        if (reloading && running.equals(judged)) {
+            // The second Play of a load already judged: only silence asked since forbids it.
+            world.truth.startOfPlaying(household.groups.of(number(coordinator))).forEach(world::violated);
+        } else if (reloading) {
             judgeStart(coordinator);
         } else {
             sent.accept(true);
@@ -155,6 +166,7 @@ final class ModelTransport implements SonosTransport {
         Speaker speaker = speaker(coordinator);
         world.log("reload of " + speaker.number + ": load " + Household.kind(uri) + (play ? " and play" : ", keep"));
         CallResult<Void> set = setUriJudged(coordinator, uri, play);
+        judged = play ? running : judged;
         return play ? set.flatMap(done -> sendPlay(coordinator, true)) : set;
     }
 
@@ -163,6 +175,10 @@ final class ModelTransport implements SonosTransport {
         Speaker speaker = speaker(coordinator);
         List<Integer> group = household.groups.of(speaker.number);
         boolean moving = speaker.moving();
+        if (Household.isRelayAddress(uri)) {
+            // While the last intent is silence a room is left as it is: no move at all, with or without a Play.
+            world.truth.moveOfSilenced(group).forEach(world::violated);
+        }
         if (play && moving) {
             world.truth.startOfPlaying(group).forEach(world::violated);
         } else if (play) {

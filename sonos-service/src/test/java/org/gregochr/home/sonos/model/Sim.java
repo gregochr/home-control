@@ -159,7 +159,8 @@ final class Sim {
             return;
         }
         station.silent(true);
-        world.in(15_000, () -> {
+        // The speaker has buffer left (3.5): well over the ten seconds the service allows a station.
+        world.in(25_000, () -> {
             Speaker speaker = household.groups.head(number);
             if (station.silentNow() && speaker.station == station) {
                 world.log("speaker " + speaker.number + " runs out of the silent station");
@@ -168,7 +169,7 @@ final class Sim {
                 household.report(speaker);
             }
         });
-        world.in(20_000 + value * 30L, () -> station.silent(false));
+        world.in(30_000 + value * 30L, () -> station.silent(false));
     }
 
     /** Whether the deck shows the room playing: what a press still waiting asks, else what was last reported. */

@@ -23,6 +23,10 @@ final class Speaker {
     /** A load of ours is under way and has not been shown to start. */
     boolean loading;
     ModelStation station;
+    /** When the last address was set, when its Play was answered, and when a report last showed movement. */
+    long setAt;
+    long playAnsweredAt = Long.MIN_VALUE;
+    long movingShownAt = Long.MIN_VALUE;
     /** When the last report of this speaker arrives, so that its reports keep their order. */
     long lastDelivery;
 
