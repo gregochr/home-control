@@ -285,14 +285,12 @@ class RelayRecoveryTest {
         RelayHook.NONE.took("id", "alias", null);
         Mark stamp = RelayHook.NONE.loading(ONE, "uri");
         RelayHook.NONE.found(ONE, TransportState.PLAYING, null);
-        RelayHook.NONE.ended(ONE, true);
         RelayHook.NONE.ended(ONE, true, false);
-        assertThat(RelayHook.NONE.silent(ONE)).isFalse();
         RelayHook.NONE.begin(ONE, null);
         RelayHook.NONE.stamp(ONE);
         RelayHook.NONE.unstamp(ONE);
         assertThat(stamp).isEqualTo(new Mark(0, 0));
-        assertThat(RelayHook.NONE.seenSince(ONE, stamp)).isFalse();
+        assertThat(RelayHook.NONE.silent(ONE) || RelayHook.NONE.seenSince(ONE, stamp)).isFalse();
         assertThat(new RelayDirectory.Held("alias", RelayRig.radio("FV:2/1", "One", "u")))
             .hasToString("Held[alias=alias]");
     }
