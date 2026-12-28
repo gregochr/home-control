@@ -89,6 +89,7 @@ class EventReaderTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"nonsense", "[]", "{\"type\":\"state\",\"epoch\":\"\",\"seq\":1}",
+        "{\"type\":\"state\",\"epoch\":\"\",\"seq\":1,\"resource\":\"a\"}",
         "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":-1,\"resource\":\"a\"}",
         "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":1.5,\"resource\":\"a\"}",
         "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":99999999999999999999,\"resource\":\"a\"}",

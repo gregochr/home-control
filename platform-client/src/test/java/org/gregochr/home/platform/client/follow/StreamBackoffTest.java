@@ -321,4 +321,51 @@ class StreamBackoffTest {
             FollowerRig.until("progress again", () -> rig.liveness.evaluate().healthy());
         }
     }
+    /** A pause is no failure, and one that follows a minute of health leaves the next delay at a second. */
+    @Test
+    void aPauseAfterAHealthyMinuteStartsTheDelayAgain() throws Exception {
+        try (FollowerRig bench = FollowerRig.hue()) {
+            bench.loop.start();
+            bench.server.awaitConnection(1).end();
+            bench.reconnect(Duration.ofSeconds(1));
+            bench.server.awaitConnection(2).end();
+            bench.reconnect(Duration.ofSeconds(2));
+            FakeEventServer.Connection healthy = bench.server.awaitConnection(3);
+            healthy.send(Envelopes.frame("run1", 1, Envelopes.snapshot("hue", "run1", 1,
+                Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null"))));
+            LoopBench.until("the snapshot", () -> !bench.given.isEmpty());
+            bench.keepAliveFor(healthy, 60);
+
+            bench.loop.pause();
+            LoopBench.until("the loop to park", bench.loop::parked);
+            bench.loop.resume();
+            bench.server.awaitConnection(4).end();
+
+            bench.reconnect(Duration.ofSeconds(1));
+            bench.server.awaitConnection(5);
+            assertThat(bench.server.requests()).hasSize(5);
+        }
+    }
+
+    /** The connection that was paused had no snapshot, so a refusal after it is the same outage, logged once. */
+    @Test
+    void aPauseOfAConnectionThatNeverCaughtUpDoesNotEndTheOutage() throws Exception {
+        try (FollowerRig bench = FollowerRig.hue(); LogCapture log = new LogCapture()) {
+            bench.server.script(FakeEventServer.status(503, null), bench.server.stream(),
+                FakeEventServer.status(503, null));
+            bench.loop.start();
+            bench.server.awaitRequest(1);
+            bench.reconnect(Duration.ofSeconds(1));
+            bench.server.awaitConnection(1);
+            bench.loop.pause();
+            LoopBench.until("the loop to park", bench.loop::parked);
+            bench.loop.resume();
+            bench.server.awaitRequest(3);
+
+            bench.reconnect(Duration.ofSeconds(2));
+            bench.server.awaitRequest(4);
+
+            assertThat(log.messages()).filteredOn(message -> message.contains("event stream is down")).hasSize(1);
+        }
+    }
 }

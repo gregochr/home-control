@@ -95,6 +95,7 @@ class StreamRecoveryTest {
 
             rig.reconnect(Duration.ofSeconds(4));
             rig.server.awaitConnection(4);
+            assertThat(rig.server.requests()).hasSize(4);
             assertThat(log.messages()).noneMatch(message -> message.contains("recovered"));
         }
     }
@@ -117,6 +118,7 @@ class StreamRecoveryTest {
 
             rig.reconnect(Duration.ofSeconds(1));
             rig.server.awaitConnection(4);
+            assertThat(rig.server.requests()).hasSize(4);
         }
     }
 
@@ -131,5 +133,6 @@ class StreamRecoveryTest {
 
         rig.reconnect(Duration.ofSeconds(4));
         rig.server.awaitConnection(4);
+        assertThat(rig.server.requests()).hasSize(4);
     }
 }

@@ -8,8 +8,11 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.platform.client.follow.StreamOrder.Result;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** The generation, epoch and sequence rules, the starting position and a handler that throws, without a socket. */
 class StreamOrderTest {
@@ -295,10 +298,82 @@ class StreamOrderTest {
 
     @Test
     void aPositionNeedsAnEpochASeqAndAnEventId() {
-        assertThatThrownBy(() -> new StreamPosition(null, 1, null)).hasMessageContaining("epoch");
-        assertThatThrownBy(() -> new StreamPosition("", 1, null)).hasMessageContaining("epoch");
+        assertThatThrownBy(() -> new StreamPosition(null, 1, null)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("epoch");
+        assertThatThrownBy(() -> new StreamPosition("", 1, null)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("epoch");
         assertThatThrownBy(() -> new StreamPosition(RUN, -1, null)).hasMessageContaining("seq");
         assertThatThrownBy(() -> new StreamPosition(RUN, 1, "nonsense")).hasMessageContaining("id");
         assertThat(new StreamPosition(RUN, 0, null).seq()).isZero();
+    }
+    @Test
+    void neitherTheFirstSnapshotNorAnotherOfTheSameEpochIsAChangeOfEpoch() {
+        long generation = order.begin().generation();
+        assertThat(apply(generation, snapshot(RUN, 1))).isEqualTo(Result.SNAPSHOT);
+        assertThat(apply(generation, snapshot(RUN, 2))).isEqualTo(Result.SNAPSHOT);
+
+        assertThat(order.epochChanges()).isZero();
+    }
+
+    @Test
+    void nothingOfAClosedOrderReachesTheHandler() {
+        long generation = order.begin().generation();
+        apply(generation, snapshot(RUN, 1));
+        order.close();
+
+        assertThat(apply(generation, state(RUN, 2))).isEqualTo(Result.DROPPED);
+        order.heartbeat(generation);
+        order.sequenceBroken(generation);
+
+        assertThat(given).hasSize(1);
+        assertThat(heartbeats).hasValue(0);
+        assertThat(unreadables).hasValue(0);
+    }
+
+    @Test
+    void nothingOfAnEarlierConnectionReachesTheHandler() {
+        long earlier = order.begin().generation();
+        apply(earlier, snapshot(RUN, 1));
+        order.disconnected();
+        order.begin();
+
+        assertThat(apply(earlier, state(RUN, 2))).isEqualTo(Result.DROPPED);
+        order.heartbeat(earlier);
+        order.sequenceBroken(earlier);
+
+        assertThat(given).hasSize(1);
+        assertThat(heartbeats).hasValue(0);
+        assertThat(unreadables).hasValue(0);
+        assertThat(order.protocolErrors()).isZero();
+    }
+
+    /** A handler that is closing the follower as it gives an event up hears nothing more of it. */
+    @Test
+    void aSkipThatFindsTheOrderClosedSaysNothingMore() {
+        AtomicReference<StreamOrder> own = new AtomicReference<>();
+        own.set(new StreamOrder(new StreamHandler() {
+            @Override
+            public Runnable handle(StreamEvent event) {
+                own.get().close();
+                throw new UnusableEvent("never");
+            }
+
+            @Override
+            public void unreadable() {
+                unreadables.incrementAndGet();
+            }
+        }, null));
+
+        Result result = own.get().apply(own.get().begin().generation(), snapshot(RUN, 1)).result();
+
+        assertThat(result).isEqualTo(Result.SKIPPED);
+        assertThat(unreadables).hasValue(0);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Result.class)
+    void onlyAnEventTakenOrSentAgainIsAGoodSign(Result result) {
+        assertThat(result.good())
+            .isEqualTo(result == Result.SNAPSHOT || result == Result.DELIVERED || result == Result.DUPLICATE);
     }
 }
