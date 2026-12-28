@@ -27,6 +27,8 @@ final class Speaker {
     long setAt;
     long playAnsweredAt = Long.MIN_VALUE;
     long movingShownAt = Long.MIN_VALUE;
+    /** The service has been shown the current address playing. */
+    boolean loadSeen;
     /** When the last report of this speaker arrives, so that its reports keep their order. */
     long lastDelivery;
 

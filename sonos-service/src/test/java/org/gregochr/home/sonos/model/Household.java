@@ -21,6 +21,8 @@ final class Household {
 
     final World world;
     final Groups groups;
+    /** When each speaker was last cut off from the service. */
+    final long[] cutOffSince;
     final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
     /** The stations the running service's relay serves at an address. */
     Function<String, ModelStation> served = uri -> null;
@@ -28,6 +30,8 @@ final class Household {
     Household(World world) {
         this.world = world;
         this.groups = new Groups(this);
+        this.cutOffSince = new long[world.speakers.size()];
+        java.util.Arrays.fill(cutOffSince, Long.MIN_VALUE);
     }
 
     /** A speaker starts towards what it holds; {@code byUs} when the service sent it. */
@@ -106,10 +110,13 @@ final class Household {
 
     private void gaveUp(Speaker speaker) {
         world.log("speaker " + speaker.number + " gives up by itself (looks like a person's stop)");
-        if (speaker.reachable) {
-            world.truth.appStopped(groups.of(speaker.number), world.now());
-        } else {
+        if (!speaker.reachable) {
             world.truth.either(groups.of(speaker.number), "stopped-while-unreachable");
+        } else if (!speaker.loadSeen) {
+            // 3.5: connected and not seen playing is given its station's own address, if the gate allows.
+            world.truth.either(groups.of(speaker.number), "gave-up-before-seen-playing");
+        } else {
+            world.truth.appStopped(groups.of(speaker.number), world.now());
         }
         stop(speaker, TransportState.STOPPED);
         report(speaker);
@@ -208,11 +215,13 @@ final class Household {
         String uri = speaker.uri;
         String track = speaker.track;
         int sounding = speaker.sounding;
+        long taken = world.now();
         long at = Math.max(speaker.lastDelivery, world.now() + world.reportDelay() * 1_000_000L);
         speaker.lastDelivery = at;
         world.in((at - world.now()) / 1_000_000L, () -> {
             world.log("report of " + speaker.number + " arrives: " + state + " " + kind(uri));
             shown(speaker.number, state, sounding);
+            speaker.loadSeen |= state == TransportState.PLAYING && uri.equals(speaker.uri) && taken - speaker.setAt > 0;
             if (state == TransportState.PLAYING || state == TransportState.TRANSITIONING) {
                 speaker.movingShownAt = world.now();
             } else if (ownStop && speaker.playAnsweredAt != Long.MIN_VALUE && speaker.movingShownAt != Long.MIN_VALUE
@@ -229,6 +238,9 @@ final class Household {
     /** The service is shown a speaker's state. */
     void shown(int number, TransportState state, int sounding) {
         for (int member : groups.of(number)) {
+            if (state == TransportState.PLAYING) {
+                world.truth.shownMoving(member);
+            }
             if (state == TransportState.PLAYING && sounding == world.truth.room(member).play) {
                 world.truth.shownPlaying(member);
             } else if (state == TransportState.PAUSED || state == TransportState.STOPPED) {

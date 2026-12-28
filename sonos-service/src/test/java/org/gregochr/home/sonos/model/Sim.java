@@ -120,7 +120,10 @@ final class Sim {
         int number = event.room();
         int value = event.value();
         switch (event.kind()) {
-            case UNREACHABLE -> household.groups.unreachable(number, 3_000 + value * 60L);
+            case UNREACHABLE -> {
+                household.cutOffSince[number - 1] = world.now();
+                household.groups.unreachable(number, 3_000 + value * 60L);
+            }
             case VANISH -> household.groups.vanish(number, 3_000 + value * 60L);
             case STATION_SILENT -> silence(number, value);
             case FAIL_BEFORE -> transport.faults[number - 1] = ModelTransport.Fault.BEFORE;
@@ -139,6 +142,7 @@ final class Sim {
             service.shutDown();
         } else {
             service.crash();
+            world.speakers.forEach(speaker -> world.truth.debtLost(speaker.number));
         }
         household.relayDied();
         // A pause that never took effect is not known to the new service: 3.5, "stops made before a restart".
@@ -159,12 +163,19 @@ final class Sim {
             return;
         }
         station.silent(true);
+        long since = world.now();
         // The speaker has buffer left (3.5): well over the ten seconds the service allows a station.
         world.in(25_000, () -> {
             Speaker speaker = household.groups.head(number);
             if (station.silentNow() && speaker.station == station) {
                 world.log("speaker " + speaker.number + " runs out of the silent station");
-                world.truth.ourFailure(household.groups.of(speaker.number), world.now(), true);
+                if (!speaker.reachable || household.cutOffSince[speaker.number - 1] - since > -60_000_000_000L
+                        && household.cutOffSince[speaker.number - 1] != Long.MIN_VALUE) {
+                    // The service could not act on the silence: to it the speaker just gave up.
+                    world.truth.either(household.groups.of(speaker.number), "speaker-gave-up-by-itself");
+                } else {
+                    world.truth.ourFailure(household.groups.of(speaker.number), world.now(), true);
+                }
                 household.stop(speaker, TransportState.STOPPED);
                 household.report(speaker);
             }

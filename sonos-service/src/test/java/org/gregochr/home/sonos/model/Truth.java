@@ -48,6 +48,9 @@ final class Truth {
         boolean unseenStart;
         /** The service was shown the speaker stopped or paused since the silence. */
         boolean shownStill;
+        /** The last state the service was shown was stopped or paused; and whether it was at the pause. */
+        boolean lastShownStill = true;
+        boolean stillAtPress;
         int play;
         /** The service was shown this play's music. */
         boolean seen;
@@ -95,6 +98,7 @@ final class Truth {
             // "Owed its music until it is heard again, or ... silence is asked of it" (3.5).
             room.why = Why.NEVER;
             room.shownStill = false;
+            room.stillAtPress = room.lastShownStill;
         }
     }
 
@@ -127,7 +131,7 @@ final class Truth {
     void appPlayed(List<Integer> group, long now) {
         for (int number : group) {
             Room room = room(number);
-            room.unseenStart = room.silenced && !room.shownStill;
+            room.unseenStart = room.silenced && !room.shownStill && !room.stillAtPress;
             room.silenced = false;
             room.left = false;
             room.why = Why.NEVER;
@@ -191,8 +195,13 @@ final class Truth {
         room(number).seen = true;
     }
 
+    void shownMoving(int number) {
+        room(number).lastShownStill = false;
+    }
+
     void shownStill(int number) {
         room(number).shownStill = true;
+        room(number).lastShownStill = true;
     }
 
     /** The room is loaded again, which closes a move's check. */
@@ -240,6 +249,8 @@ final class Truth {
         next.pressedHere = old.pressedHere;
         next.unseenStart = old.unseenStart;
         next.shownStill = old.shownStill;
+        next.lastShownStill = old.lastShownStill;
+        next.stillAtPress = old.stillAtPress;
         next.connectedSinceMove = old.connectedSinceMove;
         next.givenBack = old.givenBack;
     }
@@ -328,6 +339,14 @@ final class Truth {
         return group.stream().filter(number -> room(number).silenced && !room(number).forgotten)
             .map(number -> "R1: room " + number + " is moved to the relay though silenced by "
                 + room(number).silencedBy).toList();
+    }
+
+    /** A crash loses what was owed: a room found stopped by the next run stays stopped (3.5, start-up). */
+    void debtLost(int number) {
+        Room room = room(number);
+        if (room.why == Why.OURS || room.why == Why.EITHER) {
+            room.why = Why.NEVER;
+        }
     }
 
     void restartForgets(int number) {

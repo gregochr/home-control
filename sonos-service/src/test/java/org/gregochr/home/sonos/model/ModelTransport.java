@@ -102,6 +102,7 @@ final class ModelTransport implements SonosTransport {
             }
             speaker.uri = uri;
             speaker.setAt = world.now();
+            speaker.loadSeen = false;
             speaker.playAnsweredAt = Long.MIN_VALUE;
             speaker.track = Household.isRelayAddress(uri) ? uri : Household.TRACK;
             if (moving && reloading) {
@@ -217,6 +218,7 @@ final class ModelTransport implements SonosTransport {
         return call(coordinator, Step.TRANSPORT_INFO, () -> {
             Speaker speaker = speaker(coordinator);
             household.shown(speaker.number, speaker.state, speaker.sounding);
+            speaker.loadSeen |= speaker.state == TransportState.PLAYING;
             world.log("read of " + speaker.number + ": " + speaker.state + " " + Household.kind(speaker.uri));
             return new CallResult.Ok<>(new Playing(speaker.state, speaker.uri, speaker.track));
         });
