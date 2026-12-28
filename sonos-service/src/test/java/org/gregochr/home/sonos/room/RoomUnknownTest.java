@@ -2,17 +2,22 @@ package org.gregochr.home.sonos.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.state.Known;
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Track;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
@@ -361,5 +366,29 @@ class RoomUnknownTest {
 
         assertThat(unknown()).contains("favourite");
         assertThat(room(ROOM_1).favourite()).isEqualTo("invented_radio");
+    }
+
+    @Test
+    void aListReadWhileTheFavouritesWereLostIsShownEvenIfTheNextReadFails() {
+        sonos.report(1, playing(STATION, SourceKind.RADIO, ""));
+        List<CallResult<List<Favourite>>> answers = new ArrayList<>(List.of(
+            new CallResult.Ok<>(List.of(new Favourite("FV:2/1", "Invented Radio", FavouriteType.INSTANT_PLAY, STATION,
+                "", "", "", null))),
+            new CallResult.TimedOut<>(Step.BROWSE)));
+        AtomicReference<FavouritesCache> cache = new AtomicReference<>();
+        cache.set(new FavouritesCache(Runnable::run, deadline -> {
+            if (answers.size() == 2) {
+                // lost while the first read is under way, which asks for another
+                states.favouritesLost();
+                cache.get().request();
+            }
+            return answers.removeFirst();
+        }, () -> 0L, Duration.ofSeconds(5), () -> states.favourites().reading(() -> true)));
+
+        cache.get().request();
+
+        assertThat(answers).isEmpty();
+        assertThat(room(ROOM_1).favourite()).isEqualTo("invented_radio");
+        assertThat(unknown()).contains("favourite");
     }
 }

@@ -56,7 +56,7 @@
             "type" : "boolean"
           },
           "unknown" : {
-            "description" : "The members the service does not know yet, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
+            "description" : "The members the service does not know, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
             "items" : {
               "type" : "string"
             },
@@ -246,7 +246,7 @@
             "type" : [ "string", "null" ]
           },
           "unknown" : {
-            "description" : "The members the service does not know yet, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
+            "description" : "The members the service does not know, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
             "items" : {
               "type" : "string"
             },

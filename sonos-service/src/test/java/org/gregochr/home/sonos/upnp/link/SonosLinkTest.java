@@ -262,6 +262,7 @@ class SonosLinkTest {
         assertThat(link.transport().status().online()).isEqualTo(1);
         int favourites = heard.favourites.get();
         long topologyReads = zoneGroupReads();
+        heard.marks.clear();
         holding[0] = true;
         for (int i = 0; i <= ListenerHub.QUEUE_CAPACITY; i++) {
             link.householdChanged();
@@ -270,6 +271,8 @@ class SonosLinkTest {
         // Nothing has been read yet: the overflow only asked for a resynchronisation.
         assertThat(zoneGroupReads()).isEqualTo(topologyReads);
         held.forEach(Runnable::run);
+        assertThat(heard.marks).as("what was dropped may have been about any of them")
+            .contains("lost AV_TRANSPORT", "lost RENDERING_CONTROL", "lost topology", "lost favourites");
         assertThat(heard.favourites.get()).isGreaterThan(favourites);
         assertThat(zoneGroupReads()).isGreaterThan(topologyReads);
     }
