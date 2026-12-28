@@ -261,7 +261,8 @@ What the 5a build had to decide (STEP-4's convention):
   ended any way other than `PROTOCOL_ERROR` (idle,
   closed by the service, reset). The other ends never reset: a refused, 403, 503 or failed open has no catch-up, and a
   stop ends the loop. Tested for malformed JSON, an oversized event and an epoch mismatch (waits the third step, 4 s,
-  not the first).
+  not the first). Since 13a.1 the delay it grew goes back only after 60 s caught up, shown by a sign of life, with
+  nothing broken again: STEP-13 section 3 has the rule, for a protocol error after 60 healthy seconds too.
 - **A snapshot is announced after the connection catches up.** The sink calls `caughtUp` after `StreamOrder.apply`
   has had the mirror replaced and before it runs what tells the listener, so a listener
   (5b's pusher) never hears of a snapshot while `*_link` still reads `syncing`. (The compatibility test saw that

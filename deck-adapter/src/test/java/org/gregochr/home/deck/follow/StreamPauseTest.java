@@ -256,7 +256,7 @@ class StreamPauseTest {
 
     @Test
     void aShutdownWhilePausedEndsTheThreadAndStaysHealthy() throws Exception {
-        rig = FollowerRig.hue();
+        rig = FollowerRig.of(LoopBench.patientSettings());
         Connection first = online();
         rig.loop.pause();
         first.awaitClientGone();

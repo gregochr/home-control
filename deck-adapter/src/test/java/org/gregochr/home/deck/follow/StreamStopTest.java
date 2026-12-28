@@ -49,7 +49,7 @@ class StreamStopTest {
     @Test
     void closingALoopWaitsForItsThreadAndDoesNotCallItAFailure() throws Exception {
         try (LogCapture log = new LogCapture()) {
-            online(FollowerRig.hue());
+            online(FollowerRig.of(LoopBench.patientSettings()));
 
             rig.loop.close();
 
@@ -106,7 +106,7 @@ class StreamStopTest {
     void closingInterruptsALoopThatIsWaitingForResponseHeaders() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         try (LogCapture log = new LogCapture()) {
-            StreamSettings patient = new StreamSettings(Duration.ofMillis(300), seconds(30), Duration.ofMillis(300),
+            StreamSettings patient = new StreamSettings(Duration.ofMillis(300), seconds(30), TestPatience.SOCKET,
                 seconds(45), seconds(1), seconds(30), seconds(1), seconds(30), seconds(60), seconds(10),
                 seconds(120), 1_048_576L);
             rig = FollowerRig.of(patient);

@@ -19,7 +19,7 @@ import org.slf4j.LoggerFactory;
  * to 30 s; a 403 (the Host check refused the URL, a configuration error) waits the longest backoff. A protocol error
  * never resets the backoff. An event the handler gives up as {@link UnusableEvent} ends the connection too. The delay
  * those two grew goes back only once the stream is past the event and has then stayed caught up for 60 s with neither
- * again; a connection that ends for another reason sooner does not reset it. When a stream
+ * again, as its signs of life show; a connection that ends for another reason sooner does not reset it. When a stream
  * that was logged as down gets its snapshot again, the loop logs one INFO "back" line for that outage (the first
  * connect logs nothing). Logs name the service and the kind of failure, never a body or a payload.
  *
@@ -117,9 +117,10 @@ public final class StreamLoop {
     }
 
     /**
-     * Stops the loop: ends the connection, wakes the thread and waits for it, up to the join timeout. Once it has
-     * returned, nothing that had not already begun reaches the handler, {@link StreamHandler#disconnected()} included.
-     * A call of the handler that was running then cannot be recalled.
+     * Stops the loop: ends the connection, wakes the thread and waits for it, up to the join timeout. A call of the
+     * handler that is running then cannot be recalled. Only once {@link #ended()} is true is it certain that nothing
+     * more reaches the handler, {@link StreamHandler#disconnected()} included: if this gives up, a call that was
+     * just about to be made can still be made.
      *
      * @return whether the loop has ended; false if it was still waiting for the handler, which {@link #ended()} can
      *     be asked about later
