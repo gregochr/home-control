@@ -35,6 +35,9 @@ import org.springframework.test.annotation.DirtiesContext;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class EventStreamTest {
 
+    /** A heartbeat's two comment lines, as the client fixture gives them: the second says the service's time. */
+    private static final String HEARTBEAT = "heartbeat\nts \\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z";
+
     private static final String LOOPBACK = "127.0.0.1";
 
     private final List<SseClient> clients = new ArrayList<>();
@@ -138,7 +141,7 @@ class EventStreamTest {
 
         SseClient resumed = connect(snapshot.id());
 
-        assertThat(resumed.next().comment()).isEqualTo("heartbeat");
+        assertThat(resumed.next().comment()).matches(HEARTBEAT);
     }
 
     @Test
@@ -146,7 +149,7 @@ class EventStreamTest {
         SseClient client = connect(null);
 
         assertThat(type(client.next())).isEqualTo("snapshot");
-        assertThat(client.next().comment()).isEqualTo("heartbeat");
+        assertThat(client.next().comment()).matches(HEARTBEAT);
     }
 
     @Test
@@ -159,7 +162,7 @@ class EventStreamTest {
         SseClient resumed = connect(seen.id());
 
         assertThat(resumed.next().id()).isEqualTo(missed.id());
-        assertThat(resumed.next().comment()).isEqualTo("heartbeat");
+        assertThat(resumed.next().comment()).matches(HEARTBEAT);
         flip();
         assertThat(resumed.next().id()).isEqualTo(first.nextEvent().id());
     }
@@ -189,13 +192,13 @@ class EventStreamTest {
     void aHeartbeatCommentArrivesEveryFifteenSeconds() throws Exception {
         SseClient client = connect(null);
         client.nextEvent();
-        assertThat(client.next().comment()).as("the opening comment").isEqualTo("heartbeat");
+        assertThat(client.next().comment()).as("the opening comment").matches(HEARTBEAT);
         scheduler.advance(Duration.ofSeconds(15));
         SseClient.Frame heartbeat = client.next();
         assertThat(heartbeat.isComment()).isTrue();
-        assertThat(heartbeat.comment()).isEqualTo("heartbeat");
+        assertThat(heartbeat.comment()).matches(HEARTBEAT);
         scheduler.advance(Duration.ofSeconds(15));
-        assertThat(client.next().comment()).isEqualTo("heartbeat");
+        assertThat(client.next().comment()).matches(HEARTBEAT);
     }
 
     @Test

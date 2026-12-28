@@ -353,10 +353,29 @@ data: {"type":"state","service":"sonos","resource":"rooms/lounge","seq":42,"epoc
 
 ```
 
-A comment line (`: heartbeat`) is sent as soon as a stream opens, behind its snapshot or replay, and then every 15
-seconds. So the response headers arrive at once, even for a resume that missed nothing, and a resumed stream has
-delivered everything it missed when its first comment arrives. A client that sees nothing at all for about 45 seconds
-should reconnect.
+A heartbeat is a comment line, `:heartbeat`, sent as soon as a stream opens, behind its snapshot or replay, and then
+every 15 seconds. So the response headers arrive at once, even for a resume that missed nothing, and a resumed stream
+has delivered everything it missed when its first comment arrives. A client that sees nothing at all for about 45
+seconds should reconnect.
+
+The line after it says the service's time, in a comment of its own, sent in the same write:
+
+```
+:heartbeat
+:ts 2027-01-10T08:00:15.000Z
+
+```
+
+**A `ts` line means: every event of this service from before that time has been sent before this line**, or replaced
+by a newer `state` event that has. It is true by itself, so a client need not pair it with the heartbeat: a heartbeat
+without one just gives no time (an older service sends none). The time is UTC with exactly three decimals, like an
+event's `ts`, and from the same clock, the service's own wall clock, so compare it only with times of the same service.
+It is when the service queued the line, not when the line was written or arrived. An event with the same millisecond
+may follow, and if the service's clock is set back, later events have earlier times. A periodic heartbeat may be left
+out, with its time, while a client is behind.
+
+Comments are for a client to ignore if it has no use for them. Ignore any it does not know; to recognise one, match its
+first word, allowing an optional space after the colon, never the whole line; and ignore a `ts` it cannot read.
 
 **The envelope.** Every event is `{"type","service","resource","seq","epoch","ts","data"}`:
 
