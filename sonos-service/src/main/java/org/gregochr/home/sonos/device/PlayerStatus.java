@@ -59,6 +59,7 @@ public record PlayerStatus(Known<Boolean> reachable, Known<Boolean> refuses) {
         if (Boolean.FALSE.equals(reachable.value()) || Boolean.TRUE.equals(refuses.value())) {
             return Known.of(false);
         }
-        return Known.both(reachable, refuses, (answers, refused) -> answers && !refused);
+        // neither says no, so once both are said it is usable
+        return Known.of(true).onlyIf(reachable.said() && refuses.said());
     }
 }

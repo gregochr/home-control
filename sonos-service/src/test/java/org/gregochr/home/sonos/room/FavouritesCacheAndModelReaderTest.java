@@ -200,6 +200,7 @@ class FavouritesCacheAndModelReaderTest {
         cache.playerReport(FakeIds.player(1), PlayerReport.empty());
         cache.statusChanged(FakeIds.player(1));
         cache.householdChanged();
+        cache.eventsLost(FakeIds.player(1));
 
         assertThat(executor.waiting()).isZero();
     }

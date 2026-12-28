@@ -39,23 +39,6 @@ public record HouseholdStatus(Discovery discovery, HouseholdChoice choice, List<
     }
 
     /**
-     * A status of which everything is said.
-     *
-     * @param discovery how the household was found
-     * @param choice which household is followed
-     * @param households every confirmed household
-     * @param chosen the one followed, or null
-     * @param playersFound the visible players
-     * @param eventsSilent whether a subscription has not delivered
-     * @param eventingOff whether eventing is off
-     * @param searched whether a first round has ended
-     */
-    public HouseholdStatus(Discovery discovery, HouseholdChoice choice, List<String> households, String chosen,
-                           int playersFound, boolean eventsSilent, boolean eventingOff, boolean searched) {
-        this(discovery, choice, households, chosen, playersFound, Known.of(eventsSilent), eventingOff, searched);
-    }
-
-    /**
      * Whether a subscription is silent.
      *
      * @return true only if one is known to be

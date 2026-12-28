@@ -37,12 +37,6 @@ public record HomeState(String id, boolean online, int playersFound, String disc
         unresolved = List.copyOf(unresolved);
     }
 
-    /** The state with the relay off. */
-    public HomeState(String id, boolean online, int playersFound, String discovery, boolean apiDisabled,
-                     boolean eventsSilent, List<String> unresolved) {
-        this(id, online, playersFound, discovery, apiDisabled, eventsSilent, unresolved, "off", Unknown.NONE);
-    }
-
     /**
      * The household's members before its state is built, each said or unknown.
      *

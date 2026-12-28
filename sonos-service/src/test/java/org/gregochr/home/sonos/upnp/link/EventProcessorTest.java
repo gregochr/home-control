@@ -165,6 +165,14 @@ class EventProcessorTest {
     }
 
     @Test
+    void whatIsLostOfTheRenderingControlTakesNothingFromWhatIsPlayed() {
+        processor.sinkFor(RC).gap();
+
+        assertThat(fullReads).containsExactly(RC);
+        assertThat(calls).isEmpty();
+    }
+
+    @Test
     void anEventNeverMarksAPlayerOnlineOrChangesTheHousehold() {
         processor.handle(AV, event(Fixtures.text("propertyset/propertyset-lastchange.xml")));
         processor.handle(CONTENT, event(Fixtures.text("propertyset/propertyset-contentdirectory.xml")));
