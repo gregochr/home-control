@@ -397,6 +397,58 @@ class RelaySilenceTest {
     }
 
     @Test
+    void theStopUndoneBeforeARegroupIsStillThePlaysOnlyOneOnTheRoomThatTakesOver() throws Exception {
+        try (RelayRig relay = moved(true, true)) {
+            reports(relay, TransportState.TRANSITIONING);
+            relay.advance(Duration.ofSeconds(3));
+            reports(relay, TransportState.STOPPED);
+            relay.rig.sonos.transportOf(1, TransportState.STOPPED);
+            relay.rig.sonos.failAlways(Step.PLAY, 1, LOST);
+            relay.rig.sonos.clearCalls();
+            after(relay, 5);
+            assertThat(started(relay)).as("the quick stop, undone once").isNotEmpty();
+            String held = relay.rig.sonos.mediaNow(1);
+            relay.advance(Duration.ofSeconds(52));
+            relay.rig.sonos.publish(Topologies.groups(60, new int[] {2}, new int[] {1}));
+            relay.shows(1, TransportState.PLAYING, RelayDebtRulesTest.QUEUE);
+            relay.rig.sonos.loadedOf(2, held, null);
+            relay.shows(2, TransportState.STOPPED, held);
+            relay.rig.sonos.failAlways(Step.PLAY, 2, LOST);
+            relay.rig.sonos.clearCalls();
+
+            minutes(relay, 2);
+            assertThat(started(relay)).as("the room that takes over is owed it").contains("load(2,own,play)");
+
+            report(relay, 2, TransportState.TRANSITIONING, held);
+            report(relay, 2, TransportState.STOPPED, held);
+            relay.rig.sonos.transportOf(2, TransportState.STOPPED);
+            relay.rig.sonos.healAll();
+            relay.rig.sonos.clearCalls();
+            minutes(relay, 3);
+
+            assertThat(started(relay)).isEmpty();
+        }
+    }
+
+    @Test
+    void aPlayStillToRunAtShutdownLeavesTheOwedRoomSilent() throws Exception {
+        try (RelayRig relay = owed(false)) {
+            relay.advance(Duration.ofSeconds(60));
+            Gate held = relay.rig.sonos.hold(Step.SET_VOLUME, 1);
+            relay.commands.setVolume(key(relay, 1), Bodies.json("{\"volume\":20}"), "test");
+            held.awaitEntered();
+            relay.rig.sonos.failNext(Step.PLAY, 1, REFUSED);
+            press(relay, TransportSpec.Action.PLAY);
+
+            relay.supervisor.giveBack(Duration.ofSeconds(2));
+            held.release();
+            relay.settle();
+
+            assertThat(started(relay)).isEmpty();
+        }
+    }
+
+    @Test
     void aPausedRoomGivenAFavouriteThroughTheRelayThatNeverReportsIsStillChecked() throws Exception {
         try (RelayRig relay = moved(true, false)) {
             reports(relay, TransportState.PAUSED);
