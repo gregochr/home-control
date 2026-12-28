@@ -617,8 +617,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   that rule lives; only `StateProjector` and `Catalogue` use it.
 - deck-adapter never empties a `music_<entry>_…` variable because the music service is away, restarted or has a
   wrong file: only when the entry is absent or gone from a list that is `ok` (STEP-12B section 5). `_play` alone is
-  emptied for the moment of a real change and at each resync, before `_name` and `_item` move and until they are
-  taken (`OrderedSet`), so a label and a play body never disagree. An entry it cannot read whole is left as it was. `deck.music-url` has no default, so an existing config follows no third stream.
+  emptied, before `_name` and `_item` move and until they are taken (`OrderedSet`), when they really change or what
+  Companion holds is unknown, so a label and a play body never disagree. A periodic resync empties nothing. An entry it cannot read whole is left as it was. `deck.music-url` has no default, so an existing config follows no third stream.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
   flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
   would need the room in its name. A room has eight variables (`_muted`, then `_item`, joined them), so the most

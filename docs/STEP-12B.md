@@ -142,11 +142,14 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
 - `music_<key>_play`: a body part, `"item":{…}` plus `,"shuffle":true` or `false` when the entry says so. Written by the JSON mapper from checked
   values, never cut, and with no name in it, so nothing needs escaping.
 
-**The label and the play body never disagree.** The three are one ordered set in the adapter's push book. When an entry changes, and at every resync
-(what Companion holds is then unknown), `_play` is emptied first, then `_name` and `_item` are sent, and the new `_play` only after both were taken.
-A request that fails stops the set there, to be retried from there; a newer change replaces the rest and starts with the empty `_play` again. A removal
-empties `_play` first too. So a key pressed in between does nothing, never the wrong thing, also after a stop in the middle. Nothing is emptied because
-the service is away; `_play` is emptied only for the moment of a real change or a resync.
+**The label and the play body never disagree.** The three are one ordered set in the adapter's push book. `_play` is emptied first, then `_name` and
+`_item` are sent, and the new `_play` only after both were taken, when that is needed: the name or item really changes, a request's result is unknown
+(a timeout, an interrupt), Companion is back after being down, a missing or parked variable is there again, or the adapter has just started. A request
+that fails stops the set there, to be retried from there; a newer change replaces the rest and starts with the empty `_play` again. A removal empties
+`_play` first too. So a key pressed in between does nothing, never the wrong thing, also after a stop in the middle. **The periodic resync empties
+nothing**: a set Companion took as wanted is sent again as it is. At a stop, a set that has begun is finished first, in at most half the shutdown
+budget, and no new one is begun. An adapter that starts while music-service is away writes nothing of an entry, so saved values stay. Accepted: values
+changed in Companion behind the adapter's back (an old backup imported) may not match for the moment until the re-send is through.
 
 As built (12.3d):
 
@@ -250,7 +253,7 @@ lines 11 to 19), so Companion fills variables in before the module sees it (`com
 lines 275 to 281). Without the tick the default stays empty, so the value is lost. **An import of custom variables
 takes the file's defaults** (lines 292 to 300), so importing the template empties them.
 
-**The one-minute check (owner).** Once the deck release has pushed a real entry, here `dinner`, an Apple Music album. A **station** key needs the
+**The one-minute check (owner).** Once the deck release has pushed a real entry, here `dinner`, an Apple Music playlist. A **station** key needs the
 release that also has sonos-service take a station as an item (12.3a's second part, which goes into the same release):
 
 1. Give a spare key the action `sonos` POST `/v1/rooms/<room>/item` with the body

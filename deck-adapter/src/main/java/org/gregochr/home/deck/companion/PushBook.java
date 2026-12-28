@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +29,9 @@ import org.slf4j.LoggerFactory;
  * <p>Variables of an {@link OrderedSet} are sent only in that set's order, whichever of them comes up first. A set
  * that has begun is finished before anything else, while Companion takes each request, so that its guard stays empty
  * no longer than the few requests take. Anything but a 2xx ends that: the set's variables join the back of the queue
- * (or wait, with a missing or parked one, for the resync), so a set never holds other variables up.
+ * (or wait, with a missing or parked one, for the resync), so a set never holds other variables up. A resync does not
+ * forget what Companion holds of a set, or every button would be dead for a moment each time: a set it holds as
+ * wanted is sent {@code again} as it is. Only an unknown result, or Companion coming back, empties its guard.
  */
 final class PushBook {
 
@@ -54,6 +55,8 @@ final class PushBook {
     private final Set<String> pending = new LinkedHashSet<>();
     private final Set<String> missing = new HashSet<>();
     private final Set<String> parked = new HashSet<>();
+    /** Set variables to send once more though Companion holds them: the periodic resync of an unchanged set. */
+    private final Set<String> again = new HashSet<>();
     private final Set<String> missingLogged = new HashSet<>();
     private final Set<String> parkedLogged = new HashSet<>();
     private Push inFlight;
@@ -94,21 +97,39 @@ final class PushBook {
      * it in flight.
      */
     Optional<Push> next() {
-        Optional<Push> push = begun == null ? Optional.empty() : ofSet(begun);
+        Optional<Push> push = ofBegun();
         for (Iterator<String> each = pending.iterator(); push.isEmpty() && each.hasNext();) {
             String name = each.next();
             OrderedSet set = sets.get(name);
             push = set == null ? sendable(new Push(name, wanted.get(name))) : ofSet(set);
         }
-        push.ifPresent(taken -> {
-            pending.remove(taken.name());
-            inFlight = taken;
-        });
+        push.ifPresent(this::fly);
         return push;
     }
 
+    /** Takes the next request of a set that has begun, and nothing else: what a stopping pusher still finishes. */
+    Optional<Push> nextOfBegun() {
+        Optional<Push> push = ofBegun();
+        push.ifPresent(this::fly);
+        return push;
+    }
+
+    /** Whether a set has been begun and has more to send. */
+    boolean hasBegun() {
+        return begun != null;
+    }
+
+    private void fly(Push push) {
+        pending.remove(push.name());
+        inFlight = push;
+    }
+
+    private Optional<Push> ofBegun() {
+        return begun == null ? Optional.empty() : ofSet(begun);
+    }
+
     private Optional<Push> ofSet(OrderedSet set) {
-        return set.next(wanted, confirmed).flatMap(this::sendable);
+        return set.next(wanted, confirmed, again).flatMap(this::sendable);
     }
 
     private Optional<Push> sendable(Push push) {
@@ -118,6 +139,9 @@ final class PushBook {
     /** Records how the request in flight ended, and judges that variable against what is wanted now. */
     void record(Push push, PushResult result) {
         inFlight = null;
+        // Unless Companion takes it, what it holds for this variable is unknown from now on.
+        confirmed.remove(push.name());
+        again.remove(push.name());
         switch (result) {
             case PushResult.Ok _ -> {
                 reachable();
@@ -142,8 +166,7 @@ final class PushBook {
                 }
             }
             case PushResult.Down downResult -> {
-                // The request may have reached Companion before it failed, so what Companion holds is unknown now.
-                confirmed.remove(push.name());
+                // The request may have reached Companion before it failed.
                 if (reach != Reach.DOWN) {
                     reach = Reach.DOWN;
                     LOG.warn("Companion is not answering ({}): every value is kept and sent when it is back",
@@ -151,7 +174,8 @@ final class PushBook {
                 }
             }
             // The caller was interrupted: the request may have been taken, and nothing says Companion is down.
-            case PushResult.Interrupted _ -> confirmed.remove(push.name());
+            case PushResult.Interrupted _ -> {
+            }
         }
         judge(push.name());
         carryOn(sets.get(push.name()), result instanceof PushResult.Ok);
@@ -159,21 +183,23 @@ final class PushBook {
 
     /** Carries a set on after a request Companion took; otherwise its variables give way to the others. */
     private void carryOn(OrderedSet set, boolean taken) {
-        begun = taken && set != null && set.next(wanted, confirmed).isPresent() ? set : null;
+        begun = taken && set != null && set.next(wanted, confirmed, again).isPresent() ? set : null;
         if (set != null && !taken) {
-            Stream.concat(set.parts().stream(), Stream.of(set.guard())).filter(pending::remove).toList()
-                .forEach(pending::add);
+            set.members().stream().filter(pending::remove).toList().forEach(pending::add);
         }
     }
 
     /**
-     * Forgets what Companion holds and what it refused, so every variable is sent again from what is wanted. What
+     * Forgets what Companion refused and, but for the sets, what it holds, so every variable is sent again from what
+     * is wanted; a set Companion holds as wanted is sent again as it is. What
      * is already pending keeps its place at the head of the queue and the variables made pending now join behind
      * it, so when a full pass takes longer than the resync period each resync carries on where the last one stopped
      * and every variable gets its turn.
      */
     void resync() {
-        confirmed.clear();
+        confirmed.keySet().removeIf(name -> !sets.containsKey(name));
+        sets.values().stream().filter(set -> set.holds(wanted, confirmed))
+            .forEach(set -> again.addAll(set.members()));
         missing.clear();
         parked.clear();
         wanted.keySet().forEach(this::judge);
@@ -230,6 +256,7 @@ final class PushBook {
         reach = Reach.UP;
         if (before == Reach.DOWN) {
             confirmed.clear();
+            again.clear();
             wanted.keySet().forEach(this::judge);
             LOG.info("Companion is answering again: every variable is sent again");
         }
@@ -239,7 +266,7 @@ final class PushBook {
         String want = wanted.get(name);
         String holds = inFlight != null && inFlight.name().equals(name) ? inFlight.value() : confirmed.get(name);
         // Every caller judges a name that was offered, so a wanted value always exists.
-        if (want.equals(holds)) {
+        if (want.equals(holds) && !again.contains(name)) {
             pending.remove(name);
         } else {
             pending.add(name);
