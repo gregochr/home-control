@@ -52,9 +52,13 @@ final class PusherRig implements AutoCloseable {
 
     /** A rig with ordered sets among its variables. */
     PusherRig(List<OrderedSet> sets, PusherSettings settings, CompanionApi custom) {
+        this(NAMES, sets, settings, custom);
+    }
+
+    PusherRig(Set<String> names, List<OrderedSet> sets, PusherSettings settings, CompanionApi custom) {
         clock.coupleTicker(new ManualTicker());
         waiter = new ParkingWaiter(clock);
-        pusher = new Pusher(NAMES, sets, custom == null ? companion : custom, settings, new Pusher.Environment(
+        pusher = new Pusher(names, sets, custom == null ? companion : custom, settings, new Pusher.Environment(
             clock.ticker(), waiter, new FixedRandom(0.5), scheduler, liveness));
     }
 

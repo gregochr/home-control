@@ -1,5 +1,6 @@
 package org.gregochr.home.deck.companion;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,6 +59,11 @@ final class PushBook {
     private final Set<String> parked = new HashSet<>();
     /** Set variables to send once more though Companion holds them: the periodic resync of an unchanged set. */
     private final Set<String> again = new HashSet<>();
+    /**
+     * The guards this book has emptied, or may have, and not refilled. Unlike what Companion holds, it is never
+     * forgotten: a stopping pusher refills these.
+     */
+    private final Set<String> emptied = new LinkedHashSet<>();
     private final Set<String> missingLogged = new HashSet<>();
     private final Set<String> parkedLogged = new HashSet<>();
     private Push inFlight;
@@ -107,16 +114,36 @@ final class PushBook {
         return push;
     }
 
-    /** Takes the next request of a set that has begun, and nothing else: what a stopping pusher still finishes. */
-    Optional<Push> nextOfBegun() {
-        Optional<Push> push = ofBegun();
+    /**
+     * The next request that refills a guard this book emptied, and nothing else: what a stopping pusher still sends.
+     * The set nearest to done comes first. A guard wanted empty is done, and a set with a missing or parked variable
+     * in its way is passed over.
+     *
+     * @param givenUp the guards of the sets no longer to be tried
+     * @return the request, marked in flight, or empty if there is none
+     */
+    Optional<Push> nextToFinish(Set<String> givenUp) {
+        Optional<Push> push = unfinished(givenUp)
+            .sorted(Comparator.comparingLong((OrderedSet set) -> set.left(wanted, confirmed)))
+            .map(this::ofSet).flatMap(Optional::stream).findFirst();
         push.ifPresent(this::fly);
         return push;
     }
 
-    /** Whether a set has been begun and has more to send. */
-    boolean hasBegun() {
-        return begun != null;
+    /** Whether any emptied guard still wants its value. */
+    boolean hasUnfinished(Set<String> givenUp) {
+        return unfinished(givenUp).findAny().isPresent();
+    }
+
+    private Stream<OrderedSet> unfinished(Set<String> givenUp) {
+        return emptied.stream().filter(guard -> !givenUp.contains(guard) && !"".equals(wanted.get(guard)))
+            .map(sets::get);
+    }
+
+    /** The guard of the set a variable belongs to, or the variable itself. */
+    String guardOf(String name) {
+        OrderedSet set = sets.get(name);
+        return set == null ? name : set.guard();
     }
 
     private void fly(Push push) {
@@ -178,7 +205,24 @@ final class PushBook {
             }
         }
         judge(push.name());
+        noteGuard(push, result);
         carryOn(sets.get(push.name()), result instanceof PushResult.Ok);
+    }
+
+    /** Remembers a guard that was emptied, or may have been, until it is filled again. */
+    private void noteGuard(Push push, PushResult result) {
+        OrderedSet set = sets.get(push.name());
+        if (set == null || !set.guard().equals(push.name())) {
+            return;
+        }
+        boolean refused = result instanceof PushResult.Missing || result instanceof PushResult.Rejected;
+        if (push.value().isEmpty()) {
+            if (!refused) {
+                emptied.add(push.name());
+            }
+        } else if (result instanceof PushResult.Ok) {
+            emptied.remove(push.name());
+        }
     }
 
     /** Carries a set on after a request Companion took; otherwise its variables give way to the others. */

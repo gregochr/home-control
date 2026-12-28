@@ -1,6 +1,7 @@
 package org.gregochr.home.deck.companion;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -216,10 +217,10 @@ public final class Pusher {
     }
 
     /**
-     * Finishes an ordered set that has begun, pushes the given values ahead of anything pending, best effort and
-     * within one budget, then stops the worker. The set may use the first half of the budget, so that the values
-     * always keep the other half; no other set is begun. A request that is already in flight counts against the
-     * budget. If the worker has not finished within the
+     * Refills the guards of ordered sets that were emptied, pushes the given values ahead of anything pending, best
+     * effort and within one budget, then stops the worker. The sets may use the first half of the budget, so that
+     * the values always keep the other half; no other set is touched. A request
+     * that is already in flight counts against the budget. If the worker has not finished within the
      * budget and the grace after it, it is interrupted and this returns. A second call does nothing. The request
      * already in flight when this is called keeps its own deadline (up to {@code pushDeadline}) and may use up the
      * budget, so the final values are best effort.
@@ -318,7 +319,7 @@ public final class Pusher {
         while (true) {
             Step step = nextStep();
             if (step == Step.STOP) {
-                finishBegunSet();
+                finishEmptiedSets();
                 pushFinal();
                 return;
             }
@@ -399,13 +400,17 @@ public final class Pusher {
         }
     }
 
-    /** Sends the rest of a set that has begun, while its half of the shutdown budget lasts. */
-    private void finishBegunSet() throws InterruptedException {
-        for (Step step = nextOfBegun(); step != Step.STOP; step = nextOfBegun()) {
+    /** Refills every guard that was emptied, while the sets' half of the shutdown budget lasts. */
+    private void finishEmptiedSets() throws InterruptedException {
+        Set<String> givenUp = new HashSet<>();
+        for (Step step = nextToFinish(givenUp); step != Step.STOP; step = nextToFinish(givenUp)) {
             PushResult result = call(step.push(), step.limit());
             lock.lock();
             try {
                 book.record(step.push(), result);
+                if (!(result instanceof PushResult.Ok)) {
+                    givenUp.add(book.guardOf(step.push().name()));
+                }
             } finally {
                 lock.unlock();
             }
@@ -420,14 +425,14 @@ public final class Pusher {
         }
     }
 
-    private Step nextOfBegun() throws InterruptedException {
+    private Step nextToFinish(Set<String> givenUp) throws InterruptedException {
         lock.lock();
         try {
-            if (!book.hasBegun()) {
+            if (!book.hasUnfinished(givenUp)) {
                 return Step.STOP;
             }
             awaitSpacing(finalSetLimit);
-            Optional<PushBook.Push> next = finalSetLimit.hasPassed() ? Optional.empty() : book.nextOfBegun();
+            Optional<PushBook.Push> next = finalSetLimit.hasPassed() ? Optional.empty() : book.nextToFinish(givenUp);
             if (next.isEmpty()) {
                 return Step.STOP;
             }
