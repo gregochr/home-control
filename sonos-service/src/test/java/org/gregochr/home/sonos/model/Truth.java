@@ -369,6 +369,7 @@ final class Truth {
     /** A crash loses what was owed: a room found stopped by the next run stays stopped (3.5, start-up). */
     void debtLost(int number) {
         Room room = room(number);
+        room.checkOpen = false;
         if (room.why == Why.OURS || room.why == Why.EITHER) {
             room.why = Why.NEVER;
         }

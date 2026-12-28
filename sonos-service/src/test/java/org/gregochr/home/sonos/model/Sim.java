@@ -169,7 +169,7 @@ final class Sim {
             Speaker speaker = household.groups.head(number);
             if (station.silentNow() && speaker.station == station) {
                 world.log("speaker " + speaker.number + " runs out of the silent station");
-                if (!speaker.reachable || household.cutOffSince[speaker.number - 1] - since > -60_000_000_000L
+                if (!speaker.reachable || service.stalledUntil - since > 0 || household.cutOffSince[speaker.number - 1] - since > -60_000_000_000L
                         && household.cutOffSince[speaker.number - 1] != Long.MIN_VALUE) {
                     // The service could not act on the silence: to it the speaker just gave up.
                     world.truth.either(household.groups.of(speaker.number), "speaker-gave-up-by-itself");

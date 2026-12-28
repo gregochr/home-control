@@ -97,6 +97,8 @@ final class ModelTransport implements SonosTransport {
             Speaker speaker = speaker(player);
             boolean moving = speaker.moving();
             household.stop(speaker, TransportState.STOPPED);
+            // Any load ends an earlier move's connection check.
+            world.truth.loaded(household.groups.of(speaker.number));
             if (reloading) {
                 stoppedByOurLoad(speaker, uri, moving, play);
             }
@@ -115,7 +117,6 @@ final class ModelTransport implements SonosTransport {
     /** A reload has taken an address: music it stopped is owed, and a move's connection is now to be checked. */
     private void stoppedByOurLoad(Speaker speaker, String uri, boolean moving, boolean play) {
         List<Integer> group = household.groups.of(speaker.number);
-        world.truth.loaded(group);
         if (moving) {
             world.truth.ourFailure(group, world.now(), true);
             if (play && Household.isRelayAddress(uri)) {
