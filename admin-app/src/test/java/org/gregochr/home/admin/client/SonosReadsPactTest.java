@@ -3,6 +3,7 @@ package org.gregochr.home.admin.client;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,6 +25,8 @@ import org.gregochr.home.admin.read.CatalogueReader;
 import org.gregochr.home.admin.read.Household;
 import org.gregochr.home.admin.read.Outcome;
 import org.gregochr.home.admin.read.OutcomeReader;
+import org.gregochr.home.admin.read.MusicReader;
+import org.gregochr.home.admin.read.MusicStation;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.read.SonosRoom;
 import org.gregochr.home.admin.read.SonosState;
@@ -50,6 +53,7 @@ class SonosReadsPactTest {
     static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
     static final String CATALOGUE_STATE = "the catalogue pins a room and a favourite, two rooms make the same key, a "
         + "room and a favourite make none, a pin and a room setting match nothing, and two households are found";
+    static final String STATION_STATE = "a favourite names a Global Player station";
     static final String CANCELLED_STATE = "a cancelled ramp command is on record";
     static final String CANCELLED_ID = "00000000-0000-4000-8000-0000000000b1";
     static final String CANCELLED_BY_ID = "00000000-0000-4000-8000-0000000000b2";
@@ -104,6 +108,34 @@ class SonosReadsPactTest {
                 }));
             }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", catalogue()), RESOURCE,
             ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE))).toPact(V4Pact.class);
+    }
+
+    /** The Music page reads the stations from the favourites of the catalogue. */
+    @Pact(consumer = "admin-app", provider = PROVIDER)
+    V4Pact stationsPact(PactDslWithProvider builder) {
+        return ReadsPacts.read(builder, "a read of the catalogue for its stations", STATION_STATE, "/v1/catalogue",
+            ReadsPacts.object(body -> body.array("favourites", favourites -> favourites.object(favourite -> {
+                favourite.stringType("name", "Calm");
+                favourite.object("item", item -> {
+                    item.stringValue("provider", "global-player");
+                    item.stringValue("type", "station");
+                    item.stringMatcher("id", "global_svc_[0-9]{1,6}", "global_svc_374");
+                });
+            })))).toPact(V4Pact.class);
+    }
+
+    @Test
+    @PactTestFor(providerName = PROVIDER, pactMethod = "stationsPact", pactVersion = PactSpecVersion.V4)
+    @MockServerConfig(hostInterface = "127.0.0.1", port = "0")
+    void theAppReadsTheStationsFromTheCatalogue(MockServer server) {
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            ServiceClient client = ReadsPacts.client(executor, URI.create(server.getUrl()), "sonos");
+
+            Read<List<MusicStation>> stations =
+                client.get("/v1/catalogue", "catalogue").flatMap(MusicReader::stations);
+
+            assertThat(stations).isEqualTo(new Read.Got<>(List.of(new MusicStation("global_svc_374", "Calm"))));
+        }
     }
 
     /**

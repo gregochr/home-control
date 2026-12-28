@@ -36,7 +36,8 @@ class SonosEventsPactTest {
     void thePactHasItsMessagesAndTheRefusal() {
         assertThat(PACT.getInteractions()).extracting(interaction -> interaction.getDescription())
             .containsExactlyInAnyOrder(SonosPacts.SNAPSHOT, SonosPacts.PENDING, SonosPacts.STREAM_TITLE,
-                SonosPacts.FAVOURITE, SonosPacts.ITEM, SonosPacts.MUTED_PENDING, SonosPacts.RAMPING, SonosPacts.NO_RAMP,
+                SonosPacts.FAVOURITE, SonosPacts.ITEM, SonosPacts.STATION,
+                SonosPacts.MUTED_PENDING, SonosPacts.RAMPING, SonosPacts.NO_RAMP,
                 SonosPacts.STALE,
                 SonosPacts.ROOM_GONE,
                 SonosPacts.FAILED, SonosPacts.SUCCEEDED, SonosPacts.HOUSEHOLD_OFFLINE, SonosPacts.OCCURRENCE,
@@ -99,6 +100,18 @@ class SonosEventsPactTest {
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
             null, null, null, null, null, new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM,
                 "1234567890"), null, null, null, null));
+    }
+
+    @Test
+    void aRoomThatPlaysARadioStationShowsItsItem() {
+        PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
+        feed.apply(SonosPacts.SNAPSHOT);
+
+        assertThat(feed.apply(SonosPacts.STATION)).isEqualTo(StreamApplier.Result.STATE);
+
+        assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
+            null, null, null, null, null, new MusicItem(MusicItem.Provider.GLOBAL_PLAYER, MusicItem.Type.STATION,
+                "global_svc_374"), null, null, null, null));
     }
 
     @Test

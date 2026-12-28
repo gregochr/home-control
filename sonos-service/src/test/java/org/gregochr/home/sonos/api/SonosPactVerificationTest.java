@@ -139,6 +139,11 @@ class SonosPactVerificationTest extends SonosApiTestBase {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
+    @State("room lounge plays a radio station that its speaker reports")
+    void stationPlaying() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+    }
+
     @State("room lounge plays and its speaker stops answering while a command runs")
     void speakerStopsAnswering() {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
@@ -243,6 +248,12 @@ class SonosPactVerificationTest extends SonosApiTestBase {
     @PactVerifyProvider("a state event for a room that is loaded with a music item")
     String musicItem() throws InterruptedException {
         return codec.encode(EventProbe.firstMatching(store, () -> sonos.report(1, PactHousehold.playingItem()),
+            EventProbe.state(LOUNGE, PactHousehold.item())));
+    }
+
+    @PactVerifyProvider("a state event for a room that plays a radio station as an item")
+    String radioStation() throws InterruptedException {
+        return codec.encode(EventProbe.firstMatching(store, () -> sonos.report(1, PactHousehold.playingStation()),
             EventProbe.state(LOUNGE, PactHousehold.item())));
     }
 

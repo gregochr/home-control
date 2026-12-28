@@ -71,7 +71,6 @@ final class PlayRelay {
 
             @Override
             public <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct) {
-                // Only a favourite or a station is offered the relay.
                 RelayKey key = RelayKey.of(spec.relayId(), offer.source().favouriteUri());
                 return relay.send(coordinator, key, () -> {
                     // The load's stamp, taken before its Play can go out.
@@ -101,8 +100,8 @@ final class PlayRelay {
     }
 
     /**
-     * The station a play of a station by its number loads: called what a favourite of it is called, else what the
-     * caller calls it, and with that favourite's picture.
+     * The station a play of a station by its number loads: called what a favourite of it is called, and with that
+     * favourite's picture.
      */
     private Favourite station(PlaySpec spec) {
         if (!(spec instanceof ItemSpec item) || !item.isStation()) {
@@ -110,7 +109,7 @@ final class PlayRelay {
         }
         String number = item.target().item().id();
         Optional<Favourite> favourite = states.favouriteOfStation(number);
-        return GlobalPlayer.station(number, favourite.map(Favourite::title).orElse(item.target().title()),
+        return GlobalPlayer.station(number, favourite.map(Favourite::title).orElse(""),
             favourite.map(Favourite::artUri).orElse(null));
     }
 

@@ -118,6 +118,81 @@
     },
     {
       "comments": {
+        "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheStationsFromTheCatalogue(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the catalogue for its stations",
+      "key": "8e437cb1",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a favourite names a Global Player station"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/catalogue"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "favourites": [
+              {
+                "item": {
+                  "id": "global_svc_374",
+                  "provider": "global-player",
+                  "type": "station"
+                },
+                "name": "Calm"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.favourites[0].item.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "global_svc_[0-9]{1,6}"
+                }
+              ]
+            },
+            "$.favourites[0].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
         "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheRoomsAndTheCatalogueItAsksFor(MockServer)",
         "text": [
 

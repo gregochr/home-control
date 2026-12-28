@@ -509,7 +509,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   A Global Player station is known by its own identity, service 279 and number, so favourites of one station (two
   accounts too) share what was learned, one verdict and one spell of silence; the relay address and the way back stay
   per favourite and version, and a name a room is on, was offered or was given is never dropped from the bounded maps
-  (STEP-12B section 3). What is learned of a station is every room's; what happens to a room (a failed play or read, a
+  (STEP-12B section 3). A station is also an item (`global-player` / `station`) played by its number with no favourite:
+  its relay name is `/radio/global_svc_<n>`, its identity is service 279 and the number (never the whole address, which
+  a speaker rewrites), it counts as a favourite's play does, and it names no `favourite` in state. A station address
+  can carry a token, so it is never in state, events, problems, logs or a `toString`. A favourite's play makes the same
+  calls as before. What is learned of a station is every room's; what happens to a room (a failed play or read, a
   missed move) is its own, and never removes, blocks or delays what another room depends on; a room is moved from what
   is true at each tick, but never within 10 s of a command for its group, every move that may have stopped the music
   counts towards the reload limit, and one play is moved to the relay at most twice, however long it lasts
@@ -794,7 +798,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md)
 - The Music page searches only when `Sec-Fetch-Site` is absent, `same-origin` or `none` (another website must not
   spend Apple's limit through the owner's browser); absent is allowed on purpose, for a client that does not send it.
-  Stations are not on the page until 12.3a. `admin.music-url` defaults to `http://127.0.0.1:8785`, so an existing
+  The stations on the page are the ones sonos-service's favourites name (`favourites[].item`). `admin.music-url` defaults to `http://127.0.0.1:8785`, so an existing
   `config.yaml` gets the page; blank turns it off. The search's deadline is 8 s, the one read longer than 2 s.
   [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md) (amended 2026-12-27)
 - admin-app reads the services **on request, not from the event streams**: each page makes a few parallel loopback

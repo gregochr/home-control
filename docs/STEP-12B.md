@@ -58,6 +58,10 @@ music-service right"), so the first rule is about what happens when it is not th
 - **A favourite in the catalogue gains `item`**, or null: that is how a station's id is found. The catalogue also says what the player can
   play: `items: [{provider, types}]`.
 
+**As built (12.3a).** As above. `POST /v1/rooms/{room}/item` takes a station, the catalogue says `item` for a favourite
+that names one and `items` for what can be played, and the admin Music page lists those stations with the lines to copy.
+The speaker checks of a station played through the relay are still to be made on the box.
+
 ## 4. music-service (12.3b, 12.3c)
 
 A fifth app on the starter, port 8785. It has the shape of every service: a new resource kind, no new convention. An ADR records why a service
@@ -160,7 +164,7 @@ Companion straight away (or the nightly backup fails), and an adapter restart.
 Stations and results show the lines to copy into `music.yaml`. The box is a GET form, no script: the CSP becomes `form-action 'self'`, the template rule
 allows exactly that one form, and ADR-0022, ADR-0029 and `AGENTS.md` are amended with it.
 
-**As built (12.3e, `/music`).** **Stations are left out**: sonos-service offers none until 12.3a, and 12.3a adds them to this page. The third service is
+**As built (12.3e, `/music`).** The stations on the page are those the Sonos favourites name (added with 12.3a). The third service is
 `admin.music-url`, `http://127.0.0.1:8785` unless set, and blank turns it off (no page content, dot or card); it has a dot and a card from its health, as
 the deck adapter has. **Only the owner's own page spends Apple's budget:** the search runs only when `Sec-Fetch-Site` is absent, `same-origin` or `none`;
 otherwise the box is filled in and nothing is searched, so another website's image or frame costs nothing. With `music.country` unset (the catalogue's

@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.device;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.gregochr.home.platform.core.media.MusicItem;
 import org.junit.jupiter.api.Test;
@@ -73,5 +74,30 @@ class GlobalPlayerTest {
     @Test
     void theLargestNumberIsSixDigits() {
         assertThat(GlobalPlayer.read("x-sonosapi-stream:global_svc_999999?sid=279")).isPresent();
+    }
+
+    @Test
+    void aStationIsSentByItsNumberWithNoAccountPart() {
+        assertThat(GlobalPlayer.uri("global_svc_901"))
+            .isEqualTo("x-sonosapi-stream:global_svc_901?sid=279&flags=8292");
+        assertThat(GlobalPlayer.read(GlobalPlayer.uri("global_svc_901"))).isPresent();
+    }
+
+    @Test
+    void aStationLoadedByNumberIsCalledByItsNumberWhereNothingNamesIt() {
+        Favourite unnamed = GlobalPlayer.station("global_svc_901", "", null);
+        Favourite named = GlobalPlayer.station("global_svc_901", "Calm", "/art");
+
+        assertThat(unnamed.title()).isEqualTo("global_svc_901");
+        assertThat(named.title()).isEqualTo("Calm");
+        assertThat(named.artUri()).isEqualTo("/art");
+        assertThat(GlobalPlayer.isStation(named)).isTrue();
+        assertThat(named.toString()).doesNotContain("global_svc_901", "Calm");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "901", "global_svc_1234567", "global_svc_1&sid=1"})
+    void onlyANumberMakesAnAddress(String id) {
+        assertThatThrownBy(() -> GlobalPlayer.uri(id)).isInstanceOf(IllegalArgumentException.class);
     }
 }

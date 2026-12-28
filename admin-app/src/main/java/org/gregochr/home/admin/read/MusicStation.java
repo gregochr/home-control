@@ -10,6 +10,12 @@ import java.util.Objects;
  */
 public record MusicStation(String id, String name) {
 
+    /**
+     * Checks the parts.
+     *
+     * @param id the station's id
+     * @param name the favourite's name
+     */
     public MusicStation {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(name, "name");

@@ -61,12 +61,13 @@ public final class GlobalPlayer {
      * the station's number, which no favourite's id can be, and it has no metadata, which is written when it is sent.
      *
      * @param number the station's number
-     * @param title what the speaker is to call it, possibly empty
+     * @param title what the speaker is to call it; if empty it is called by its number
      * @param artUri its picture, or null
      * @return the station
      */
     public static Favourite station(String number, String title, String artUri) {
-        return new Favourite(number, title, FavouriteType.INSTANT_PLAY, uri(number), null, null, null, artUri);
+        String called = title.isEmpty() ? number : title;
+        return new Favourite(number, called, FavouriteType.INSTANT_PLAY, uri(number), null, null, null, artUri);
     }
 
     /**

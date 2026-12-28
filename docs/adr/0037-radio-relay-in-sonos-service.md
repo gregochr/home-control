@@ -35,6 +35,13 @@ alone learns nothing again and keeps the verdict and the quiet count. A favourit
 Player stops serving its old address once the new one is learned. A name a room is on, was offered or was given is never
 forgotten by the bound on versions kept. Stations of other services are kept by the favourite, as before.
 
+**Amended 2026-12-28** (step 12.3a). A Global Player station is also played by its number alone, as the item
+`global-player` / `station` / `global_svc_<n>`, with no favourite. Its relay name is `/radio/global_svc_<n>`, with no
+version: the number says all there is to say, so a room found on that name after a restart is given its station back
+with nothing kept. A request for it serves only a station already learned, and starts nothing. It is counted and
+guarded as a favourite's play is, and a failed play through the relay is made directly once. It borrows the title and
+picture of a favourite of the station if the household has one, and state names no favourite for it.
+
 The rule for sharing: what is learned about a station is every room's (address, verdict, quiet spells, the one upstream
 connection); what happens to a room is that room's alone (a failed play, a failed read, a stop, a missed move), and may
 never remove, block or delay what another room depends on. So whether a room is moved to the relay is decided at each

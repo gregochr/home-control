@@ -182,6 +182,16 @@ final class PactHousehold {
             "x-rincon-cpcontainer:1004206calbum%3a1234567890?sid=204&flags=8300&sn=1");
     }
 
+    /**
+     * What a speaker reports while it plays a station by its number: the address it has made of the one it was sent.
+     *
+     * @return the report
+     */
+    static PlayerReport playingStation() {
+        return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:global_svc_374?sid=279&flags=40&sn=1",
+            SourceKind.RADIO, null, null, null, TrackState.ABSENT, 20, false, false, null, null);
+    }
+
     /** A state of a room that is reported muted and has an unmute pending (desired unmuted). */
     static Predicate<ResourceState> mutedWithPendingUnmute() {
         return state -> state.reported() instanceof RoomState room && Boolean.TRUE.equals(room.muted())

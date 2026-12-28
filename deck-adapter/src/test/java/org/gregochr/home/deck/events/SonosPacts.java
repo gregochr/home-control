@@ -22,6 +22,7 @@ final class SonosPacts {
     static final String STREAM_TITLE = "a state event for a room that plays a stream and has no track";
     static final String FAVOURITE = "a state event for a room that is loaded with a favourite";
     static final String ITEM = "a state event for a room that is loaded with a music item";
+    static final String STATION = "a state event for a room that plays a radio station as an item";
     static final String MUTED_PENDING = "a state event for a muted room with a pending unmute";
     static final String RAMPING = "a state event for a room with a ramp";
     static final String NO_RAMP = "a state event for a room with no ramp";
@@ -41,6 +42,7 @@ final class SonosPacts {
     private static final String LOADED = "room lounge is loaded with a favourite that its speaker reports "
         + "with other flags";
     private static final String QUEUED = "room lounge is loaded with a music item that its speaker reports";
+    private static final String TUNED = "room lounge plays a radio station that its speaker reports";
     private static final String MUTED = "room lounge is muted and can be unmuted";
     private static final String STALE_NEXT = "room lounge plays and its next command is dropped as stale";
     private static final String IDLE = "room lounge is in a group with bed1";
@@ -98,6 +100,7 @@ final class SonosPacts {
                 reported.stringType("favourite", "radio_one");
             })));
         itemMessage(builder);
+        stationMessage(builder);
         PactBodies.message(builder, MUTED_PENDING, MUTED, PactBodies.state(11, "rooms/lounge", data -> {
             data.object("reported", reported -> {
                 reported.booleanValue("online", true);
@@ -130,6 +133,20 @@ final class SonosPacts {
                     item.stringValue("provider", "apple-music");
                     item.stringValue("type", "album");
                     item.stringMatcher("id", "[0-9]{1,20}", "1234567890");
+                });
+            })));
+    }
+
+    /** A room that names the radio station it plays (docs/STEP-12B.md section 3), however it was started. */
+    private static void stationMessage(PactBuilder builder) {
+        PactBodies.message(builder, STATION, TUNED, PactBodies.state(15, "rooms/lounge", data ->
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("playback", "PLAYING");
+                reported.object("item", item -> {
+                    item.stringValue("provider", "global-player");
+                    item.stringValue("type", "station");
+                    item.stringMatcher("id", "global_svc_[0-9]{1,6}", "global_svc_374");
                 });
             })));
     }

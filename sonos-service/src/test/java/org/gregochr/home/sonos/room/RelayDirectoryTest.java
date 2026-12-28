@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.StationAddress;
@@ -222,6 +223,25 @@ class RelayDirectoryTest {
         assertThat(RelayUris.keyOfPath(ID + "-fedcba9876543210")).contains(new RelayKey(ID, "fedcba9876543210"));
         assertThat(RelayUris.keyOfPath(ID)).isEmpty();
         assertThat(RelayUris.keyOfPath("nope")).isEmpty();
+    }
+
+    /** A station played by its number has a relay name of its own, with no version: the number says it all. */
+    @Test
+    void aStationsNumberMakesARelayNameThatIsReadBack() throws Exception {
+        RelayKey key = RelayKey.of("global_svc_901", GlobalPlayer.uri("global_svc_901"));
+        String named = RelayUris.of(InetAddress.getByName("127.0.0.1"), 8791, key).orElseThrow();
+
+        assertThat(named).isEqualTo("x-rincon-mp3radio://127.0.0.1:8791/radio/global_svc_901");
+        assertThat(RelayUris.key(named)).contains(key);
+        assertThat(RelayUris.keyOfPath("global_svc_901")).contains(key);
+        assertThat(RelayUris.isStationName(named)).isTrue();
+        assertThat(RelayUris.isStationName("x-rincon-mp3radio://127.0.0.1:8791/radio/" + ID + "-" + ID)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"global_svc_", "global_svc_1234567", "global_svc_901-0123456789abcdef", "global_svc_9a"})
+    void anythingElseThatLooksLikeANumberNamesNothing(String path) {
+        assertThat(RelayUris.keyOfPath(path)).isEmpty();
     }
 
     @Test

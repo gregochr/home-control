@@ -188,4 +188,19 @@ class ItemRequestsTest {
         assertThat(refused(body + "\"  \"}").extensions()).isEmpty();
         assertThat(refused(body + "5}").detail()).contains("string");
     }
+
+    @Test
+    void aStationsTitleAndShuffleAreIgnored() {
+        ItemTarget station = target("{\"item\":{\"provider\":\"global-player\",\"type\":\"station\","
+            + "\"id\":\"global_svc_901\"},\"title\":\"Mine\",\"shuffle\":true}");
+
+        assertThat(station.title()).isEmpty();
+        assertThat(station.shuffle()).isEqualTo(Shuffle.LEFT_ALONE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"global_svc_", "global_svc_1234567", "global_svc_1a", "1", "global_svc_1?sid=279"})
+    void aStationsIdIsItsNumberAlone(String id) {
+        assertThat(refused(item("global-player", "station", id)).extensions()).containsEntry("reason", "invalid-id");
+    }
 }

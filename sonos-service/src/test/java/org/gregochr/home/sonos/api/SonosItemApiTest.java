@@ -76,7 +76,7 @@ class SonosItemApiTest extends SonosApiTestBase {
 
     @Test
     void theStateServedNamesTheStationARoomIsLoadedWith() throws Exception {
-        sonos.report(1, new PlayerReport(null, "x-sonosapi-stream:global_svc_374?sid=279&flags=40&sn=3",
+        sonos.report(1, new PlayerReport(null, "x-sonosapi-stream:global_svc_374?sid=279&flags=40&sn=1",
             SourceKind.RADIO, null, null, null, TrackState.ABSENT, null, null, null));
 
         Eventually.await("the item", () -> served("/v1/rooms/room_1").contains("\"item\":{"));

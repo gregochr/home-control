@@ -125,4 +125,32 @@ class MusicReaderTest {
         assertThat(new MusicEntry("dinner", "secret name", "apple-music", "album", "secret-id", null, "").toString())
             .isEqualTo("MusicEntry[dinner]");
     }
+
+    @Test
+    void theStationsAreTheFavouritesThatNameOneEachOnceAndNoOtherItem() {
+        Read<List<MusicStation>> read = MusicReader.stations(Bodies.tree("""
+            {"favourites":[
+              {"name":"Calm","item":{"provider":"global-player","type":"station","id":"global_svc_374"}},
+              {"name":"Calm too","item":{"provider":"global-player","type":"station","id":"global_svc_374"}},
+              {"item":{"provider":"global-player","type":"station","id":"global_svc_9"}},
+              {"name":"Album","item":{"provider":"apple-music","type":"album","id":"1"}},
+              {"name":"Odd type","item":{"provider":"global-player","type":"album","id":"global_svc_1"}},
+              {"name":"Odd id","item":{"provider":"global-player","type":"station","id":"<b>"}},
+              {"name":"Plain","item":null},
+              {"name":"Stream"}]}
+            """));
+
+        assertThat(read).isEqualTo(new Read.Got<>(List.of(new MusicStation("global_svc_374", "Calm"),
+            new MusicStation("global_svc_9", ""))));
+    }
+
+    @Test
+    void aCatalogueWithoutFavouritesIsABadAnswerNotAnEmptyList() {
+        assertThat(MusicReader.stations(Bodies.tree("{}"))).isEqualTo(new Read.Missing<>(Read.BAD_JSON));
+    }
+
+    @Test
+    void aStationsTextNamesNothing() {
+        assertThat(new MusicStation("global_svc_374", "Calm").toString()).isEqualTo("MusicStation[]");
+    }
 }
