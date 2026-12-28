@@ -258,9 +258,10 @@ final class Truth {
      * Whether a person started a room of the group after its silence and the service has been told nothing of it: a
      * read finding it playing cannot tell that from a pause that did not take effect.
      */
-    boolean appStartUnheard(List<Integer> group) {
-        return group.stream().map(this::room).anyMatch(room -> !room.pressedHere && !room.seen
-            && room.silences > 0 && room.playAt > room.silencedAt);
+    boolean appStartUnheard(List<Integer> group, long now) {
+        // Its report may still be on the way, or lost: ten seconds, as a room is given to bring its music.
+        return group.stream().map(this::room).anyMatch(room -> !room.pressedHere && room.silences > 0
+            && room.playAt > room.silencedAt && now - room.playAt <= Duration.ofSeconds(10).toNanos());
     }
 
     void left(int number) {

@@ -26,6 +26,7 @@ final class Household {
     final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
     /** The stations the running service's relay serves at an address. */
     Function<String, ModelStation> served = uri -> null;
+    long crashedAt = Long.MIN_VALUE / 2;
 
     Household(World world) {
         this.world = world;
@@ -202,6 +203,9 @@ final class Household {
             world.truth.either(group, "stopped-while-unreachable");
         } else if (speaker.loading && speaker.state == TransportState.TRANSITIONING) {
             world.truth.either(group, "stop-during-load");
+        } else if (speaker.onRelay() && world.now() - crashedAt <= 30_000_000_000L) {
+            // Before the next run has dealt with what was left over, a stop is no different from the relay's death.
+            world.truth.either(group, "relay-died-with-the-service");
         } else {
             world.truth.appStopped(group, world.now());
         }

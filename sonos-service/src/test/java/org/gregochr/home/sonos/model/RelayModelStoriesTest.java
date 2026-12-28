@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.model.Scenario.Kind.APP_PAUSE;
 import static org.gregochr.home.sonos.model.Scenario.Kind.APP_PLAY;
 import static org.gregochr.home.sonos.model.Scenario.Kind.APP_STOP;
+import static org.gregochr.home.sonos.model.Scenario.Kind.CRASH;
 import static org.gregochr.home.sonos.model.Scenario.Kind.DECK_FAVOURITE;
 import static org.gregochr.home.sonos.model.Scenario.Kind.DECK_PAUSE;
 import static org.gregochr.home.sonos.model.Scenario.Kind.DECK_PLAY;
@@ -75,5 +76,20 @@ class RelayModelStoriesTest {
     @Test
     void aSpeakerThatVanishesDuringAMoveGetsItsMusicBack() {
         holds(at(0, DECK_FAVOURITE), at(12_000, FAIL_AFTER), at(100, VANISH, 175));
+    }
+
+    @Test
+    void aPlayJustAfterACrashBringsMusic() {
+        holds(at(0, DECK_FAVOURITE), at(40_000, CRASH), at(2_000, DECK_TOGGLE));
+    }
+
+    @Test
+    void aRefusedPauseIsNotUndoneByLateReportsOfOurMove() {
+        holds(at(0, DECK_FAVOURITE), at(12_000, UNREACHABLE, 74), at(800, DECK_PAUSE), at(25_000, RESTART));
+    }
+
+    @Test
+    void aPauseAndPlayOfAMovedRoomThatNeverReconnectsBringsMusic() {
+        holds(at(0, DECK_FAVOURITE), at(90_000, DECK_PAUSE), at(300, DECK_PLAY));
     }
 }

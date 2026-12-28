@@ -92,13 +92,19 @@ final class Sim {
             }
             // Owed at the moment the world went quiet and still owed now.
             if (world.truth.owed(number, world.now()) && !speaker.moving()) {
-                if (room.unseenStart) {
-                    world.truth.ambiguous("app-start-before-our-pause-was-shown");
-                } else {
-                    world.violated("LIVENESS R4: room " + number + " is owed its music and is " + speaker.state
-                        + " " + Household.kind(speaker.uri));
-                }
+                judgeOwed(speaker, room);
             }
+        }
+    }
+
+    private void judgeOwed(Speaker speaker, Truth.Room room) {
+        if (room.unseenStart) {
+            world.truth.ambiguous("app-start-before-our-pause-was-shown");
+        } else if (!room.pressedHere && !room.seen) {
+            world.truth.ambiguous("app-start-never-heard");
+        } else {
+            world.violated("LIVENESS R4: room " + speaker.number + " is owed its music and is " + speaker.state
+                + " " + Household.kind(speaker.uri));
         }
     }
 
@@ -143,6 +149,7 @@ final class Sim {
             service.shutDown();
         } else {
             service.crash();
+            household.crashedAt = world.now();
             world.speakers.forEach(speaker -> world.truth.debtLost(speaker.number));
         }
         household.relayDied();

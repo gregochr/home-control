@@ -186,7 +186,7 @@ final class ModelTransport implements SonosTransport {
             world.truth.startOfStopped(group, world.now()).forEach(world::violated);
         } else if (speaker.state == TransportState.PLAYING
                 && group.stream().noneMatch(member -> world.truth.room(member).silenced)) {
-            if (world.truth.appStartUnheard(group)) {
+            if (world.truth.appStartUnheard(group, world.now())) {
                 world.truth.either(group, "app-start-before-our-pause-was-shown");
                 world.truth.ambiguous("app-start-before-our-pause-was-shown");
             } else {
