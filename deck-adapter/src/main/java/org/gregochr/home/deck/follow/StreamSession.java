@@ -240,11 +240,12 @@ final class StreamSession {
             claimed = true;
             parts.openConnections().incrementAndGet();
             parts.freshness().opened();
-            parts.progress().run();
-            return true;
         } finally {
             lock.unlock();
         }
+        // Outside the lock: what listens for progress may take the ordering lock.
+        parts.progress().run();
+        return true;
     }
 
     private boolean isClaimed() {

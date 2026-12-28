@@ -143,7 +143,9 @@ class StreamSkipTest {
             rig.awaitAnnouncements(4);
             rig.keepAliveFor(good, 60);
 
-            assertThat(log.messages()).contains("The hue stream recovered after skipping 3 events");
+            // The heartbeat counts for liveness a moment before the follower has judged the 60 seconds by it.
+            LoopBench.until("the recovery to be said",
+                () -> log.messages().contains("The hue stream recovered after skipping 3 events"));
             refuse("state");
             good.send(state(9));
             rig.reconnect(seconds(1));
