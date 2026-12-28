@@ -16,7 +16,7 @@ import org.gregochr.home.deck.events.MusicHomeView;
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.View;
-import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.client.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.junit.jupiter.api.Test;
 

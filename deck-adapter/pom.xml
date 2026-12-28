@@ -24,6 +24,10 @@
             <artifactId>platform-spring-boot-starter</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.gregochr.home</groupId>
+            <artifactId>platform-client</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
@@ -86,6 +90,15 @@
         <dependency>
             <groupId>org.gregochr.home</groupId>
             <artifactId>platform-core</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <classifier>tests</classifier>
+            <scope>test</scope>
+        </dependency>
+        <!-- The fake event server and the other platform-client test fixtures. -->
+        <dependency>
+            <groupId>org.gregochr.home</groupId>
+            <artifactId>platform-client</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <classifier>tests</classifier>
@@ -189,8 +202,9 @@
                                     <includes>
                                         <include>org.gregochr.home:platform-core</include>
                                         <include>org.gregochr.home:platform-spring-boot-starter</include>
+                                        <include>org.gregochr.home:platform-client</include>
                                     </includes>
-                                    <message>A client may depend on platform-core and the starter only, never on a
+                                    <message>A client may depend on platform-core, platform-client and the starter only, never on a
 device service's code.</message>
                                 </bannedDependencies>
                             </rules>

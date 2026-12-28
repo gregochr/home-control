@@ -122,3 +122,9 @@ classes that print and throw bare exceptions); the test asserts the composite ho
 `org.gregochr.home.platform.core.testing..` by name, so a consumer module that declared a package of that name would
 be exempt too (a nit, in `docs/NITS.md`). The core and starter fixture packages `org.gregochr.home.archfixtures` and
 `...archfixtures.web` are split across two modules, which is harmless because no module analyses them.
+
+## Amendment (2026-12-28, STEP-13 13a.2): platform-client
+
+The client rule now also allows `platform-client` ([ADR-0044](0044-platform-client-holds-what-clients-share.md)): in
+`ClientRules` and in each client's enforcer list. platform-client has its own layer, cycle, wall-clock and test rules,
+and its pom bans every `org.gregochr.home` module but platform-core.

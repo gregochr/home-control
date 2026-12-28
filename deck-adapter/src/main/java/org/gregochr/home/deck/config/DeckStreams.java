@@ -10,10 +10,10 @@ import org.gregochr.home.deck.events.Mirror;
 import org.gregochr.home.deck.events.MirrorFeed;
 import org.gregochr.home.deck.events.MirrorListener;
 import org.gregochr.home.deck.events.ServiceName;
-import org.gregochr.home.deck.follow.Freshness;
-import org.gregochr.home.deck.follow.StreamEnvironment;
-import org.gregochr.home.deck.follow.StreamLoop;
-import org.gregochr.home.deck.follow.StreamSettings;
+import org.gregochr.home.platform.client.follow.Freshness;
+import org.gregochr.home.platform.client.follow.StreamEnvironment;
+import org.gregochr.home.platform.client.follow.StreamLoop;
+import org.gregochr.home.platform.client.follow.StreamSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

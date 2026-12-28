@@ -12,7 +12,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
-import org.gregochr.home.deck.follow.LinkState;
+import org.gregochr.home.platform.client.follow.LinkState;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.http.BaseUrl;
 import org.gregochr.home.platform.core.media.MusicItem;
@@ -36,18 +36,11 @@ class DeckArchitectureTest {
         ServiceRules.starterWebOnlyIn(BASE, "api", "config");
 
     @ArchTest
-    static final ArchRule THE_FOLLOWER_USES_ONLY_THE_JDK_JACKSON_SLF4J_AND_PLATFORM_CORE = classes()
-        .that().resideInAPackage("org.gregochr.home.deck.follow..")
-        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.follow..", "java..",
-            "tools.jackson..", "org.slf4j..", "org.gregochr.home.platform.core.."))
-        .because("the follower is to become a library of its own, so it names nothing of the deck (STEP-13, 3)");
-
-    @ArchTest
     static final ArchRule EVENTS_USE_ONLY_THE_FOLLOWER_THE_JDK_JACKSON_SLF4J_AND_FOUR_PARTS_OF_PLATFORM_CORE =
         classes()
             .that().resideInAPackage("org.gregochr.home.deck.events..")
             .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.events..",
-                "org.gregochr.home.deck.follow..", "java..", "tools.jackson..", "org.slf4j..",
+                "org.gregochr.home.platform.client.follow..", "java..", "tools.jackson..", "org.slf4j..",
                 "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.json..",
                 "org.gregochr.home.platform.core.media..")
                 .or(equivalentTo(ResourceKey.class)))

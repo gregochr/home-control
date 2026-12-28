@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 
-import org.gregochr.home.deck.follow.LinkState;
-import org.gregochr.home.deck.testing.Envelopes;
-import org.gregochr.home.deck.testing.FakeEventServer;
-import org.gregochr.home.deck.testing.FakeEventServer.Connection;
+import org.gregochr.home.platform.client.follow.LinkState;
+import org.gregochr.home.platform.client.testing.Envelopes;
+import org.gregochr.home.platform.client.testing.FakeEventServer;
+import org.gregochr.home.platform.client.testing.FakeEventServer.Connection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 

@@ -15,10 +15,10 @@ import java.util.Map;
 
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.events.ServiceName;
-import org.gregochr.home.deck.testing.Envelopes;
+import org.gregochr.home.platform.client.testing.Envelopes;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanionServer;
-import org.gregochr.home.deck.testing.FakeEventServer;
+import org.gregochr.home.platform.client.testing.FakeEventServer;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;

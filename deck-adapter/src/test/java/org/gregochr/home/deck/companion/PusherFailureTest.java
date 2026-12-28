@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.platform.core.testing.Eventually;
-import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.client.testing.LogCapture;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

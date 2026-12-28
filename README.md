@@ -6,6 +6,7 @@ to devices through one place instead of carrying its own client.
 | Module | What it is | Status |
 |---|---|---|
 | `platform-core` | The shape every device service shares: command queues, event streams, errors, health | started |
+| `platform-client` | What a client of the services shares: following an event stream | started |
 | `hue-service` | Philips Hue over the bridge's local CLIP v2 API | planned |
 | `sonos-service` | Sonos over the speakers' local UPnP API | planned |
 | `deck-adapter` | Pushes device state into Bitfocus Companion variables for a Stream Deck | planned |

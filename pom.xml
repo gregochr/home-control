@@ -22,6 +22,7 @@
     <modules>
         <module>platform-core</module>
         <module>platform-spring-boot-starter</module>
+        <module>platform-client</module>
         <module>deck-adapter</module>
         <module>admin-app</module>
         <module>music-service</module>
@@ -91,6 +92,11 @@
             <dependency>
                 <groupId>org.gregochr.home</groupId>
                 <artifactId>platform-spring-boot-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.gregochr.home</groupId>
+                <artifactId>platform-client</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

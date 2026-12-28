@@ -13,7 +13,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor;
 import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 import au.com.dius.pact.core.model.annotations.Pact;
-import org.gregochr.home.deck.follow.FollowKit;
+import org.gregochr.home.platform.client.follow.FollowKit;
 import org.gregochr.home.platform.core.media.MusicItem;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;

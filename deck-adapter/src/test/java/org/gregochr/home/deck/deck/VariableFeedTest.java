@@ -19,7 +19,7 @@ import org.gregochr.home.deck.events.MirrorFailureKit;
 import org.gregochr.home.deck.events.MirrorKit;
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.SonosHomeView;
-import org.gregochr.home.deck.follow.LinkState;
+import org.gregochr.home.platform.client.follow.LinkState;
 import org.gregochr.home.deck.testing.Layouts;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;

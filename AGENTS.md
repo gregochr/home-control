@@ -99,11 +99,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `layeredArchitecture()` written to the intended design, a rule that every class is in a listed package (so a new
   package is a failing build until its direction is decided), and `beFreeOfCycles` over one slice per package
   (`PackageSlices`, which also slices the root package and nested packages). No ArchUnit rule anywhere uses
-  `allowEmptyShould`, freezing or a suppression. A client (`deck-adapter`) may depend only on platform-core and the
+  `allowEmptyShould`, freezing or a suppression. A client (`deck-adapter`) may depend only on platform-core, platform-client and the
   starter's public wiring (the `spi` types and `HomePlatformWebAutoConfiguration`, by the shared `ClientRules` in
   platform-core's test fixtures, which also bans platform-core's `state`, `codec` and `command` plumbing), never on a
-  service's code or the rest of the starter; its pom bans every `org.gregochr.home` module except platform-core and
-  the starter through the enforcer. The rules every module shares are written once in platform-core's test fixtures
+  service's code or the rest of the starter; its pom bans every `org.gregochr.home` module except platform-core, platform-client
+  and the starter through the enforcer. platform-client itself depends on platform-core only
+  ([ADR-0044](docs/adr/0044-platform-client-holds-what-clients-share.md)). The rules every module shares are written once in platform-core's test fixtures
   (H6e.1, D5): `ServiceRules` (no sibling services, Spring and the starter's `web` package only in `api` and `config`,
   the four general coding rules, and `DeviceReports`, `CommandQueues`, `StateStore` and `HouseholdLocks` kept to the
   packages and the one assembler that may use them, each matched by exact fully qualified name, plus `Name$`
@@ -779,8 +780,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md) (amended 2026-12-27)
 - admin-app reads the services **on request, not from the event streams**: each page makes a few parallel loopback
   GETs with a 2 s deadline, and the Devices and Commands pages refresh themselves (15 s by default). It holds no
-  mirror and no subscriber slot. Don't copy deck-adapter's stream follower into it; extracting the follower into a
-  `platform-client` module is D31 in PLAN §10, taken when a second stream consumer arrives.
+  mirror and no subscriber slot. Don't copy the stream follower into it; a client that needs one uses
+  `platform-client` ([ADR-0044](docs/adr/0044-platform-client-holds-what-clients-share.md), D31).
   [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md)
 - admin-app listens on **`127.0.0.1:8784` only**: `server.address` is fixed in `application.yaml`, and `BindCheck`
   fails startup unless it (and any separate management address) is a loopback IP literal, and if the bound address

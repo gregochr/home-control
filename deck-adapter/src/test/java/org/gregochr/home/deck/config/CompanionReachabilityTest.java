@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanionServer;
-import org.gregochr.home.deck.testing.FakeEventServer;
+import org.gregochr.home.platform.client.testing.FakeEventServer;
 import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

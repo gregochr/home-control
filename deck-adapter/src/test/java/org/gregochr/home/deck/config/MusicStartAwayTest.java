@@ -15,9 +15,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.deck.companion.PushStatus;
 import org.gregochr.home.deck.companion.Pusher;
-import org.gregochr.home.deck.testing.Envelopes;
+import org.gregochr.home.platform.client.testing.Envelopes;
 import org.gregochr.home.deck.testing.FakeCompanionServer;
-import org.gregochr.home.deck.testing.FakeEventServer;
+import org.gregochr.home.platform.client.testing.FakeEventServer;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

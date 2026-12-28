@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import org.gregochr.home.deck.follow.StreamEvent;
+import org.gregochr.home.platform.client.follow.StreamEvent;
 import org.gregochr.home.platform.core.json.Fields;
 import org.gregochr.home.platform.core.json.Json;
 import org.gregochr.home.platform.core.text.DeviceText;
