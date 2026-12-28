@@ -5,14 +5,21 @@ import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
 
-/** A seed's events: what people and the household do, and when. Shrinking leaves events out of the list. */
+/**
+ * A seed's events: what people and the household do, and when. Shrinking leaves events out of the list. One seed in
+ * three is drawn evenly; the others have one or two of {@link Motifs} laid into an even run.
+ *
+ * <p>Left out: ramps and fades (so a fade's final pause too), stereo pairs and bonded players, and commands of
+ * different rooms running truly in parallel. There is no deck stop: the service has no such command.
+ */
 record Scenario(long seed, int rooms, List<Scenario.Event> events) {
 
     enum Kind {
-        DECK_FAVOURITE, DECK_PLAY, DECK_PAUSE, DECK_TOGGLE, DECK_NEXT,
+        DECK_FAVOURITE, DECK_PLAY, DECK_PAUSE, DECK_TOGGLE, DECK_NEXT, DECK_PREVIOUS, DECK_ITEM, DECK_STREAM,
+        DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE,
         APP_PLAY, APP_STOP, APP_PAUSE, APP_GROUP, APP_UNGROUP,
         UNREACHABLE, VANISH, STATION_SILENT, FAIL_BEFORE, FAIL_AFTER, STALL,
-        LOSE_REPORTS, RESTART, CRASH, WALL_STEP, SETTLE
+        LOSE_REPORTS, RESTART, CRASH, WALL_STEP, SETTLE, HOLLOW
     }
 
     /** One event, {@code gap} milliseconds after the one before it, on a room, with a number it may use. */
@@ -34,8 +41,9 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
         add(kinds, 4, Kind.DECK_PLAY, Kind.DECK_TOGGLE, Kind.APP_PLAY);
         add(kinds, 2, Kind.APP_PAUSE, Kind.APP_GROUP, Kind.APP_UNGROUP, Kind.UNREACHABLE, Kind.FAIL_BEFORE,
             Kind.FAIL_AFTER, Kind.STALL, Kind.LOSE_REPORTS, Kind.RESTART, Kind.VANISH, Kind.STATION_SILENT);
-        add(kinds, 3, Kind.SETTLE);
-        add(kinds, 1, Kind.DECK_NEXT, Kind.CRASH, Kind.WALL_STEP);
+        add(kinds, 3, Kind.SETTLE, Kind.HOLLOW);
+        add(kinds, 1, Kind.DECK_NEXT, Kind.DECK_PREVIOUS, Kind.DECK_ITEM, Kind.DECK_STREAM, Kind.DECK_GROUP,
+            Kind.DECK_UNGROUP, Kind.DECK_GROUP_TOGGLE, Kind.CRASH, Kind.WALL_STEP);
         return kinds.toArray(Kind[]::new);
     }
 
@@ -49,17 +57,31 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
 
     static Scenario of(long seed) {
         Random random = new Random(seed * 0x9E3779B97F4A7C15L);
+        boolean tilted = seed % 3 != 0;
         int rooms = 1 + random.nextInt(3);
+        if (tilted) {
+            rooms = Math.max(rooms, random.nextInt(3) == 0 ? 1 : 2);
+        }
         List<Event> events = new ArrayList<>();
         // Something plays first, so that there is a room to move.
         events.add(new Event(0, Kind.DECK_FAVOURITE, 1, 0));
-        int count = 2 + random.nextInt(14);
+        even(events, random, rooms, tilted ? random.nextInt(3) : 2 + random.nextInt(14));
+        if (tilted) {
+            events.addAll(Motifs.draw(random, rooms));
+            even(events, random, rooms, random.nextInt(3));
+            if (random.nextInt(3) == 0) {
+                events.addAll(Motifs.draw(random, rooms));
+            }
+        }
+        return new Scenario(seed, rooms, List.copyOf(events));
+    }
+
+    private static void even(List<Event> events, Random random, int rooms, int count) {
         for (int i = 0; i < count; i++) {
             long gap = GAPS[random.nextInt(random.nextInt(8) == 0 ? GAPS.length : GAPS.length - 2)];
             events.add(new Event(gap, WEIGHTED[random.nextInt(WEIGHTED.length)], 1 + random.nextInt(rooms),
                 random.nextInt(1000)));
         }
-        return new Scenario(seed, rooms, List.copyOf(events));
     }
 
     Scenario with(List<Event> fewer) {

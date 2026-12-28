@@ -22,6 +22,10 @@ class RelayModelTest {
     void theRulesHoldOverRandomRuns() {
         long from = Long.getLong("relay.model.from", 1);
         long seeds = Long.getLong("relay.model.seeds", FIXED);
+        if (System.getProperty("relay.model.show") != null) {
+            show(System.getProperty("relay.model.show"));
+            return;
+        }
         Map<String, List<Long>> broken = new TreeMap<>();
         Map<String, Integer> ambiguous = new TreeMap<>();
         int ambiguousRuns = 0;
@@ -47,4 +51,11 @@ class RelayModelTest {
         assertThat(report).isEmpty();
     }
 
+    /** Prints the timelines of seeds, comma-separated, for reading a failure. */
+    private static void show(String seeds) {
+        for (String seed : seeds.split(",")) {
+            System.out.println("=== seed " + seed);
+            Sim.run(Scenario.of(Long.parseLong(seed))).timeline().forEach(System.out::println);
+        }
+    }
 }

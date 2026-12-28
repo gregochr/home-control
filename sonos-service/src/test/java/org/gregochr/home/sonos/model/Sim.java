@@ -12,17 +12,23 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.TransportState;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Plays one scenario against the real service and judges it. */
 final class Sim {
 
     private static final String ALIAS = "radio_one";
+    private static final String OTHER_ALIAS = "radio_two";
+    private static final String ITEM = "apple-track";
 
     private final World world;
     private final Household household;
     private final ModelTransport transport;
-    private final List<Favourite> favourites = List.of(new Favourite("FV:2/1", "Radio One",
-        FavouriteType.INSTANT_PLAY, Household.FAVOURITE_URI, "<DIDL/>", "object.item.audioItem.audioBroadcast"));
+    private final List<Favourite> favourites = List.of(
+        new Favourite("FV:2/1", "Radio One", FavouriteType.INSTANT_PLAY, Household.FAVOURITE_URI, "<DIDL/>",
+            "object.item.audioItem.audioBroadcast"),
+        new Favourite("FV:2/2", "Radio Two", FavouriteType.INSTANT_PLAY, Household.OTHER_URI, "<DIDL/>",
+            "object.item.audioItem.audioBroadcast"));
     private final List<Press> presses = new ArrayList<>();
     private Service service;
 
@@ -64,6 +70,7 @@ final class Sim {
     /** Lets the world go quiet, then judges what is owed. */
     private void settle() {
         world.quiet = true;
+        world.speakers.forEach(speaker -> speaker.armed = Speaker.Hollow.NONE);
         world.losingUntil = world.now();
         java.util.Arrays.fill(transport.faults, ModelTransport.Fault.NONE);
         service.stalledUntil = world.now();
@@ -90,15 +97,22 @@ final class Sim {
                 world.violated("R1: after quiet, room " + number + " plays by our doing, though silenced by "
                     + room.silencedBy);
             }
-            // Owed at the moment the world went quiet and still owed now.
-            if (world.truth.owed(number, world.now()) && !speaker.moving()) {
+            // Owed at the moment the world went quiet and still owed now: by sound, whatever the speaker says.
+            if (world.truth.owed(number, world.now()) && !speaker.audible()) {
                 judgeOwed(speaker, room);
             }
         }
     }
 
     private void judgeOwed(Speaker speaker, Truth.Room room) {
-        if (room.unseenStart) {
+        boolean believed = speaker.hollow && speaker.moving() && !speaker.onRelay();
+        if (believed && (room.failedMoves >= 2 || !relayable(speaker.uri))) {
+            // 3.5: PLAYING on a direct address is believed, and no move of this room is due any more.
+            world.truth.ambiguous("silent-on-direct-no-move-due");
+        } else if (speaker.leftQuiet()) {
+            // 3.5: a hand-back that failed, or a crash, can leave a room quiet until play is pressed.
+            world.truth.ambiguous("relay-died-room-left-quiet");
+        } else if (room.unseenStart) {
             world.truth.ambiguous(Truth.CROSSING);
         } else if (!room.pressedHere && !room.startHeard) {
             world.truth.ambiguous(Truth.UNHEARD);
@@ -108,16 +122,23 @@ final class Sim {
         }
     }
 
+    private static boolean relayable(String uri) {
+        return uri.equals(Household.FAVOURITE_URI) || uri.equals(Household.OTHER_URI);
+    }
+
     private void apply(Scenario.Event event, int rooms) throws InterruptedException {
         int number = event.room();
         int value = event.value();
         switch (event.kind()) {
-            case DECK_FAVOURITE, DECK_PLAY, DECK_PAUSE, DECK_TOGGLE, DECK_NEXT -> press(number, event.kind());
+            case DECK_FAVOURITE, DECK_PLAY, DECK_PAUSE, DECK_TOGGLE, DECK_NEXT, DECK_PREVIOUS, DECK_ITEM, DECK_STREAM ->
+                press(number, event.kind(), value);
+            case DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE -> grouping(number, event.kind(), 1 + value % rooms);
             case APP_PLAY -> household.appPlay(number);
+            case HOLLOW -> household.goHollow(number, value);
             case APP_STOP -> household.appStop(number, TransportState.STOPPED);
             case APP_PAUSE -> household.appStop(number, TransportState.PAUSED);
             case APP_GROUP -> household.groups.join(number, 1 + value % rooms);
-            case APP_UNGROUP -> household.groups.leave(number);
+            case APP_UNGROUP -> household.groups.leave(value < 500 ? household.groups.head(number).number : number);
             case SETTLE -> settle();
             default -> trouble(event);
         }
@@ -146,12 +167,15 @@ final class Sim {
 
     private void restart(boolean clean) throws InterruptedException {
         if (clean) {
+            transport.judge.shuttingDown = true;
             service.shutDown();
+            transport.judge.shuttingDown = false;
         } else {
             service.crash();
-            world.speakers.forEach(speaker -> speaker.leftOver = speaker.onRelay());
             world.speakers.forEach(speaker -> world.truth.debtLost(speaker.number));
         }
+        // The relay is gone with the run that served it: nothing connects to it any more.
+        household.served = uri -> null;
         household.relayDied();
         // A pause that never took effect is not known to the new service: 3.5, "stops made before a restart".
         for (Speaker speaker : world.speakers) {
@@ -162,6 +186,11 @@ final class Sim {
         world.log("the service " + (clean ? "restarts" : "crashed and starts again"));
         presses.clear();
         pass(Duration.ofSeconds(3));
+        for (Speaker speaker : world.speakers) {
+            speaker.leftOver = speaker.onRelay();
+            speaker.firstHeard = null;
+            speaker.wantedSince = false;
+        }
         service = new Service(household, transport, favourites);
     }
 
@@ -233,23 +262,67 @@ final class Sim {
             .allMatch(later -> Collections.disjoint(later.group(), group));
     }
 
-    private void press(int number, Scenario.Kind kind) {
+    /** A grouping command from the deck: no wish for music or silence, only the groups change. */
+    private void grouping(int number, Scenario.Kind kind, int other) {
+        String room = service.roomKey(number);
+        try {
+            if (kind == Scenario.Kind.DECK_UNGROUP) {
+                service.commands.ungroup(room, "deck");
+            } else if (kind == Scenario.Kind.DECK_GROUP_TOGGLE) {
+                service.commands.groupToggle(room, "deck");
+            } else {
+                service.commands.group(room, JsonMapper.shared().createObjectNode().put("to",
+                    service.roomKey(other)), "deck");
+            }
+        } catch (CommandRejectedException refused) {
+            world.log("the grouping is refused: " + refused.getMessage());
+        }
+    }
+
+    /** What a press asks the room to hold from now on, if it names something. */
+    private void choose(List<Integer> group, Scenario.Kind kind, String alias) {
+        String chosen = switch (kind) {
+            case DECK_FAVOURITE -> alias;
+            case DECK_ITEM -> ITEM;
+            case DECK_STREAM -> Household.STREAM;
+            default -> null;
+        };
+        if (chosen != null) {
+            group.forEach(member -> world.truth.room(member).chosen = chosen);
+        }
+    }
+
+    private CommandId send(String room, Scenario.Kind kind, String alias) {
+        ObjectNode body = JsonMapper.shared().createObjectNode();
+        return switch (kind) {
+            case DECK_FAVOURITE -> service.commands.favourite(room, alias, body, "deck");
+            case DECK_PLAY -> service.commands.transport(room, TransportSpec.Action.PLAY, "deck");
+            case DECK_PAUSE -> service.commands.transport(room, TransportSpec.Action.PAUSE, "deck");
+            case DECK_TOGGLE -> service.commands.transport(room, TransportSpec.Action.PLAYPAUSE, "deck");
+            case DECK_PREVIOUS -> service.commands.transport(room, TransportSpec.Action.PREVIOUS, "deck");
+            case DECK_STREAM -> service.commands.stream(room, body.put("url", Household.STREAM), "deck");
+            case DECK_ITEM -> {
+                body.putObject("item").put("provider", "apple-music").put("type", "track").put("id", "1440857781");
+                yield service.commands.item(room, body, "deck");
+            }
+            default -> service.commands.transport(room, TransportSpec.Action.NEXT, "deck");
+        };
+    }
+
+    private void press(int number, Scenario.Kind kind, int value) {
         List<Integer> group = household.groups.of(number);
         String room = service.roomKey(number);
         boolean music = kind != Scenario.Kind.DECK_PAUSE
             && !(kind == Scenario.Kind.DECK_TOGGLE && shownPlaying(group));
         long at = world.now();
+        String alias = value % 4 == 1 ? OTHER_ALIAS : ALIAS;
         meant(group, music, at, kind.name());
+        if (music) {
+            group.forEach(member -> world.speaker(member).wantedSince = true);
+        }
+        choose(group, kind, alias);
         try {
-            var id = switch (kind) {
-                case DECK_FAVOURITE -> service.commands.favourite(room, ALIAS,
-                    JsonMapper.shared().createObjectNode(), "deck");
-                case DECK_PLAY -> service.commands.transport(room, TransportSpec.Action.PLAY, "deck");
-                case DECK_PAUSE -> service.commands.transport(room, TransportSpec.Action.PAUSE, "deck");
-                case DECK_TOGGLE -> service.commands.transport(room, TransportSpec.Action.PLAYPAUSE, "deck");
-                default -> service.commands.transport(room, TransportSpec.Action.NEXT, "deck");
-            };
-            presses.add(new Press(id, group, music, kind == Scenario.Kind.DECK_TOGGLE, at));
+            presses.add(new Press(send(room, kind, alias), group, music, kind == Scenario.Kind.DECK_TOGGLE, at));
         } catch (CommandRejectedException refused) {
             world.log("the press is refused: " + refused.getMessage());
         }

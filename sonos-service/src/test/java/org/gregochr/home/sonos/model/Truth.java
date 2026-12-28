@@ -59,6 +59,10 @@ final class Truth {
         boolean lastShownStill = true;
         boolean stillAtPress;
         int play;
+        /** Moves of ours that brought no sound since the last press for music. */
+        int failedMoves;
+        /** What the last press for music named: a favourite's alias, the item or the stream; null if none did. */
+        String chosen;
         /** The service was shown this play's music. */
         boolean seen;
         int undone = -1;
@@ -121,6 +125,7 @@ final class Truth {
             room.silenced = false;
             room.left = false;
             room.pressAt = now;
+            room.failedMoves = 0;
             room.unseenStart = false;
             // Music pressed: a room a person had stopped may be given it, whatever becomes of the command.
             if (room.why != Why.OURS) {
@@ -178,7 +183,6 @@ final class Truth {
                     room.debtAt = now;
                 }
                 room.why = Why.OURS;
-                ambiguous("stop-before-any-listener");
             } else {
                 room.why = Why.PERSON_STOPPED;
                 room.stoppedAt = now;
@@ -203,6 +207,7 @@ final class Truth {
     void ourFailure(List<Integer> group, long now, boolean ofAMove) {
         for (int number : group) {
             Room room = room(number);
+            room.failedMoves += ofAMove && room.move > 0 ? 1 : 0;
             if (room.why != Why.PERSON_STOPPED && room.why != Why.EITHER) {
                 if (ofAMove && room.why != Why.OURS) {
                     room.debtAt = now;
@@ -317,6 +322,8 @@ final class Truth {
         next.silences = old.silences;
         next.silencedAt = old.silencedAt;
         next.doubt = old.doubt;
+        next.chosen = old.chosen;
+        next.failedMoves = old.failedMoves;
         next.stoppedAt = old.stoppedAt;
         next.move = old.move;
         next.checkOpen = old.checkOpen;
@@ -420,6 +427,18 @@ final class Truth {
         return group.stream().filter(number -> room(number).silenced && room(number).doubt == null)
             .map(number -> "R1: room " + number + " is moved to the relay though silenced by "
                 + room(number).silencedBy).toList();
+    }
+
+    /** 3.5: a relayed room stopped by the relay's death, or while out of reach, gets its music back. */
+    void owedAgain(List<Integer> group, long now) {
+        for (int number : group) {
+            Room room = room(number);
+            // Silence asked of a room is not undone by what stopped it.
+            if (!room.silenced) {
+                room.why = Why.OURS;
+                room.debtAt = now;
+            }
+        }
     }
 
     void failedNow(List<Integer> group, long now) {

@@ -21,9 +21,9 @@ import org.gregochr.home.sonos.command.ReloadWindows;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.command.SonosRampSettings;
+import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.config.QueuedReloads;
 import org.gregochr.home.sonos.device.Favourite;
-import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.room.RoomLookup;
@@ -52,8 +52,9 @@ final class Service {
         this.world = household.world;
         this.stalledUntil = world.now();
         household.listeners.clear();
+        SonosSettings settings = TestSettings.of(3, 60, Map.of(), "room_1", Map.of(), Map.of());
         HouseholdLocks locks = new HouseholdLocks();
-        this.states = new RoomStates(transport, DeviceReports.of(this::queues), TestSettings.defaults(),
+        this.states = new RoomStates(transport, DeviceReports.of(this::queues), settings,
             locks.stateLock());
         this.rooms = new RoomLookup(states);
         CommandCounts counts = new CommandCounts(transport, world.ticker);
@@ -69,7 +70,7 @@ final class Service {
             new AdvancingWaiter(world.clock), new SonosExecutor.Timing(Duration.ofSeconds(5), Duration.ofSeconds(2)),
             SonosRampSettings.DEFAULT, plays, counts);
         this.queues = new CommandQueues(Queues.dependencies(world, Queues.marking(transport, executor)));
-        this.commands = new SonosCommands(rooms, transport, queues, TestSettings.defaults(), () -> { },
+        this.commands = new SonosCommands(rooms, transport, queues, settings, () -> { },
             new RampIntake(new RampWindow(world.clock, Duration.ofHours(1), Duration.ofHours(4))), counts);
         this.supervisor = new RelaySupervisor(new RelaySupervisor.Parts(directory, plays, counts,
             new QueuedReloads(queues), transport, states, new ReloadWindows(world.ticker)), this::aside,
@@ -77,6 +78,8 @@ final class Service {
         transport.addListener(states);
         transport.addListener(supervisor.listener());
         directory.switchOn();
+        transport.uriOf = id -> states.catalogue().favourites().stream().filter(entry -> entry.id().equals(id))
+            .findFirst().orElseThrow().uri();
         states.start();
         states.topologyChanged(household.groups.topology());
         states.favouritesLoaded(favourites);
@@ -123,7 +126,7 @@ final class Service {
             boolean ran = true;
             while (ran) {
                 ran = false;
-                for (Catalogue.RoomEntry room : states.catalogue().rooms()) {
+                for (var room : states.catalogue().rooms()) {
                     ran |= QueueSteps.runNext(queues, SonosKinds.room(room.key()));
                 }
             }
