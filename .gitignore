@@ -6,6 +6,8 @@
 
 # Build
 target/
+# mvnw is the only-script kind: a jar left here would be run instead of the installer in the script
+.mvn/wrapper/maven-wrapper.jar
 
 # Local config and secrets
 config.yaml
