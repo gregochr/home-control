@@ -95,6 +95,10 @@ class EventReaderTest {
         "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":1.5,\"resource\":\"a\"}",
         "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":99999999999999999999,\"resource\":\"a\"}",
         "{\"epoch\":\"e\",\"seq\":1}", "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":1}",
+        "{\"type\":null,\"epoch\":\"e\",\"seq\":1}", "{\"type\":7,\"epoch\":\"e\",\"seq\":1}",
+        "{\"type\":\"x\",\"seq\":1}", "{\"type\":\"x\",\"epoch\":null,\"seq\":1}",
+        "{\"type\":\"x\",\"epoch\":7,\"seq\":1}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":\"1\"}",
+        "{\"type\":\"x\",\"epoch\":\"e\"}",
         "{\"type\":\"snapshot\",\"epoch\":\"e\",\"seq\":1,\"data\":{}}"})
     void whatCannotBeReadIsNothing(String payload) {
         assertThat(reader.read(payload, null)).isEmpty();
@@ -149,6 +153,11 @@ class EventReaderTest {
         assertThat(event.data()).isEqualTo("null");
     }
 
+    @Test
+    void aDepthOfOneIsTheLeastThatIsTaken() {
+        assertThat(new EventReading(1, false).maxDepth()).isEqualTo(1);
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, -1})
     void aDepthThatIsNotPositiveIsRefused(int depth) {
@@ -164,5 +173,13 @@ class EventReaderTest {
 
         assertThat(checked.read(envelope("occurrence", ",\"data\":" + within), null)).isPresent();
         assertThat(checked.read(envelope("occurrence", ",\"data\":" + over), null)).isEmpty();
+    }
+
+    @Test
+    void theFirstSeqIsNought() {
+        String first = "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":0}";
+
+        assertThat(reader.read(first, null)).isPresent();
+        assertThat(HEADERS.read(first, null)).isPresent();
     }
 }

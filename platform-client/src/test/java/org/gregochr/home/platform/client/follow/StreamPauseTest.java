@@ -299,4 +299,30 @@ class StreamPauseTest {
         assertThat(rig.link()).isEqualTo(LinkState.OK);
         assertThat(rig.loop.openConnections()).isEqualTo(1);
     }
+    /** A pause is not the loop being stuck, and what was last done before it says nothing once it is over. */
+    @Test
+    void aLoopIsNotCalledStuckInALongPauseOrAsItComesOutOfOne() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            // Waits for a signal alone, so that nothing is done however far the clock moves during the pause.
+            rig = FollowerRig.of(LoopBench.shortTimeouts(Duration.ofMinutes(5), 1_048_576L), (condition, deadline) -> {
+                condition.await();
+                return true;
+            }, () -> { });
+            rig.server.script(rig.server.holdHeaders(release), rig.server.holdHeaders(release));
+            rig.loop.start();
+            rig.server.awaitRequest(1);
+            rig.loop.pause();
+            LoopBench.until("the loop to be parked", rig.loop::parked);
+
+            rig.clock.advance(Duration.ofSeconds(121));
+            assertThat(rig.liveness.evaluate().healthy()).as("paused").isTrue();
+            rig.loop.resume();
+            rig.server.awaitRequest(2);
+
+            assertThat(rig.liveness.evaluate().healthy()).as("waiting for the headers after it").isTrue();
+        } finally {
+            release.countDown();
+        }
+    }
 }

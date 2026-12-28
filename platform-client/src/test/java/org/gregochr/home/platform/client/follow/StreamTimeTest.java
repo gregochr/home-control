@@ -176,6 +176,7 @@ class StreamTimeTest {
         resumed.send(":ts " + NINE + "\n\n");
 
         LoopBench.until("the time", () -> rig.heard.contains(Instant.parse(NINE)));
+        assertThat(rig.heard).containsExactly(Instant.parse(NINE));
     }
     /** A handler that only takes events is given everything else to no effect. */
     @Test

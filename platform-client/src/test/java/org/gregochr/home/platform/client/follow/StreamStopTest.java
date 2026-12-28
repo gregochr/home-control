@@ -161,4 +161,22 @@ class StreamStopTest {
         return Thread.getAllStackTraces().keySet().stream()
             .filter(thread -> thread.getName().endsWith("-SelectorManager")).toList();
     }
+    @Test
+    void aLoopThatWasNeverStartedIsNotCalledStuck() throws Exception {
+        rig = FollowerRig.hue();
+
+        rig.clock.advance(seconds(121));
+
+        assertThat(rig.liveness.evaluate().healthy()).isTrue();
+    }
+
+    @Test
+    void aLoopThatHasBeenStoppedIsNotCalledStuck() throws Exception {
+        online(FollowerRig.of(LoopBench.patientSettings()));
+        rig.loop.close();
+
+        rig.clock.advance(seconds(121));
+
+        assertThat(rig.liveness.evaluate().healthy()).isTrue();
+    }
 }
