@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * What a {@link StreamLoop} does about a connection that ended: how long to wait before the next one, and the one line
- * each outage gets in the log. Used by the loop's thread, except {@link #caughtUp()} and {@link #alive()}, which a
+ * each outage gets in the log. Used by the loop's thread, except {@link #caughtUp()} and {@link #alive(long)}, which a
  * stream's thread calls; the loop's thread reads what they change only once the connection is quiet.
  *
  * <p>An event given up as unusable and a payload that broke the sequence follow one rule: the delay they grew goes
@@ -70,10 +70,13 @@ final class Reconnects {
         return Collections.min(List.of(Collections.max(List.of(base, result.retryAfter())), settings.backoffMax()));
     }
 
-    /** The live connection gave a sign of life: once it has been caught up long enough, what broke before is over. */
-    void alive() {
+    /**
+     * The live connection gave a good sign of life (a heartbeat, or an event taken) that arrived at {@code tick}: once
+     * it has then been caught up long enough, what broke before is over.
+     */
+    void alive(long tick) {
         Long from = since;
-        if (from != null && environment.ticker().getAsLong() - from >= Ticker.nanos(settings.backoffResetAfter())
+        if (from != null && tick - from >= Ticker.nanos(settings.backoffResetAfter())
                 && recover.getAsBoolean()) {
             since = null;
             if (broken) {

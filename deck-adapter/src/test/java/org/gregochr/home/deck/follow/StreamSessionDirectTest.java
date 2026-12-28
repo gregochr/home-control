@@ -53,7 +53,8 @@ class StreamSessionDirectTest {
         StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
             StreamSettings.defaults(), rig.environment(), order, new EventReader("hue"), freshness,
             progressCalls::incrementAndGet, open, FollowerRig.stream("hue", rig.server.eventsUri()),
-            () -> beforeTail.run(), () -> { });
+            () -> beforeTail.run(), () -> { },
+            tick -> { });
         session = new StreamSession(parts, order.begin().generation(), resumed ? RUN + "-1" : null);
         return session;
     }
@@ -206,7 +207,8 @@ class StreamSessionDirectTest {
         Freshness other = new Freshness(Duration.ofSeconds(30), rig.clock.ticker());
         StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
             StreamSettings.defaults(), rig.environment(), order, new EventReader("hue"), other,
-            () -> { }, new AtomicInteger(), FollowerRig.stream("hue", rig.server.eventsUri()), () -> { }, () -> { });
+            () -> { }, new AtomicInteger(), FollowerRig.stream("hue", rig.server.eventsUri()), () -> { }, () -> { },
+            tick -> { });
         StreamSession fresh = new StreamSession(parts, order.begin().generation(), null);
         StreamSession resumedSession = new StreamSession(parts, order.begin().generation(), RUN + "-1");
         other.opened();
@@ -312,7 +314,8 @@ class StreamSessionDirectTest {
             StreamSettings.defaults(), new StreamEnvironment(base.ticker(), racing, base.waiter(), base.random(),
                 base.liveness()), order, new EventReader("hue"), freshness,
             progressCalls::incrementAndGet, open, FollowerRig.stream("hue", rig.server.eventsUri()), () -> { },
-            () -> { });
+            () -> { },
+            tick -> { });
         session = new StreamSession(parts, order.begin().generation(), null);
 
         StreamSession.Result outcome = session.run();

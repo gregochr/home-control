@@ -50,6 +50,11 @@ final class StreamOrder {
         boolean protocolError() {
             return protocolError;
         }
+
+        /** Whether the event counts as a good sign of life: it was taken, or was a harmless repeat. */
+        boolean good() {
+            return this == SNAPSHOT || this == DELIVERED || this == DUPLICATE;
+        }
     }
 
     /**

@@ -53,7 +53,8 @@ public final class FollowKit {
                 LoopBench.settings(Duration.ofMillis(300), 1_048_576L), environment, order,
                 new EventReader(stream.service()),
                 new Freshness(Duration.ofSeconds(30), scheduler.clock().ticker()), () -> { }, new AtomicInteger(),
-                stream, () -> { }, () -> { });
+                stream, () -> { }, () -> { },
+                tick -> { });
             StreamSession.Result result = new StreamSession(parts, order.begin().generation(), null).run();
             return new Refused(result.end().name(), result.retryAfter());
         } finally {
