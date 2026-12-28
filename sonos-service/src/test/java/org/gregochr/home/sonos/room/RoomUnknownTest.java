@@ -327,4 +327,39 @@ class RoomUnknownTest {
     private static Favourite favourite(String id, String title) {
         return new Favourite(id, title, FavouriteType.INSTANT_PLAY, STATION, "", "", "", null);
     }
+
+    @Test
+    void aStatusThatDoesNotSayThePlayerCannotBeHeardTakesNothingItHasSaid() {
+        sonos.report(1, sound());
+
+        sonos.status(1, PlayerStatus.UNCONTACTED);
+        sonos.statusChanged(1);
+        assertThat(unknown()).doesNotContain("volume", "muted", "fixedVolume");
+
+        sonos.statusOf(1, true, false);
+        sonos.statusChanged(1);
+        assertThat(unknown()).doesNotContain("volume", "muted", "fixedVolume");
+    }
+
+    @Test
+    void beforeTheFavouritesAreReadWhatMatchedNothingIsNotKnown() {
+        assertThat(home().unknown().names()).contains("unresolved");
+
+        states.favouritesLoaded(List.of());
+
+        assertThat(home().unknown().names()).doesNotContain("unresolved");
+    }
+
+    @Test
+    void aStationListedByAFavouriteIsNotStoodByOnceTheFavouritesMayHaveChanged() {
+        states.favouritesLoaded(List.of(new Favourite("FV:2/1", "Invented Radio", FavouriteType.INSTANT_PLAY, STATION,
+            "", "", "", null)));
+        sonos.report(1, playing(STATION, SourceKind.RADIO, ""));
+        assertThat(unknown()).doesNotContain("favourite");
+
+        sonos.favouritesLost();
+
+        assertThat(unknown()).contains("favourite");
+        assertThat(room(ROOM_1).favourite()).isEqualTo("invented_radio");
+    }
 }

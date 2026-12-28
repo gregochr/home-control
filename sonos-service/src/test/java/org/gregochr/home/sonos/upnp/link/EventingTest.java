@@ -7,7 +7,9 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
@@ -297,5 +299,16 @@ class EventingTest {
         eventing.stopListener();
         eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
         assertThat(rig.speaker(1).requests()).isEmpty();
+    }
+
+    @Test
+    void aSubscriptionGivenUpMarksItsSourceAsLost() {
+        listening();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        rig.heard.marks.clear();
+
+        eventing.subscriptions().sync(Map.of(), Set.of());
+
+        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT");
     }
 }

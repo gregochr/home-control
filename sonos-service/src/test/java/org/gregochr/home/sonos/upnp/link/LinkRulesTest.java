@@ -230,6 +230,8 @@ class LinkRulesTest {
         assertThat(unknown()).contains("volume", "playback", "members");
         assertThat(turns("volume", reported - 1)).isZero();
         assertThat(turns("members", reported - 1)).isZero();
+        assertThat(home().unknown().names()).as("silence is known with no subscription at all")
+            .doesNotContain("eventsSilent");
     }
 
     @Test

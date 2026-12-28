@@ -2,6 +2,8 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -9,14 +11,19 @@ import java.util.concurrent.TimeUnit;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.ZoneXml;
 import org.gregochr.home.sonos.upnp.LastChangeParser;
+import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.TransportStates;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -223,5 +230,26 @@ class SourceRowsReadTest {
 
         assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL",
             "lost AV_TRANSPORT", "lost RENDERING_CONTROL", "lost topology", "lost favourites");
+    }
+
+    @Test
+    void aPlayerThatStopsAnsweringLosesWhatItPlaysAndItsSoundAndIsTold() {
+        LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.empty(),
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), TestTimings.normal(),
+            TestPatience.SOCKET, Optional.empty());
+        ManualClock clock = new ManualClock();
+        LinkCore core = new LinkCore(settings, new LinkClocks(clock, clock.ticker()), new ManualScheduler(clock),
+            Runnable::run, SpeakerEndpointPolicy.production(), () -> null, () -> null);
+        core.hub.add(rig.heard);
+        PlayerId player = rig.player(1);
+        core.health.track(player);
+        core.health.reachable(player, core.health.mark(player));
+        assertThat(rig.heard.marks).as("an answer loses nothing").isEmpty();
+        rig.heard.statuses.clear();
+
+        core.health.hardFailure(player, core.health.mark(player));
+
+        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
+        assertThat(rig.heard.statuses).containsExactly(player);
     }
 }
