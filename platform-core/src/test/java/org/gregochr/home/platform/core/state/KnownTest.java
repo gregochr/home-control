@@ -19,6 +19,13 @@ class KnownTest {
     private record Other(Known<String> c) {
     }
 
+    private record Failing(Known<String> a) {
+        @Override
+        public Known<String> a() {
+            throw new UnsupportedOperationException("no");
+        }
+    }
+
     @Test
     void aSaidMemberMayBeNoneAndAnUnknownOneHasNoValue() {
         assertThat(Known.of(null)).isEqualTo(new Known<>(true, null));
@@ -58,5 +65,11 @@ class KnownTest {
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Unknown.from(State.class, new Other(Known.unknown())))
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aMemberThatCannotBeReadIsAFaultNotAMemberSaid() {
+        assertThatThrownBy(() -> Unknown.from(State.class, new Failing(Known.unknown())))
+            .isInstanceOf(IllegalStateException.class);
     }
 }
