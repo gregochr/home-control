@@ -141,6 +141,8 @@ class RelayRecordDecisionTest {
             assertThat(script.room(1).check).isNull();
 
             var taken = RelayRig.favourites(RelayRig.URI).get(0);
+            script.relay.plays.checking(ONE, RelayKeys.listed(), station, 0L);
+            script.relay.plays.stamp(ONE);
             script.relay.plays.played(ONE, script.relay.spec(),
                 new FavouritePlay(FavouritePlay.Kind.PLAYED, RelayRig.URI, taken, false), offer);
 

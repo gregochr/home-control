@@ -1,6 +1,13 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayDirectory;
 
@@ -10,6 +17,10 @@ final class RelayNotes {
     private final RelayRooms rooms;
     private final CommandCounts counts;
     private final RelayDirectory directory;
+    /** Which player led each player in the groups last seen. */
+    private final Map<PlayerId, PlayerId> led = new ConcurrentHashMap<>();
+    /** Whether a command has still to run; set by the supervisor, which has the queues. */
+    volatile Predicate<CommandId> unfinished = id -> false;
 
     RelayNotes(RelayRooms rooms, CommandCounts counts, RelayDirectory directory) {
         this.rooms = rooms;
@@ -25,18 +36,33 @@ final class RelayNotes {
         if (change == SpeakerHistory.Change.STALE || !counts.leads(player)) {
             return;
         }
-        if (change == SpeakerHistory.Change.DOUBTED && neverGotIt(player, at)) {
+        if (change == SpeakerHistory.Change.DOUBTED && neverGotIt(player)) {
             // Ours either way, so there is nothing to read the speaker for.
             rooms.of(player).speaker.judged(at);
         } else if (change == SpeakerHistory.Change.STOPPED) {
-            if (!neverGotIt(player, at)) {
+            if (!neverGotIt(player)) {
                 counts.appStopped(player, at);
             }
-        } else if (change == SpeakerHistory.Change.STARTED) {
-            rooms.of(player).speaker.follows().ifPresent(quiet -> counts.appStarted(player, quiet, at));
+        } else if (change == SpeakerHistory.Change.PLAYING) {
+            counts.playing(player, rooms.of(player).speaker.playing(at, counts.pending(player, unfinished)));
         }
-        if (now == TransportState.PLAYING) {
-            counts.seenPlaying(player);
+    }
+
+    /**
+     * The groups are these now. A room that has joined one takes its record. A coordinator that was already reported
+     * playing when it came to lead ends a stop seen in the app, which was the grouping's and not the room's.
+     */
+    void regrouped(Topology topology) {
+        for (Group group : topology.groups()) {
+            PlayerId coordinator = group.coordinator();
+            for (PlayerId member : group.members()) {
+                PlayerId before = led.put(member, coordinator);
+                if (before != null && !member.equals(coordinator) && !before.equals(coordinator)) {
+                    counts.joined(member, coordinator);
+                }
+            }
+            rooms.of(coordinator).speaker.stillPlaying().ifPresent(at -> counts.playing(coordinator,
+                new Intents.Playing(at, false, 0, 0, false)));
         }
     }
 
@@ -44,10 +70,10 @@ final class RelayNotes {
      * Whether a move's connection check is open and no speaker has connected to its station since: a stop is then our
      * failed move, not anyone's doing. A connection that may be another room's counts as this room's, to be quiet.
      */
-    private boolean neverGotIt(PlayerId coordinator, Mark stop) {
+    private boolean neverGotIt(PlayerId coordinator) {
         RelayRoom room = rooms.of(coordinator);
         var check = room.check;
-        if (check == null || check.pressed() || room.heardSince(check) || check.over(stop)) {
+        if (check == null || check.pressed() || room.heardSince(check)) {
             return false;
         }
         return !directory.anyConnected(check.station(), check.key(), counts.speakers(), check.since());

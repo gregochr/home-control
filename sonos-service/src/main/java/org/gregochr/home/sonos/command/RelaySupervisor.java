@@ -38,6 +38,7 @@ public final class RelaySupervisor {
     private final Parts parts;
     private final RelayObserver observer;
     private final RelayFallbacks fallbacks;
+    private final RelayDoubts doubts;
     private final RelayLearning learning;
     private final RelayHandBack handBack;
     /** Held while a tick runs, so that two never run together. */
@@ -55,10 +56,12 @@ public final class RelaySupervisor {
         parts.directory().inUse(parts.plays().rooms()::namesInUse);
         RelayReloads reloads = new RelayReloads(parts.queue(), parts.states(), parts.directory(), parts.plays(),
             parts.windows());
+        parts.plays().rooms().notes.unfinished = reloads::unfinished;
         RecoveryGate gate = new RecoveryGate(parts.counts(), parts.plays(), reloads::unfinished, ticker);
         this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport());
         this.fallbacks = new RelayFallbacks(parts.directory(), parts.plays(), reloads, gate,
             parts.transport(), judges, ticker);
+        this.doubts = new RelayDoubts(parts.plays().rooms(), parts.transport(), judges, ticker);
         this.learning = new RelayLearning(parts.directory(), parts.plays(), reloads, parts.counts(), parts.states(),
             parts.transport(), judges, ticker);
         this.handBack = new RelayHandBack(reloads, parts.plays(), gate, parts.transport());
@@ -85,7 +88,7 @@ public final class RelaySupervisor {
                 return;
             }
             handBack.recover();
-            fallbacks.judgeStops();
+            doubts.judgeStops();
             fallbacks.passOnDebts();
             fallbacks.checkConnections();
             coordinators().stream().filter(coordinator -> !parts.plays().rooms().of(coordinator).leftOver)

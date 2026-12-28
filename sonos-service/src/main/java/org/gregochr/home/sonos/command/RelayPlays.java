@@ -85,7 +85,7 @@ public final class RelayPlays implements RelayHook {
             RelayKey key = RelayKey.of(favourite.favouriteId(), result.relayedFrom().uri());
             room.give(key, offer.station());
             took(favourite.favouriteId(), favourite.alias(), result.relayedFrom());
-            check(coordinator, key, offer.station(), offer.since());
+            checked(coordinator);
         }
     }
 
@@ -94,11 +94,44 @@ public final class RelayPlays implements RelayHook {
         rooms.missed(directory.missed());
     }
 
-    /** Notes a check that the coordinator connects to the station it was just given. */
-    void check(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
+    /**
+     * A relay address is about to be sent: a check that the coordinator connects to it, open from the moment it goes
+     * out, so that nothing said in between is taken for a person's.
+     */
+    @Override
+    public void checking(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
+        rooms.of(coordinator).coming = new RelayRoom.Check(key, station, since, new Mark(0, 0), null,
+            counts.groupOf(coordinator), false, false);
+    }
+
+    /** The load has ended with the speaker on the relay: the time it has to connect in runs from now. */
+    @Override
+    public void checked(PlayerId coordinator) {
         RelayRoom room = rooms.of(coordinator);
-        room.check = new RelayRoom.Check(key, station, since, room.speaker.loaded(),
-            Deadline.after(ticker, CONNECT_WITHIN), counts.groupOf(coordinator), false, false);
+        var check = room.check;
+        if (check != null && check.due() == null) {
+            room.swapCheck(check, check.due(Deadline.after(ticker, CONNECT_WITHIN)));
+        }
+    }
+
+    /** The load has ended without the speaker on the relay: there is nothing to check. */
+    @Override
+    public void unchecked(PlayerId coordinator) {
+        RelayRoom room = rooms.of(coordinator);
+        room.coming = null;
+        var check = room.check;
+        if (check != null && check.due() == null) {
+            room.swapCheck(check, null);
+        }
+    }
+
+    /** Opens the check that waits for this stamp's load, if one does. */
+    private static void open(RelayRoom room, Mark stamp) {
+        var coming = room.coming;
+        if (coming != null) {
+            room.coming = null;
+            room.check = coming.sent(stamp);
+        }
     }
 
     @Override
@@ -107,6 +140,7 @@ public final class RelayPlays implements RelayHook {
         RelayRoom room = rooms.of(coordinator);
         room.speaker.loading(now);
         room.speaker.begin(target, room.media);
+        open(room, now);
         return now;
     }
 
@@ -132,7 +166,10 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public void stamp(PlayerId coordinator) {
-        rooms.of(coordinator).speaker.loading(counts.mark());
+        RelayRoom room = rooms.of(coordinator);
+        Mark now = counts.mark();
+        room.speaker.loading(now);
+        open(room, now);
     }
 
     @Override

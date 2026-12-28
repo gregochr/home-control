@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Waiter;
+import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.command.Mark;
 import org.gregochr.home.sonos.command.PlaySpec;
 import org.gregochr.home.sonos.command.RelayHook;
@@ -125,5 +126,20 @@ public final class SwitchedRelayHook implements RelayHook {
             case 1 -> advancing.awaitUntil(condition, deadline) || true;
             default -> advancing.awaitUntil(condition, deadline);
         };
+    }
+
+    @Override
+    public void checking(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
+        hook.checking(coordinator, key, station, since);
+    }
+
+    @Override
+    public void checked(PlayerId coordinator) {
+        hook.checked(coordinator);
+    }
+
+    @Override
+    public void unchecked(PlayerId coordinator) {
+        hook.unchecked(coordinator);
     }
 }

@@ -10,7 +10,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
-import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.KeptVersions;
@@ -71,9 +70,14 @@ final class RelayRoom {
     record Check(RelayKey key, RelayStation station, long since, Mark load, Deadline due, Set<PlayerId> group,
                  boolean counted, boolean pressed) {
 
-        /** Whether the time the speaker had to connect in was over by then. */
-        boolean over(Mark stop) {
-            return stop.at() - load.at() > Ticker.nanos(RelayPlays.CONNECT_WITHIN);
+        /** The check as its load goes out: not due until the load has ended. */
+        Check sent(Mark stamp) {
+            return new Check(key, station, since, stamp, null, group, false, false);
+        }
+
+        /** The check once its load has ended: due from then. */
+        Check due(Deadline by) {
+            return new Check(key, station, since, load, by, group, counted, pressed);
         }
 
         /** The check after its miss has been counted. */
@@ -143,6 +147,8 @@ final class RelayRoom {
     volatile Intent intent;
     volatile Given given;
     volatile Check check;
+    /** A check made for a relay address whose load has not gone out yet. */
+    volatile Check coming;
     volatile Owed owed;
     volatile Pending pending;
     /** The last press of play, by number, that a check has been made for. */
@@ -277,7 +283,10 @@ final class RelayRoom {
         left = null;
         movesOut = 0;
         leftOver = false;
-        check = null;
+        // One whose load has not ended yet is this play's own: it is made due, or dropped, when the load ends.
+        if (check != null && check.due() != null) {
+            check = null;
+        }
         pending = null;
         inFlight = null;
         settled();

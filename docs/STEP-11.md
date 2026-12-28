@@ -141,12 +141,15 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   or an expiry.
   - A press is written down when the command arrives, before anything can refuse it, for the rooms of the group as it is
     then: offline (503), a full queue (429), the queue's own offline check, expiry, a drop and a failure on the wire all
-    leave it. When the command runs, what was really sent replaces it, at the same press moment.
+    leave it (the first intent of a room as much as any later one). A room that joins a group takes over the group's
+    record; one that leaves keeps it. When the command runs, what was really sent replaces it, at the same press moment.
   - Silence: a pause, a stop seen made in the Sonos app, the final pause of a fade with `thenOff` (written when it is
     sent). Music: play, next, previous, any play of a favourite, item or stream, and a start seen in the Sonos app.
   - **Play-or-pause** is what was shown: what a command still waiting asks, else what the speaker last reported.
     `PLAYING` or `TRANSITIONING` means pause (silence), anything else means play (music). If it runs and sends the other
     one, that counts.
+  - **A silent room that plays on** (a pause not carried out) is not moved to the relay, with or without a `Play`, until
+    music is wanted again: asked when the move is decided and again as it is sent.
   - A command that loaded something new has that load's own recovery; one that loaded nothing leaves the old recovery
     running, counted from the press: the room is given **10 s** to bring the music first.
 
@@ -154,16 +157,26 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   |---|---|---|
   | pause; play-or-pause shown playing | ran, 503, 429, expired or failed | stays silent |
   | play, next, previous; play-or-pause shown stopped | ran, 503, 429, expired or failed | may be given its music |
+  | a play of a favourite, item or stream | accepted or refused | may be given its music |
+  | the final pause of a fade with `thenOff` | sent | stays silent |
   | stop seen in the app | (a report) | stays silent, but for the 30 s below |
-  | start seen in the app (`PLAYING` after a stop or pause reported since the silence) | (a report) | may be given its music |
+  | start seen in the app (below) | (a report) | may be given its music |
 
   `RelayIntentTableTest` walks every pair of intents and ways of ending against this table.
 - **A stop in the Sonos app** is a change into `STOPPED` from `PLAYING` or `TRANSITIONING`, reported or read by the
-  room's coordinator (a member's is the grouping's), that our own load did not cause. A **start** is a change into
-  `PLAYING` after a `STOPPED` or `PAUSED` reported since the silence, so a `PLAYING` from before a pause was carried out
-  ends nothing. `STOPPED` after a state nobody knows and `STOPPED` repeated are no change.
+  room's coordinator (a member's is the grouping's), that our own load did not cause. `STOPPED` after a state nobody
+  knows and `STOPPED` repeated are no change.
+- **What ends a silence without a press.**
+  - After a stop seen in the app: any later `PLAYING` report of the room's coordinator, whatever started it. It is also
+    how a coordinator that leaves its group, and stops before the new grouping is seen, silences no room that plays on.
+  - After a pause or a fade's pause of ours: only a change into `PLAYING` from `STOPPED` or `PAUSED` (`TRANSITIONING` is
+    no state of its own, and what was known survives a spell out of reach). Not while a play or pause of the group has
+    still to run; not when an earlier play of ours, its music not yet seen, explains it; and, after our pause went out,
+    not from a speaker that was opening or playing then and has not since said it stopped or paused.
+  - Music asked for counts as seen only once that command's own call has gone out.
 - **A speaker that never got our stream** (28 Dec 2026). While a move's connection check is open and no speaker has
-  connected to the station since the move, a `STOPPED` is our failed move, no one's stop: the station is given back and
+  connected to the station since the move, a `STOPPED` is our failed move, no one's stop (the check is open from before
+  the load is sent, and a stop heard late, before it is closed, counts too): the station is given back and
   played, through the gate (a pause still wins). A speaker the relay turned away did not get the stream either. Once a
   listener has connected since the move, or any listener that cannot be told to be another's (a shared station, a pair's
   other speaker), or the check has closed, a `STOPPED` is someone's. One give-back per move; the 10 minutes bound it.
@@ -232,7 +245,9 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   - a stop made in the app while our load is under way, before the load is seen to start: taken for ours;
   - our own stop arriving after a report of the address it replaced: taken for a person's;
   - the address a failed load replaced, chosen again in the app, reads as the old one and is not "seen";
-  - stops made before a restart of the service are unknown.
+  - stops made before a restart of the service are unknown;
+  - a room stopped and started again in the app while unreachable, both unseen: a pause pressed here stands;
+  - a stop still being read when the service shuts down is never judged, and a room owed its music stays silent.
 - **A debt ends 10 minutes after it was made** (above), so a room that was offline for hours never starts by itself. A
   try may keep a debt, but never makes one afresh after it expired or was paid.
 - **After a group change** (or once the address is seen to have left the room, or a direct read finds it gone) reports are
@@ -240,7 +255,8 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   finding something else in those 10 s does not end it. When the owner no longer holds the address or no longer leads a
   group, the heir is looked for first: a player that was in the group, leads one, holds the address, is `STOPPED` and has
   been told nothing is then owed in its place, for what is left of the 10 minutes. An owner that joined another group and
-  did not come back within the 10 s is owed nothing.
+  did not come back within the 10 s is owed nothing. A room that only vanished from the groups (unplugged, out of reach)
+  keeps its debt until it is 10 minutes old, unless another room took the group over.
 - **A check whose room stops leading, or loses the address with a group change, before `PLAYING` was seen** becomes such a
   debt, and goes the same way. At shutdown, an open check on a `STOPPED` room is treated as a
   debt: its station is loaded, and played if the gate allows.
@@ -287,8 +303,8 @@ move to the relay that still fails, the station is loaded in the same hold.
 The load and its first `Play` are one unit, with no check between them: a command accepted meanwhile waits for the
 coordinator's lock, so it runs after both and wins, and skipping that `Play` would leave a waiting play-or-pause to find
 the room `STOPPED` and start it. Every further send (the second `Play`, the station) is made only if, looked at after the
-read and right before the send, the player still leads its group, no room of it has been commanded since and the gate
-allows; if not, nothing more is sent, and the room is left owed for the gate to decide. During a shutdown the relay address is not played a second time, but the station
+read and right before the send, the player still leads its group, for a move no room of it has been commanded since, and
+the gate allows; if not, nothing more is sent, and the room is left owed for the gate to decide. During a shutdown the relay address is not played a second time, but the station
 is still loaded. A room still not playing is **owed its music**,
 and so is one that does not show the new address after a failure that may yet have been delivered (a timeout, a reset). The
 debt is paid from the tick, as the gate allows and only if a direct read finds the room

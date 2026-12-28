@@ -355,8 +355,13 @@ class RelayDebtRulesTest {
             relay.tick();
             reportsAndTicks(relay, 1);
 
-            assertThat(relay.loads()).doesNotContain(BACK);
-            assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.STOPPED);
+            // A move has no half minute: one that never connected, its check still open, is our failed move.
+            if (connected) {
+                assertThat(relay.loads()).doesNotContain(BACK);
+                assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.STOPPED);
+            } else {
+                assertThat(relay.loads()).containsOnlyOnce(BACK);
+            }
         }
     }
 

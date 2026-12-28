@@ -479,7 +479,8 @@ sonos-service may play a radio favourite through its own relay, so that a cut co
 (ADR-0037). Nothing changes for a client: the room's `favourite`, source and track are the same, and no address is
 ever shown. To move a room on or off the relay the service queues a command of its own, `reload`, which you will see
 in `GET /v1/commands` and as `command` events with the client id `sonos-service`. It sends nothing (and succeeds as a
-no-op) if anything has been done to the room's group since it was decided on, and it never cancels a ramp: a reload
+no-op) if a move towards the relay finds that anything has been done to the room's group since it was decided on, and it
+never cancels a ramp: a reload
 towards the relay waits for a ramp over the group to end, and a ramp carries on through a reload back to the station.
 A station started in the Sonos app is left as it is.
 

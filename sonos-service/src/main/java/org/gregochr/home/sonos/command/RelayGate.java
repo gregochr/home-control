@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.function.Supplier;
 
+import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
@@ -98,5 +99,20 @@ public interface RelayGate {
      */
     default boolean silent(PlayerId coordinator) {
         return false;
+    }
+
+    /** A relay address is about to be sent to the coordinator: its connection is to be checked. */
+    default void checking(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
+        // Only the relay checks.
+    }
+
+    /** The load ended with the coordinator on the relay. */
+    default void checked(PlayerId coordinator) {
+        // Only the relay checks.
+    }
+
+    /** The load ended without the coordinator on the relay. */
+    default void unchecked(PlayerId coordinator) {
+        // Only the relay checks.
     }
 }
