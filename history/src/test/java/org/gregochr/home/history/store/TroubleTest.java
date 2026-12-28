@@ -259,4 +259,82 @@ class TroubleTest {
         assertThat(fixture.query("SELECT seq FROM held")).isEqualTo("3");
         assertThat(lines()).containsExactly("history store: disk-low (under the free-space floor)");
     }
+
+    private static List<String> reasonsOf(HistoryStore store, String service) throws StoreException {
+        return store.gaps().stream().filter(gap -> service.equals(gap.service())).map(Gap::reason).toList();
+    }
+
+    @Test
+    void onlyTheServiceWhoseOwnWriteFailedBlamesTheDisk() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+            fixture.snapshot(store, Fixture.HUE, Fixture.EPOCH, 1);
+            fixture.free.set(0);
+            assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, 2, LOUNGE, Fixture.room(1, "a")))
+                .isInstanceOf(StoreException.class);
+            assertThatThrownBy(() -> store.disconnected(Fixture.HUE)).isInstanceOf(StoreException.class);
+            fixture.free.set(1_000);
+            store.paused(Fixture.SONOS);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
+            fixture.snapshot(store, Fixture.HUE, Fixture.EPOCH, 50);
+
+            assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "disk");
+            assertThat(reasonsOf(store, Fixture.HUE)).containsExactly("first", "too-far-behind");
+        }
+    }
+
+    @Test
+    void aHeartbeatOnAResumedStreamEndsTheDiskAsAReason() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+            fixture.free.set(0);
+            assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, 2, LOUNGE, Fixture.room(1, "a")))
+                .isInstanceOf(StoreException.class);
+            fixture.free.set(1_000);
+            fixture.advance(Duration.ofMinutes(2));
+            store.heartbeat(Fixture.SONOS);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
+
+            assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "too-far-behind");
+        }
+    }
+
+    @Test
+    void anAppThatStartsWithTheDiskLowBlamesItForTheFirstGapOfEachStream() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+        }
+        fixture.free.set(0);
+        try (HistoryStore store = fixture.store()) {
+            refuses(store, Trouble.DISK_LOW);
+            fixture.free.set(1_000);
+            store.probe();
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 80);
+
+            assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "disk", "too-far-behind");
+        }
+    }
+
+    @Test
+    void troubleEndsOnlyWhenTheWriteThatFailedHasWorked() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+            fixture.snapshot(store, Fixture.HUE, Fixture.EPOCH, 1);
+            fixture.free.set(0);
+            assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, 2, LOUNGE, Fixture.room(1, "a")))
+                .isInstanceOf(StoreException.class);
+            fixture.free.set(1_000);
+            store.probe();
+            fixture.state(store, Fixture.HUE, 2, LOUNGE, Fixture.room(1, "a"));
+            assertThat(lines()).containsExactly("history store: disk-low (under the free-space floor)");
+
+            fixture.state(store, Fixture.SONOS, 2, LOUNGE, Fixture.room(1, "a"));
+            assertThat(lines()).last().isEqualTo("history store: disk-low has ended");
+        }
+    }
 }

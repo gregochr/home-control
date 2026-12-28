@@ -1,9 +1,11 @@
 package org.gregochr.home.history.store;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -11,15 +13,15 @@ import org.gregochr.home.platform.core.time.Deadline;
 
 /**
  * The history's database. Every write is one transaction holding the event and the stream's position, and returns
- * only when it is committed; there is no queue in memory to lose. If a write throws, nothing of it was kept and the
- * caller must not move its position.
+ * only when it is committed; there is no queue in memory to lose. If a write throws, the caller must not move its
+ * position: all of the write or none of it was kept, and giving it again is harmless either way.
  *
  * <p><b>Threads.</b> The store is safe for any thread. It expects one thread for each service's stream, calling
  * {@link #event}, {@link #snapshot}, {@link #heartbeat}, {@link #disconnected}, {@link #paused} and
  * {@link #unreadable} for that service; writes of all of them are taken one at a time. The reads
  * ({@link #events}, {@link #gaps}, {@link #streams}) may come from any number of other threads, each on a read-only
  * connection of its own, and do not wait for writes. {@link #open}, {@link #probe} and {@link #close} may come from
- * any thread.
+ * any thread. {@link #close} is final: any call after it is an {@link IllegalStateException}.
  */
 public final class HistoryStore implements AutoCloseable {
 
@@ -31,7 +33,8 @@ public final class HistoryStore implements AutoCloseable {
     private final ReentrantLock lock = new ReentrantLock();
     private final Map<String, String> heard = new HashMap<>();
     private final Map<String, Deadline> saveHeard = new HashMap<>();
-    private final Map<String, GapReason> breaks = new HashMap<>();
+    private final Breaks breaks = new Breaks();
+    private volatile boolean closed;
 
     /**
      * Creates a store; nothing is opened until {@link #open} or the first call.
@@ -50,7 +53,7 @@ public final class HistoryStore implements AutoCloseable {
      * @throws StoreException if it cannot be used
      */
     public void open() throws StoreException {
-        write(connection -> null);
+        write("open", null, connection -> null);
     }
 
     /**
@@ -62,6 +65,7 @@ public final class HistoryStore implements AutoCloseable {
      * @throws StoreException if it cannot be read
      */
     public Optional<Followed> followed(String service) throws StoreException {
+        refuseClosed();
         return Optional.ofNullable(database.read(connection -> new Writer(connection).stream(service)));
     }
 
@@ -70,18 +74,20 @@ public final class HistoryStore implements AutoCloseable {
      *
      * @param header its header
      * @param data the text of its {@code data} member
-     * @throws StoreException if nothing was kept
+     * @throws StoreException if it may not have been kept
      * @throws IllegalStateException if no snapshot of its epoch was stored
      */
     public void event(EventHeader header, String data) throws StoreException {
+        Objects.requireNonNull(data, "data");
         lock.lock();
         try {
-            String now = now();
-            write(connection -> {
-                new Recorder(new Writer(connection), now).event(header, data);
-                return null;
-            });
-            saved(header.service(), now);
+            Instant now = settings.clock().instant();
+            String service = header.service();
+            boolean stored = write(storing(service), service,
+                connection -> new Recorder(new Writer(connection), now).event(header, data));
+            if (stored) {
+                saved(service, header.ts());
+            }
         } finally {
             lock.unlock();
         }
@@ -92,7 +98,7 @@ public final class HistoryStore implements AutoCloseable {
      *
      * @param header its header
      * @param data the text of its {@code data} member
-     * @throws StoreException if nothing was kept
+     * @throws StoreException if it may not have been kept
      * @throws IllegalArgumentException if the data has no resources that can be read
      */
     public void snapshot(EventHeader header, String data) throws StoreException {
@@ -103,14 +109,15 @@ public final class HistoryStore implements AutoCloseable {
         Map<String, String> states = StateJson.members(resources);
         lock.lock();
         try {
-            String now = now();
-            String last = heard.get(header.service());
-            GapReason why = breaks.getOrDefault(header.service(), GapReason.UNKNOWN);
-            write(connection -> {
+            Instant now = settings.clock().instant();
+            String service = header.service();
+            String last = heard.get(service);
+            GapReason why = breaks.why(service);
+            write(storing(service), service, connection -> {
                 new Recorder(new Writer(connection), now).snapshot(header, states, last, why);
                 return null;
             });
-            saved(header.service(), now);
+            saved(service, header.ts());
         } finally {
             lock.unlock();
         }
@@ -126,11 +133,12 @@ public final class HistoryStore implements AutoCloseable {
     public void heartbeat(String service) throws StoreException {
         lock.lock();
         try {
-            String now = now();
-            heard.put(service, now);
+            refuseClosed();
+            heard.put(service, Times.text(settings.clock().instant()));
             Deadline due = saveHeard.get(service);
             if (due == null || due.hasPassed()) {
                 save(service, true, false);
+                breaks.resumed(service);
                 saveHeard.put(service, Deadline.after(settings.ticker(), HEARD_EVERY));
             }
         } finally {
@@ -176,7 +184,8 @@ public final class HistoryStore implements AutoCloseable {
     public void unreadable(String service) {
         lock.lock();
         try {
-            breaks.put(service, GapReason.UNREADABLE_EVENT);
+            refuseClosed();
+            breaks.unreadable(service);
         } finally {
             lock.unlock();
         }
@@ -190,8 +199,8 @@ public final class HistoryStore implements AutoCloseable {
     public void probe() throws StoreException {
         lock.lock();
         try {
-            String now = now();
-            write(connection -> {
+            String now = Times.text(settings.clock().instant());
+            write("probe", null, connection -> {
                 new Writer(connection).probe(now);
                 return null;
             });
@@ -209,6 +218,7 @@ public final class HistoryStore implements AutoCloseable {
      * @throws StoreException if they cannot be read
      */
     public List<StoredEvent> events(long afterId, int limit) throws StoreException {
+        refuseClosed();
         return database.read(connection -> Reader.events(connection, afterId, limit));
     }
 
@@ -219,6 +229,7 @@ public final class HistoryStore implements AutoCloseable {
      * @throws StoreException if they cannot be read
      */
     public List<Gap> gaps() throws StoreException {
+        refuseClosed();
         return database.read(Reader::gaps);
     }
 
@@ -229,38 +240,53 @@ public final class HistoryStore implements AutoCloseable {
      * @throws StoreException if they cannot be read
      */
     public List<Followed> streams() throws StoreException {
+        refuseClosed();
         return database.read(Reader::streams);
     }
 
     /**
-     * Stops: stores every held-back state and when each stream was last heard, then closes. A failure is logged and
-     * the held-back states stay in the file for the next run.
+     * Stops, for good: stores every held-back state and when each stream was last heard, then closes. A service that
+     * cannot be saved is logged, its held-back states stay in the file for the next run, and the others are still
+     * saved.
      */
     @Override
     public void close() {
         lock.lock();
         try {
-            for (String service : List.copyOf(heard.keySet())) {
-                save(service, false, true);
+            if (closed) {
+                return;
             }
-        } catch (StoreException e) {
-            log.failed(e);
+            for (String service : List.copyOf(heard.keySet())) {
+                saveOnClose(service);
+            }
         } finally {
+            closed = true;
             database.close();
             lock.unlock();
         }
     }
 
+    private void saveOnClose(String service) {
+        try {
+            save(service, false, true);
+        } catch (StoreException e) {
+            // already logged by the write
+        }
+    }
+
     private void save(String service, boolean connected, boolean flush) throws StoreException {
         String last = heard.get(service);
-        write(connection -> {
+        Instant now = settings.clock().instant();
+        write("save:" + service, null, connection -> {
             Writer writer = new Writer(connection);
             if (flush) {
                 writer.flush(service);
+            } else {
+                new Recorder(writer, now).flushStale(service);
             }
             Followed position = writer.stream(service);
             if (position != null) {
-                String lastHeard = last == null ? position.lastHeard() : Times.later(last, position.lastHeard());
+                String lastHeard = last == null ? position.lastHeard() : last;
                 writer.stream(new Followed(service, position.epoch(), position.seq(), lastHeard, connected));
             }
             return null;
@@ -268,30 +294,47 @@ public final class HistoryStore implements AutoCloseable {
     }
 
     /** After a commit that moved a stream on: what was wrong before it is over. */
-    private void saved(String service, String now) {
-        heard.put(service, now);
+    private void saved(String service, Instant ts) {
+        heard.put(service, Times.text(ts));
         saveHeard.put(service, Deadline.after(settings.ticker(), HEARD_EVERY));
-        breaks.remove(service);
+        breaks.stored(service);
+        // a stored event or snapshot writes the stream's row too
+        log.worked("save:" + service);
     }
 
-    private <T> T write(Database.Work<T> work) throws StoreException {
+    private static String storing(String service) {
+        return "store:" + service;
+    }
+
+    /**
+     * One transaction.
+     *
+     * @param name which write it is, for the log
+     * @param losing the service that loses an event or snapshot if it fails, or null
+     */
+    private <T> T write(String name, String losing, Database.Work<T> work) throws StoreException {
         lock.lock();
         try {
+            refuseClosed();
             T result = database.write(work);
-            log.worked();
+            breaks.worked();
+            log.worked(name);
+            // what opening or probing could not do, any write that works has done
+            log.worked("open");
+            log.worked("probe");
             return result;
         } catch (StoreException e) {
-            log.failed(e);
-            if (e.trouble() == Trouble.DISK_LOW) {
-                heard.keySet().forEach(service -> breaks.put(service, GapReason.DISK));
-            }
+            log.failed(name, e);
+            breaks.failed(e.trouble(), losing);
             throw e;
         } finally {
             lock.unlock();
         }
     }
 
-    private String now() {
-        return Times.text(settings.clock().instant());
+    private void refuseClosed() {
+        if (closed) {
+            throw new IllegalStateException("The history's store is closed");
+        }
     }
 }

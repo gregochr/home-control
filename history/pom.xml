@@ -31,7 +31,7 @@
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
-        <!-- java.sql only: the store package names no driver class (ADR-0044), and the version is Spring Boot's. -->
+        <!-- java.sql only: the store package names no driver class (ADR-0044); the version is the root pom's. -->
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>

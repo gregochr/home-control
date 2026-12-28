@@ -1,8 +1,11 @@
 package org.gregochr.home.history.store;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.json.Fields;
 import org.gregochr.home.platform.core.json.Json;
@@ -11,6 +14,7 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -23,6 +27,8 @@ final class StateJson {
     private static final int MAX_DEPTH = 32;
     private static final JsonMapper MAPPER = Json.mapper(MAX_CHARS, MAX_DEPTH);
     private static final String REPORTED = "reported";
+    private static final List<String> LIGHT_LEVELS = List.of("brightness", "mirek");
+    private static final List<String> OWN_LEVELS = List.of("brightness", "mirek", "volume");
 
     private StateJson() {
     }
@@ -56,50 +62,86 @@ final class StateJson {
         }
     }
 
-    /** The text of a state's {@code reported}, or null if it has none or says null. */
-    static String reported(String state) {
-        String reported = members(state).get(REPORTED);
-        return reported == null || "null".equals(reported) ? null : reported;
+    /**
+     * A state as a JSON value, without any member that is null: null and missing are the same, at every depth.
+     *
+     * @param json the state's text
+     * @return the state, or null if it is not an object that can be read
+     */
+    static ObjectNode state(String json) {
+        return read(json) instanceof ObjectNode state ? (ObjectNode) clean(state) : null;
     }
 
-    /** Whether two {@code reported} say the same; {@code art} is left out, as its id changes at every restart. */
-    static boolean sameReported(String one, String other) {
-        return same(without(read(one), "art"), without(read(other), "art"));
+    /** A state's {@code reported}; empty if it has none or says null. */
+    static ObjectNode reported(ObjectNode state) {
+        return state.get(REPORTED) instanceof ObjectNode reported ? reported : MAPPER.createObjectNode();
+    }
+
+    /** Whether a ramp is at work on the resource: there is one and it is not only scheduled. */
+    static boolean ramping(ObjectNode state) {
+        JsonNode ramp = state.path("ramp");
+        return ramp.isObject() && !"scheduled".equals(Fields.text(ramp, "state"));
     }
 
     /**
      * Whether {@code next} differs from {@code last} in nothing but {@code brightness}, {@code mirek} or
-     * {@code volume} while the same ramp runs.
+     * {@code volume} while the same ramp of this resource runs; or in nothing but {@code brightness} or
+     * {@code mirek} while a ramp runs on any resource of the service, as rooms and zones share lights.
+     *
+     * @param last the last stored state
+     * @param next the new one
+     * @param serviceRamping whether a ramp is at work on any resource of the service
      */
-    static boolean onlyTheRampMoved(String last, String next) {
-        JsonNode before = read(last);
-        JsonNode after = read(next);
-        String command = Fields.text(before.path("ramp"), "commandId");
-        return command != null && Objects.equals(command, Fields.text(after.path("ramp"), "commandId"))
-            && same(withoutLevels(before), withoutLevels(after));
+    static boolean onlyALevelMoved(ObjectNode last, ObjectNode next, boolean serviceRamping) {
+        if (last == null) {
+            return false;
+        }
+        String command = Fields.text(last.path("ramp"), "commandId");
+        boolean itsOwn = command != null && Objects.equals(command, Fields.text(next.path("ramp"), "commandId"))
+            && same(without(last, OWN_LEVELS), without(next, OWN_LEVELS));
+        return itsOwn || serviceRamping && same(without(last, LIGHT_LEVELS), without(next, LIGHT_LEVELS));
     }
 
-    private static JsonNode withoutLevels(JsonNode state) {
-        if (state instanceof ObjectNode object && object.get(REPORTED) instanceof ObjectNode) {
-            ObjectNode copy = object.deepCopy();
-            ((ObjectNode) copy.get(REPORTED)).remove("brightness");
-            ((ObjectNode) copy.get(REPORTED)).remove("mirek");
-            ((ObjectNode) copy.get(REPORTED)).remove("volume");
+    /** A JSON object kept by the store, or an empty one. */
+    static ObjectNode object(String json) {
+        return json != null && read(json) instanceof ObjectNode object ? object : MAPPER.createObjectNode();
+    }
+
+    /** The names in a JSON array kept by the store. */
+    static Set<String> names(String json) {
+        Set<String> names = new LinkedHashSet<>();
+        read(json).forEach(name -> names.add(name.asString()));
+        return names;
+    }
+
+    static String text(Object value) {
+        return MAPPER.writeValueAsString(value);
+    }
+
+    private static JsonNode clean(JsonNode node) {
+        if (node instanceof ObjectNode object) {
+            ObjectNode copy = MAPPER.createObjectNode();
+            object.properties().stream().filter(member -> !member.getValue().isNull())
+                .forEach(member -> copy.set(member.getKey(), clean(member.getValue())));
             return copy;
         }
-        return state;
-    }
-
-    private static JsonNode without(JsonNode node, String name) {
-        if (node instanceof ObjectNode object) {
-            ObjectNode copy = object.deepCopy();
-            copy.remove(name);
+        if (node instanceof ArrayNode array) {
+            ArrayNode copy = MAPPER.createArrayNode();
+            array.forEach(element -> copy.add(clean(element)));
             return copy;
         }
         return node;
     }
 
-    /** A stored state that could not be read says nothing. */
+    private static ObjectNode without(ObjectNode state, List<String> levels) {
+        ObjectNode copy = state.deepCopy();
+        if (copy.get(REPORTED) instanceof ObjectNode reported) {
+            levels.forEach(reported::remove);
+        }
+        return copy;
+    }
+
+    /** Text that cannot be read says nothing. */
     private static JsonNode read(String json) {
         try {
             return MAPPER.readTree(json);
@@ -108,25 +150,37 @@ final class StateJson {
         }
     }
 
-    private static boolean same(JsonNode one, JsonNode other) {
+    /** Whether two values say the same: member order and {@code 20} against {@code 20.0} are no difference. */
+    static boolean same(JsonNode one, JsonNode other) {
+        if (one == null || other == null) {
+            return one == other;
+        }
         if (one.isNumber() && other.isNumber()) {
             return one.decimalValue().compareTo(other.decimalValue()) == 0;
         }
         if (one.isObject() && other.isObject()) {
-            return one.size() == other.size() && one.propertyNames().stream()
-                .allMatch(name -> other.has(name) && same(one.get(name), other.get(name)));
+            return sameMembers(one, other);
         }
         if (one.isArray() && other.isArray()) {
-            if (one.size() != other.size()) {
-                return false;
-            }
-            for (int i = 0; i < one.size(); i++) {
-                if (!same(one.get(i), other.get(i))) {
-                    return false;
-                }
-            }
-            return true;
+            return sameElements(one, other);
         }
         return one.equals(other);
+    }
+
+    private static boolean sameMembers(JsonNode one, JsonNode other) {
+        return one.size() == other.size() && one.propertyNames().stream()
+            .allMatch(name -> other.has(name) && same(one.get(name), other.get(name)));
+    }
+
+    private static boolean sameElements(JsonNode one, JsonNode other) {
+        if (one.size() != other.size()) {
+            return false;
+        }
+        for (int i = 0; i < one.size(); i++) {
+            if (!same(one.get(i), other.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 }

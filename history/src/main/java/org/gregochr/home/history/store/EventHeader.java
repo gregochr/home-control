@@ -28,4 +28,11 @@ public record EventHeader(String service, String type, String epoch, long seq, I
             throw new IllegalArgumentException("seq must not be negative");
         }
     }
+
+    /** Without the resource and the id: a room's name is not for a log. */
+    @Override
+    public String toString() {
+        return "EventHeader[service=" + service + ", type=" + type + ", epoch=" + epoch + ", seq=" + seq + ", ts="
+            + ts + "]";
+    }
 }

@@ -106,4 +106,28 @@ class ReadLimitTest {
         assertThat(read).isEqualTo("read");
         assertThat(fixture.scheduler.pendingTasks()).isZero();
     }
+
+    @Test
+    void aQueryThatStartsAfterTheLimitIsStoppedToo() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        fixture.opened().close();
+        boolean[] pastInterrupt = new boolean[1];
+        Database database = database(fixture);
+        Database.Work<Void> reading = connection -> {
+            fixture.scheduler.advance(Duration.ofSeconds(5));
+            try (Statement statement = connection.createStatement();
+                    ResultSet rows = statement.executeQuery(THREE_ROWS)) {
+                rows.next();
+                fixture.scheduler.advance(Duration.ofSeconds(1));
+                rows.next();
+                pastInterrupt[0] = true;
+                return null;
+            }
+        };
+
+        assertThatThrownBy(() -> database.read(reading))
+            .isInstanceOfSatisfying(StoreException.class, ReadLimitTest::slow);
+        assertThat(pastInterrupt[0]).isFalse();
+        assertThat(fixture.scheduler.pendingTasks()).isZero();
+    }
 }

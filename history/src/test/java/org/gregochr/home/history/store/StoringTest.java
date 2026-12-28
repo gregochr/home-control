@@ -122,16 +122,16 @@ class StoringTest {
     }
 
     @Test
-    void aStateThatIsNotReadOrReportsNothingIsStoredAndTheLastKnownOneStays() throws Exception {
+    void aReportOfNothingMakesTheKnownMembersNullAndAStateThatCannotBeReadChangesNothing() throws Exception {
         Fixture fixture = fixture();
         try (HistoryStore store = started(fixture)) {
             fixture.state(store, Fixture.SONOS, 11, "rooms/lounge", Fixture.room(5, "Invented Song"));
             fixture.state(store, Fixture.SONOS, 12, "rooms/lounge", Fixture.state("null", "null"));
             fixture.state(store, Fixture.SONOS, 13, "rooms/lounge", "not json");
 
-            assertThat(Fixture.lines(store)).containsExactly("rooms/lounge snapshot 11 0", "rooms/lounge live 12 0",
+            assertThat(Fixture.lines(store)).containsExactly("rooms/lounge live 11 0", "rooms/lounge live 12 0",
                 "rooms/lounge live 13 0");
-            assertThat(fixture.query("SELECT reported FROM latest")).contains("\"volume\":5");
+            assertThat(fixture.query("SELECT reported FROM latest")).isEqualTo("{\"volume\":null,\"track\":null}");
         }
     }
 
@@ -188,5 +188,22 @@ class StoringTest {
         assertThat(settings.freeBytes().getAsLong()).isPositive();
         assertThat(StoreSettings.of(folder.resolve("missing/history.db"), fixture.clock, fixture.clock.ticker(),
             fixture.scheduler).freeBytes().getAsLong()).isZero();
+    }
+
+    @Test
+    void whatIsKeptOfAResourceNeverPointsAtNoStoredState() throws Exception {
+        Fixture fixture = fixture();
+        try (HistoryStore store = started(fixture)) {
+            Database database = new Database(new StoreSettings(fixture.file, 0, fixture.free::get, fixture.clock,
+                fixture.clock.ticker(), fixture.scheduler, fixture.opener));
+            database.write(connection -> {
+                new Writer(connection).latest(Fixture.SONOS, "rooms/lounge",
+                    new Writer.Latest(0, "{}", "[]", "{}", null, Fixture.EPOCH, "t", false));
+                return null;
+            });
+            database.close();
+
+            assertThat(fixture.query("SELECT count(*) FROM latest")).isEqualTo("0");
+        }
     }
 }

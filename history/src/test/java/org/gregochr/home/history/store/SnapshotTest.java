@@ -112,8 +112,10 @@ class SnapshotTest {
             store.event(fixture.header(Fixture.SONOS, "state", "epoch-two", 4, LOUNGE), art(6, "\"b7\""));
 
             assertThat(Fixture.lines(store)).containsExactly(HOME + " snapshot 3 0", LOUNGE + " snapshot 3 0",
-                STUDY + " snapshot 3 0", STUDY + " snapshot 3 0", LOUNGE + " live 4 0");
-            assertThat(store.events(0, 10).get(3).notBefore()).isEqualTo("2027-01-10T08:00:10.000Z");
+                STUDY + " snapshot 3 0", LOUNGE + " live 2 0", STUDY + " live 3 0", LOUNGE + " live 4 0");
+            assertThat(store.events(0, 10)).extracting(StoredEvent::found).containsExactly("[\"online\"]",
+                "[\"volume\"]", "[\"volume\"]", null, "[\"volume\"]", null);
+            assertThat(store.events(0, 10).get(4).notBefore()).isEqualTo("2027-01-10T08:00:10.000Z");
             assertThat(reasons(store)).containsExactly("first", "service-restarted");
         }
     }

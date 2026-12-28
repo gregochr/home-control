@@ -6,9 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Duration;
-import java.util.List;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -18,6 +16,8 @@ class KilledWriteTest {
 
     @TempDir
     Path folder;
+
+    private Outcome redelivered;
 
     /** What the follower does with one delivery, given a store after a restart. */
     @FunctionalInterface
@@ -46,11 +46,12 @@ class KilledWriteTest {
             "rooms/lounge", Fixture.room(40, "Another Song"), "rooms/study", Fixture.room(1, "Quiet")));
     }
 
-    @Test
-    void aKillWhileTheSchemaIsMadeLeavesAFileThatCanStillBeMade() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aKillWhileTheSchemaIsMadeLeavesAFileThatCanStillBeMade(boolean after) throws Exception {
         for (int at = 1;; at++) {
             Fixture fixture = new Fixture(Files.createTempDirectory(folder, "schema"));
-            FailingConnections failing = new FailingConnections(at, false);
+            FailingConnections failing = new FailingConnections(at, after);
             fixture.opener = failing;
             try (HistoryStore store = fixture.store()) {
                 store.open();
@@ -70,12 +71,14 @@ class KilledWriteTest {
     }
 
     private void killedAtEveryStep(boolean after, Delivery delivery) throws Exception {
-        Outcome expected = run(new FailingConnections(0, false), delivery);
+        Outcome before = inFile(prepared());
+        Outcome whole = delivered(new FailingConnections(0, false), delivery);
         int steps = 0;
         for (int at = 1;; at++) {
             FailingConnections failing = new FailingConnections(at, after);
-            Outcome outcome = run(failing, delivery);
-            assertThat(outcome).as("killed %s step %s", after ? "after" : "before", at).isEqualTo(expected);
+            Outcome left = delivered(failing, delivery);
+            assertThat(left).as("left when killed %s step %s", after ? "after" : "before", at).isIn(before, whole);
+            assertThat(redelivered).as("redelivered after step %s", at).isEqualTo(whole);
             if (!failing.fired()) {
                 break;
             }
@@ -84,11 +87,23 @@ class KilledWriteTest {
         assertThat(steps).isGreaterThan(5);
     }
 
-    /** What is in the file afterwards. */
-    private record Outcome(List<String> events, String held, List<Gap> gaps, List<Followed> streams) {
+    /** What is in the file, read without changing it through the store. */
+    private static Outcome inFile(Fixture fixture) throws Exception {
+        assertThat(fixture.query("SELECT count(*) FROM latest WHERE event_id NOT IN (SELECT id FROM event)"))
+            .isEqualTo("0");
+        return new Outcome(fixture.query("SELECT resource || ' ' || origin || ' ' || seq || ' ' || thinned FROM event "
+                + "ORDER BY id"),
+            fixture.query("SELECT seq FROM held"),
+            fixture.query("SELECT resource || ' ' || event_id || ' ' || reported FROM latest ORDER BY resource"),
+            fixture.query("SELECT from_ts || ' ' || to_ts || ' ' || reason FROM gap ORDER BY id"),
+            fixture.query("SELECT epoch || ' ' || seq || ' ' || last_heard FROM stream"));
     }
 
-    private Outcome run(FailingConnections failing, Delivery delivery) throws Exception {
+    /** What is in the file. */
+    private record Outcome(String events, String held, String latest, String gaps, String stream) {
+    }
+
+    private Fixture prepared() throws Exception {
         Fixture fixture = new Fixture(Files.createTempDirectory(folder, "run"));
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, "rooms/lounge",
@@ -103,6 +118,12 @@ class KilledWriteTest {
         fixture.advance(Duration.ofSeconds(1));
         fixture.state(dying, Fixture.SONOS, 4, "rooms/lounge", Fixture.fading(10, "Invented Song", "ramp-1"));
         fixture.advance(Duration.ofSeconds(1));
+        return fixture;
+    }
+
+    /** The file after the delivery, or after as much of it as was done before the process died. */
+    private Outcome delivered(FailingConnections failing, Delivery delivery) throws Exception {
+        Fixture fixture = prepared();
         HistoryStore killed = new HistoryStore(new StoreSettings(fixture.file, 0, fixture.free::get, fixture.clock,
             fixture.clock.ticker(), fixture.scheduler, failing));
         try {
@@ -110,10 +131,10 @@ class KilledWriteTest {
         } catch (StoreException e) {
             assertThat(e.trouble()).isEqualTo(Trouble.DISK_LOW);
         }
+        Outcome left = inFile(fixture);
         // the restart: the follower gives the same delivery again
-        HistoryStore restarted = fixture.store();
-        delivery.to(restarted, fixture);
-        return new Outcome(Fixture.lines(restarted), fixture.query("SELECT seq FROM held"), restarted.gaps(),
-            restarted.streams());
+        delivery.to(fixture.store(), fixture);
+        redelivered = inFile(fixture);
+        return left;
     }
 }

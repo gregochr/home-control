@@ -22,13 +22,14 @@ final class Schema {
     }
 
     /**
-     * Brings the file up to this app's schema and sets how it is written.
+     * Refuses a file that is not ours or too new to write. It only reads, so it can be asked of a read-only
+     * connection.
      *
      * @param connection a connection in auto-commit
      * @throws StoreException if the file is not ours, or too new to write
      * @throws SQLException if the database fails
      */
-    static void prepare(Connection connection) throws SQLException, StoreException {
+    static void look(Connection connection) throws SQLException, StoreException {
         try (Statement statement = connection.createStatement()) {
             statement.execute("PRAGMA busy_timeout = 5000");
             int application = number(statement.executeQuery("PRAGMA application_id"));
@@ -42,7 +43,25 @@ final class Schema {
                     && number(statement.executeQuery("SELECT oldest_writer FROM schema_meta")) > LATEST) {
                 throw new StoreException(Trouble.SCHEMA_NEWER, "schema " + version);
             }
-            statement.execute("PRAGMA journal_mode = WAL");
+        }
+    }
+
+    /**
+     * Brings the file up to this app's schema and sets how it is written.
+     *
+     * @param connection a connection in auto-commit
+     * @throws StoreException if the file is not ours, too new to write, or will not take the write-ahead log
+     * @throws SQLException if the database fails
+     */
+    static void prepare(Connection connection) throws SQLException, StoreException {
+        look(connection);
+        try (Statement statement = connection.createStatement()) {
+            try (ResultSet mode = statement.executeQuery("PRAGMA journal_mode = WAL")) {
+                mode.next();
+                if (!"wal".equalsIgnoreCase(mode.getString(1))) {
+                    throw new StoreException(Trouble.FAULT, "no write-ahead log");
+                }
+            }
             statement.execute("PRAGMA synchronous = FULL");
             statement.execute("PRAGMA journal_size_limit = 67108864");
         }
@@ -65,10 +84,12 @@ final class Schema {
             CREATE TABLE event (id INTEGER PRIMARY KEY, service TEXT NOT NULL, epoch TEXT NOT NULL,
                 seq INTEGER NOT NULL, ts TEXT NOT NULL, received TEXT NOT NULL, type TEXT NOT NULL,
                 resource TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL, not_before TEXT, skipped INTEGER NOT NULL,
-                thinned INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE (service, epoch, seq, resource, type))""");
+                thinned INTEGER NOT NULL, data TEXT NOT NULL, found TEXT,
+                UNIQUE (service, epoch, seq, resource, type))""");
         statement.execute("""
             CREATE TABLE latest (service TEXT NOT NULL, resource TEXT NOT NULL, event_id INTEGER NOT NULL,
-                reported TEXT NOT NULL, epoch TEXT NOT NULL, reported_at TEXT NOT NULL,
+                reported TEXT NOT NULL, known TEXT NOT NULL, unseen TEXT NOT NULL, previous_at TEXT,
+                epoch TEXT NOT NULL, reported_at TEXT NOT NULL, ramping INTEGER NOT NULL,
                 PRIMARY KEY (service, resource))""");
         statement.execute("""
             CREATE TABLE stream (service TEXT PRIMARY KEY, epoch TEXT NOT NULL, seq INTEGER NOT NULL,

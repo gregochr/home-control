@@ -11,20 +11,40 @@ import java.util.List;
 /** The rows, read and written inside the caller's transaction. */
 final class Writer {
 
-    /** A resource's last known {@code reported}, and the last stored state of it. */
-    record Latest(long eventId, String reported, String epoch, String reportedAt) {
+    /** What is kept of a resource: see {@link Members}; and the last stored state of it. */
+    record Latest(long eventId, String reported, String known, String unseen, String previousAt, String epoch,
+            String reportedAt, boolean ramping) {
+
+        Latest pointingAt(long id) {
+            return new Latest(id, reported, known, unseen, previousAt, epoch, reportedAt, ramping);
+        }
+
+        @Override
+        public String toString() {
+            return "Latest[eventId=" + eventId + ", epoch=" + epoch + "]";
+        }
     }
 
     /** A stored state's data and time. */
     record Stored(String data, String ts) {
+
+        @Override
+        public String toString() {
+            return "Stored[ts=" + ts + "]";
+        }
     }
 
     /** A thinned state waiting to be stored, with how many were left out before it. */
     record Held(EventHeader header, String received, long skipped, long thinned, String data) {
+
+        @Override
+        public String toString() {
+            return "Held[header=" + header + ", skipped=" + skipped + ", thinned=" + thinned + "]";
+        }
     }
 
     /** What is stored of one event beyond its header and data. */
-    record Row(String received, String origin, String notBefore, long skipped, long thinned) {
+    record Row(String received, String origin, String notBefore, String found, long skipped, long thinned) {
     }
 
     private final Connection connection;
@@ -36,8 +56,9 @@ final class Writer {
     /** Stores one event, unless it is there already; returns its number, or 0 if it was. */
     long insert(EventHeader header, Row row, String data) throws SQLException {
         try (PreparedStatement insert = connection.prepareStatement("""
-                INSERT OR IGNORE INTO event (service, epoch, seq, ts, received, type, resource, origin, not_before,
-                    skipped, thinned, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""")) {
+                INSERT INTO event (service, epoch, seq, ts, received, type, resource, origin, not_before, found,
+                    skipped, thinned, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (service, epoch, seq, resource, type) DO NOTHING RETURNING id""")) {
             insert.setString(1, header.service());
             insert.setString(2, header.epoch());
             insert.setLong(3, header.seq());
@@ -47,9 +68,10 @@ final class Writer {
             insert.setString(7, header.resource() == null ? "" : header.resource());
             insert.setString(8, row.origin());
             insert.setString(9, row.notBefore());
-            insert.setLong(10, row.skipped());
-            insert.setLong(11, row.thinned());
-            insert.setString(12, data);
+            insert.setString(10, row.found());
+            insert.setLong(11, row.skipped());
+            insert.setLong(12, row.thinned());
+            insert.setString(13, data);
             try (ResultSet id = insert.executeQuery()) {
                 return id.next() ? id.getLong(1) : 0;
             }
@@ -57,31 +79,56 @@ final class Writer {
     }
 
     Latest latest(String service, String resource) throws SQLException {
-        try (PreparedStatement select = connection.prepareStatement(
-                "SELECT event_id, reported, epoch, reported_at FROM latest WHERE service = ? AND resource = ?")) {
+        try (PreparedStatement select = connection.prepareStatement("""
+                SELECT event_id, reported, known, unseen, previous_at, epoch, reported_at, ramping FROM latest
+                    WHERE service = ? AND resource = ?""")) {
             select.setString(1, service);
             select.setString(2, resource);
             try (ResultSet row = select.executeQuery()) {
                 return row.next()
-                    ? new Latest(row.getLong(1), row.getString(2), row.getString(3), row.getString(4))
+                    ? new Latest(row.getLong(1), row.getString(2), row.getString(3), row.getString(4),
+                        row.getString(5), row.getString(6), row.getString(7), row.getInt(8) == 1)
                     : null;
             }
         }
     }
 
+    /** Saves what is kept of a resource; never without a stored state to point at. */
     void latest(String service, String resource, Latest latest) throws SQLException {
+        if (latest.eventId() == 0) {
+            return;
+        }
         try (PreparedStatement upsert = connection.prepareStatement("""
-                INSERT INTO latest (service, resource, event_id, reported, epoch, reported_at)
-                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (service, resource) DO UPDATE SET
-                    event_id = excluded.event_id, reported = excluded.reported, epoch = excluded.epoch,
-                    reported_at = excluded.reported_at""")) {
+                INSERT INTO latest (service, resource, event_id, reported, known, unseen, previous_at, epoch,
+                    reported_at, ramping) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (service, resource) DO UPDATE SET event_id = excluded.event_id,
+                    reported = excluded.reported, known = excluded.known, unseen = excluded.unseen,
+                    previous_at = excluded.previous_at, epoch = excluded.epoch,
+                    reported_at = excluded.reported_at, ramping = excluded.ramping""")) {
             upsert.setString(1, service);
             upsert.setString(2, resource);
             upsert.setLong(3, latest.eventId());
             upsert.setString(4, latest.reported());
-            upsert.setString(5, latest.epoch());
-            upsert.setString(6, latest.reportedAt());
+            upsert.setString(5, latest.known());
+            upsert.setString(6, latest.unseen());
+            upsert.setString(7, latest.previousAt());
+            upsert.setString(8, latest.epoch());
+            upsert.setString(9, latest.reportedAt());
+            upsert.setInt(10, latest.ramping() ? 1 : 0);
             upsert.executeUpdate();
+        }
+    }
+
+    /** Whether a ramp was at work on any resource of the service when it last reported in this run. */
+    boolean ramping(String service, String epoch) throws SQLException {
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT count(*) FROM latest WHERE service = ? AND epoch = ? AND ramping = 1")) {
+            select.setString(1, service);
+            select.setString(2, epoch);
+            try (ResultSet row = select.executeQuery()) {
+                row.next();
+                return row.getInt(1) > 0;
+            }
         }
     }
 
@@ -145,11 +192,10 @@ final class Writer {
         if (held == null) {
             return;
         }
-        long id = insert(held.header(), new Row(held.received(), "live", null, held.skipped(), held.thinned()),
-            held.data());
+        long id = insert(held.header(),
+            new Row(held.received(), "live", null, null, held.skipped(), held.thinned()), held.data());
         // a state is only held back for a resource with a last one, and at a position not yet stored
-        Latest latest = latest(service, resource);
-        latest(service, resource, new Latest(id, latest.reported(), latest.epoch(), latest.reportedAt()));
+        latest(service, resource, latest(service, resource).pointingAt(id));
         release(service, resource);
     }
 
@@ -157,6 +203,19 @@ final class Writer {
     void flush(String service) throws SQLException {
         for (String resource : heldResources(service)) {
             flush(service, resource);
+        }
+    }
+
+    /**
+     * Stores what has been held back since before {@code oldest}, or since after {@code now}, which a clock that has
+     * stepped back would leave.
+     */
+    void flushStale(String service, String oldest, String now) throws SQLException {
+        for (String resource : heldResources(service)) {
+            String since = held(service, resource).received();
+            if (since.compareTo(oldest) < 0 || since.compareTo(now) > 0) {
+                flush(service, resource);
+            }
         }
     }
 

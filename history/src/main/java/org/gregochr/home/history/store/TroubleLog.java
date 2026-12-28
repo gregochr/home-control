@@ -1,38 +1,50 @@
 package org.gregochr.home.history.store;
 
 import java.time.Duration;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** One line when trouble starts, one an hour while it lasts, one when it ends. Never a message of the database. */
+/**
+ * One line when a trouble starts, one an hour while it lasts, one when it ends. It ends when each write that failed
+ * with it has itself worked: a probe or another stream's write does not say that. Never a message of the database.
+ */
 final class TroubleLog {
 
     private static final Logger LOG = LoggerFactory.getLogger(TroubleLog.class);
     private static final Duration AGAIN = Duration.ofHours(1);
 
     private final LongSupplier ticker;
-    private Trouble current;
-    private Deadline next;
+    private final Map<String, Trouble> failing = new HashMap<>();
+    private final Map<Trouble, Deadline> next = new EnumMap<>(Trouble.class);
 
     TroubleLog(LongSupplier ticker) {
         this.ticker = ticker;
     }
 
-    synchronized void failed(StoreException failure) {
-        if (failure.trouble() != current || next.hasPassed()) {
-            current = failure.trouble();
-            next = Deadline.after(ticker, AGAIN);
+    synchronized void failed(String write, StoreException failure) {
+        Trouble trouble = failure.trouble();
+        Trouble before = failing.put(write, trouble);
+        Deadline due = next.get(trouble);
+        if (due == null || due.hasPassed()) {
+            next.put(trouble, Deadline.after(ticker, AGAIN));
             LOG.warn("{}", failure.getMessage());
         }
+        ended(before);
     }
 
-    synchronized void worked() {
-        if (current != null) {
-            LOG.warn("history store: {} has ended", current.wire());
-            current = null;
+    synchronized void worked(String write) {
+        ended(failing.remove(write));
+    }
+
+    private void ended(Trouble trouble) {
+        if (trouble != null && !failing.containsValue(trouble) && next.remove(trouble) != null) {
+            LOG.warn("history store: {} has ended", trouble.wire());
         }
     }
 }

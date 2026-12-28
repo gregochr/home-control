@@ -15,13 +15,19 @@ the writer is one process, and the queries are a person's.
 ## Decision
 
 - **SQLite, one file, in the `history` module's `store` package**, with `java.sql` only (no Spring Data, Spring JDBC or
-  migration tool; an ArchUnit rule) and the `sqlite-jdbc` driver in runtime scope at Spring Boot's version. Every
+  migration tool; an ArchUnit rule) and the `sqlite-jdbc` driver in runtime scope, at version 3.55 (pinned in the root
+  pom) until Spring Boot manages 3.55 or later (the pin is for CVE-2026-119373, -119374, -119379 and -119586). Every
   statement is a compile-time constant with bound values. WAL, `synchronous=FULL`, `busy_timeout` 5 s,
   `journal_size_limit` 64 MB.
 - **An event and the stream's position are one transaction**, so a crash replays and never skips. There is no queue in
   memory. A thinned ramp state waiting to be written is in the file too (`held`), in the same transaction.
 - **The file says it is ours** (`application_id`). A file that is corrupt or another program's is left alone and never
-  retried. It is never deleted or replaced.
+  retried. It is never deleted or replaced, and it is first looked at read-only. A new one is created `0640`.
+- **A change is judged by member of `reported`.** A restarted service reports what it has not yet read as null, so a
+  null member says nothing until that member has had a value in the run, and its first value is a change found late
+  (`event.found`), never a live one. The rules are in `docs/STEP-13.md` section 4.
+- **Only errors that trying again can cure are `disk-low`.** Corrupt and foreign files are `bad-file`; everything else
+  is `fault`.
 - **Schema changes are numbered steps**, each with its `PRAGMA user_version` in one transaction. They only add, and
   each records in `schema_meta.oldest_writer` the oldest schema version whose app may still write. An older app that
   finds a newer file it may not write reports `schema-newer`, reads no events and leaves the file alone.
@@ -38,9 +44,11 @@ the writer is one process, and the queries are a person's.
 
 - Good: plain SQL answers any question; a roll-back cannot damage what a newer release wrote.
 - Bad: a release that must change a table's meaning cannot, without a new ADR: steps only add.
-- Three additions to the table of STEP-13 section 4: `held` (so a kill does not lose the count of what was thinned),
-  `schema_meta`, and `latest.epoch` with `latest.reported_at` (to know whether a resource has been seen in this run, and
-  `not_before`).
+- Additions to the table first planned: `held` (so a kill does not lose the count of what was thinned),
+  `schema_meta`, `event.found`, and what `latest` keeps to judge each member (`known`, `unseen`, `previous_at`,
+  `epoch`, `reported_at`, `ramping`).
+- A null cannot be told from "not read yet", so a member that is cleared while the history cannot see it, or whose
+  service restarted, keeps its old last known value until it has a value again.
 
 ## Related
 
