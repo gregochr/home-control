@@ -98,12 +98,13 @@ class LoadRecordsTest {
 
     @Test
     void aLaterLoadIsNotUndoneByAnEarlierOneThatLoadedNothing() {
-        LoadRecords.Writing earlier = loads.writing(ONE, null, null);
         load(ONE);
+        LoadRecords.Writing earlier = loads.writing(ONE, null, null);
+        loads.writing(ONE, GlobalPlayer.station("global_svc_901", "Newer", null), ADDRESS).loaded();
 
-        earlier.nothingLoaded();
+        assertThat(earlier.nothingLoaded()).isFalse();
 
-        assertThat(titleOn(ONE)).isEqualTo("Mine");
+        assertThat(titleOn(ONE)).isEqualTo("Newer");
     }
 
     @Test
