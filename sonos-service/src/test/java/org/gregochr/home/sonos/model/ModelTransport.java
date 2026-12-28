@@ -107,6 +107,7 @@ final class ModelTransport extends QuietTransport {
                 stoppedByOurLoad(speaker, uri, moving, play);
             }
             speaker.uri = uri;
+            speaker.relayedAt = Household.isRelayAddress(uri) ? world.now() : speaker.relayedAt;
             speaker.setAt = world.now();
             speaker.loadSeen = false;
             speaker.playAnsweredAt = Long.MIN_VALUE;
@@ -173,6 +174,9 @@ final class ModelTransport extends QuietTransport {
             judge.relayed(relayUri, favourite.uri());
         }
         CallResult<Void> set = setUriJudged(coordinator, favourite, uri, play);
+        if (play && relayUri == null && !reloading) {
+            speaker(coordinator).directAt = world.now();
+        }
         judged = play ? running : judged;
         return play ? set.flatMap(done -> sendPlay(coordinator, true)) : set;
     }
@@ -263,7 +267,7 @@ final class ModelTransport extends QuietTransport {
         return write(coordinator, Step.PAUSE, "Pause", () -> {
             Speaker speaker = speaker(coordinator);
             if (speaker.moving()) {
-                household.stop(speaker, TransportState.PAUSED);
+                household.stop(speaker, world.pausedState());
                 household.report(speaker);
             }
             return new CallResult.Ok<>(null);

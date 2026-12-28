@@ -70,9 +70,10 @@ class RelayModelTest {
             Scenario whole = Scenario.of(Long.parseLong(seed));
             Sim.run(whole).broken.stream().findFirst().ifPresent(what -> {
                 Scenario small = Shrinker.shrink(whole, Shrinker.signature(what));
-                System.out.println("minimal " + seed + " | " + Shrinker.signature(what) + " | " + small.events().stream()
+                String events = small.events().stream()
                     .map(event -> event.kind() + ":" + event.room() + "@" + event.gap() + "/" + event.value())
-                    .collect(Collectors.joining(" ")));
+                    .collect(Collectors.joining(" "));
+                System.out.println("minimal " + seed + " | " + Shrinker.signature(what) + " | " + events);
             });
         }
     }

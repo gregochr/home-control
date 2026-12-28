@@ -35,6 +35,9 @@ final class Sim {
     private record Press(CommandId id, List<Integer> group, boolean music, boolean toggle, long at) {
     }
 
+    /** When the run of the service now answering began. */
+    private long runStarted = Long.MIN_VALUE / 2;
+
     private Sim(Scenario scenario) {
         this.world = new World(scenario.seed(), scenario.rooms());
         this.household = new Household(world);
@@ -105,11 +108,14 @@ final class Sim {
         }
     }
 
-    /** Music wanted on a station that can be relayed, long quiet: it has had its usual move (3.5). */
+    /**
+     * Music wanted on a station that can be relayed, long quiet: it has had its usual move (3.5). Only for a room not
+     * moved at all in this run of the service, since the limit of 3 reloads in 15 minutes may hold back a second.
+     */
     private void judgeUnmoved(Speaker speaker, Truth.Room room) {
         boolean wanted = !room.silenced && room.pressedHere && room.failedMoves == 0;
         if (wanted && speaker.audible() && !speaker.onRelay() && relayable(speaker.uri)
-                && speaker.usStartedAt != Long.MIN_VALUE) {
+                && speaker.directAt - runStarted > 0 && speaker.relayedAt - runStarted <= 0) {
             world.violated("MOVE: room " + speaker.number + " plays on its direct address and is never moved");
         }
     }
@@ -146,7 +152,7 @@ final class Sim {
             case APP_PLAY -> household.appPlay(number);
             case HOLLOW -> household.goHollow(number, value);
             case APP_STOP -> household.appStop(number, TransportState.STOPPED);
-            case APP_PAUSE -> household.appStop(number, TransportState.PAUSED);
+            case APP_PAUSE -> household.appStop(number, world.pausedState());
             case APP_GROUP -> household.groups.join(number, 1 + value % rooms);
             case APP_UNGROUP -> household.groups.leave(value < 500 ? household.groups.head(number).number : number);
             case SETTLE -> settle();
@@ -202,6 +208,7 @@ final class Sim {
             speaker.wantedSince = false;
         }
         service = new Service(household, transport, favourites);
+        runStarted = world.now();
     }
 
     private void silence(int number, int value) {
@@ -212,7 +219,7 @@ final class Sim {
         station.silent(true);
         long since = world.now();
         // The speaker has buffer left (3.5): well over the ten seconds the service allows a station.
-        world.in(25_000, () -> {
+        world.in(19_000 + world.random.nextInt(6_000), () -> {
             Speaker speaker = household.groups.head(number);
             if (station.silentNow() && speaker.station == station) {
                 world.log("speaker " + speaker.number + " runs out of the silent station");

@@ -150,6 +150,11 @@ final class Groups {
         tell();
         world.in(millis, () -> {
             speaker.vanished = false;
+            // Whether it remembers what it held is not known.
+            if (world.random.nextBoolean()) {
+                speaker.uri = "";
+                speaker.track = "";
+            }
             world.log("speaker " + number + " is back");
             tell();
             household.report(speaker);

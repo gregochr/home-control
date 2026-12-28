@@ -199,7 +199,10 @@ final class Household {
         for (Speaker speaker : world.speakers) {
             if (speaker.station != null) {
                 speaker.disconnect();
-                later(speaker, speaker.generation, 2_000 + world.random.nextInt(4_000), () -> {
+                // At once, or only when its buffer runs dry: nobody has measured which.
+                long after = world.random.nextBoolean() ? 2_000 + world.random.nextInt(4_000)
+                    : 15_000 + world.random.nextInt(7_000);
+                later(speaker, speaker.generation, after, () -> {
                     // The room gets its music back (3.5), its ten minutes from now.
                     world.truth.owedAgain(groups.of(speaker.number), world.now());
                     stop(speaker, TransportState.STOPPED);

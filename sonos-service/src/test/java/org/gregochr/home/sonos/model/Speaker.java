@@ -4,7 +4,33 @@ import java.net.InetAddress;
 
 import org.gregochr.home.sonos.device.TransportState;
 
-/** What one speaker really does. */
+/**
+ * What one speaker really does, and where that is known from. "Assumed" means nothing here has seen a real speaker do
+ * it; where its order or answer could go either way, both are drawn, so a clean run does not rest on the guess.
+ *
+ * <pre>
+ * Behaviour                                                       Known from
+ * A new address stops it, and that STOPPED is reported            STEP-11 3.1
+ * Its states: STOPPED, TRANSITIONING, PLAYING, PAUSED_PLAYBACK    UPnP AVTransport; sonos/lastchange fixtures
+ * Play takes it through TRANSITIONING to PLAYING                  UPnP AVTransport; its timing (0.3-1.5 s) assumed
+ * One speaker's reports keep their order; some are lost or late   UPnP eventing (SEQ); the delays assumed
+ * Back in reach, it reports what it is now                        UPnP eventing, a new subscription's first event
+ * It reports the station's real address as its track              STEP-11 1
+ * A radio pause reads STOPPED or PAUSED                           STEP-11 11.1 (STOPPED); PAUSED drawn too
+ * A silent station stops it once its buffer runs dry              STEP-11 1 (about 19 s); drawn 19-25 s
+ * A coordinator that leaves passes the stream to the next         STEP-11 11.7, for a pair only; else assumed
+ * A room that joins stops and takes "x-rincon:" of the leader     assumed (order against the grouping drawn)
+ * A relayed start connects at once or in 6-11 s, never, or        assumed; all four drawn
+ *   connects and gives up later
+ * A direct start now and then never starts                        assumed
+ * The relay gone, it stops at once or when its buffer runs dry    assumed; both drawn
+ * A vanished speaker comes back stopped, with its address or not  assumed (both drawn); STEP-11 11.1 saw STOPPED
+ * A play in the Sonos app resumes what it holds, or fails on a    assumed
+ *   relay address nobody serves
+ * PLAYING or TRANSITIONING with no sound; connected, taking none  assumed; all three drawn
+ * A failed command may or may not have been carried out           our own client's time-out; both drawn
+ * </pre>
+ */
 final class Speaker {
 
     /** Says PLAYING with no sound; stays TRANSITIONING; or connects to the relay and takes nothing. */
@@ -18,6 +44,9 @@ final class Speaker {
     boolean reachable = true;
     boolean vanished;
     /** Holds a relay address left by a run that crashed, and the next has loaded nothing there yet. */
+    /** When a favourite was last played on the direct address, and when a relay address was last loaded. */
+    long directAt = Long.MIN_VALUE / 2;
+    long relayedAt = Long.MIN_VALUE / 2;
     boolean leftOver;
     /** What the next run was first told or read of a left-over room; and whether a press there wants music. */
     TransportState firstHeard;

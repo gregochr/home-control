@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.model;
 
+import org.gregochr.home.sonos.device.TransportState;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -103,6 +104,11 @@ final class World {
     long latency() {
         int roll = random.nextInt(100);
         return roll < 90 || quiet ? 20 + random.nextInt(200) : 1_000 + random.nextInt(2_500);
+    }
+
+    /** What a pause of a radio station reads as: either, by STEP-11 11.1 and the AVTransport states. */
+    TransportState pausedState() {
+        return random.nextBoolean() ? TransportState.PAUSED : TransportState.STOPPED;
     }
 
     long reportDelay() {
