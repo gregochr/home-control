@@ -101,4 +101,52 @@ class SkipsTest {
 
         assertThat(new UnusableEvent("never", cause)).hasCause(cause).hasMessage("never");
     }
+    @Test
+    void theLatestEventSkippedIsTheOneToGetPast() {
+        skips.skipped(event("state", RUN, 3), false);
+        skips.skipped(event("state", RUN, 9), false);
+
+        skips.taken(event("state", RUN, 5), false);
+
+        assertThat(skips.recover()).isFalse();
+    }
+
+    @Test
+    void anEarlierSkipDoesNotLowerWhatThereIsToGetPast() {
+        skips.skipped(event("state", RUN, 9), false);
+        skips.skipped(event("state", RUN, 3), false);
+
+        skips.taken(event("state", RUN, 5), false);
+
+        assertThat(skips.recover()).isFalse();
+    }
+
+    /** An unusable snapshot is stood in for by any snapshot, so the later skip of the same seq must be the mark. */
+    @Test
+    void theLaterSkipOfOneSeqDecidesWhatStandsInForIt() {
+        skips.skipped(event("state", RUN, 5), false);
+        skips.skipped(event("snapshot", RUN, 5), true);
+
+        skips.taken(event("snapshot", RUN, 3), true);
+
+        assertThat(skips.recover()).isTrue();
+    }
+
+    @Test
+    void anEarlierEventThatIsNotASnapshotDoesNotStandInForAnUnusableOne() {
+        skips.skipped(event("snapshot", RUN, 9), true);
+
+        skips.taken(event("state", RUN, 3), false);
+
+        assertThat(skips.recover()).isFalse();
+    }
+
+    @Test
+    void anEarlierSnapshotDoesNotStandInForAnUnusableState() {
+        skips.skipped(event("state", RUN, 9), false);
+
+        skips.taken(event("snapshot", RUN, 3), true);
+
+        assertThat(skips.recover()).isFalse();
+    }
 }
