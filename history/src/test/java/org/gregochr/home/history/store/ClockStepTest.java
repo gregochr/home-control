@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
@@ -142,6 +143,61 @@ class ClockStepTest {
 
             assertThat(fixture.query(FOUND)).isEqualTo(NOT_DATED);
             assertThat(store.gaps()).extracting(Gap::reason).containsExactly("first");
+        }
+    }
+
+    /** What was last heard is what is in memory: the file is saved at most once a minute. */
+    @Test
+    void aHeartbeatIsMeasuredAgainstWhatWasHeardLastSavedOrNot() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            event(store, 2, "10:00:00.000", LOUNGE, UNKNOWN);
+            store.heartbeat(Fixture.SONOS, at("11:00:00.000"));
+            store.heartbeat(Fixture.SONOS, at("10:30:00.000"));
+            event(store, 3, "10:35:00.000", LOUNGE, volume(30));
+
+            assertThat(fixture.query(FOUND)).isEqualTo(NOT_DATED);
+        }
+    }
+
+    @Test
+    void aLaterHeartbeatAfterTheHistoryRestartsKeepsTheMoments() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            event(store, 2, "10:00:00.000", LOUNGE, UNKNOWN);
+        }
+        try (HistoryStore store = fixture.opened()) {
+            store.heartbeat(Fixture.SONOS, at("10:01:00.000"));
+            event(store, 3, "10:05:00.000", LOUNGE, volume(30));
+
+            assertThat(fixture.query(FOUND)).isEqualTo("{\"volume\":\"2027-01-10T08:00:00.000Z\"}");
+        }
+    }
+
+    @Test
+    void aHeartbeatThatIsNotDueWritesNothing() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            fixture.advance(Duration.ofMinutes(2));
+            store.heartbeat(Fixture.SONOS, at("08:02:00.000"));
+            fixture.free.set(0);
+            store.heartbeat(Fixture.SONOS, at("08:02:10.000"));
+            fixture.free.set(1_000_000_000L);
+
+            assertThat(fixture.query("SELECT last_heard FROM stream")).isEqualTo("2027-01-10T08:02:00.000Z");
+        }
+    }
+
+    @Test
+    void onceSomethingIsStoredAgainTheHeartbeatsMoveWhatWasLastHeard() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.unreadable(Fixture.SONOS);
+            event(store, 3, "08:01:00.000", LOUNGE, volume(30));
+            fixture.advance(Duration.ofMinutes(2));
+            store.heartbeat(Fixture.SONOS, at("08:03:00.000"));
+
+            assertThat(fixture.query("SELECT last_heard FROM stream")).isEqualTo("2027-01-10T08:03:00.000Z");
         }
     }
 

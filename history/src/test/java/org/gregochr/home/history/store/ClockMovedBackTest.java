@@ -154,6 +154,21 @@ class ClockMovedBackTest {
         }
     }
 
+    /** The ticker's test is for a gap: at the saved position there is none, however long the ticker ran. */
+    @Test
+    void aSnapshotAtTheSavedPositionShortOfTheTickerStillDatesWhatItFinds() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            // another resource's event moves the position on, so that what the snapshot finds of this one is stored
+            store.event(new EventHeader(Fixture.SONOS, "state", Fixture.EPOCH, 2, at("08:00:00.000"), HOME, "id"),
+                Fixture.state("{\"online\":true}", "null"));
+            fixture.advance(Duration.ofMinutes(10));
+            snapshotAt(store, Fixture.EPOCH, "08:02:00.000", 2, 30);
+
+            assertThat(fixture.query(FOUND)).isEqualTo("{\"volume\":\"2027-01-10T08:00:00.000Z\"}");
+        }
+    }
+
     /** With nothing missed there is still no telling what the old clock's moments are beside the new one's. */
     @Test
     void aSnapshotAtTheSavedPositionWithTheClockBackKeepsNoMomentOfWhatItDoesNotShow() throws Exception {

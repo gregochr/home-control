@@ -112,8 +112,7 @@ final class Recorder {
 
     /** Whether a time of the service is more than a second earlier than when its stream was last heard. */
     static boolean steppedBack(String lastHeard, Instant time) {
-        return lastHeard != null
-            && Instant.parse(lastHeard).toEpochMilli() - time.toEpochMilli() > STEP_BACK.toMillis();
+        return Instant.parse(lastHeard).toEpochMilli() - time.toEpochMilli() > STEP_BACK.toMillis();
     }
 
     /**
