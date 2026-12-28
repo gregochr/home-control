@@ -26,6 +26,15 @@ public interface RelayStation {
      */
     Verdict awaitVerdict(Deadline deadline);
 
+    /**
+     * Says what stays the same for this station, so that its cuts are counted together with those of an earlier
+     * object for it.
+     *
+     * @param station its identity
+     */
+    default void identified(Object station) {
+    }
+
     /** The verdict so far. */
     Verdict verdict();
 

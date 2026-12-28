@@ -43,6 +43,14 @@ public final class FakeStation implements RelayStation {
     /** How connections ended. */
     public volatile List<Ending> endings = List.of();
 
+    /** What the directory said stays the same for this station. */
+    public volatile Object identity;
+
+    @Override
+    public void identified(Object station) {
+        identity = station;
+    }
+
     public FakeStation(StationAddress address) {
         this.address = address;
     }

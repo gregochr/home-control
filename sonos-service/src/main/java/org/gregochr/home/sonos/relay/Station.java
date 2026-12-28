@@ -154,6 +154,16 @@ public final class Station implements RelayStation {
         return locked(() -> history.failedJoins(ticker.getAsLong()));
     }
 
+    @Override
+    public void identified(Object station) {
+        lock.lock();
+        try {
+            history.cuts.identified(station);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** The verdict so far. */
     @Override
     public Verdict verdict() {

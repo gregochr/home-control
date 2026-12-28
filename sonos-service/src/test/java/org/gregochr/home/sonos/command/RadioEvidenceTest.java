@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.OptionalLong;
 
 import org.gregochr.home.platform.core.testing.ManualTicker;
@@ -145,6 +146,18 @@ class RadioEvidenceTest {
         assertThat(since(from)).isEqualTo(Heard.NO);
 
         says(TransportState.PLAYING);
+
+        assertThat(since(from)).isEqualTo(Heard.CANNOT_TELL);
+    }
+
+    @Test
+    void aPlayerThatLeavesTheHouseholdLeavesNoNotes() {
+        says(TransportState.PLAYING);
+        long from = later();
+        evidence.retain(List.of(GROUP));
+        assertThat(since(from)).isEqualTo(Heard.NO);
+
+        evidence.retain(List.of(new PlayerId("RINCON_B")));
 
         assertThat(since(from)).isEqualTo(Heard.CANNOT_TELL);
     }

@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -47,6 +48,11 @@ final class RadioEvidence {
             case STOPPED, NO_MEDIA -> Seen.STOPPED;
             case PAUSED -> Seen.PAUSED;
         });
+    }
+
+    /** Forgets the groups of players that are no longer of the household. */
+    synchronized void retain(Collection<PlayerId> household) {
+        notes.keySet().retainAll(household);
     }
 
     /** The group's reports have been lost: what it does is not known until it next says. */

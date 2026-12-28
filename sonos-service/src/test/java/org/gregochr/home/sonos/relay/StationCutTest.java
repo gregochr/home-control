@@ -8,6 +8,7 @@ import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -69,7 +70,7 @@ class StationCutTest {
         again.awaitReached();
 
         assertThat(rig.stations.openCuts()).containsExactly(
-            new Cut(1, 1, appended, OptionalLong.empty(), true, Set.of(Rig.SPEAKER)));
+            new Cut(1L, 1, appended, OptionalLong.empty(), true, Set.of(Rig.SPEAKER)));
         assertThat(rig.stations.takeCuts().cuts()).isEmpty();
         again.release();
     }
@@ -88,7 +89,7 @@ class StationCutTest {
         // Half a second is waited before the third connection, and 4 s for its audio.
         long ended = began + Duration.ofMillis(4_500).toNanos();
         assertThat(rig.stations.takeCuts()).isEqualTo(new RelayCuts.Taken(List.of(
-            new Cut(1, 1, began, OptionalLong.of(ended), true, Set.of(Rig.SPEAKER))), 0));
+            new Cut(1L, 1, began, OptionalLong.of(ended), true, Set.of(Rig.SPEAKER))), Map.of()));
         assertThat(rig.stations.openCuts()).isEmpty();
     }
 
@@ -141,7 +142,7 @@ class StationCutTest {
         during.release();
         second.awaitParked();
 
-        assertThat(rig.stations.takeCuts().cuts()).containsExactly(new Cut(1, 1, began,
+        assertThat(rig.stations.takeCuts().cuts()).containsExactly(new Cut(1L, 1, began,
             OptionalLong.of(began + Duration.ofSeconds(10).toNanos()), true,
             Set.of(Rig.SPEAKER, OTHER)));
     }
@@ -161,7 +162,7 @@ class StationCutTest {
         during.release();
 
         assertThat(taken(1)).containsExactly(
-            new Cut(1, 1, began, OptionalLong.empty(), true, Set.of(Rig.SPEAKER)));
+            new Cut(1L, 1, began, OptionalLong.empty(), true, Set.of(Rig.SPEAKER)));
         assertThat(rig.stations.openCuts()).isEmpty();
     }
 
@@ -179,6 +180,26 @@ class StationCutTest {
 
         assertThat(rig.stations.takeCuts().cuts()).extracting(Cut::number).containsExactly(1L, 2L);
         assertThat(rig.stations.takeCuts().cuts()).isEmpty();
+    }
+
+    @Test
+    void anObjectMadeAgainForAStationGivesItsCutsTheSameStationAndNumbersOfTheirOwn() {
+        List<Cut> open = new ArrayList<>();
+        for (int made = 0; made < 2; made++) {
+            ScriptedUpstream.Gate again = new ScriptedUpstream.Gate();
+            rig.upstream.connection().chunks(BEFORE, PART).end();
+            rig.upstream.connection().openingAt(again);
+            Station station = playing();
+            station.identified("the station");
+            station.listen(Rig.SPEAKER).orElseThrow();
+            again.awaitReached();
+            open.addAll(rig.stations.openCuts());
+            again.release();
+            station.close();
+        }
+
+        assertThat(open).extracting(Cut::station).containsExactly("the station", "the station");
+        assertThat(open).extracting(Cut::number).containsExactly(1L, 2L);
     }
 
     @Test
@@ -258,23 +279,27 @@ class StationCutTest {
     }
 
     @Test
-    void aFullQueueCountsWhatItDoesNotKeep() {
-        for (int number = 1; number <= Stations.CUTS_MOST + 2; number++) {
-            rig.stations.offer(new Cut(1, number, 0, OptionalLong.of(1), true, Set.of()));
+    void aFullQueueCountsAgainstEachStationWhatItDoesNotKeepOfIt() {
+        for (int number = 1; number <= Stations.CUTS_MOST; number++) {
+            rig.stations.offer(new Cut("one", number, number, OptionalLong.of(1), true, Set.of()));
         }
+        rig.stations.offer(new Cut("one", 33, 40, OptionalLong.of(41), true, Set.of()));
+        rig.stations.offer(new Cut("other", 34, 50, OptionalLong.of(51), true, Set.of()));
+        rig.stations.offer(new Cut("one", 35, 60, OptionalLong.of(61), true, Set.of()));
 
         RelayCuts.Taken taken = rig.stations.takeCuts();
 
         assertThat(taken.cuts()).hasSize(Stations.CUTS_MOST).extracting(Cut::number).startsWith(1L, 2L);
-        assertThat(taken.dropped()).isEqualTo(2);
-        assertThat(rig.stations.takeCuts()).isEqualTo(new RelayCuts.Taken(List.of(), 0));
+        assertThat(taken.dropped()).containsExactlyInAnyOrderEntriesOf(Map.of(
+            "one", new RelayCuts.Dropped(2, 40, 60), "other", new RelayCuts.Dropped(1, 50, 50)));
+        assertThat(rig.stations.takeCuts()).isEqualTo(new RelayCuts.Taken(List.of(), Map.of()));
     }
 
     @Test
     void aCutSaysHowManyListenedAndNotFromWhere() {
-        Cut cut = new Cut(3, 2, 0, OptionalLong.empty(), true, Set.of(OTHER));
+        Cut cut = new Cut("global_svc_1", 2, 0, OptionalLong.empty(), true, Set.of(OTHER));
 
-        assertThat(cut).hasToString("Cut[station=3, number=2, speakers=1]");
+        assertThat(cut).hasToString("Cut[number=2, speakers=1]");
     }
 
     private List<Cut> taken(int count) {

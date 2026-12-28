@@ -2,13 +2,15 @@ package org.gregochr.home.sonos.relay;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -38,8 +40,9 @@ public final class Stations implements AutoCloseable, RelayCuts {
     private final Waiter waiter;
     private final Set<Station> running = new HashSet<>();
     private final BlockingQueue<Cut> cuts = new ArrayBlockingQueue<>(CUTS_MOST);
-    private final AtomicInteger dropped = new AtomicInteger();
+    private final Map<Object, RelayCuts.Dropped> dropped = new ConcurrentHashMap<>();
     private final AtomicLong numbers = new AtomicLong();
+    private final AtomicLong cutNumbers = new AtomicLong();
     private volatile boolean closed;
 
     /**
@@ -98,10 +101,15 @@ public final class Stations implements AutoCloseable, RelayCuts {
         running.remove(station);
     }
 
-    /** Keeps a cut that has ended. It never waits: a full queue only counts it. */
+    long nextCut() {
+        return cutNumbers.incrementAndGet();
+    }
+
+    /** Keeps a cut that has ended. It never waits: a full queue only counts it, against its station. */
     void offer(Cut cut) {
         if (!cuts.offer(cut)) {
-            dropped.incrementAndGet();
+            dropped.merge(cut.station(), new RelayCuts.Dropped(1, cut.startedAt(), cut.startedAt()),
+                (kept, one) -> new RelayCuts.Dropped(kept.count() + 1, kept.first(), one.latest()));
         }
     }
 
@@ -119,11 +127,13 @@ public final class Stations implements AutoCloseable, RelayCuts {
     @Override
     public Taken takeCuts() {
         List<Cut> taken = new ArrayList<>();
-        if (closed) {
-            return new Taken(taken, 0);
+        Map<Object, RelayCuts.Dropped> lost = new HashMap<>();
+        if (!closed) {
+            cuts.drainTo(taken);
+            // Each is taken whole: one dropped meanwhile is in this answer or the next.
+            dropped.keySet().forEach(station -> lost.put(station, dropped.remove(station)));
         }
-        cuts.drainTo(taken);
-        return new Taken(taken, dropped.getAndSet(0));
+        return new Taken(taken, lost);
     }
 
     @Override

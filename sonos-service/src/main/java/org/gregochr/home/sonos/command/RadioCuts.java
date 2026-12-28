@@ -70,9 +70,6 @@ final class RadioCuts {
     record Totals(long count, Instant lastAt) {
     }
 
-    private record Id(long station, long number) {
-    }
-
     private static final class Tracked {
 
         private final long startedAt;
@@ -110,11 +107,12 @@ final class RadioCuts {
     private final LongSupplier ticker;
     private final Supplier<Instant> wall;
     private final Supplier<String> ids;
-    private final Map<Id, Tracked> tracked = new LinkedHashMap<>();
-    private final Map<Long, Line> lines = new HashMap<>();
+    /** By the cut's number. */
+    private final Map<Long, Tracked> tracked = new LinkedHashMap<>();
+    /** By {@link Cut#station()}, while it has something to tell or its minute runs. */
+    private final Map<Object, Line> lines = new HashMap<>();
     /** The latest stop of each group that has been told of. */
     private final Map<PlayerId, Long> stops = new HashMap<>();
-    private int dropped;
     private long total;
     private long lastTick;
     private Instant lastAt;
@@ -137,7 +135,19 @@ final class RadioCuts {
         tracked.values().forEach(cut -> tellStops(cut, now));
         tracked.values().forEach(cut -> settle(cut, now));
         lines.values().forEach(line -> send(line, now));
+        forget(now);
+    }
+
+    /** Lets go of what can tell nothing more, so that stations and players that go leave nothing behind. */
+    private void forget(long now) {
         tracked.values().removeIf(cut -> cut.told && now - cut.closedAt >= STOP_AFTER.toNanos());
+        lines.values().removeIf(line -> line.batch == null && now - line.sentAt >= EVERY.toNanos());
+        stops.keySet().removeIf(group -> tracked.values().stream().noneMatch(cut -> cut.groups().containsKey(group)));
+    }
+
+    /** How many stations, cuts and stops are held: what a test asks to see that they are let go. */
+    int held() {
+        return lines.size() + tracked.size() + stops.size();
     }
 
     private void take(long now) {
@@ -150,31 +160,44 @@ final class RadioCuts {
             found.closed = true;
             found.closedAt = cut.endedAt().orElse(now);
         });
-        if (taken.dropped() > 0) {
-            dropped += taken.dropped();
-            // Those that ended unkept are in the count and will never be heard of again.
-            tracked.entrySet().removeIf(entry -> !entry.getValue().closed
-                && open.stream().noneMatch(cut -> idOf(cut).equals(entry.getKey())));
+        taken.dropped().forEach((station, lost) -> drop(station, lost, open, now));
+    }
+
+    /**
+     * Counts a station's cuts that ended unkept in its own occurrence, and forgets those seen open whose end was
+     * among them: they are in the count, and that occurrence is sent, so no id told of them points at nothing.
+     */
+    private void drop(Object station, RelayCuts.Dropped lost, List<Cut> open, long now) {
+        batchOf(lineOf(station)).drop(lost.count(), lost.first(), wallAt(lost.first(), now), lost.latest(),
+            wallAt(lost.latest(), now));
+        tracked.values().removeIf(cut -> !cut.closed && cut.cut.station().equals(station)
+            && open.stream().noneMatch(one -> one.number() == cut.cut.number()));
+    }
+
+    private Line lineOf(Object station) {
+        return lines.computeIfAbsent(station, any -> new Line());
+    }
+
+    private RadioBatch batchOf(Line line) {
+        if (line.batch == null) {
+            line.batch = new RadioBatch(ids.get());
         }
+        return line.batch;
+    }
+
+    private Instant wallAt(long tick, long now) {
+        return wall.get().minusNanos(now - tick);
     }
 
     private Tracked track(Cut cut, long now) {
-        Tracked found = tracked.computeIfAbsent(idOf(cut), id -> {
-            Tracked made = new Tracked(cut, wall.get().minusNanos(now - cut.startedAt()));
-            Line line = lines.computeIfAbsent(cut.station(), any -> new Line());
-            if (line.batch == null) {
-                line.batch = new RadioBatch(ids.get());
-            }
-            made.batch = line.batch;
+        Tracked found = tracked.computeIfAbsent(cut.number(), number -> {
+            Tracked made = new Tracked(cut, wallAt(cut.startedAt(), now));
+            made.batch = batchOf(lineOf(cut.station()));
             return made;
         });
         found.cut = cut;
         cut.speakers().forEach(speaker -> found.speakers.computeIfAbsent(speaker, rooms::groupOf));
         return found;
-    }
-
-    private static Id idOf(Cut cut) {
-        return new Id(cut.station(), cut.number());
     }
 
     private void tellStops(Tracked cut, long now) {
@@ -222,12 +245,12 @@ final class RadioCuts {
     private void send(Line line, long now) {
         RadioBatch batch = line.batch;
         if (batch == null || batch.count() == 0
-                || line.sentAt != null && now - line.sentAt < EVERY.toNanos()) {
+                || line.sentAt != null && now - line.sentAt < EVERY.toNanos()
+                || batch.kept() == 0 && settling(batch)) {
             return;
         }
-        tell.cut(batch.occurrence(dropped));
-        total += batch.count() + dropped;
-        dropped = 0;
+        tell.cut(batch.occurrence());
+        total += batch.count();
         if (lastAt == null || batch.latestTick() - lastTick > 0) {
             lastTick = batch.latestTick();
             lastAt = batch.latest();
@@ -236,11 +259,12 @@ final class RadioCuts {
         line.sentAt = now;
         line.batch = null;
         // A cut still open, or not yet settled, goes in the next one.
-        tracked.values().stream().filter(cut -> !cut.told && cut.batch == batch).forEach(cut -> {
-            if (line.batch == null) {
-                line.batch = new RadioBatch(ids.get());
-            }
-            cut.batch = line.batch;
-        });
+        tracked.values().stream().filter(cut -> !cut.told && cut.batch == batch)
+            .forEach(cut -> cut.batch = batchOf(line));
+    }
+
+    /** Whether a cut of the batch has ended and is only waiting for the speakers' say. */
+    private boolean settling(RadioBatch batch) {
+        return tracked.values().stream().anyMatch(cut -> cut.batch == batch && cut.closed && !cut.told);
     }
 }

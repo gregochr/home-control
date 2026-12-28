@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -42,7 +43,7 @@ class RadioCutsTest {
     private final RadioEvidence evidence = new RadioEvidence(ticker);
     private final List<Cut> open = new ArrayList<>();
     private final List<Cut> ended = new ArrayList<>();
-    private int dropped;
+    private final Map<Object, RelayCuts.Dropped> dropped = new HashMap<>();
     private final Map<InetAddress, RadioCuts.Group> groups =
         new HashMap<>(Map.of(LOUNGE, LOUNGE_GROUP, KITCHEN, KITCHEN_GROUP));
     private final List<RadioCuts.Occurrence> cuts = new ArrayList<>();
@@ -72,7 +73,7 @@ class RadioCutsTest {
             public Taken takeCuts() {
                 Taken taken = new Taken(ended, dropped);
                 ended.clear();
-                dropped = 0;
+                dropped.clear();
                 return taken;
             }
         };
@@ -108,7 +109,8 @@ class RadioCutsTest {
     }
 
     private Cut cut(long station, long number, double from, InetAddress... speakers) {
-        return new Cut(station, number, tickAt(from), OptionalLong.empty(), true, Set.of(speakers));
+        // A cut's number is its own among all stations.
+        return new Cut(station, station * 100 + number, tickAt(from), OptionalLong.empty(), true, Set.of(speakers));
     }
 
     private void opens(Cut cut) {
@@ -116,7 +118,7 @@ class RadioCutsTest {
     }
 
     private void ends(Cut cut, double when, boolean joined) {
-        open.removeIf(one -> one.station() == cut.station() && one.number() == cut.number());
+        open.removeIf(one -> one.number() == cut.number());
         ended.add(new Cut(cut.station(), cut.number(), cut.startedAt(), OptionalLong.of(tickAt(when)), joined,
             cut.speakers()));
     }
@@ -288,6 +290,21 @@ class RadioCutsTest {
     }
 
     @Test
+    void aStationMadeAgainWithinItsMinuteStillGivesOneOccurrence() {
+        playing(FIRST);
+        ends(cut(1, 1, 0, LOUNGE), 1, true);
+        at(6);
+        // A new object for the same station: its cuts carry the same identity.
+        ends(cut(1, 2, 30, LOUNGE), 31, true);
+        at(40);
+
+        assertThat(cuts).hasSize(1);
+        at(66);
+
+        assertThat(cuts).hasSize(2);
+    }
+
+    @Test
     void eachStationHasItsOwnMinute() {
         playing(FIRST, SECOND);
         ends(cut(1, 1, 0, LOUNGE), 1, true);
@@ -359,7 +376,7 @@ class RadioCutsTest {
         at(6);
         open.clear();
         ends(cut(1, 2, 10, LOUNGE), 12, false);
-        dropped = 3;
+        dropped.put(1L, new RelayCuts.Dropped(3, tickAt(5), tickAt(9)));
 
         at(17);
 
@@ -367,6 +384,7 @@ class RadioCutsTest {
             assertThat(told.count()).isEqualTo(4);
             assertThat(told.hidden()).isNull();
             assertThat(told.durationMs()).isNull();
+            assertThat(told.startedAt()).isEqualTo(BEGAN.plusSeconds(5));
         });
         assertThat(totals).containsExactly(new RadioCuts.Totals(4, BEGAN.plusSeconds(10)));
         ends(cut(1, 3, 100, LOUNGE), 101, true);
@@ -377,6 +395,72 @@ class RadioCutsTest {
         evidence.transport(FIRST, TransportState.STOPPED);
         at(207);
         assertThat(stopped).isEmpty();
+    }
+
+    @Test
+    void whatWasDroppedIsCountedForItsOwnStation() {
+        playing(FIRST, SECOND);
+        ends(cut(1, 1, 10, LOUNGE), 12, true);
+        dropped.put(2L, new RelayCuts.Dropped(2, tickAt(11), tickAt(13)));
+
+        at(17);
+
+        assertThat(cuts).extracting(RadioCuts.Occurrence::count, RadioCuts.Occurrence::rooms,
+                RadioCuts.Occurrence::startedAt)
+            .containsExactlyInAnyOrder(tuple(1, List.of("lounge", "study"), BEGAN.plusSeconds(10)),
+                tuple(2, List.of(), BEGAN.plusSeconds(11)));
+        assertThat(cuts).filteredOn(told -> told.count() == 1).singleElement()
+            .extracting(RadioCuts.Occurrence::hidden).isEqualTo(true);
+        assertThat(totals.getLast()).isEqualTo(new RadioCuts.Totals(3, BEGAN.plusSeconds(13)));
+    }
+
+    @Test
+    void anOccurrenceWhoseOnlyCutWasDroppedIsStillSentUnderTheIdAlreadyTold() {
+        playing(FIRST);
+        opens(cut(1, 1, 10, LOUNGE));
+        at(12);
+        evidence.transport(FIRST, TransportState.STOPPED);
+        at(13);
+        assertThat(stopped).extracting(RadioCuts.Stopped::cutId).containsExactly("id-1", "id-1");
+
+        open.clear();
+        dropped.put(1L, new RelayCuts.Dropped(1, tickAt(10), tickAt(10)));
+        at(14);
+
+        assertThat(cuts).containsExactly(new RadioCuts.Occurrence("radio-cut", "id-1", List.of(), null, 1,
+            BEGAN.plusSeconds(10), null, null, null));
+        assertThat(totals).containsExactly(new RadioCuts.Totals(1, BEGAN.plusSeconds(10)));
+    }
+
+    @Test
+    void droppedCutsWaitForTheKeptOnesThatAreStillSettling() {
+        playing(FIRST);
+        ends(cut(1, 1, 10, LOUNGE), 14, true);
+        dropped.put(1L, new RelayCuts.Dropped(2, tickAt(11), tickAt(12)));
+        at(15);
+        assertThat(cuts).isEmpty();
+
+        at(19);
+
+        assertThat(cuts).singleElement().extracting(RadioCuts.Occurrence::count, RadioCuts.Occurrence::rooms)
+            .containsExactly(3, List.of("lounge", "study"));
+    }
+
+    @Test
+    void nothingIsHeldOfAStationOrAStopOnceItCanTellNoMore() {
+        playing(FIRST);
+        ends(cut(1, 1, 10, LOUNGE), 12, true);
+        ticker.advance(Duration.ofSeconds(13));
+        evidence.transport(FIRST, TransportState.STOPPED);
+        at(17);
+        assertThat(radio.held()).isEqualTo(3);
+
+        at(42);
+        // The cut's time for stops is over; the station's minute is not.
+        assertThat(radio.held()).isEqualTo(1);
+        at(77);
+
+        assertThat(radio.held()).isZero();
     }
 
     @Test
