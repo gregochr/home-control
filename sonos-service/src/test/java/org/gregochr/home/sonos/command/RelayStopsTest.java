@@ -316,4 +316,21 @@ class RelayStopsTest {
             assertThat(started(relay)).isEmpty();
         }
     }
+
+    @Test
+    void aSpeakerThatNeverConnectedIsGivenItsMusicBackOnce() throws Exception {
+        try (RelayRig relay = moved(false, false)) {
+            relay.advance(Duration.ofSeconds(2));
+            reports(relay, TransportState.STOPPED);
+            after(relay, 9);
+            assertThat(started(relay)).hasSize(1);
+            relay.rig.sonos.clearCalls();
+
+            reports(relay, TransportState.STOPPED);
+            after(relay, 11);
+            after(relay, 60);
+
+            assertThat(started(relay)).isEmpty();
+        }
+    }
 }
