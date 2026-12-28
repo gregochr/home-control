@@ -102,7 +102,8 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0041](0041-a-service-that-owns-a-source.md) | A service that owns a source, not a device, keeping its list in a file | Accepted | 2026-12-27 |
 | [0042](0042-apples-public-search.md) | music-service uses Apple's public search and lookup, within its limit, with no account | Accepted | 2026-12-27 |
 | [0043](0043-only-a-check-counts-silence.md) | Only a check counts silence against a speaker | Accepted | 2026-12-27 |
-| [0044](0044-platform-client-holds-what-clients-share.md) | platform-client holds what clients of the services share | Accepted | 2026-12-28 |
+| [0044](0044-sqlite-event-history.md) | The event history is SQLite in its own module; a roll-back leaves a newer file alone | Accepted | 2026-12-27 |
+| [0046](0046-platform-client-holds-what-clients-share.md) | platform-client holds what clients of the services share | Accepted | 2026-12-28 |
 
 ## Adding an ADR
 

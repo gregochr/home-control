@@ -184,12 +184,23 @@ public final class StateStore {
         try {
             Map<String, ResourceState> snapshot = new HashMap<>();
             states.forEach((id, state) -> snapshot.put(id.path(), state));
-            subscriber = log.subscribe(lastEventId, snapshot, Objects.requireNonNull(sink, "sink"));
+            subscriber = log.subscribe(lastEventId, snapshot, Objects.requireNonNull(sink, "sink"),
+                this::heartbeat);
         } finally {
             lock.unlock();
         }
         subscriber.start();
         return subscriber;
+    }
+
+    /** A heartbeat takes its time and its place in the queue under the lock that does both for events. */
+    private void heartbeat(Subscriber subscriber) {
+        lock.lock();
+        try {
+            log.heartbeat(subscriber);
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**

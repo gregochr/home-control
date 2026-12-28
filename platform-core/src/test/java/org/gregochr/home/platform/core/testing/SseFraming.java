@@ -18,6 +18,13 @@ public final class SseFraming {
     public static final Pattern EVENT_ID = Pattern.compile(EVENT_ID_REGEX);
 
     /**
+     * The opening or a periodic heartbeat as it is written: the heartbeat line exactly as it was before it said the
+     * time, then the time on a line of its own, in one frame.
+     */
+    public static final Pattern HEARTBEAT = Pattern.compile(
+        "(?<![^\\n]):heartbeat\\n:ts (\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z)\\n\\n");
+
+    /**
      * One frame of a stream.
      *
      * @param id the {@code id:} value, or null

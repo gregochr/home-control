@@ -2,6 +2,7 @@ package org.gregochr.home.platform.web.sse;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -108,8 +109,9 @@ public final class SseSession implements SubscriberSink {
     }
 
     @Override
-    public void sendHeartbeat() throws IOException {
-        emitter.send(SseEmitter.event().comment("heartbeat"));
+    public void sendHeartbeat(Instant at) throws IOException {
+        // Two comment lines in one write: the heartbeat as it always was, then the time, which stands by itself
+        emitter.send(SseEmitter.event().comment("heartbeat").comment("ts " + EventCodec.timestamp(at)));
     }
 
     /** Releases the slot first, then completes the emitter, which can block behind a stalled write. */

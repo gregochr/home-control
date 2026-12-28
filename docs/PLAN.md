@@ -55,12 +55,13 @@ pom.xml                         parent: Java 25, Spring Boot 4.1, every gate
 build-config/                   Checkstyle, SpotBugs, Dependency-Check suppressions
 platform-core/                  Spring-free: identity, problems, command queue and outcomes, state store, event log, codec, Clock/Scheduler seams, liveness, watchdog
 platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, events and commands endpoints, client-id filter, health
-platform-client/                Spring-free: follow/ (the event-stream follower); its test jar holds the fake event server (STEP-13 13a.2, ADR-0044)
+platform-client/                Spring-free: follow/ (the event-stream follower); its test jar holds the fake event server (STEP-13 13a.2, ADR-0046)
 sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.link/ (Spring-free UPnP client) room/ command/ api/ config/ (STEP-4)
 hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
 music-service/                  library/ apple/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
+history/                        store/ (STEP-13, ADR-0044): the event history's SQLite store; no app yet
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
@@ -486,7 +487,8 @@ not new conventions.
   - Each subscriber has its own sender on a virtual thread and **one** ordered queue (256 entries). A new `state`
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
-    reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat
+    reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat,
+    followed by a comment saying the time it was queued (`:ts <time>`, ADR-0008),
     when the stream opens (behind the snapshot or replay, so the headers go out even when nothing was missed) and
     every 15 s.
 - A `state` event is emitted only when the resource's state actually changes, with one exception: a resource's
@@ -1663,7 +1665,7 @@ is picked up when the later PR merges main in:
      - **D31** (added by STEP-8, 2026-12-11), in the hardening tail but taken only when a second stream consumer
        arrives (the admin app with live updates, or Apple Home): extract deck-adapter's stream follower (its loop,
        session, resume and applier) into a `platform-client` module, rather than copy it (ADR-0029; done as STEP-13
-       13a.2, ADR-0044);
+       13a.2, ADR-0046);
      - owner decisions before the v1 tag: D18, D25 (D30 answered 2026-12-11: mute is in v1); D28 before any HomeKit
        (HAP) work.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.

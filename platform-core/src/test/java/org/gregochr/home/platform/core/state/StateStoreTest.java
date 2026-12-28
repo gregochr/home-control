@@ -7,6 +7,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -16,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -153,6 +159,56 @@ class StateStoreTest {
             .isThrownBy(() -> store.publishCommand(sonosRoom, TestData.outcome("c1")))
             .withMessage("Resource sonos:rooms/lounge does not belong to service hue");
         assertThatIllegalArgumentException().isThrownBy(() -> store.publishOccurrence(sonosRoom, "ring"));
+    }
+
+    /**
+     * The heartbeat comes due while an update holds the store's lock. It takes that lock for its time and its place,
+     * so it goes behind the event, and says a time no earlier than the event's.
+     */
+    @Test
+    void aHeartbeatDueWhileAnEventIsBeingMadeGoesBehindIt() throws Exception {
+        RecordingSubscriber sink = new RecordingSubscriber();
+        store.subscribe(null, sink);
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(2));
+        CountDownLatch making = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread updating = Thread.ofPlatform().start(() -> store.update(lounge, before -> {
+            making.countDown();
+            try {
+                assertThat(release.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return before.withReported("on");
+        }));
+        assertThat(making.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        Thread beating = Thread.ofPlatform().start(() -> scheduler.advance(Duration.ofSeconds(15)));
+        // Without the lock the heartbeat is queued at once and the thread ends, which the assertions below then show.
+        await().atMost(PATIENCE).until(
+            () -> beating.getState() == Thread.State.WAITING || !beating.isAlive());
+
+        release.countDown();
+        updating.join(PATIENCE);
+        beating.join(PATIENCE);
+
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(4));
+        assertThat(sink.delivered().get(2)).isInstanceOf(Event.class);
+        assertThat(sink.delivered().get(3)).isEqualTo(RecordingSubscriber.HEARTBEAT);
+        assertThat(sink.heartbeatTimes().get(1)).isAfterOrEqualTo(((Event) sink.delivered().get(2)).ts());
+    }
+
+    @Test
+    void aResumedStreamsHeartbeatIsBehindTheReplayAndNoEarlierThanIt() {
+        store.update(lounge, state -> state.withReported("on"));
+        store.update(lounge, state -> state.withReported("off"));
+        scheduler.advance(Duration.ofSeconds(5));
+        RecordingSubscriber sink = new RecordingSubscriber();
+
+        store.subscribe(store.epoch() + "-1", sink);
+
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(2));
+        assertThat(sink.delivered().get(1)).isEqualTo(RecordingSubscriber.HEARTBEAT);
+        assertThat(sink.heartbeatTimes()).containsExactly(scheduler.clock().instant());
     }
 
     @Test
@@ -355,5 +411,54 @@ class StateStoreTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+    /** A heartbeat that kept the lock would stop every change and every read from any other thread. */
+    @Test
+    void aHeartbeatLeavesTheStoreFreeForOtherThreads() throws Exception {
+        store.subscribe(null, new RecordingSubscriber());
+        scheduler.advance(Duration.ofSeconds(15));
+
+        Thread updating = Thread.ofPlatform().daemon().start(
+            () -> store.update(lounge, before -> before.withReported("on")));
+
+        assertThat(updating.join(PATIENCE)).isTrue();
+    }
+
+    @Test
+    void aHeartbeatThatFailsLeavesTheStoreFreeToo() throws Exception {
+        AtomicBoolean stopped = new AtomicBoolean();
+        Clock failing = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                if (stopped.get()) {
+                    throw new IllegalStateException("no time");
+                }
+                return scheduler.clock().instant();
+            }
+        };
+        StateStore own = new StateStore(TestData.HUE, failing, scheduler, TestData.EPOCH);
+        own.subscribe(null, new RecordingSubscriber());
+        stopped.set(true);
+        try {
+            scheduler.advance(Duration.ofSeconds(15));
+        } catch (IllegalStateException e) {
+            assertThat(e).hasMessage("no time");
+        }
+        stopped.set(false);
+
+        Thread updating = Thread.ofPlatform().daemon().start(
+            () -> own.update(lounge, before -> before.withReported("on")));
+
+        assertThat(updating.join(PATIENCE)).isTrue();
     }
 }

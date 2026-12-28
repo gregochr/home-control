@@ -1,4 +1,4 @@
-# ADR-0044: platform-client holds what clients of the services share
+# ADR-0046: platform-client holds what clients of the services share
 
 ## Status
 

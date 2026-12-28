@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 import static org.gregochr.home.platform.core.testing.TestPatience.SOCKET_SECONDS;
 
+import java.time.Instant;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +33,16 @@ class SubscriberTest {
     }
 
     private Subscriber subscriber(Event... opening) {
-        return new Subscriber(sink, Ticker.forClock(scheduler.clock()), scheduler, released::add, List.of(opening));
+        return new Subscriber(sink, Ticker.forClock(scheduler.clock()), scheduler, released::add, this::beat,
+            opening(opening));
+    }
+
+    private Subscriber.Opening opening(Event... events) {
+        return new Subscriber.Opening(List.of(events), scheduler.clock().instant());
+    }
+
+    private void beat(Subscriber subscriber) {
+        subscriber.heartbeat(scheduler.clock().instant());
     }
 
     private static Subscriber.EventEntry entry(Event event) {
@@ -130,10 +140,10 @@ class SubscriberTest {
         for (int i = 0; i < Subscriber.QUEUE_CAPACITY - 1; i++) {
             subscriber.offer(TestData.stateEvent(i + 1, "r" + i));
         }
-        subscriber.heartbeat();
+        beat(subscriber);
         assertThat(subscriber.pending()).hasSize(256);
         assertThat(subscriber.isClosed()).isFalse();
-        subscriber.heartbeat();
+        beat(subscriber);
         assertThat(subscriber.isClosed()).isTrue();
     }
 
@@ -164,7 +174,7 @@ class SubscriberTest {
         Event second = TestData.stateEvent(2, "b");
         Event third = TestData.stateEvent(3, "c");
         subscriber.offer(second);
-        subscriber.heartbeat();
+        beat(subscriber);
         subscriber.offer(third);
         sink.release();
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.delivered()).hasSize(5));
@@ -269,7 +279,7 @@ class SubscriberTest {
 
     private Subscriber stalledOn(ManualTicker ticker) {
         sink.hold();
-        Subscriber subscriber = new Subscriber(sink, ticker, scheduler, released::add, List.of());
+        Subscriber subscriber = new Subscriber(sink, ticker, scheduler, released::add, this::beat, opening());
         subscriber.start();
         subscriber.offer(TestData.stateEvent(1, "a"));
         awaitStarted();
@@ -373,7 +383,7 @@ class SubscriberTest {
             }
 
             @Override
-            public void sendHeartbeat() {
+            public void sendHeartbeat(Instant at) {
                 // the opening heartbeat goes through, so the failure tested is that of an event
             }
 
@@ -383,7 +393,7 @@ class SubscriberTest {
             }
         };
         Subscriber subscriber = new Subscriber(broken, Ticker.forClock(scheduler.clock()), scheduler, released::add,
-            List.of());
+            this::beat, opening());
         subscriber.start();
         subscriber.offer(TestData.stateEvent(1, "a"));
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sent).hasValue(101));
@@ -407,7 +417,7 @@ class SubscriberTest {
         Subscriber subscriber = subscriber();
         subscriber.close();
         subscriber.offer(TestData.stateEvent(1, "a"));
-        subscriber.heartbeat();
+        beat(subscriber);
         subscriber.start();
         assertThat(subscriber.pending()).isEmpty();
         assertThat(scheduler.pendingTasks()).isZero();
