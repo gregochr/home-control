@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -86,6 +87,13 @@ public final class RelayPlays implements RelayHook {
             room.give(key, offer.station());
             took(favourite.favouriteId(), favourite.alias(), result.relayedFrom());
             checked(coordinator);
+        } else {
+            // Played directly after all: the check opened for the relay's address has nothing to wait for, and the
+            // address a stop is judged against is the one it did play.
+            unchecked(coordinator);
+            if (offer != null) {
+                room.speaker.playedInstead(result.uri());
+            }
         }
     }
 
@@ -101,6 +109,19 @@ public final class RelayPlays implements RelayHook {
                 && directory.anyConnected(check.station(), check.key(), counts.speakers(), check.since())) {
             counts.appStopped(coordinator, at);
         }
+    }
+
+    /** The coordinator's group as last read, itself alone if none. */
+    Set<PlayerId> groupOf(PlayerId coordinator) {
+        return counts.groupOf(coordinator);
+    }
+
+    /** Whether music was last asked of the player, as the one leading, and nothing is loaded for it yet. */
+    boolean musicAsked(PlayerId player) {
+        return rooms.of(player).speaker.loaded().seq() == 0 && counts.intent(player)
+            .map(Intents.Held::last)
+            .filter(last -> last.wants() == Intents.Wants.MUSIC && !last.app() && player.equals(last.leader()))
+            .isPresent();
     }
 
     /** Whether the music last asked of the coordinator has been seen playing. */

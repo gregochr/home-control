@@ -59,8 +59,10 @@ final class RelayHandBack {
     }
 
     private void recover(PlayerId player, RelayRoom room, RelayKey key) {
-        // A room is started again only if it was playing; whether it may still be is the gate's to say.
-        Set<TransportState> playIn = room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
+        // A room is started again only if it was playing, or music has been asked of it since this run started; whether
+        // it may still be is the gate's to say.
+        Set<TransportState> playIn = plays.musicAsked(player) ? ANY
+            : room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
         // Counted before the reload is queued: it may run, and give the try back, before this returns.
         room.countRecovery();
         Optional<CommandId> queued = reloads.send(player, reloads.stationTarget(key),

@@ -48,8 +48,7 @@ final class RelayFallbacks {
     private static final Set<TransportState> TRIED =
         Set.of(TransportState.PLAYING, TransportState.TRANSITIONING, TransportState.STOPPED);
     /** Where a speaker that has connected and not begun to play is found. */
-    private static final Set<TransportState> QUIET =
-        Set.of(TransportState.TRANSITIONING, TransportState.STOPPED);
+    private static final Set<TransportState> QUIET = Set.of(TransportState.TRANSITIONING, TransportState.STOPPED);
     private static final Set<TransportState> NOT_PLAYING = Set.of(TransportState.TRANSITIONING,
         TransportState.STOPPED, TransportState.PAUSED);
     /** How long after its load a connected room may take to report that it plays. */
@@ -65,10 +64,12 @@ final class RelayFallbacks {
     private final SonosTransport transport;
     private final LongSupplier ticker;
     private final Executor judges;
+    private final RelayPresses presses;
 
     RelayFallbacks(RelayDirectory directory, RelayPlays plays, RelayReloads reloads, RecoveryGate gate,
                    SonosTransport transport, Executor judges, LongSupplier ticker) {
         this.judges = judges;
+        this.presses = new RelayPresses(directory, plays, gate, ticker);
         this.directory = directory;
         this.plays = plays;
         this.reloads = reloads;
@@ -80,34 +81,9 @@ final class RelayFallbacks {
     /** Checks that speakers connected. */
     void checkConnections() {
         plays.rooms().all().forEach((coordinator, room) -> {
-            pressed(coordinator, room);
+            presses.check(coordinator, room);
             checkConnection(coordinator, room);
         });
-    }
-
-    /**
-     * A press of play on a room that holds a relay address is owed its music as a load would be: if the room is found
-     * stopped, or has not begun in 10 s, the station's own address is given it. A debt already open is counted from the
-     * press by the gate.
-     */
-    private void pressed(PlayerId coordinator, RelayRoom room) {
-        // One that loaded something has a check of its own. A press is checked only for the room that led it then:
-        // if it has left the group since, what takes its station on is found from there, never a room that left.
-        Optional<Intents.Intent> press = gate.pressed(coordinator,
-            Math.max(room.pressSeen, room.speaker.loaded().seq()));
-        Optional<RelayKey> key = RelayUris.key(room.media);
-        if (press.isEmpty()) {
-            return;
-        }
-        room.pressSeen = press.get().at().seq();
-        if (key.isPresent() && room.owed == null && room.check == null) {
-            Optional<RelayStation> station = room.stationGivenFor(key.get()).or(() -> directory.served(key.get()));
-            if (station.isPresent()) {
-                Mark at = press.get().at();
-                room.check = new RelayRoom.Check(key.get(), station.get(), at.at(), at,
-                    Deadline.after(ticker, gate.remaining(at)), press.get().group(), true, true);
-            }
-        }
     }
 
     private void checkConnection(PlayerId coordinator, RelayRoom room) {
@@ -156,18 +132,16 @@ final class RelayFallbacks {
     }
 
     /**
-     * A speaker that has connected may still play nothing: it is given its station's own address. After a move of music
+     * A speaker that has connected may still play nothing: it is given its station's own address; after a move of music
      * that was seen, one found stopped or paused is a person's doing, and is given it without playing.
      */
     private void connectedCheck(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
         boolean moved = movedSeen(coordinator, room, check);
-        boolean paused = moved && room.transport == TransportState.PAUSED;
-        if (paused) {
-            plays.pausedByPerson(coordinator);
-        }
-        Recovery gated = gate.recovery(coordinator, RecoveryGate.Cause.load(check.load()));
-        Recovery may = moved ? gated.quietlyWhere(() -> plays.stoppedInApp(coordinator)) : gated;
-        Recovery.Answer answer = !paused && room.heardSince(check) ? Recovery.Answer.NO : may.ask();
+        boolean paused = movedPaused(coordinator, room, moved);
+        // A press's check is not answered by what an earlier pause said, while the speaker is only opening since.
+        boolean opening = check.pressed() && room.transport == TransportState.TRANSITIONING;
+        Recovery may = mayFor(coordinator, check, moved, opening);
+        Recovery.Answer answer = !paused && !opening && room.heardSince(check) ? Recovery.Answer.NO : may.ask();
         if (answer.refused() || check.pressed() && room.transport == TransportState.PLAYING) {
             room.swapCheck(check, null);
         } else if (paused || dueBack(room, check)) {
@@ -178,6 +152,25 @@ final class RelayFallbacks {
     /** A move of music that was seen; a speaker out of reach since is owed its music, whatever it says now. */
     private boolean movedSeen(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
         return !check.pressed() && !room.speaker.lost() && plays.seen(coordinator);
+    }
+
+    /** Whether a moved room is paused, which only a person does: written down as that. */
+    private boolean movedPaused(PlayerId coordinator, RelayRoom room, boolean moved) {
+        boolean paused = moved && room.transport == TransportState.PAUSED;
+        if (paused) {
+            plays.pausedByPerson(coordinator);
+        }
+        return paused;
+    }
+
+    /**
+     * The gate's answer for a check: a person's stop of a moved room loads without playing; a press's check taken while
+     * the speaker is only opening is not over for what was seen earlier.
+     */
+    private Recovery mayFor(PlayerId coordinator, RelayRoom.Check check, boolean moved, boolean opening) {
+        Recovery gated = gate.recovery(coordinator,
+            new RecoveryGate.Cause(check.load(), !opening, check.load().at()));
+        return moved ? gated.quietlyWhere(() -> plays.stoppedInApp(coordinator)) : gated;
     }
 
     private boolean dueBack(RelayRoom room, RelayRoom.Check check) {
@@ -195,6 +188,10 @@ final class RelayFallbacks {
             result -> {
                 if (CHECK_OVER.contains(result)) {
                     room.swapCheck(check, null);
+                }
+                // Found playing is no failed reload: a station that is silent is left at the next tick.
+                if (result == ReloadSpec.Result.HEARD) {
+                    room.settled();
                 }
             });
     }

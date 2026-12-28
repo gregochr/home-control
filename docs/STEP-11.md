@@ -251,6 +251,21 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   - our own stop arriving after a report of the address it replaced: taken for a person's;
   - the address a failed load replaced, chosen again in the app, reads as the old one and is not "seen";
   - stops made before a restart of the service are unknown;
+  - a hand-back that failed, or a crash, can leave a room quiet until play is pressed: a new run that first hears
+    `STOPPED` or `PAUSED` from a room on the relay's address gives it the station's own address without Play (first
+    heard `PLAYING` or `TRANSITIONING`: with Play);
+  - a start made in the app while the speaker is unreachable is not known to the service;
+  - a speaker that connects and gives up before any `PLAYING` of that load is heard: given its station or left
+    stopped;
+  - a stop in the app before any listener has connected after a move is taken for our failed move;
+  - an unreachable speaker that gives up or is stopped: not told apart from our own failure;
+  - a start in the app that crosses a pause pressed here, when no `STOPPED` or `PAUSED` is reported or read between the
+    pause going out and that `PLAYING`: the pause stands (with one seen, the `PLAYING` ends the silence);
+  - a start in the app whose report is lost or late when the service restarts or a station fails, with nothing read or
+    told since the start showing `PLAYING`: it is treated as not made (a read on that path that finds `PLAYING` after a
+    known stop counts; no extra read is made for it);
+  - a stop in the app just after a crash, before left-over recovery has reached the room: the new run knows nothing of
+    it, and a silent speaker on a dead relay gets its music back;
   - a room stopped and started again in the app while unreachable, both unseen: a pause pressed here stands;
   - a stop still being read when the service shuts down is never judged, and a room owed its music stays silent.
 - **A debt ends 10 minutes after it was made** (above), so a room that was offline for hours never starts by itself. A

@@ -1,8 +1,10 @@
 package org.gregochr.home.sonos.command;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayUris;
 
@@ -11,6 +13,9 @@ import org.gregochr.home.sonos.room.RelayUris;
  * or paused, when someone else stopped it, and what address our load replaced (docs/STEP-11.md 3.5).
  */
 final class SpeakerHistory {
+
+    /** How long after a load its first report of playing is taken to be its own. */
+    private static final long OWN_WITHIN_NANOS = Ticker.nanos(Duration.ofSeconds(30));
 
     private static final Set<TransportState> MOVING =
         Set.of(TransportState.PLAYING, TransportState.TRANSITIONING);
@@ -65,6 +70,8 @@ final class SpeakerHistory {
     private long quietSeen;
     /** The last report of playing. */
     private Mark playedAt;
+    /** The load the last report of playing was the first of, soon after it, or zero. */
+    private long firstOf;
     /** Whether the speaker has been out of reach since the last load was begun. */
     private boolean lost;
     /** What was known before the load under way. */
@@ -135,12 +142,17 @@ final class SpeakerHistory {
 
     /** The last report, if it said playing, as the record of intents takes it. */
     synchronized Intents.Playing playing(Mark at, boolean pending) {
-        return new Intents.Playing(at, changed, stirred, quietSeen, pending);
+        return new Intents.Playing(at, changed, stirred, quietSeen, pending, firstOf);
     }
 
     /** Whether the speaker has been out of reach since the last load was begun. */
     synchronized boolean lost() {
         return lost;
+    }
+
+    /** A load of ours ended on another address than the one it set out for. */
+    synchronized void playedInstead(String uri) {
+        asked = uri;
     }
 
     /** The last report of playing, while the speaker was last known to be. */
@@ -195,7 +207,7 @@ final class SpeakerHistory {
             stirred = at.seq();
         }
         if (state == TransportState.PLAYING && !old) {
-            playedAt = at;
+            playing(at);
         }
         known = state;
         knownOld = old;
@@ -204,9 +216,19 @@ final class SpeakerHistory {
         }
     }
 
+    /** Notes a report of playing, and whether it is the first of our last load, soon after it. */
+    private void playing(Mark at) {
+        boolean first = loaded.seq() > 0 && (playedAt == null || playedAt.seq() < loaded.seq())
+            && at.at() - loaded.at() < OWN_WITHIN_NANOS;
+        firstOf = first ? loaded.seq() : 0;
+        playedAt = at;
+    }
+
     /** Nothing is known of what the speaker does: it could not be reached. */
     synchronized void unknown() {
         lost = true;
+        // What it says when it is found again is no report of a stop: it may have happened either way.
+        armed = false;
         known = null;
     }
 

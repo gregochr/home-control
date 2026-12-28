@@ -56,8 +56,9 @@ final class Intents {
      * @param stirred the number of the first report of opening or playing since it was last stopped or paused
      * @param quietSeen the number of its last report of stopped or paused, or zero
      * @param pending whether a play, pause or stop of the group has still to run
+     * @param ofLoad the number of our load this is the first playing of, or zero
      */
-    record Playing(Mark at, boolean changed, long stirred, long quietSeen, boolean pending) {
+    record Playing(Mark at, boolean changed, long stirred, long quietSeen, boolean pending, long ofLoad) {
     }
 
     private final Map<PlayerId, Held> rooms = new LinkedHashMap<>();
@@ -131,13 +132,21 @@ final class Intents {
         if (silence.app()) {
             return true;
         }
+        return report.changed() && !report.pending() && !explained(held, report);
+    }
+
+    /** Whether something of our own from before the pause explains a change into playing. */
+    private static boolean explained(Held held, Playing report) {
+        long silence = held.last().at().seq();
         // Once the speaker has said our pause took, what plays next is no longer an earlier play's.
         boolean tookEffect = held.sent() != 0 && report.quietSeen() > held.sent();
         boolean earlierPlay = !tookEffect && held.play() != null && !held.seen()
-            && held.play().at().seq() < silence.at().seq();
+            && held.play().at().seq() < silence;
         // It was opening or playing when our pause went out, and has not said it paused: the report is of before.
         boolean late = held.sent() != 0 && report.quietSeen() < held.sent() && report.stirred() < held.sent();
-        return report.changed() && !report.pending() && !earlierPlay && !late;
+        // The music of a load of ours from before the pause, heard for the first time: ours, not anybody's wish.
+        boolean ourLoad = report.ofLoad() != 0 && report.ofLoad() < silence;
+        return earlierPlay || late || ourLoad;
     }
 
     /** A room that joins a group takes over the group's record; one that leaves keeps its own. */
