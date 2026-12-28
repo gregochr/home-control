@@ -57,7 +57,9 @@ final class TroubleLog {
     }
 
     private void ended(Trouble trouble) {
-        if (trouble != null && !failing.containsValue(trouble) && next.remove(trouble) != null) {
+        if (trouble != null && !failing.containsValue(trouble)) {
+            // it was noted as due again when it first failed, and only this forgets that
+            next.remove(trouble);
             LOG.warn("history store: {} has ended", trouble.wire());
         }
     }
