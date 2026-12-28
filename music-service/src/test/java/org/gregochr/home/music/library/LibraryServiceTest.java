@@ -419,6 +419,13 @@ class LibraryServiceTest {
     }
 
     @Test
+    void anArtistIsUnknownUntilItHasBeenLookedUp() {
+        take(WITH_ALBUM);
+
+        assertThat(((EntryState) reports.states.get("entries/album")).unknown().names()).containsExactly("artist");
+    }
+
+    @Test
     void aNameAlreadyKnownIsPublishedWithItsEntry() {
         names.artists.put(ALBUM, "Ann");
 
