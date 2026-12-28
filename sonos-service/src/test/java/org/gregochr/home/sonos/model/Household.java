@@ -112,7 +112,7 @@ final class Household {
         world.log("speaker " + speaker.number + " gives up by itself (looks like a person's stop)");
         if (!speaker.reachable) {
             world.truth.either(groups.of(speaker.number), "stopped-while-unreachable");
-        } else if (!speaker.loadSeen) {
+        } else if (!speaker.loadSeen && !world.truth.movedMusicSeen(speaker.number)) {
             // 3.5: connected and not seen playing is given its station's own address, if the gate allows.
             world.truth.either(groups.of(speaker.number), "gave-up-before-seen-playing");
         } else {

@@ -239,6 +239,15 @@ final class Truth {
         }
     }
 
+    /**
+     * Whether the room was moved with its music already seen: a speaker that connected and then says it stopped was
+     * stopped by a person, whether or not this load's own music was seen.
+     */
+    boolean movedMusicSeen(int number) {
+        Room room = room(number);
+        return room.move > 0 && room.seen && room.connectedSinceMove;
+    }
+
     void left(int number) {
         room(number).left = true;
     }
