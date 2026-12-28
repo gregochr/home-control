@@ -64,6 +64,18 @@ class PassedOverTest {
         }
     }
 
+    @Test
+    void aSkippedEventAfterAnUnreadableOneMakesTheGapsReasonFault() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.unreadable(Fixture.SONOS);
+            store.skipped(Fixture.SONOS);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, LOUNGE, volume(30));
+
+            assertThat(store.gaps()).last().extracting(Gap::reason).isEqualTo("fault");
+        }
+    }
+
     /** The follower's next connection could not say it, but a store restarted before it keeps the break. */
     @Test
     void theBreakForASkippedEventIsInTheFile() throws Exception {

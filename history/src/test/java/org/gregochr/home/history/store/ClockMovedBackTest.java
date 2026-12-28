@@ -154,6 +154,20 @@ class ClockMovedBackTest {
         }
     }
 
+    /** With nothing missed, what a resource not shown last held keeps its moment, clock back or not. */
+    @Test
+    void aSnapshotAtTheSavedPositionWithTheClockBackKeepsTheMomentsOfWhatItDoesNotShow() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.snapshot(new EventHeader(Fixture.SONOS, "snapshot", Fixture.EPOCH, 1, at("07:00:00.000"), null,
+                "id"), "{\"resources\":{}}");
+            store.event(new EventHeader(Fixture.SONOS, "state", Fixture.EPOCH, 2, at("08:30:00.000"), LOUNGE, "id"),
+                volume(30));
+
+            assertThat(fixture.query(FOUND)).isEqualTo("{\"volume\":\"2027-01-10T08:00:00.000Z\"}");
+        }
+    }
+
     /** Nothing of the stream was stored before, so there is no time to have moved back from. */
     @Test
     void aFirstSnapshotLongAfterAHeartbeatIsStillTheFirst() throws Exception {
