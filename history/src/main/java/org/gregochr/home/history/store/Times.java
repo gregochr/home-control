@@ -13,6 +13,14 @@ final class Times {
     private Times() {
     }
 
+    private static final long FIRST_SECOND = Instant.parse("0000-01-01T00:00:00Z").getEpochSecond();
+    private static final long SECOND_AFTER_LAST = Instant.parse("+10000-01-01T00:00:00Z").getEpochSecond();
+
+    /** Whether the time has the form's four digits of a year, without which the text would not sort. */
+    static boolean writable(Instant time) {
+        return time.getEpochSecond() >= FIRST_SECOND && time.getEpochSecond() < SECOND_AFTER_LAST;
+    }
+
     static String text(Instant time) {
         return FORM.format(time);
     }

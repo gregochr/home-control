@@ -3,10 +3,12 @@ package org.gregochr.home.history.store;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -17,8 +19,9 @@ import org.gregochr.home.platform.core.time.Deadline;
  * position: all of the write or none of it was kept, and giving it again is harmless either way.
  *
  * <p><b>Threads.</b> The store is safe for any thread. It expects one thread for each service's stream, calling
- * {@link #event}, {@link #snapshot}, {@link #heartbeat}, {@link #disconnected}, {@link #paused} and
- * {@link #unreadable} for that service; writes of all of them are taken one at a time. The reads
+ * {@link #event}, {@link #snapshot}, {@link #heartbeat}, {@link #disconnected}, {@link #paused},
+ * {@link #unreadable} and {@link #skipped} for that service; {@link #pausing} may come from any thread. Writes of
+ * all of them are taken one at a time. The reads
  * ({@link #events}, {@link #gaps}, {@link #streams}) may come from any number of other threads, each on a read-only
  * connection of its own, and do not wait for writes. {@link #open}, {@link #probe} and {@link #close} may come from
  * any thread. {@link #close} is final: any call after it is an {@link IllegalStateException}.
@@ -35,6 +38,8 @@ public final class HistoryStore implements AutoCloseable {
     private final ReentrantLock lock = new ReentrantLock();
     private final Map<String, String> heard = new HashMap<>();
     private final Map<String, Deadline> saveHeard = new HashMap<>();
+    /** The services heard from since the store was made: what {@link #close} saves. */
+    private final Set<String> followed = new HashSet<>();
     private final Breaks breaks = new Breaks();
     /**
      * The services something of which was lost since their last committed event or snapshot: when each was last
@@ -83,7 +88,7 @@ public final class HistoryStore implements AutoCloseable {
      * @param header its header
      * @param data the text of its {@code data} member
      * @throws StoreException if it may not have been kept
-     * @throws IllegalStateException if no snapshot of its epoch was stored
+     * @throws OutOfOrder if no snapshot of its epoch was stored; the event counts as lost
      */
     public void event(EventHeader header, String data) throws StoreException {
         Objects.requireNonNull(data, "data");
@@ -91,6 +96,7 @@ public final class HistoryStore implements AutoCloseable {
         try {
             Instant now = settings.clock().instant();
             String service = header.service();
+            breaks.connected(service);
             String last = heard.get(service);
             Long refused = lost.get(service);
             boolean follows = refused == null || refused == header.seq();
@@ -105,6 +111,11 @@ public final class HistoryStore implements AutoCloseable {
                 });
             } catch (StoreException e) {
                 lose(service, header.seq());
+                throw e;
+            } catch (OutOfOrder e) {
+                // it is of another run, so its number says nothing of what may follow on
+                lose(service, ANY);
+                log.outOfOrder(service, header.seq());
                 throw e;
             }
             if (stored) {
@@ -137,6 +148,7 @@ public final class HistoryStore implements AutoCloseable {
         try {
             Instant now = settings.clock().instant();
             String service = header.service();
+            breaks.connected(service);
             String last = heard.get(service);
             GapReason why = breaks.why(service);
             try {
@@ -156,18 +168,41 @@ public final class HistoryStore implements AutoCloseable {
     }
 
     /**
-     * Notes that a stream is alive; saved at most once a minute. Call it only after an event or snapshot of the
-     * connection, or on a connection that resumed: before a snapshot it would shorten that snapshot's gap.
+     * Notes that a stream is alive, without saying up to when it has been heard: when it was last heard stands
+     * still. Call it only after an event or snapshot of the connection, or on a connection that resumed. It saves at
+     * most once a minute, and the first time after a disconnect or {@link #pausing} that left a reason to clear.
      *
      * @param service the service
      * @throws StoreException if it was due to be saved and could not be
      */
     public void heartbeat(String service) throws StoreException {
+        beat(service, null);
+    }
+
+    /**
+     * Notes that a stream is alive and that the service had sent every event up to a time of its own: the stream was
+     * last heard then, never by the store's clock, and also when that is earlier than the last event's time, as the
+     * service's clock has stepped back. It moves nothing while something of the service is lost. The time is only
+     * ever compared with other times of the same service. One that cannot be written in the database's form counts
+     * as none. Otherwise as {@link #heartbeat(String)}.
+     *
+     * @param service the service
+     * @param upTo the service's time
+     * @throws StoreException if it was due to be saved and could not be
+     */
+    public void heartbeat(String service, Instant upTo) throws StoreException {
+        Objects.requireNonNull(upTo, "upTo");
+        beat(service, Times.writable(upTo) ? Times.text(upTo) : null);
+    }
+
+    private void beat(String service, String upTo) throws StoreException {
         lock.lock();
         try {
             refuseClosed();
-            if (!lost.containsKey(service)) {
-                heard.put(service, Times.text(settings.clock().instant()));
+            breaks.connected(service);
+            followed.add(service);
+            if (upTo != null && !lost.containsKey(service)) {
+                heard.put(service, upTo);
             }
             Deadline due = saveHeard.get(service);
             if (due == null || due.hasPassed()) {
@@ -184,6 +219,28 @@ public final class HistoryStore implements AutoCloseable {
     }
 
     /**
+     * Notes why a stream that lost nothing itself is being paused, so that its next gap says so if the service no
+     * longer holds what was missed. Only a trouble that stops all writing for a while names a reason: disk low, or
+     * cannot write. It writes nothing. The next committed event or snapshot clears it, and so does a heartbeat of a
+     * later connection, if nothing of the service was lost. A reason of the service's own loss comes first.
+     *
+     * @param service the service
+     * @param trouble what stopped the writing
+     */
+    public void pausing(String service, Trouble trouble) {
+        Objects.requireNonNull(trouble, "trouble");
+        lock.lock();
+        try {
+            refuseClosed();
+            breaks.pausing(service, trouble);
+            // the first heartbeat after the pause must be saved, or it could not clear the reason
+            saveHeard.remove(service);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Notes that a stream's connection ended, and saves when it was last heard.
      *
      * @param service the service
@@ -192,6 +249,9 @@ public final class HistoryStore implements AutoCloseable {
     public void disconnected(String service) throws StoreException {
         lock.lock();
         try {
+            if (breaks.ended(service)) {
+                saveHeard.remove(service);
+            }
             save(service, false, false);
         } finally {
             lock.unlock();
@@ -220,10 +280,24 @@ public final class HistoryStore implements AutoCloseable {
      * @param service the service
      */
     public void unreadable(String service) {
+        passedOver(service, GapReason.UNREADABLE_EVENT);
+    }
+
+    /**
+     * Notes that an event was read but skipped because the store cannot take it. As {@link #unreadable}, with the
+     * gap's reason {@code fault}.
+     *
+     * @param service the service
+     */
+    public void skipped(String service) {
+        passedOver(service, GapReason.FAULT);
+    }
+
+    private void passedOver(String service, GapReason reason) {
         lock.lock();
         try {
             refuseClosed();
-            breaks.unreadable(service);
+            breaks.passedOver(service, reason);
             lost.put(service, ANY);
             Instant now = settings.clock().instant();
             String last = heard.get(service);
@@ -303,7 +377,7 @@ public final class HistoryStore implements AutoCloseable {
             if (closed) {
                 return;
             }
-            for (String service : List.copyOf(heard.keySet())) {
+            for (String service : List.copyOf(followed)) {
                 saveOnClose(service);
             }
         } finally {
@@ -348,6 +422,7 @@ public final class HistoryStore implements AutoCloseable {
     /** After a commit that moved a stream on: what was wrong before it is over. */
     private void saved(String service, Instant ts) {
         lost.remove(service);
+        followed.add(service);
         heard.put(service, Times.text(ts));
         saveHeard.put(service, Deadline.after(settings.ticker(), HEARD_EVERY));
         breaks.stored(service);
@@ -395,7 +470,7 @@ public final class HistoryStore implements AutoCloseable {
     private <T> T safely(Database.Work<T> work) throws StoreException {
         try {
             return database.write(work);
-        } catch (Recorder.OutOfOrder e) {
+        } catch (OutOfOrder e) {
             throw e;
         } catch (RuntimeException e) {
             throw new StoreException(Trouble.FAULT, e.getClass().getSimpleName());

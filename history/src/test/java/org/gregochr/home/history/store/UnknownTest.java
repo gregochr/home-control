@@ -36,7 +36,7 @@ class UnknownTest {
         HistoryStore store = fixture.opened();
         fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, before);
         fixture.advance(Duration.ofSeconds(10));
-        store.heartbeat(Fixture.SONOS);
+        store.heartbeat(Fixture.SONOS, fixture.clock.instant());
         store.disconnected(Fixture.SONOS);
         fixture.advance(Duration.ofMinutes(5));
         fixture.snapshot(store, Fixture.SONOS, TWO, 1, LOUNGE, Fixture.state("null", "null"));
@@ -124,7 +124,7 @@ class UnknownTest {
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, room(20, "\"one\""));
             fixture.advance(Duration.ofSeconds(10));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.advance(Duration.ofMinutes(5));
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 5, LOUNGE, said(UNREAD));
             fixture.advance(Duration.ofMinutes(5));
@@ -183,7 +183,7 @@ class UnknownTest {
             fixture.clock.jumpTo(Fixture.START.minus(Duration.ofHours(1)));
             fixture.snapshot(store, Fixture.SONOS, TWO, 1, LOUNGE, Fixture.state("null", "null"));
             fixture.advance(Duration.ofSeconds(30));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             store.disconnected(Fixture.SONOS);
             fixture.advance(Duration.ofMinutes(20));
             fixture.snapshot(store, Fixture.SONOS, TWO, 5, LOUNGE, room(30, "\"one\""));

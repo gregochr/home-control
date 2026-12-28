@@ -140,10 +140,10 @@ class StoringTest {
         Fixture fixture = fixture();
         try (HistoryStore store = fixture.opened()) {
             assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, 1, "rooms/lounge", "{}"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(OutOfOrder.class);
             fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1);
             assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, 2, "rooms/lounge", "{}"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(OutOfOrder.class);
 
             assertThat(store.events(0, 10)).isEmpty();
             assertThat(store.followed(Fixture.SONOS)).map(Followed::seq).contains(1L);

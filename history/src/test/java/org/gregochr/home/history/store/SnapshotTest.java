@@ -70,7 +70,7 @@ class SnapshotTest {
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, LOUNGE, art(5, "\"a1\""));
             fixture.advance(Duration.ofSeconds(30));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             store.disconnected(Fixture.SONOS);
             fixture.advance(Duration.ofMinutes(20));
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 900, LOUNGE, art(8, "\"a1\""));
@@ -106,7 +106,7 @@ class SnapshotTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, HOME, home(true), LOUNGE, art(5, "\"a1\""),
                 STUDY, art(20, "null"));
             fixture.advance(Duration.ofSeconds(10));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.advance(Duration.ofMinutes(10));
             fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1, HOME, home(true));
             fixture.advance(Duration.ofSeconds(2));
@@ -159,17 +159,17 @@ class SnapshotTest {
     void lastHeardIsSavedAtMostOnceAMinuteAndAtADisconnect() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(store.followed(Fixture.SONOS)).isEmpty();
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3);
             fixture.advance(Duration.ofSeconds(59));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(fixture.query("SELECT last_heard FROM stream")).isEqualTo("2027-01-10T08:00:00.000Z");
             fixture.advance(Duration.ofSeconds(1));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(fixture.query("SELECT last_heard FROM stream")).isEqualTo("2027-01-10T08:01:00.000Z");
             fixture.advance(Duration.ofSeconds(15));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(store.followed(Fixture.SONOS)).map(Followed::connected).contains(true);
             fixture.advance(Duration.ofSeconds(15));
             store.disconnected(Fixture.SONOS);

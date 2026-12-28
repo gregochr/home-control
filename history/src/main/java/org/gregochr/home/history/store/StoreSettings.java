@@ -15,7 +15,7 @@ import org.gregochr.home.platform.core.time.Scheduler;
  * Ramp thinning goes by the events' own times, so a replayed burst is thinned as the live stream was.
  *
  * @param file the database file
- * @param minFreeBytes below this many free bytes nothing is written
+ * @param minFreeBytes below this many free bytes nothing is written; 0 for no floor, never negative
  * @param freeBytes the free bytes of the file's disk, or less than 0 if they cannot be asked
  * @param clock the time, for {@code received} and when a stream was last heard
  * @param ticker the monotonic ticker, for the once-a-minute and once-an-hour limits
@@ -25,10 +25,10 @@ import org.gregochr.home.platform.core.time.Scheduler;
 public record StoreSettings(Path file, long minFreeBytes, LongSupplier freeBytes, InstantSource clock,
         LongSupplier ticker, Scheduler scheduler, ConnectionOpener connections) {
 
-    /** The free-space floor of docs/STEP-13.md: 5 GB. */
+    /** The free-space floor of docs/STEP-13.md unless configured: 5 GB. */
     public static final long MIN_FREE_BYTES = 5L * 1024 * 1024 * 1024;
 
-    /** Refuses a missing part, or a path that a JDBC URL would read as options. */
+    /** Refuses a missing part, a negative floor, or a path that a JDBC URL would read as options. */
     public StoreSettings {
         Objects.requireNonNull(file, "file");
         Objects.requireNonNull(freeBytes, "freeBytes");
@@ -36,13 +36,17 @@ public record StoreSettings(Path file, long minFreeBytes, LongSupplier freeBytes
         Objects.requireNonNull(ticker, "ticker");
         Objects.requireNonNull(scheduler, "scheduler");
         Objects.requireNonNull(connections, "connections");
+        if (minFreeBytes < 0) {
+            throw new IllegalArgumentException("The free-space floor must not be negative");
+        }
         if (file.toString().indexOf('?') >= 0) {
             throw new IllegalArgumentException("The database's path must not hold a question mark");
         }
     }
 
     /**
-     * The settings of a running app: the 5 GB floor, the disk's own free space and the driver.
+     * The settings of a running app with the 5 GB floor: see {@link #of(Path, long, InstantSource, LongSupplier,
+     * Scheduler)}.
      *
      * @param file the database file
      * @param clock the time
@@ -51,7 +55,22 @@ public record StoreSettings(Path file, long minFreeBytes, LongSupplier freeBytes
      * @return the settings
      */
     public static StoreSettings of(Path file, InstantSource clock, LongSupplier ticker, Scheduler scheduler) {
-        return new StoreSettings(file, MIN_FREE_BYTES, () -> usableSpace(file), clock, ticker, scheduler,
+        return of(file, MIN_FREE_BYTES, clock, ticker, scheduler);
+    }
+
+    /**
+     * The settings of a running app: the configured floor, the disk's own free space and the driver.
+     *
+     * @param file the database file
+     * @param minFreeBytes the free-space floor, not negative
+     * @param clock the time
+     * @param ticker the monotonic ticker
+     * @param scheduler the scheduler
+     * @return the settings
+     */
+    public static StoreSettings of(Path file, long minFreeBytes, InstantSource clock, LongSupplier ticker,
+            Scheduler scheduler) {
+        return new StoreSettings(file, minFreeBytes, () -> usableSpace(file), clock, ticker, scheduler,
             DriverManager::getConnection);
     }
 

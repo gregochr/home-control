@@ -48,6 +48,12 @@ final class TroubleLog {
         }
     }
 
+    /** A line of its own for each: the file and the follower disagree, which no trouble of the disk explains. */
+    void outOfOrder(String service, long seq) {
+        LOG.warn("history store: event {} of {} has no snapshot of its epoch; the file and the follower disagree",
+            seq, service);
+    }
+
     synchronized void taken(String service) {
         refused.remove(service);
     }

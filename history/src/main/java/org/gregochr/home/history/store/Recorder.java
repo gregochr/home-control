@@ -36,15 +36,6 @@ final class Recorder {
         this.received = Times.text(now);
     }
 
-    /** An event of a run that no snapshot was stored of: the caller's mistake, not the store's. */
-    static final class OutOfOrder extends IllegalStateException {
-        private static final long serialVersionUID = 1L;
-
-        OutOfOrder() {
-            super("An event arrived before a snapshot of its epoch");
-        }
-    }
-
     /** Stores what has been held back too long; any write of a service does it first. */
     void flushStale(String service) throws SQLException {
         writer.flushStale(service, Times.text(now.minus(THINNING)), received);
