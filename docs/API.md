@@ -464,6 +464,16 @@ no-op) if anything has been done to the room's group since it was decided on, an
 towards the relay waits for a ramp over the group to end, and a ramp carries on through a reload back to the station.
 A station started in the Sonos app is left as it is.
 
+The relay keeps what it has learned of a Global Player station by the station (service 279 and its number), so favourites
+of one station share it, two under different accounts included: one learned address, one verdict on whether the station
+can be relayed, and one spell of being left alone after silence, for all of them. An address that stops working is
+dropped as before, and learned again from the next direct play. A Global Player favourite edited to another station does
+not disturb a room already playing it through the relay: that room stays on the old station until it is played again. A
+room playing a favourite directly, by a command of this service, is moved to the relay as soon as the station can be,
+though never within 10 s of a command for its group, and at most twice for one play: after that it stays direct until it is
+played again. What a room is given back, and what its state names, is
+still the favourite it was played with.
+
 ### GET /v1/state
 
 Every resource: `household/home` and each `rooms/{room}`. See the shared shape.

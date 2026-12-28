@@ -502,10 +502,19 @@ Where a decision has an architecture decision record, the entry links to it (`do
   later command or a regroup); a room
   left on a relay address whose favourite is no longer known is cleared, not played. The relay address names the
   favourite and its version (a hash of its URI); copies are kept and looked up by both, never by the favourite alone, and
-  only the version now known is served (STEP-11 3.5, 3.6). A room is judged by the
+  only the version now known is served, except that a Global Player address is served by the station its number names,
+  whatever its favourite has become (STEP-11 3.5, 3.6). A room is judged by the
   station its own group's speakers are connected to, not by whether anyone hears the favourite's station; known speakers
   include bonded players (a stereo pair's other speaker, a sub, surrounds), which the relay admits. The eight versions taken last are kept per favourite.
-  [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md)
+  A Global Player station is known by its own identity, service 279 and number, so favourites of one station (two
+  accounts too) share what was learned, one verdict and one spell of silence; the relay address and the way back stay
+  per favourite and version, and a name a room is on, was offered or was given is never dropped from the bounded maps
+  (STEP-12B section 3). What is learned of a station is every room's; what happens to a room (a failed play or read, a
+  missed move) is its own, and never removes, blocks or delays what another room depends on; a room is moved from what
+  is true at each tick, but never within 10 s of a command for its group, every move that may have stopped the music
+  counts towards the reload limit, and one play is moved to the relay at most twice, however long it lasts
+  (STEP-11 3.2). A station that gives no audio in time is marked stale, never forgotten.
+  [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md) (amended 2026-12-27)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.
 - Only the legacy `root-bridge` Hue CA ships; the newer Hue root needs an unpublished intermediate. Recovery is an

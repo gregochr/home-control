@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.Verdict;
 import org.gregochr.home.sonos.testing.Topologies;
@@ -45,7 +46,7 @@ class RelayLearningDecisionTest {
 
             script.learning.watch(RelayScript.player(1));
 
-            assertThat(script.relay.directory.station(started)).isPresent();
+            assertThat(script.relay.directory.station(StationIds.of(started, null))).isPresent();
         }
     }
 
@@ -108,11 +109,14 @@ class RelayLearningDecisionTest {
     void onlyRoomsPlayingTheFavouriteDirectlyWaitToMoveAndEachOnItsOwnCommands() {
         try (RelayScript script = new RelayScript(1, 2, 3, 4)) {
             playing(script, 1, RelayRig.URI).intent = direct(RelayRig.id());
-            script.room(2).intent = direct(RelayRig.id());
-            script.room(3).intent = new RelayRoom.Intent(RelayRig.id(), RelayRig.URI, true, true);
-            script.room(4).intent = direct(RelayRig.OTHER);
+            playing(script, 2, RelayRig.URI).intent = direct(RelayRig.id());
+            playing(script, 3, RelayRig.URI).intent = new RelayRoom.Intent(RelayRig.id(), RelayRig.URI, true, true);
+            playing(script, 4, RelayRig.URI).intent = direct(RelayRig.OTHER);
+            // A ramp holds the moves back, so that they can be looked at while they wait.
+            script.ramp = true;
 
             script.learning.watch(RelayScript.player(1));
+            script.learning.movePending();
 
             assertThat(script.room(3).pending).isNull();
             assertThat(script.room(4).pending).isNull();
@@ -125,10 +129,11 @@ class RelayLearningDecisionTest {
     /** A room that waits to move to a known station, with everything in favour. */
     private static RelayRoom waiting(RelayScript script) {
         RelayRoom room = playing(script, 1, RelayRig.URI);
-        script.relay.directory.judged(RelayRig.id(), script.relay.directory.learn(RelayRig.id(), RelayRig.URI,
+        script.relay.directory.judged(StationIds.of(RelayRig.id(), null), script.relay.directory.learn(RelayRig.id(),
+            RelayRig.URI,
             TrackAddress.of(RelayRig.TRACK).orElseThrow()), Verdict.SUITABLE);
         room.intent = direct(RelayRig.id());
-        room.pending = new RelayRoom.Pending(RelayRig.id(), () -> true);
+        room.pending = new RelayRoom.Pending(StationIds.of(RelayRig.id(), null), () -> true);
         return room;
     }
 
@@ -146,7 +151,8 @@ class RelayLearningDecisionTest {
                     room.reloaded();
                 }
                 case "otherMedia" -> room.media = RelayRig.OTHER_URI;
-                case "commanded" -> room.pending = new RelayRoom.Pending(RelayRig.id(), () -> false);
+                case "commanded" -> room.pending = new RelayRoom.Pending(StationIds.of(RelayRig.id(), null),
+                    () -> false);
                 default -> script.relay.rig.states.favouritesLoaded(List.of());
             }
 
@@ -172,17 +178,85 @@ class RelayLearningDecisionTest {
 
     @ParameterizedTest
     @EnumSource(ReloadSpec.Result.class)
-    void aMoveIsKeptOnlyWhenNothingWasLoaded(ReloadSpec.Result result) {
+    void aRoomIsMovedAgainUnlessItIsThereOrItsSpeakerWouldNotTakeTheStation(ReloadSpec.Result result) {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = waiting(script);
             script.answer(result);
 
             script.learning.movePending();
 
-            boolean kept = Set.of(ReloadSpec.Result.SKIPPED, ReloadSpec.Result.FAILED, ReloadSpec.Result.RAMP)
-                .contains(result);
             assertThat(script.sent).hasSize(1);
-            assertThat(room.pending != null).isEqualTo(kept);
+            assertThat(room.pending).isNull();
+            script.relay.advance(Duration.ofSeconds(61));
+
+            script.learning.movePending();
+
+            boolean over = Set.of(ReloadSpec.Result.SENT, ReloadSpec.Result.FELL_BACK, ReloadSpec.Result.OWED)
+                .contains(result);
+            assertThat(script.sent).hasSize(over ? 1 : 2);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nothing", "noIntent", "relayed", "leftOver", "usedUp", "paused", "otherMedia",
+        "cameOff", "unsuitable", "editedSinceItsPlay", "delisted"})
+    void aRoomIsDecidedOnFromWhatIsTrueNow(String against) {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayRoom room = waiting(script);
+            room.pending = null;
+            var directory = script.relay.directory;
+            var identity = StationIds.of(RelayRig.id(), null);
+            var station = directory.station(identity).orElseThrow();
+            switch (against) {
+                case "noIntent" -> room.intent = null;
+                case "relayed" -> room.intent = new RelayRoom.Intent(RelayRig.id(), RelayRig.URI, true, true);
+                case "leftOver" -> room.leftOver = true;
+                case "usedUp" -> {
+                    room.reloaded();
+                    room.reloaded();
+                }
+                case "paused" -> room.transport = TransportState.PAUSED;
+                case "otherMedia" -> room.media = RelayRig.OTHER_URI;
+                case "cameOff" -> room.left = station;
+                case "unsuitable" -> directory.unsuitable(identity, station);
+                case "editedSinceItsPlay" -> directory.judged(identity, directory.learn(RelayRig.id(),
+                    RelayRig.OTHER_URI, TrackAddress.of(RelayRig.OTHER_TRACK).orElseThrow()), Verdict.SUITABLE);
+                case "delisted" -> script.relay.rig.states.favouritesLoaded(List.of());
+                default -> {
+                    // The control: with nothing against it, the room is moved.
+                }
+            }
+
+            script.learning.movePending();
+
+            assertThat(script.sent).hasSize("nothing".equals(against) ? 1 : 0);
+        }
+    }
+
+    @Test
+    void aMemberOfAGroupIsNotMovedOnItsOwn() {
+        try (RelayScript script = new RelayScript(1, 2)) {
+            waiting(script).intent = null;
+            script.relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
+            playing(script, 2, RelayRig.URI).intent = direct(RelayRig.id());
+
+            script.learning.movePending();
+
+            assertThat(script.sent).isEmpty();
+        }
+    }
+
+    @Test
+    void aRoomStillBusyWithEarlierWorkDoesNotKeepAnotherFromReading() {
+        try (RelayScript script = new RelayScript(1, 2)) {
+            playing(script, 1, RelayRig.URI).startWork();
+            playing(script, 2, RelayRig.URI);
+
+            script.learning.watch(RelayScript.player(1));
+            assertThat(script.relay.stations).isEmpty();
+            script.learning.watch(RelayScript.player(2));
+
+            assertThat(script.relay.stations).hasSize(1);
         }
     }
 

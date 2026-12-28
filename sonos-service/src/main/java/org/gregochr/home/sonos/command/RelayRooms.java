@@ -1,10 +1,13 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.room.RelayKey;
 
 /** The relay's record of each coordinator. */
 final class RelayRooms {
@@ -18,6 +21,11 @@ final class RelayRooms {
 
     RelayRoom of(PlayerId coordinator) {
         return rooms.computeIfAbsent(coordinator, key -> new RelayRoom(ticker));
+    }
+
+    /** The names rooms are on, or were given and may still be starting. */
+    Set<RelayKey> namesInUse() {
+        return rooms.values().stream().flatMap(room -> room.namesInUse().stream()).collect(Collectors.toSet());
     }
 
     Map<PlayerId, RelayRoom> all() {

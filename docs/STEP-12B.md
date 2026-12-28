@@ -43,9 +43,13 @@ music-service right"), so the first rule is about what happens when it is not th
 - The item gains `global-player`, type `station`, id `global_svc_[0-9]{1,6}`.
 - **A station plays by its number, with no favourite** (section 7): the address and the metadata are built from the
   id, as an Apple Music item's are. No `sn` is needed.
-- **The relay takes these stations too, or the owner loses what hides the cuts.** Today it knows a station by its favourite: what it has learned, its
-  address, the way back to the station and the play counts. All of that moves to a station's own identity, its number, never its whole address: the speaker rewrites
-  `flags` and adds `sn` (section 7). A favourite of the same station shares the number. So a station learned from the one is ready for the other, and a favourite's play is unchanged. This is most
+- **The relay takes these stations too, or the owner loses what hides the cuts.** Today it knows a station by its favourite. What it has learned
+  (the stream's address, the verdict, the quiet spells) moves to a station's own identity, **service 279 and number** (read strictly: the account's `sn`
+  and the `flags` differ between what is browsed, sent and reported, so never the whole address), which the favourites of a station share. So a station
+  learned from the one is ready for the other, and two favourites under different accounts share one learned address. The **way back stays per favourite**:
+  the relay address still names the favourite and its version, and the room is given that favourite back, so a favourite's play is unchanged. A room's
+  count of commands is per room already. An **item** has a relay name of its own, `/radio/global_svc_<n>`, which says all it takes to give a room its
+  station back after a crash (nothing to be "cleared"); a request for it serves only a station already learned, and starts nothing. This is most
   of 12.3a, and it gets two review lenses. **A station is not offered as an item until the relay takes it.**
 - There is no fallback through a favourite: the station played by its number (section 7).
 - How it plays is a detail inside sonos-service: clients name the station.

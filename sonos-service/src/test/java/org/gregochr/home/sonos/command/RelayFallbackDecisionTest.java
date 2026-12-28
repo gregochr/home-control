@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.Set;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
@@ -29,7 +30,7 @@ class RelayFallbackDecisionTest {
     }
 
     private static void relayStation(RelayScript script, StationAddress address) {
-        script.relay.directory.judged(RelayRig.id(),
+        script.relay.directory.judged(StationIds.of(RelayRig.id(), null),
             script.relay.directory.learn(RelayRig.id(), RelayRig.URI, address), Verdict.SUITABLE);
     }
 

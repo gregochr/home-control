@@ -15,6 +15,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -67,28 +68,34 @@ class StreamResumeQuietServiceTest {
         CountDownLatch release = new CountDownLatch(1);
         try (QuietService service = new QuietService();
                 FollowerRig rig = FollowerRig.of(FollowerRig.hueSettings(), ignored -> service.uri())) {
+            AtomicBoolean ranOut = new AtomicBoolean();
             service.beforeHeartbeat = () -> {
                 writing.countDown();
                 try {
-                    release.await();
+                    // A fake server's hold is bounded: a test that never lets it go fails, and nothing hangs.
+                    ranOut.set(!release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
             };
-            rig.loop.start();
-            assertThat(writing.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
-
-            Thread dropping = Thread.ofPlatform().start(() -> service.drop(0));
+            // Released however the test ends, before the service is closed: its close waits for the writer.
             try {
+                rig.loop.start();
+                assertThat(writing.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+                Thread dropping = Thread.ofPlatform().start(() -> service.drop(0));
                 // An exchange's stream is not safe to close while it is written: the end of the stream can be lost.
                 FollowerRig.until("the drop to wait or to have returned", () ->
                     dropping.getState() == Thread.State.WAITING || !dropping.isAlive());
                 assertThat(dropping.isAlive()).as("the drop waits for the write").isTrue();
+
+                release.countDown();
+                dropping.join(TimeUnit.SECONDS.toMillis(TestPatience.NETWORK_SECONDS));
+                FollowerRig.until("the drop to be seen", () -> rig.link() == LinkState.OFFLINE);
+                assertThat(ranOut).as("the hold was let go by the test, not by running out").isFalse();
             } finally {
                 release.countDown();
             }
-            dropping.join(TimeUnit.SECONDS.toMillis(TestPatience.NETWORK_SECONDS));
-            FollowerRig.until("the drop to be seen", () -> rig.link() == LinkState.OFFLINE);
         }
     }
 

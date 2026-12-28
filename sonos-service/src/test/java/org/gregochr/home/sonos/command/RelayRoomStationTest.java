@@ -7,6 +7,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
 
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.NonRoom;
@@ -58,10 +59,11 @@ class RelayRoomStationTest {
 
     /** A new station for the same favourite at the same address, the old one's listeners staying. */
     private static FakeStation another(RelayRig relay, String path) {
-        relay.directory.stale(RelayRig.id(), relay.directory.station(RelayRig.id()).orElseThrow());
+        relay.directory.stale(StationIds.of(RelayRig.id(), null), relay.directory.station(StationIds.of(RelayRig.id(),
+            null)).orElseThrow());
         FakeStation made = (FakeStation) relay.directory.learn(RelayRig.id(), RelayRig.URI,
             new StationAddress("https://stream.example.com/" + path));
-        relay.directory.judged(RelayRig.id(), made, Verdict.SUITABLE);
+        relay.directory.judged(StationIds.of(RelayRig.id(), null), made, Verdict.SUITABLE);
         return made;
     }
 
@@ -69,7 +71,7 @@ class RelayRoomStationTest {
     private static FakeStation replaced(RelayRig relay) {
         FakeStation made = (FakeStation) relay.directory.learn(RelayRig.id(), NEW_URI,
             new StationAddress("https://stream.example.com/new"));
-        relay.directory.judged(RelayRig.id(), made, Verdict.SUITABLE);
+        relay.directory.judged(StationIds.of(RelayRig.id(), null), made, Verdict.SUITABLE);
         return made;
     }
 
@@ -140,7 +142,8 @@ class RelayRoomStationTest {
         try (RelayRig relay = onTheRelay(1)) {
             relay.stations.get(0).listensFrom(ONE);
             FakeStation next = replaced(relay);
-            relay.plays.noAudioInTime(RelayRig.id(), new RelayDirectory.Known(next, NEW_URI, "unused"));
+            relay.plays.noAudioInTime(RelayRig.id(), new RelayDirectory.Known(next, NEW_URI,
+                "unused"));
 
             relay.tick();
 
@@ -156,7 +159,7 @@ class RelayRoomStationTest {
 
             relay.plays.noAudioInTime(RelayRig.id(), old);
 
-            assertThat(relay.directory.station(RelayRig.id())).contains(next);
+            assertThat(relay.directory.station(StationIds.of(RelayRig.id(), null))).contains(next);
         }
     }
 
