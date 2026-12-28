@@ -14,6 +14,7 @@ import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.TokenStreamFactory;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,15 +33,19 @@ final class StateJson {
     private static final JsonMapper MAPPER = Json.mapper(MAX_CHARS, MAX_DEPTH);
     /** The most a whole snapshot may be. */
     static final int MAX_SNAPSHOT_CHARS = 8 * 1024 * 1024;
+    /** The deepest a snapshot is read: each open level is held on the heap. */
+    static final int MAX_SPLIT_DEPTH = 100_000;
     /**
-     * Only to cut a text into its members, so with no limit that one absurd resource could reach: it is then
-     * unreadable by itself, and hides none of the others.
+     * Only to cut a text into its members, so with no limit on a name, number or text that one absurd resource could
+     * reach: it is then unreadable by itself, and hides none of the others. Names are not kept in a table: many that
+     * hash alike would fail the whole text, and long ones would stay in memory.
      */
     private static final JsonFactory SPLITTER = JsonFactory.builder()
         .streamReadConstraints(StreamReadConstraints.builder()
-            .maxDocumentLength(MAX_SNAPSHOT_CHARS).maxNestingDepth(MAX_SNAPSHOT_CHARS)
+            .maxDocumentLength(MAX_SNAPSHOT_CHARS).maxNestingDepth(MAX_SPLIT_DEPTH)
             .maxNumberLength(MAX_SNAPSHOT_CHARS).maxNameLength(MAX_SNAPSHOT_CHARS)
             .maxStringLength(MAX_SNAPSHOT_CHARS).build())
+        .disable(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES)
         .build();
     /** The member of {@code reported} that names those the service does not know yet. */
     static final String UNKNOWN = "unknown";
