@@ -70,7 +70,7 @@ class HueRampBandRaceTest {
         Eventually.await("the first call to land, so that the watch looks at the room",
             () -> ramp().armed() && !ramp().pointInFlight());
         rig.kit.fake().enqueueAt(ROOM_PATH, FakeBridge.holdUntil(release, FakeBridge.json(200, HueRig.OK)));
-        RigPump.advanceUntilRequests(rig, Duration.ofSeconds(1), ROOM_PATH, 2);
+        RigPump.advanceUntilRequestsLeavingInFlight(rig, Duration.ofSeconds(1), ROOM_PATH, 2);
         double first = aimOf(0);
         double aimed = aimOf(1);
         assertThat(HueScales.BRIGHTNESS.toUnits(aimed)).as("a step wider than the band around the last aim")

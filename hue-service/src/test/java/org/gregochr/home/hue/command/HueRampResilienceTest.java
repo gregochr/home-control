@@ -118,12 +118,12 @@ class HueRampResilienceTest {
         install(Fx.ROOM_1, linear(10, 60, 600_000));
         install(Fx.ZONE_C, new RampRequest("c", Curve.LINEAR, 20.0, 70.0, null, null, 600_000, null, false));
 
-        RigPump.advanceUntilRequests(rig, Duration.ZERO, ROOM_PATH, 1);
+        RigPump.advanceUntilRequestsLeavingInFlight(rig, Duration.ZERO, ROOM_PATH, 1);
         awaitResult(Fx.ROOM_1, ROOM_PATH, 1);
         RigPump.advanceUntilWaits(rig, Duration.ofMillis(250), 1);
 
         assertThat(rig.kit.fake().requests()).as("the other ramp's call waits for the slot").hasSize(1);
-        RigPump.advanceUntilRequests(rig, Duration.ofMillis(750), ZONE_C_PATH, 1);
+        RigPump.releaseUntilRequests(rig, Duration.ofMillis(750), ZONE_C_PATH, 1);
         assertThat(rig.kit.fake().requestsTo(ROOM_PATH)).hasSize(1);
         assertThat(rig.kit.fake().requestsTo(ZONE_C_PATH)).hasSize(1);
     }
