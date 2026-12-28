@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.testing;
 
+import java.time.Instant;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -141,7 +142,7 @@ public final class EventProbe {
             }
 
             @Override
-            public void sendHeartbeat() {
+            public void sendHeartbeat(Instant at) {
                 // a heartbeat is never the event a test wants
             }
 

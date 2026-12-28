@@ -107,6 +107,8 @@ class StreamCompatibilityTest {
         scheduler.advance(Duration.ofSeconds(15));
         StreamRig.until("the platform's heartbeat to arrive",
             () -> freshness.activityAge().isZero());
+        // The heartbeat now comes with a ts comment behind it: the stream is as healthy as before
+        assertThat(freshness.link()).isEqualTo(LinkState.OK);
 
         sessions.closeAll(Duration.ofSeconds(2));
         queues.updateReported(CompatBeans.LOUNGE, room(40.0));

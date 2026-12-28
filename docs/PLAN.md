@@ -60,6 +60,7 @@ hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ 
 deck-adapter/                   follow/ events/ deck/ companion/ api/ config/ (STEP-5; follow/ is STEP-13 13a.1)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
 music-service/                  library/ apple/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
+history/                        store/ (STEP-13, ADR-0044): the event history's SQLite store; no app yet
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
@@ -485,7 +486,8 @@ not new conventions.
   - Each subscriber has its own sender on a virtual thread and **one** ordered queue (256 entries). A new `state`
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
-    reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat
+    reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat,
+    followed by a comment saying the time it was queued (`:ts <time>`, ADR-0008),
     when the stream opens (behind the snapshot or replay, so the headers go out even when nothing was missed) and
     every 15 s.
 - A `state` event is emitted only when the resource's state actually changes, with one exception: a resource's

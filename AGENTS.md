@@ -157,6 +157,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service
   boundaries from the start, and the cross-process cost is accepted (owner, 2026-12-05).
   [ADR-0002](docs/adr/0002-three-apps-one-maven-repo.md)
+- The event history ([ADR-0044](docs/adr/0044-sqlite-event-history.md), `docs/STEP-13.md`): SQLite through
+  `java.sql` in `history.store` alone, no Spring Data or migration tool. A bad or foreign file is never deleted or
+  replaced; a newer schema that forbids writing is left alone. A running ramp is thinned by the events' own times, so a
+  replay thins as the live stream did, and the state held back lives in the file, not in memory. A thinned state still
+  moves the position. Changes are judged by member of `reported`: a member named in `reported.unknown` says nothing and
+  keeps its last value; every other is said, null and missing included. A difference is live only if the resource's
+  report directly before it, in the same unbroken stream, said the member; else it is found, each member with its own
+  moment (null if unknown or ahead of the row's clock), from when the stream was last heard before the chain first
+  broke. A service that sends no `unknown` is taken at its word; no timer guesses. Nothing a service sends may throw.
+  `sqlite-jdbc` overrides Boot's version for four
+  CVEs until Boot catches up. History is kept 2 years, and everyone at home is happy with it recording which rooms were used
+  and when, never who (owner, 2026-12-27).
 - `music-service` is a fifth app with the shape of a device service although it has no device: it owns the owner's
   list of things to play, takes no commands, and a wrong list file is state, never ill health. The list is a file on
   the box because there is no login, so no write API. Don't ask for a write endpoint or a health failure for a bad
@@ -670,6 +682,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   pacts test something real. [ADR-0012](docs/adr/0012-companion-on-host-deck-adapter.md)
 - The deck shows intent: a field that belongs to a command family shows `desired` before `reported`, so a key
   changes on the press and flips back if the command fails.
+- A heartbeat (`:heartbeat`, unchanged) is followed by `:ts <time>`, the service's time, read and queued under the
+  state store's lock; a `state` event that replaces a queued one drops the heartbeats behind the replaced one. Both
+  lines are comments a client may ignore. [ADR-0008](docs/adr/0008-sse-events-snapshot-epoch-seq.md)
 - deck-adapter doesn't detect gaps in `seq`: each subscriber's queue keeps only the latest `state` event per
   resource, so gaps are normal. A resumed stream is caught up at its first heartbeat (queued behind the replay). A
   protocol error never resets the reconnect backoff, and a join timeout never opens a second connection.
