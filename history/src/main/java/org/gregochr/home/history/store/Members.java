@@ -85,6 +85,14 @@ final class Members {
      */
     void forget() {
         broken(null);
+        undate();
+    }
+
+    /**
+     * Keeps no moment, and breaks nothing: the service's clock stepped back while it was followed, so nothing was
+     * missed and what was said before still follows on, but no moment from before can be ordered against what comes.
+     */
+    void undate() {
         unsure.propertyNames().forEach(unsure::putNull);
         // what broke before this has a moment of the old clock too
         broke = null;

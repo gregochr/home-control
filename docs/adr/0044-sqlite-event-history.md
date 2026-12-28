@@ -74,7 +74,7 @@ the writer is one process, and the queries are a person's.
   within one run of the store, by the service's time running more than a minute short of the monotonic ticker's.
   Every gap has `resumed_ts`, the snapshot's time, and nothing found after such a gap is dated from before it. A
   clock set back while the history was restarted, with the snapshot still later than last heard, cannot be told.
-  While connected, a time more than a second earlier than last heard forgets every moment kept for the service.
+  While connected, a time more than a second earlier than last heard forgets every moment kept for the service, and breaks nothing, as nothing was missed.
 - The `gap` table is changed in place, in schema step 1, with no migration: no database is live anywhere yet. This is
   the one exception to "steps only add".
 

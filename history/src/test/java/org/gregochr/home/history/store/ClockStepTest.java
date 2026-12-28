@@ -83,11 +83,11 @@ class ClockStepTest {
     void aHeartbeatAnHourBackIsSavedAtOnceAndKeepsNoMoment() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = atEight(fixture)) {
-            store.heartbeat(Fixture.SONOS, at("10:00:00.000"));
+            event(store, 2, "10:00:00.000", LOUNGE, UNKNOWN);
             store.heartbeat(Fixture.SONOS, at("09:00:00.000"));
 
             assertThat(fixture.query("SELECT last_heard FROM stream")).isEqualTo("2027-01-10T09:00:00.000Z");
-            event(store, 2, "09:00:05.000", LOUNGE, volume(30));
+            event(store, 3, "10:05:00.000", LOUNGE, volume(30));
             assertThat(fixture.query(FOUND)).isEqualTo(NOT_DATED);
         }
     }
@@ -96,13 +96,52 @@ class ClockStepTest {
     void aHeartbeatAfterTheHistoryRestartsIsMeasuredAgainstTheFile() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = atEight(fixture)) {
+            event(store, 2, "08:00:00.000", LOUNGE, UNKNOWN);
             store.disconnected(Fixture.SONOS);
         }
         try (HistoryStore store = fixture.opened()) {
             store.heartbeat(Fixture.SONOS, at("07:00:00.000"));
-            event(store, 2, "07:10:00.000", LOUNGE, volume(30));
+            event(store, 3, "08:30:00.000", LOUNGE, volume(30));
 
             assertThat(fixture.query(FOUND)).isEqualTo(NOT_DATED);
+        }
+    }
+
+    /** Nothing was missed, so what the next event shows changed was seen happening. */
+    @Test
+    void aChangeInTheFirstEventAfterTheStepIsLive() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.heartbeat(Fixture.SONOS, at("10:00:00.000"));
+            event(store, 2, "09:00:00.000", LOUNGE, volume(30));
+
+            assertThat(fixture.query(FOUND)).isEqualTo("-");
+        }
+    }
+
+    @Test
+    void whatWasUnknownBeforeTheStepAndSaidAfterItIsFoundWithNoMoment() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            event(store, 2, "08:00:00.000", LOUNGE, UNKNOWN);
+            event(store, 3, "07:00:00.000", LOUNGE, volume(30));
+
+            assertThat(fixture.query(FOUND)).isEqualTo(NOT_DATED);
+        }
+    }
+
+    /** At the saved position nothing was missed either: no gap, no break, and no moment from the old clock. */
+    @Test
+    void aSnapshotAtTheSavedPositionWithTheClockBackBreaksNothingAndKeepsNoMoment() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            event(store, 2, "08:00:00.000", LOUNGE, UNKNOWN);
+            store.snapshot(new EventHeader(Fixture.SONOS, "snapshot", Fixture.EPOCH, 2, at("07:00:00.000"), null,
+                "id"), "{\"resources\":{\"rooms/lounge\":" + UNKNOWN + "}}");
+            event(store, 3, "08:30:00.000", LOUNGE, volume(30));
+
+            assertThat(fixture.query(FOUND)).isEqualTo(NOT_DATED);
+            assertThat(store.gaps()).extracting(Gap::reason).containsExactly("first");
         }
     }
 

@@ -65,7 +65,7 @@ final class Recorder {
         String heard = lastHeard == null ? position.lastHeard() : lastHeard;
         // a replay, which is older than what was heard, has gone by now
         if (steppedBack(heard, header.ts())) {
-            forgetAll(header.service());
+            undateAll(header.service());
             heard = null;
         }
         if (state == null) {
@@ -118,12 +118,14 @@ final class Recorder {
 
     /**
      * Keeps no moment of anything of the service: they are of a clock that has since been set back, and would date
-     * what is found later.
+     * what is found later. Nothing is broken by it.
      */
-    private void forgetAll(String service) throws SQLException {
+    private void undateAll(String service) throws SQLException {
         for (String resource : writer.resources(service)) {
             Writer.Latest latest = writer.latest(service, resource);
-            broken(service, resource, latest, null, latest.ramping());
+            Members members = Members.of(latest);
+            members.undate();
+            keep(service, resource, latest, members, latest.ramping());
         }
     }
 
@@ -137,7 +139,7 @@ final class Recorder {
     void heartbeat(String service, String lastHeard, Instant upTo) throws SQLException {
         Followed position = writer.stream(service);
         if (position != null && steppedBack(lastHeard == null ? position.lastHeard() : lastHeard, upTo)) {
-            forgetAll(service);
+            undateAll(service);
             writer.stream(new Followed(service, position.epoch(), position.seq(), Times.text(upTo), true));
         }
     }
@@ -176,6 +178,12 @@ final class Recorder {
         } else {
             members.broken(heard);
         }
+        keep(service, resource, latest, members, ramping);
+    }
+
+    /** Saves what is now kept of a resource that has no new stored state. */
+    private void keep(String service, String resource, Writer.Latest latest, Members members, boolean ramping)
+            throws SQLException {
         writer.latest(service, resource, new Writer.Latest(latest.eventId(), members.reported(), members.silent(),
             members.unsure(), members.broke(), latest.epoch(), ramping));
     }
@@ -258,7 +266,7 @@ final class Recorder {
     private String knownAt(String service, Followed position, String heard, Instant at, boolean movedBack)
             throws SQLException {
         if (position != null && steppedBack(heard, at)) {
-            forgetAll(service);
+            undateAll(service);
             return null;
         }
         return movedBack ? null : heard;

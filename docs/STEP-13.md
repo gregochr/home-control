@@ -97,7 +97,7 @@ gap(id, service, from_ts, to_ts, reason, resumed_ts)     -- to_ts may be null: s
   restarted only (a) can be told. Then `from` is last heard as it is, `to` is null, and the reason is `clock-moved-back`, which wins over every other. Every gap also has `resumed_ts`, the snapshot's `ts`, never null:
   where the record goes on. In such a gap it and `from` come from different readings of the clock. Nothing is dated from before it: what the snapshot, or anything after it, finds changed has no moment (null) until the
   member has been said again. A snapshot at exactly the saved position missed nothing and writes no gap, clock back or not.
-  **A clock set back while connected writes no gap, but keeps no moment either.** When an event's, snapshot's or timed heartbeat's time is more than a second earlier than last heard (never a replay, which is ignored first),
+  **A clock set back while connected writes no gap and breaks nothing, so a change in the next event is still live, but no moment is kept.** When an event's, snapshot's or timed heartbeat's time is more than a second earlier than last heard (never a replay, which is ignored first),
   every moment kept for every resource of the service is forgotten, its values kept; nothing that report finds is dated; and last heard is saved at once.
   Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `fault`, `disk`, `cannot-write`, `file-replaced`. `fault` is for an event skipped because the store cannot take it. `disk` (with `disk-low`)
   and `cannot-write` are for a service whose own write failed and which lost events by it, cleared by its next committed event or snapshot; for a stream that lost nothing itself but was **paused** for one of them
