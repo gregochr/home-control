@@ -77,6 +77,8 @@ public final class CatalogueService implements BridgeStatusListener {
     @Override
     public synchronized void online(boolean nowOnline) {
         this.online = nowOnline;
+        // a change of the connection is an answer of its own, whether or not the attempt has been told as over
+        this.attempted = true;
         publish();
     }
 

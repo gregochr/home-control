@@ -13,6 +13,8 @@ class ViewReaderTest {
 
     private static final String REPORTED = "{\"reported\":{\"online\":true},\"desired\":null}";
 
+    private static final JsonMapper MAPPER = JsonMapper.shared();
+
     private final ViewReader sonos = new ViewReader(ServiceName.SONOS);
     private final ViewReader hue = new ViewReader(ServiceName.HUE);
 
@@ -55,5 +57,15 @@ class ViewReaderTest {
             "{\"item\":{\"provider\":\"apple-music\",\"type\":\"playlist\",\"id\":\"4321\"}}")) {
             assertThat(room(reported).item()).as(reported).isNull();
         }
+    }
+
+    /** A sleeping speaker as sonos-service sends it (ADR-0045): the deck shows the same with or without the list. */
+    @Test
+    void aSonosRoomThatSaysWhatItDoesNotKnowReadsAsItWouldWithoutSayingSo() throws Exception {
+        String reported = "{\"reported\":{\"id\":\"a1\",\"online\":false,\"coordinator\":null,\"members\":[]%s}}";
+        String unknown = ",\"unknown\":[\"apiDisabled\",\"favourite\",\"playback\",\"volume\"]";
+
+        assertThat(sonos.read("rooms/lounge", MAPPER.readTree(reported.formatted(unknown))))
+            .isEqualTo(sonos.read("rooms/lounge", MAPPER.readTree(reported.formatted(""))));
     }
 }

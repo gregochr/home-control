@@ -63,7 +63,7 @@ class CatalogueServiceTest {
         service.start();
         service.cacheChanged(Fx.view());
 
-        assertThat(sink.of("report")).extracting(RecordingReports.Call::state).filteredOn(GroupState.class::isInstance)
+        assertThat(sink.of("report")).extracting(RecordingReports.Call::data).filteredOn(GroupState.class::isInstance)
             .isNotEmpty().allSatisfy(state -> assertThat(((GroupState) state).unknown().names())
                 .containsExactly("online"));
         assertThat(home().unknown().names()).contains("online").doesNotContain("id", "on", "unresolved");
@@ -75,7 +75,7 @@ class CatalogueServiceTest {
 
         assertThat(home().unknown().names()).isEmpty();
         assertThat(home().online()).isTrue();
-        assertThat(sink.of("report")).extracting(RecordingReports.Call::state).filteredOn(GroupState.class::isInstance)
+        assertThat(sink.of("report")).extracting(RecordingReports.Call::data).filteredOn(GroupState.class::isInstance)
             .last().satisfies(state -> assertThat(((GroupState) state).unknown().names()).isEmpty());
     }
 
@@ -113,6 +113,7 @@ class CatalogueServiceTest {
     void aBridgeThatRefusedTheKeyIsOfflineEverywhereAndCommandsGet503FromTheSameSource() {
         HueAvailability availability = new HueAvailability(service);
         service.start();
+        service.attempted();
         service.online(true);
         service.cacheChanged(Fx.view());
         assertThat(((GroupState) sink.lastReport(Fx.ROOM_1)).online()).isTrue();
@@ -139,6 +140,7 @@ class CatalogueServiceTest {
     void aBridgeWhoseIdentityDidNotVerifyIsOfflineEvenIfTheStreamLooksCaughtUp() {
         HueAvailability availability = new HueAvailability(service);
         service.start();
+        service.attempted();
         service.online(true);
         service.cacheChanged(Fx.view());
 
@@ -159,6 +161,7 @@ class CatalogueServiceTest {
     @Test
     void theHomeIsOnlineOnlyWhenCommandsCanWorkSoNotBeforeACatalogueExists() {
         service.start();
+        service.attempted();
 
         service.online(true);
 
@@ -294,6 +297,7 @@ class CatalogueServiceTest {
     @Test
     void everyGroupAndTheHomeAreReportedOnEachChange() {
         service.start();
+        service.attempted();
         service.online(true);
         service.cacheChanged(Fx.view());
         assertThat(sink.lastReport(Fx.ROOM_1)).isInstanceOf(GroupState.class);

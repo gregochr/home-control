@@ -125,8 +125,8 @@ Three members of `reported` mean the same in every service, so a client needs no
   deleted). The state is then exactly `{"id":"…","online":false,"gone":true}`, commands to it get 404, and it stays in
   state until the service restarts. It returns to a normal state if the device comes back. A live state has no
   `gone` member.
-- **`unknown`** (`household/home`, `bridge/home` and Sonos rooms): the names of the members the service **does not
-  know yet**, sorted, and left out when it knows them all. A member named there says nothing, whatever value it shows,
+- **`unknown`** (`household/home`, `bridge/home`, Sonos rooms, Hue rooms and zones, music entries): the names of the
+  members the service **does not know** (not read yet, or it cannot tell which), sorted, and left out when it knows them all. A member named there says nothing, whatever value it shows,
   `online` included. **Every other member is the service's word: null or missing means there is none.** A client that
   shows what is so now may ignore it; one that records or compares must not take a named member as a change. See
   [ADR-0045](adr/0045-a-service-says-what-it-does-not-know.md).
@@ -420,7 +420,7 @@ favourites, streams, items) act on it whichever room you name. Volume and mute c
 | `id` | The room's hashed id. |
 | `online` | Commands to this room can work: the speaker answers and does not refuse the service. A speaker that does not answer is checked, and goes offline at once if it refuses the connection or cannot be reached, or after two silent checks 10 s apart if it accepts connections and says nothing (so one that stalls for 15 to 30 s may show offline briefly). One that returns is found within about 10 s for the first 2 minutes, then within a minute. If no speaker at all was online, it is also checked as soon as a search hears from it. |
 | `apiDisabled` | The speaker refuses the service (a diagnostic already folded into `online`). |
-| `coordinator` | The key of the group's coordinator. |
+| `coordinator` | The key of the group's coordinator, or null if it has no key. |
 | `members` | Every room of the group, **including this one**, sorted by key. A room on its own has just itself (except a sleeping one, below). |
 | `playback` | `PLAYING`, `PAUSED`, `STOPPED`, `TRANSITIONING` or `NO_MEDIA`. A member shows its coordinator's. |
 | `volume` | This room's own volume, 0 to 100, as the speaker reports it. |
@@ -434,8 +434,9 @@ favourites, streams, items) act on it whichever room you name. Volume and mute c
 | `streamTitle` | The `title` you gave a stream started through `stream`. The stream's URL is never shown. |
 | `gone` | Only when `true`; see the shared shape. |
 
-A portable speaker that is asleep is a room that is `online: false`, `apiDisabled: false` and `members: []`, with the
-other fields null; commands to it get
+A portable speaker that is asleep is a room that is `online: false`, with `members: []` and a null `coordinator`;
+`unknown` names every other member but `id`, as what a sleeping speaker holds is not known (the other fields show
+placeholders, `apiDisabled: false` among them). Commands to it get
 503 `device-offline`. Text that came from a speaker (track and names) has control characters removed and is cut to
 length.
 
@@ -458,18 +459,23 @@ settling).
 | `eventsSilent` | `true` if a speaker subscription delivered no event: the firewall, or the advertised address, is wrong. |
 | `relay` | The radio relay: `on`, `off` (switched off, or it could not start) or `unreachable` (no speaker could connect to its port; radio plays directly for an hour). |
 | `unresolved` | What matched nothing or collided, as `kind/key` labels, sorted: a pin, the default coordinator, a per-room cap, the household, or two rooms whose names make the same key. They answer 404 until fixed. |
-| `unknown` | Names of the members not yet known. Until a first round of discovery has ended: `id`, `online`, `playersFound`, `discovery`, `apiDisabled` and `unresolved`. After it, `online` and `apiDisabled` while no player says yes and some have not been reached, and `unresolved` until the favourites have been read. |
+| `unknown` | Names of the members not known. `id`, `playersFound`, `unresolved`, `online` and `apiDisabled` until a topology has been read (and `discovery` until a first search has ended); `unresolved` also until the favourites have been read; `online` while no player says yes and some have not been reached; `apiDisabled` while no player refuses and not every player has answered or is known to be offline; `relay` until its first status; `eventsSilent` until a subscription exists. |
 
 `reported.unknown` for `rooms/{room}` names:
 
 - `playback`, `source`, `track`, `volume`, `muted` and `fixedVolume` until the speaker has said them, by an event or a
-  read. A group member takes the coordinator's members, so they are unknown while the coordinator's are.
+  read. A group member takes the coordinator's members, so they are unknown while the coordinator's are, and while the
+  topology and the speaker's own transport disagree about who leads (for a moment while rooms are joined or unjoined).
 - `favourite`, `item` and `streamTitle` until what is loaded is known (a queue also needs to be told where it was
-  filled from), and `art` until what it comes from has been said.
-- `streamTitle`, and `favourite` when two favourites share the address, for a station or stream that was already
-  loaded when the service started: whether this service started it, and as which favourite, is not known.
-- `online` and `apiDisabled` until a first contact with the speaker has succeeded or failed.
-- Everything a sleeping portable speaker holds and plays, if the service has not seen it awake.
+  filled from, and is told no more after a lost event until the next one that says it), and `art` until what it comes
+  from has been said.
+- `favourite` until the favourites have been read, unless nothing is loaded or this service loaded it; and while two
+  favourites share the address and this service played neither.
+- `streamTitle` for a station or stream that was already loaded when the service started: whether this service
+  started it is not known.
+- `online` until a first contact with the speaker has succeeded or failed (one that accepts connections and says
+  nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
+- Everything a speaker that is asleep or gone held or played, until it is read again.
 
 ### Radio through the relay
 
@@ -522,7 +528,7 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
 
 | Field | Meaning |
 |---|---|
-| `rooms[].coordinator` | The key of the room's group coordinator, or null if not known. |
+| `rooms[].coordinator` | The key of the room's group coordinator, or null if it has no key or no topology has been read. |
 | `rooms[].volumeCap` | The room's effective volume maximum (see "Volume caps"). |
 | `rooms[].pinned`, `favourites[].pinned` | `true` when the entry's key came from a pin in the service's config, `false` when it was derived from the name (and so changes if the name does). A sleeping portable listed because a pin names it is always `true`. A pin that matched nothing is not an entry: it stays in `unresolved[]`. |
 | `favourites[].type` | `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`. |
@@ -1116,11 +1122,11 @@ reach the bridge in the order they get through the limiter.
 | Field | Meaning |
 |---|---|
 | `id` | The group's hashed id. |
-| `online` | The same fold as `bridge/home`: `false` until the event stream has caught up and a catalogue exists, and while the bridge is offline, `tlsFailed` or `keyRejected`. |
+| `online` | The same fold as `bridge/home`: `false` until the event stream has caught up and a catalogue exists, and while the bridge is offline, `tlsFailed` or `keyRejected`. Named in `unknown` until a first attempt to connect has ended. |
 | `on` | `true` if any light of the group is on. |
 | `brightness` | The group's brightness as a percentage with two decimals; null if it has no dimmable lights. |
 | `mirek` | The group's colour temperature in mirek: the mean of `color_temperature.mirek` over the group's lit lights whose `mirek_valid` is true, rounded half up (333.5 gives 334); null if no lit light shows one. **Approximate.** Lights in xy mode (a colour, not a white) drop out of the mean, and each light clamps a requested mirek to its own range, so it may differ from the one you asked for. |
-| `activeScene` | The key of the scene active in this group, or null. |
+| `activeScene` | The key of the scene active in this group; null if none is, and also when two are. |
 | `snapshotAt` | When the group's snapshot was taken, or null if it has none. See "Snapshot and restore". |
 | `gone` | Only when `true`; see the shared shape. |
 
@@ -1134,17 +1140,18 @@ in state, but commands on different groups have no order between them other than
 
 ### bridge/home: reported state
 
-`reported` for `bridge/home`, the service's status. Until a first attempt to connect has ended, `unknown` names
-`id`, `online`, `tlsFailed`, `keyRejected`, `on` and `unresolved`; a failed attempt says offline, and then they are all
-said. Rooms and zones appear only once read, so they never carry `unknown`.
+`reported` for `bridge/home`, the service's status. `unknown` names `online` until a first attempt to connect has
+ended; `tlsFailed` until the bridge's identity has verified or failed; `keyRejected` until the bridge has taken or
+refused the key; and `id`, `on` and `unresolved` until the bridge has been read once. So a failed first attempt says
+offline, and says no more than it found out.
 
 | Field | Meaning |
 |---|---|
-| `id` | The bridge's hashed id, or null until the first full read. |
+| `id` | The bridge's hashed id; named in `unknown` until the first full read. |
 | `online` | Commands can work: the event stream has caught up, a catalogue exists, the bridge's identity checked out and it accepts the app key. False until the first catalogue exists. |
 | `tlsFailed` | The bridge's certificate, pin or identity did not verify. The service never connects unverified. |
 | `keyRejected` | The bridge refused the service's app key (HTTP 401 or 403), so the key may have been revoked. It clears on the next successful call, up to about 30 seconds after the key is fixed. |
-| `on` | Whether the whole home is on, or null if unknown. |
+| `on` | Whether the whole home is on; null if the bridge has no whole-home group. Named in `unknown` until the first full read. |
 | `unresolved` | What has no usable key, as `<kind>/<id>`, and pins that matched nothing, sorted. They answer 404 until fixed. |
 
 `tlsFailed` and `keyRejected` are diagnostics already folded into `online`. Until `online` is true, commands get 503
@@ -1531,7 +1538,7 @@ The resources are `entries/{key}` and `library/home`.
 | `name` | What the entry is called, at most 100 characters. |
 | `item` | `{provider, type, id}`, to be copied as it is into a play. |
 | `shuffle` | `true`, `false` or `null` when the list does not say. |
-| `artist` | The artist of an Apple Music album or track, or `null`: for a playlist or a station, without `music.country`, and until it has been looked up. |
+| `artist` | The artist of an Apple Music album or track, or `null` for none (a playlist or a station has no single one). For an album or track it is named in `unknown` until it has been looked up, and so always without `music.country`. |
 | `art` | Always `null`: music-service serves no pictures and has no art endpoint (ADR-0042; the owner can reopen it). A room's picture comes from the speaker, through sonos-service. |
 
 **Artists.** The service looks the list's albums and tracks up at Apple, many ids in one call, and keeps each name for

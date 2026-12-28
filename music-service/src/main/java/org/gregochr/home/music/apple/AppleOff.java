@@ -7,6 +7,7 @@ import org.gregochr.home.music.provider.ArtistNames;
 import org.gregochr.home.music.provider.Found;
 import org.gregochr.home.music.provider.Searcher;
 import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.state.Known;
 
 /** Stands in without {@code music.country}: nothing calls Apple. */
 final class AppleOff implements Searcher, ArtistNames {
@@ -24,8 +25,9 @@ final class AppleOff implements Searcher, ArtistNames {
     }
 
     @Override
-    public String artist(MusicItem item) {
-        return null;
+    public Known<String> artist(MusicItem item) {
+        // never asked, so never known
+        return ArtistNames.hasArtist(item) ? Known.unknown() : Known.of(null);
     }
 
     @Override

@@ -425,7 +425,7 @@ not new conventions.
   and `pendingCommandId` alone, and the ramp command's `desired` is the value before it, so `reported` glides and a
   30-minute fade never shows as pending. The member is removed at the ramp command's outcome event (STEP-9 2.7;
   ADR-0004, amended 2026-12-15).
-- **Reserved members of `reported` (H5 D1, D2).** Two members mean the same in every service, so a client reads them
+- **Reserved members of `reported` (H5 D1, D2; `unknown` ADR-0045).** Three members mean the same in every service, so a client reads them
   with no per-service rule. **`online`** means "commands to this resource's own device can work". Each service folds
   every veto it knows into it (Sonos: the speaker answers and does not refuse the service, so `apiDisabled` is folded
   in; Hue: the event stream has caught up, a catalogue is built, the bridge's identity verified and the app key
@@ -439,7 +439,9 @@ not new conventions.
   Sonos); every service has exactly one, and the kinds stay `bridge` and `household`. `home` is not a reserved key
   (decided 2026-12-10, since reserving it would rename a real "Home" room): a room named "Home" is `rooms/home`
   beside the status resource, so a client identifies the status resource by its kind as well as its key. A state
-  record that reports `online` implements `ReportsOnline`. ADR-0004, amended 2026-12-10.
+  record that reports `online` implements `ReportsOnline`. ADR-0004, amended 2026-12-10. **`unknown`** names the
+  members the service does not know yet, "can't tell which" included: they say nothing, and every other member is the
+  service's word, null meaning none.
 - **A service says what it does not know; null means empty** ([ADR-0045](adr/0045-a-service-says-what-it-does-not-know.md)).
   A third member of `reported` with one meaning everywhere: **`unknown`**, the sorted names of the members the service
   does not know yet, left out when there are none. A named member says nothing, whatever it shows; every other member

@@ -15,6 +15,7 @@ import java.util.random.RandomGenerator;
 
 import org.gregochr.home.music.provider.ArtistNames;
 import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.time.Backoff;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
@@ -41,7 +42,7 @@ final class ArtistLookups implements ArtistNames {
 
     private static final Logger LOG = LoggerFactory.getLogger(ArtistLookups.class);
 
-    private record Known(String artist, long at) {
+    private record Looked(String artist, long at) {
     }
 
     private final AppleApi api;
@@ -54,7 +55,7 @@ final class ArtistLookups implements ArtistNames {
     /** Held while the listener is told, so that once stop() returns it is told nothing more. */
     private final Object telling = new Object();
     private Set<MusicItem> wanted = new LinkedHashSet<>();
-    private final Map<MusicItem, Known> known = new HashMap<>();
+    private final Map<MusicItem, Looked> known = new HashMap<>();
     private Runnable listener;
     private ScheduledHandle next;
     private Thread running;
@@ -80,9 +81,12 @@ final class ArtistLookups implements ArtistNames {
     }
 
     @Override
-    public synchronized String artist(MusicItem item) {
-        Known found = known.get(item);
-        return found == null ? null : found.artist();
+    public synchronized Known<String> artist(MusicItem item) {
+        if (!ArtistNames.hasArtist(item)) {
+            return Known.of(null);
+        }
+        Looked found = known.get(item);
+        return found == null ? Known.unknown() : Known.of(found.artist());
     }
 
     @Override
@@ -90,7 +94,7 @@ final class ArtistLookups implements ArtistNames {
         Set<MusicItem> now = new LinkedHashSet<>();
         for (MusicItem item : items) {
             // Only Apple Music has albums and tracks.
-            if (item.type() == MusicItem.Type.ALBUM || item.type() == MusicItem.Type.TRACK) {
+            if (ArtistNames.hasArtist(item)) {
                 now.add(item);
             }
         }
@@ -219,10 +223,11 @@ final class ArtistLookups implements ArtistNames {
         long now = ticker.getAsLong();
         for (MusicItem item : batch) {
             if (wanted.contains(item)) {
-                String before = artist(item);
-                String after = artists.getOrDefault(item, before);
-                known.put(item, new Known(after, now));
-                untold |= !Objects.equals(before, after);
+                Known<String> before = artist(item);
+                // Apple has answered: without this id there is no artist to tell, unless one was known before
+                String after = artists.getOrDefault(item, before.value());
+                known.put(item, new Looked(after, now));
+                untold |= !before.equals(Known.of(after));
             }
         }
     }
@@ -246,7 +251,7 @@ final class ArtistLookups implements ArtistNames {
     }
 
     private boolean due(MusicItem item, long now) {
-        Known found = known.get(item);
+        Looked found = known.get(item);
         return found == null || now - found.at() >= KEPT.toNanos();
     }
 

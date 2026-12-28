@@ -16,6 +16,7 @@ import java.util.stream.IntStream;
 
 import org.gregochr.home.platform.core.http.Exchange;
 import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -88,7 +89,7 @@ class ArtistLookupsTest {
         lookups.start(told::incrementAndGet);
         advance(Duration.ZERO);
 
-        assertThat(lookups.artist(album(1))).isEqualTo("artist1");
+        assertThat(lookups.artist(album(1)).value()).isEqualTo("artist1");
         assertThat(told).hasValue(1);
     }
 
@@ -106,7 +107,7 @@ class ArtistLookupsTest {
         advance(Duration.ZERO);
 
         assertThat(askedIds()).containsExactly(ids(1, 50), ids(51, 100), ids(101, 120) + ",500");
-        assertThat(lookups.artist(album(120))).isEqualTo("artist120");
+        assertThat(lookups.artist(album(120)).value()).isEqualTo("artist120");
     }
 
     @Test
@@ -122,7 +123,7 @@ class ArtistLookupsTest {
         advance(Duration.ofNanos(1));
 
         assertThat(apple.asked).hasSize(2);
-        assertThat(lookups.artist(album(1))).isEqualTo("artist1-new");
+        assertThat(lookups.artist(album(1)).value()).isEqualTo("artist1-new");
         assertThat(told).hasValue(2);
     }
 
@@ -138,7 +139,7 @@ class ArtistLookupsTest {
         advance(Duration.ofHours(1));
 
         assertThat(apple.asked).hasSize(1);
-        assertThat(lookups.artist(album(1))).as("forgotten with its entry").isNull();
+        assertThat(lookups.artist(album(1))).as("forgotten with its entry").isEqualTo(Known.unknown());
     }
 
     @Test
@@ -162,7 +163,7 @@ class ArtistLookupsTest {
         advance(Duration.ofNanos(1));
 
         assertThat(askedIds()).containsExactly("1", "1", "1,2");
-        assertThat(lookups.artist(album(2))).isEqualTo("artist2");
+        assertThat(lookups.artist(album(2)).value()).isEqualTo("artist2");
         assertThat(told).hasValue(1);
         // And a success starts the delays over.
         apple.answer(new Exchange.TimedOut());
@@ -197,11 +198,11 @@ class ArtistLookupsTest {
 
         apple.answer(StubApple.results());
         advance(Duration.ofDays(1));
-        assertThat(lookups.artist(album(1))).isEqualTo("artist1");
+        assertThat(lookups.artist(album(1)).value()).isEqualTo("artist1");
         apple.answer(StubApple.body(503, ""));
         advance(Duration.ofDays(1));
 
-        assertThat(lookups.artist(album(1))).isEqualTo("artist1");
+        assertThat(lookups.artist(album(1)).value()).isEqualTo("artist1");
         assertThat(told).hasValue(1);
     }
 
@@ -212,8 +213,8 @@ class ArtistLookupsTest {
         advance(Duration.ofHours(23));
 
         assertThat(apple.asked).hasSize(1);
-        assertThat(lookups.artist(album(1))).isNull();
-        assertThat(told).hasValue(0);
+        assertThat(lookups.artist(album(1))).isEqualTo(Known.of(null));
+        assertThat(told).as("no longer unknown, though there is no name").hasValue(1);
     }
 
     @Test
@@ -229,7 +230,7 @@ class ArtistLookupsTest {
         advance(Duration.ofNanos(1));
 
         assertThat(apple.asked).hasSize(6);
-        assertThat(lookups.artist(album(300))).isEqualTo("artist300");
+        assertThat(lookups.artist(album(300)).value()).isEqualTo("artist300");
     }
 
     @Test
@@ -314,7 +315,7 @@ class ArtistLookupsTest {
 
         advance(Duration.ZERO);
 
-        assertThat(lookups.artist(album(1))).isNull();
+        assertThat(lookups.artist(album(1))).isEqualTo(Known.unknown());
         assertThat(told).hasValue(0);
     }
 
@@ -424,7 +425,7 @@ class ArtistLookupsTest {
 
         advance(Duration.ofSeconds(30));
 
-        assertThat(refused.artist(album(1))).isEqualTo("artist1");
+        assertThat(refused.artist(album(1)).value()).isEqualTo("artist1");
     }
 
     @Test
@@ -445,6 +446,6 @@ class ArtistLookupsTest {
         assertThat(scheduler.failures()).singleElement().isInstanceOf(OutOfMemoryError.class);
         scheduler.advance(Duration.ofSeconds(30));
 
-        assertThat(refused.artist(album(1))).isEqualTo("artist1");
+        assertThat(refused.artist(album(1)).value()).isEqualTo("artist1");
     }
 }

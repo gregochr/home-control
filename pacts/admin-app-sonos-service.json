@@ -921,7 +921,8 @@
               "combine": "AND",
               "matchers": [
                 {
-                  "match": "type"
+                  "match": "regex",
+                  "regex": "apiDisabled|playback|volume|muted|fixedVolume|track|source|favourite|item|streamTitle|art"
                 }
               ]
             },

@@ -135,7 +135,7 @@
             "type" : [ "string", "null" ]
           },
           "artist" : {
-            "description" : "The artist of an album or track; null when it is not known",
+            "description" : "The artist of an album or track; null for none, and while named in unknown",
             "type" : [ "string", "null" ]
           },
           "gone" : {
@@ -161,6 +161,13 @@
           "shuffle" : {
             "description" : "Whether to shuffle; null when the list does not say",
             "type" : [ "boolean", "null" ]
+          },
+          "unknown" : {
+            "description" : "The members the service does not know yet, sorted; left out when it knows them all. A member named here says nothing, whatever value it shows; every other member is the service's word, null meaning empty",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "required" : [ "id", "online" ],

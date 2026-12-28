@@ -14,6 +14,7 @@ import org.gregochr.home.music.provider.MusicProvider;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,7 +49,7 @@ public final class LibraryService implements Consumer<FileRead> {
     private final ArtistNames names;
     private final Map<ResourceKey, String> registered = new HashMap<>();
     /** The artist each entry was last reported with. */
-    private final Map<ResourceKey, String> artists = new HashMap<>();
+    private final Map<ResourceKey, Known<String>> artists = new HashMap<>();
     private volatile Publication published = new Publication(List.of(), ListStatus.INCOMPLETE, List.of());
     private boolean everGood;
     /** The last publication that went out whole. */
@@ -149,7 +150,7 @@ public final class LibraryService implements Consumer<FileRead> {
             return;
         }
         for (Entry entry : published.entries()) {
-            String artist = names.artist(entry.item());
+            Known<String> artist = names.artist(entry.item());
             if (!Objects.equals(artist, artists.get(entry.key()))) {
                 report(LibraryKinds.entry(entry.key()), entry, artist);
             }
@@ -217,15 +218,17 @@ public final class LibraryService implements Consumer<FileRead> {
         }
     }
 
-    private void report(ResourceId resource, Entry entry, String artist) {
-        reports.report(resource, new EntryState(LibraryKinds.entryId(entry.key()), true, entry.name(),
-            ItemBody.of(entry.item()), entry.shuffle(), artist, null));
+    private void report(ResourceId resource, Entry entry, Known<String> artist) {
+        reports.report(resource, EntryState.of(new EntryState.Said(Known.of(LibraryKinds.entryId(entry.key())),
+            Known.of(true), Known.of(entry.name()), Known.of(ItemBody.of(entry.item())), Known.of(entry.shuffle()),
+            artist, Known.of(null))));
         // An artist is part of the catalogue, whichever of the two publications reports it first.
-        catalogueOwed |= !Objects.equals(artists.put(entry.key(), artist), artist);
+        Known<String> before = artists.put(entry.key(), artist);
+        catalogueOwed |= !Objects.equals(before == null ? null : before.value(), artist.value());
     }
 
     private CatalogueBody.CatalogueEntry catalogued(Entry entry) {
         return new CatalogueBody.CatalogueEntry(entry.key().value(), LibraryKinds.entryId(entry.key()), entry.name(),
-            ItemBody.of(entry.item()), entry.shuffle(), names.artist(entry.item()), null);
+            ItemBody.of(entry.item()), entry.shuffle(), names.artist(entry.item()).value(), null);
     }
 }

@@ -202,15 +202,15 @@ class HuePactVerificationTest extends HueApiTestBase {
             LOUNGE);
     }
 
-    /**
-     * No ramp can be created yet (step 9b1), so the state carries a real {@code RampState} that the test puts in the
-     * store, and the service's own codec writes it. The ramp is taken out again before the interaction ends.
-     */
     @PactVerifyProvider("a state event for a bridge the service has not yet tried")
     String bridgeNotYetTried() throws InterruptedException {
         return HuePactArrangements.bridgeNotYetTried(codec, store);
     }
 
+    /**
+     * No ramp can be created yet (step 9b1), so the state carries a real {@code RampState} that the test puts in the
+     * store, and the service's own codec writes it. The ramp is taken out again before the interaction ends.
+     */
     @PactVerifyProvider("a state event for a room with a ramp")
     String ramping() throws InterruptedException {
         try {

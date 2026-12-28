@@ -883,7 +883,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [docs/adr/0045-a-service-says-what-it-does-not-know.md](docs/adr/0045-a-service-says-what-it-does-not-know.md)).
   `reported.unknown` names, sorted, the members not said yet; they say nothing, and every other member is the
   service's word, null included. Every new `reported` member says when it is unknown, with tests for unread, read as
-  empty and read as a value, and every future device service follows it with `platform-core`'s `Unknown`. It is
+  empty and read as a value, and every future device service follows it with `platform-core`'s `Known` and `Unknown`:
+  each member is a `Known`, one builder per state type takes them all, and `unknown` is derived from them. It is
   additive: it changes no other member, costs no device call, and commands, `desired`, the deck and admin-app do not
   read it.
 - Every production JVM runs with `-XX:+UseCompactObjectHeaders` (JEP 519, owner 2026-12-16), set in the Dockerfile's

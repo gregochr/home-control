@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.http.Exchange;
 import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
@@ -59,7 +60,7 @@ class AppleMusicTest {
             apple.names().wanted(List.of(ALBUM));
             scheduler.advance(Duration.ofDays(3));
 
-            assertThat(apple.names().artist(ALBUM)).isNull();
+            assertThat(apple.names().artist(ALBUM)).isEqualTo(Known.unknown());
             assertRefused(() -> apple.searcher().requireAvailable(), ProblemType.SOURCE_UNAVAILABLE,
                 "music.country");
             assertRefused(() -> apple.searcher().search(MusicItem.Type.ALBUM, "x"), ProblemType.SOURCE_UNAVAILABLE,
@@ -77,7 +78,7 @@ class AppleMusicTest {
         apple.start(told::incrementAndGet);
         apple.names().wanted(List.of(ALBUM));
         scheduler.advance(Duration.ZERO);
-        assertThat(apple.names().artist(ALBUM)).isEqualTo("Ann");
+        assertThat(apple.names().artist(ALBUM)).isEqualTo(Known.of("Ann"));
         assertThat(apple.searcher().search(MusicItem.Type.ALBUM, "one")).hasSize(1);
 
         apple.close();

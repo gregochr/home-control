@@ -17,12 +17,18 @@ Only the service knows which it is.
 
 ## Decision
 
-- **What a service does not know, it says; null means empty** is part of the reported-state contract.
+- **What a service does not know, it says; null means empty** is part of the reported-state contract. "Does not know"
+  includes "can't tell which", such as two favourites at one address.
 - `reported.unknown` is an optional array of member names, sorted, left out when empty. A member named there says
   nothing, whatever value it shows (`online` included): the value is a placeholder.
 - Every member not named is the service's word. A null or a missing member means there is none.
-- A member is named until it has been said, by an event or a read. A read that fails says nothing, except where the
-  failure is itself an answer: a first contact that fails says offline.
+- A member is named until a successful read or event has answered that member. A read that fails says nothing, except
+  where the failure is itself an answer: a first contact that fails says offline. A member worked out from several
+  reads is said only when all of them are.
+- Knowledge is given back: when a speaker goes to sleep or is gone, what was read of it is unknown until read again.
+- The construction keeps the rule: each member is a `Known` (said, with a value that may be none, or unknown), each
+  state type has one builder that must be given every member, and `unknown` is derived from them, so the two cannot
+  disagree.
 - The member is additive. It changes no other member's value or meaning, costs no device call, and emits no event of
   its own beyond those where `unknown` itself changes.
 - Commands, `desired` and settling do not read it.

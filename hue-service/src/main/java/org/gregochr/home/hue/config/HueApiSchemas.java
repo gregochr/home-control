@@ -147,7 +147,8 @@ final class HueApiSchemas {
                 + "lit lights that show one; null if none does"),
             string("activeScene").nullable().describe("The key of the scene active in the group"),
             dateTime("snapshotAt").nullable().describe("When the group's snapshot was taken; null if it has none"),
-            bool("gone").describe("Only when true: the group has been deleted"))
+            bool("gone").describe("Only when true: the group has been deleted"),
+            unknownMembers())
             .describe("A room's or zone's reported state; a group that has gone is exactly id, online false and "
                 + "gone true");
     }

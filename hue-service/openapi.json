@@ -244,6 +244,13 @@
             "description" : "When the group's snapshot was taken; null if it has none",
             "format" : "date-time",
             "type" : [ "string", "null" ]
+          },
+          "unknown" : {
+            "description" : "The members the service does not know yet, sorted; left out when it knows them all. A member named here says nothing, whatever value it shows; every other member is the service's word, null meaning empty",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "required" : [ "id", "online" ],

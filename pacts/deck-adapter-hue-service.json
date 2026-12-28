@@ -42,7 +42,8 @@
             "combine": "AND",
             "matchers": [
               {
-                "match": "type"
+                "match": "regex",
+                "regex": "id|online|tlsFailed|keyRejected|on|unresolved"
               }
             ]
           },
