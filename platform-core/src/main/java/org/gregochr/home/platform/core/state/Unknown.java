@@ -11,9 +11,10 @@ import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
  * The members of a reported state that the service does not know yet, sent as {@code reported.unknown} (ADR-0045).
- * <b>What a service does not know, it says; null means empty.</b> A member named here is not stood by: it shows what it
- * would without this member, which is the last value heard or a placeholder. Every other member is the service's word. A state carries it as
- * {@code @JsonInclude(JsonInclude.Include.NON_EMPTY) Unknown unknown}, so it is left out when nothing is unknown.
+ * <b>What a service does not know, it says; null means empty.</b> A member named here is not stood by: it shows
+ * what it would without this member, which is the last value heard or a placeholder. Every other member is the
+ * service's word. A state carries it as {@code @JsonInclude(JsonInclude.Include.NON_EMPTY) Unknown unknown}, so it
+ * is left out when nothing is unknown.
  *
  * @param names the members' names, sorted
  */

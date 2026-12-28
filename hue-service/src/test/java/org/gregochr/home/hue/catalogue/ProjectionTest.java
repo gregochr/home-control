@@ -107,7 +107,8 @@ class ProjectionTest {
 
     private static GroupState room(CacheView view) {
         Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
-        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, Known.of(true), true, null);
+        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, Known.of(true), true,
+            null);
     }
 
     @Test

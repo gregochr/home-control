@@ -36,6 +36,7 @@ class KnownTest {
         assertThat(Known.of("a").onlyIf(true)).isEqualTo(Known.of("a"));
         assertThat(Known.of("a").onlyIf(false)).isEqualTo(new Known<>(false, "a"));
         assertThat(Known.<String>unknown().onlyIf(true)).isEqualTo(Known.unknown());
+        assertThat(Known.<String>unknown().onlyIf(false)).isEqualTo(Known.unknown());
     }
 
     @Test

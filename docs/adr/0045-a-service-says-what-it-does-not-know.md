@@ -39,6 +39,18 @@ Only the service knows which it is.
 | Sonos topology (`coordinator`, `members`, `playersFound`, the shared members of a group) | the anchor's subscription | as AVTransport, on the anchor's subscription | a topology from a read begun after the loss |
 | Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription | as AVTransport, on the anchor's subscription | the list from a read begun after the loss |
 
+The tests of the rows:
+
+- Hue bridge: `StreamHeardTest`, `EventStreamLoopEdgesTest.theCacheIsLostWhenTheStreamDropsAndHeardAgain...`,
+  `BridgeHealthDeliveryTest.theCacheIsLostAsSoonAsTheStreamIsGivenUp`.
+- Sonos AVTransport and RenderingControl: `SourceRowsSubscriptionTest` (subscriptions), `SourceRowsReadTest` (gaps,
+  unreadable NOTIFY, what restores), `EventingTest` (oversized NOTIFY), `SourceRowsRoomTest` (what each loss takes,
+  offline, refusing, gone).
+- Sonos topology and favourites: `SourceRowsReadTest.lostOnTheTopologyAndTheFavouritesAsOnAPlayer`,
+  `SourceRowsRoomTest.lostOnTheTopology...` and `lostOnTheFavourites...`.
+- A quiet hour changes and sends nothing: `QuietHourTest`. Values are as they were before the member:
+  `ValuesAsOnMainTest`.
+
 - The player silent to the checks counts after **two** checks in a row, not one: a single slow answer loses no event,
   and a lost one shows in `SEQ`. So that loss may be noticed one check late.
 - What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says; after a loss they stay unknown
@@ -48,11 +60,11 @@ Only the service knows which it is.
   member whose own word contradicts the topology.
 - A search that has ended with no household to follow has found nothing, and knows it: `playersFound` 0 and `online`
   false are said.
-- The construction keeps the rule: each member is a `Known` (said, with a value that may be none, or unknown), each
+- The construction keeps the rule: each member is a `Known` (said or not, carrying the value shown either way), each
   state type has one builder that must be given every member, and `unknown` is derived from them, so the two cannot
   disagree.
-- The member is additive. It changes no other member's value or meaning, costs no device call, and emits no event of
-  its own beyond those where `unknown` itself changes.
+- The member is additive. It changes no other member's value or meaning, and emits no event of its own beyond those where
+  `unknown` itself changes. Its one new device call is the read of a player whose leader changed.
 - Commands, `desired` and settling do not read it.
 - A client that shows the current state may ignore it. A client that records or compares must not take a named
   member as a change.

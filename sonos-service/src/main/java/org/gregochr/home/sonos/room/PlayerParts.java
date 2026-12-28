@@ -53,21 +53,25 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
 
     PlayerParts merge(PlayerReport report) {
         PlayerParts merged = new PlayerParts(
-            report.transport() != null ? report.transport() : transport,
-            report.avTransportUri() != null ? report.avTransportUri() : avTransportUri,
-            report.source() != null ? report.source() : source,
+            newest(report.transport(), transport),
+            newest(report.avTransportUri(), avTransportUri),
+            newest(report.source(), source),
             mergedTrack(report),
-            report.volume() != null ? report.volume() : volume,
-            report.muted() != null ? report.muted() : muted,
-            report.fixedVolume() != null ? report.fixedVolume() : fixedVolume,
+            newest(report.volume(), volume),
+            newest(report.muted(), muted),
+            newest(report.fixedVolume(), fixedVolume),
             mergedTrackArt(report),
             mergedAvTransportArt(report),
-            report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri,
+            newest(report.enqueuedUri(), enqueuedUri),
             trackSaid || !(report.track() instanceof TrackState.Absent),
             metadataSaid || report.avTransportMetadata() != null,
             heard);
         return merged.with(new Heard(heard.avLost(), heard.rcLost(),
             heard.originLost() && report.enqueuedUri() == null, heard.loadedOnce() || merged.mediaSaid()));
+    }
+
+    private static <T> T newest(T reported, T before) {
+        return reported != null ? reported : before;
     }
 
     /** The same after a change on this service may have been missed. */
@@ -154,6 +158,7 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
      * @return the key, or empty if this is not the first such read or nothing is loaded
      */
     Optional<String> foundSince(PlayerParts before) {
-        return before.heard().loadedOnce() || !mediaSaid() ? Optional.empty() : Optional.ofNullable(MediaUris.key(mediaUri()));
+        return before.heard().loadedOnce() || !mediaSaid() ? Optional.empty()
+            : Optional.ofNullable(MediaUris.key(mediaUri()));
     }
 }
