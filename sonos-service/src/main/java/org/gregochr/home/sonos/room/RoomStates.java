@@ -9,7 +9,6 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -18,7 +17,6 @@ import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
-import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -274,7 +272,7 @@ public final class RoomStates implements DeviceListener {
             lastReadSeq = newTopology.readSeq();
             if (topology != null) {
                 // one that has gone to sleep or left is read afresh when it comes back
-                Set<PlayerId> here = newTopology.players().stream().map(Player::id).collect(Collectors.toSet());
+                List<PlayerId> here = newTopology.players().stream().map(Player::id).toList();
                 topology.players().stream().map(Player::id).filter(id -> !here.contains(id)).forEach(parts::remove);
             }
             topology = newTopology;
@@ -288,13 +286,7 @@ public final class RoomStates implements DeviceListener {
             PlayerParts before = parts.getOrDefault(player, PlayerParts.EMPTY);
             PlayerParts after = before.merge(report);
             parts.put(player, after);
-            if (!before.mediaSaid() && after.mediaSaid()) {
-                // already there when first read: whether this service had started it cannot be told
-                String found = MediaUris.key(after.mediaUri());
-                if (found != null) {
-                    foundLoaded.add(found);
-                }
-            }
+            after.foundSince(before).ifPresent(foundLoaded::add);
             publish();
         });
     }
@@ -410,10 +402,10 @@ public final class RoomStates implements DeviceListener {
                 reports.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        HouseholdStatus household = transport.household();
         List<PlayerStatus> players = topology == null ? null
             : topology.players().stream().map(player -> transport.status(player.id())).toList();
-        reports.report(SonosKinds.HOME, StateProjector.home(current, household, players, relay, favouritesKnown));
+        reports.report(SonosKinds.HOME,
+            StateProjector.home(current, transport.household(), players, relay, favouritesKnown));
     }
 
     private void warnAboutUnresolved(Catalogue next) {

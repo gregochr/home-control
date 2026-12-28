@@ -60,7 +60,8 @@ class HouseholdStateAndLivenessTest {
         assertThat(status.discovery()).isEqualTo(Discovery.SSDP);
         state.none();
         assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.NONE);
-        assertThat(state.status(1, Known.of(false), false).chosen()).isEqualTo(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1));
+        assertThat(state.status(1, Known.of(false), false).chosen())
+            .isEqualTo(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1));
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
     }
 

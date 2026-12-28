@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * Starts the two stream loops (and the once-a-second check for unresolved keys) when the application is up, and
+ * Starts the stream loops (and the once-a-second check for unresolved keys) when the application is up, and
  * stops them first on shutdown: the highest phase stops before everything below it, which is where 5b's pusher
  * sends its final push.
  */
@@ -44,7 +44,7 @@ final class StreamLifecycle implements SmartLifecycle {
             return;
         }
         check = scheduler.scheduleAtFixedRate(unresolved::evaluate, CHECK_PERIOD, CHECK_PERIOD);
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : streams.services()) {
             streams.loop(service).start();
         }
         running.set(true);
@@ -58,10 +58,10 @@ final class StreamLifecycle implements SmartLifecycle {
         if (check != null) {
             check.cancel();
         }
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : streams.services()) {
             streams.loop(service).requestStop();
         }
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : streams.services()) {
             streams.loop(service).close();
         }
     }

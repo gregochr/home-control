@@ -30,7 +30,7 @@ public final class VariableNames {
      * Names the {@code 1}/{@code 0} variable for a service's home resource being online.
      *
      * @param service the service
-     * @return {@code hue_online} or {@code sonos_online}
+     * @return {@code hue_online}, {@code sonos_online} or {@code music_online}
      */
     public static String online(ServiceName service) {
         return checked(service.wire() + "_online");
@@ -40,7 +40,7 @@ public final class VariableNames {
      * Names the variable that shows the adapter's own stream to a service.
      *
      * @param service the service
-     * @return {@code hue_link} or {@code sonos_link}
+     * @return {@code hue_link}, {@code sonos_link} or {@code music_link}
      */
     public static String link(ServiceName service) {
         return checked(service.wire() + "_link");
@@ -50,7 +50,7 @@ public final class VariableNames {
      * Names the variable that holds when a service's stream was last fresh.
      *
      * @param service the service
-     * @return {@code hue_sync_ts} or {@code sonos_sync_ts}
+     * @return {@code hue_sync_ts}, {@code sonos_sync_ts} or {@code music_sync_ts}
      */
     public static String syncTs(ServiceName service) {
         return checked(service.wire() + "_sync_ts");
@@ -188,8 +188,38 @@ public final class VariableNames {
     }
 
     /**
+     * Names a music entry's label variable.
+     *
+     * @param key the entry's key
+     * @return the name
+     */
+    public static String musicName(String key) {
+        return checked("music_" + key + "_name");
+    }
+
+    /**
+     * Names a music entry's item variable: {@code <provider>:<type>:<id>}, as {@link #sonosRoomItem} writes it.
+     *
+     * @param key the entry's key
+     * @return the name
+     */
+    public static String musicItem(String key) {
+        return checked("music_" + key + "_item");
+    }
+
+    /**
+     * Names a music entry's play variable: the part of a play request's body that a button takes.
+     *
+     * @param key the entry's key
+     * @return the name
+     */
+    public static String musicPlay(String key) {
+        return checked("music_" + key + "_play");
+    }
+
+    /**
      * Lists every variable a layout produces, in a stable order: the adapter's own, then each service's, Hue's
-     * groups and scenes, then Sonos's rooms.
+     * groups and scenes, then Sonos's rooms, then the music entries.
      *
      * @param layout the checked layout
      * @return the names, one per variable and none twice; as many as {@link DeckLayout#variableCount()}
@@ -198,7 +228,7 @@ public final class VariableNames {
         List<String> names = new ArrayList<>(layout.variableCount());
         names.add(DECK_SYNC_TS);
         names.add(DECK_LAST_ERROR);
-        for (ServiceName service : ServiceName.values()) {
+        for (ServiceName service : layout.services()) {
             names.add(online(service));
             names.add(link(service));
             names.add(syncTs(service));
@@ -223,6 +253,11 @@ public final class VariableNames {
             names.add(sonosRoomTrack(key));
             names.add(sonosRoomFavourite(key));
             names.add(sonosRoomItem(key));
+        }
+        for (String key : layout.musicEntries()) {
+            names.add(musicName(key));
+            names.add(musicItem(key));
+            names.add(musicPlay(key));
         }
         return List.copyOf(names);
     }

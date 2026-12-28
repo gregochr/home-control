@@ -113,7 +113,6 @@ class CatalogueServiceTest {
     void aBridgeThatRefusedTheKeyIsOfflineEverywhereAndCommandsGet503FromTheSameSource() {
         HueAvailability availability = new HueAvailability(service);
         service.start();
-        service.attempted();
         service.online(true);
         service.cacheChanged(Fx.view());
         assertThat(((GroupState) sink.lastReport(Fx.ROOM_1)).online()).isTrue();
@@ -140,7 +139,6 @@ class CatalogueServiceTest {
     void aBridgeWhoseIdentityDidNotVerifyIsOfflineEvenIfTheStreamLooksCaughtUp() {
         HueAvailability availability = new HueAvailability(service);
         service.start();
-        service.attempted();
         service.online(true);
         service.cacheChanged(Fx.view());
 
@@ -161,7 +159,6 @@ class CatalogueServiceTest {
     @Test
     void theHomeIsOnlineOnlyWhenCommandsCanWorkSoNotBeforeACatalogueExists() {
         service.start();
-        service.attempted();
 
         service.online(true);
 
@@ -297,7 +294,6 @@ class CatalogueServiceTest {
     @Test
     void everyGroupAndTheHomeAreReportedOnEachChange() {
         service.start();
-        service.attempted();
         service.online(true);
         service.cacheChanged(Fx.view());
         assertThat(sink.lastReport(Fx.ROOM_1)).isInstanceOf(GroupState.class);

@@ -155,7 +155,8 @@ class CatalogueDetailsTest {
             CacheView view = Fx.changed(data -> ((ObjectNode) Fx.find(data, 24).path("on")).put("on", on));
             Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
 
-            assertThat(StateProjector.home(catalogue, view, Known.of(true), Known.of(false), Known.of(false)).on()).isEqualTo(on);
+            assertThat(StateProjector.home(catalogue, view, Known.of(true), Known.of(false), Known.of(false)).on())
+                .isEqualTo(on);
         }
     }
 

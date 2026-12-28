@@ -123,7 +123,8 @@ final class HuePacts {
         PactBodies.message(builder, UNTRIED, NOT_TRIED, PactBodies.state(8, "bridge/home",
             data -> data.object("reported", reported -> {
                 reported.booleanValue("online", false);
-                reported.minArrayLike("unknown", 1, PactDslJsonRootValue.stringMatcher("id|online|tlsFailed|keyRejected|on|unresolved", "online"), 1);
+                reported.minArrayLike("unknown", 1,
+                    PactDslJsonRootValue.stringMatcher("id|online|tlsFailed|keyRejected|on|unresolved", "online"), 1);
             })));
     }
 

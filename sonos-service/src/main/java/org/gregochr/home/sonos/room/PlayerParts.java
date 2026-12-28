@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.room;
 
+import java.util.Optional;
+
 import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
@@ -102,5 +104,16 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             return enqueuedUri == null || enqueuedUri.isBlank() ? null : enqueuedUri;
         }
         return avTransportUri;
+    }
+
+    /**
+     * The media key of what the player was already loaded with, when this is the first read to say what that is:
+     * whether this service had started it cannot be told.
+     *
+     * @param before the parts as they were
+     * @return the key, or empty if this is not the first such read or nothing is loaded
+     */
+    Optional<String> foundSince(PlayerParts before) {
+        return before.mediaSaid() || !mediaSaid() ? Optional.empty() : Optional.ofNullable(MediaUris.key(mediaUri()));
     }
 }

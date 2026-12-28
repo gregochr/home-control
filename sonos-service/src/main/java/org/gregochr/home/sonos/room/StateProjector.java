@@ -16,6 +16,8 @@ import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TransportState;
 
 /** Works a room's, and the household's, reported state out of what the devices said. Pure. */
 final class StateProjector {
@@ -67,41 +69,89 @@ final class StateProjector {
         if (room.sleeping()) {
             return RoomState.asleep(room.id());
         }
-        Catalogue catalogue = view.catalogue();
         PlayerId coordinator = coordinatorOf(room, view.topology());
-        GroupingValue grouping = GroupingValue.of(catalogue, view.topology(), room.player());
+        GroupingValue grouping = GroupingValue.of(view.catalogue(), view.topology(), room.player());
         PlayerParts own = view.parts().getOrDefault(room.player(), PlayerParts.EMPTY);
-        PlayerParts shared = view.parts().getOrDefault(coordinator, PlayerParts.EMPTY);
-        Played mark = view.played().get(coordinator);
-        String mediaUri = RelayUris.unmapped(shared.mediaUri(), catalogue, lookups.relayHeld());
-        boolean playedNow = mark != null && MediaUris.same(mark.uri(), mediaUri);
         // while the topology and the speaker's own transport disagree about who leads, neither is believed
         boolean settled = !disagrees(own, room.player(), coordinator);
-        boolean media = settled && shared.mediaSaid();
-        boolean track = settled && shared.trackSaid() && shared.avTransportUri() != null;
-        String art = idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds());
-        boolean artSaid = art != null || shared.trackSaid() && (shared.trackArt() != null || shared.metadataSaid());
-        String favourite = favourite(catalogue, mediaUri, playedNow ? mark : null);
-        boolean named = playedNow && favourite != null && favourite.equals(mark.favourite());
-        // with nothing loaded there is no favourite whatever the list holds; else only the list can tell, and two
-        // at one address cannot be told apart unless this service played one of them
-        boolean favouriteSaid = named || mediaUri == null || mediaUri.isEmpty()
-            || view.favouritesKnown() && catalogue.favouritesWithUri(mediaUri).size() < 2;
-        boolean titleSaid = playedNow || !inherited(view, shared);
+        Loaded loaded = Loaded.of(view, coordinator, settled, lookups);
         return RoomState.of(new RoomState.Said(Known.of(room.id()), status.saidUsable(), status.refuses(),
             Known.of(grouping.coordinator()).onlyIf(view.topology() != null),
             Known.of(grouping.members()).onlyIf(view.topology() != null),
-            Known.of(shared.transport() == null ? null : shared.transport().name())
-                .onlyIf(settled && shared.transport() != null),
-            Known.of(own.volume()).onlyIf(own.volume() != null),
-            Known.of(own.muted()).onlyIf(own.muted() != null),
-            Known.of(own.fixedVolume()).onlyIf(own.fixedVolume() != null),
-            Known.of(TrackLeaks.clean(shared.track(), mark, shared.avTransportUri())).onlyIf(track),
-            Known.of(source(shared.source())).onlyIf(settled && shared.source() != null),
-            Known.of(favourite).onlyIf(media && favouriteSaid),
-            Known.of(SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null)).onlyIf(media),
-            Known.of(playedNow ? mark.streamTitle() : null).onlyIf(media && titleSaid),
-            Known.of(art).onlyIf(settled && artSaid)), MediaUris.key(mediaUri));
+            loaded.playback(), said(own.volume()), said(own.muted()), said(own.fixedVolume()), loaded.track(),
+            loaded.source(), loaded.favouriteKey(view), loaded.item(), loaded.streamTitle(view),
+            loaded.art(lookups.artIds())), MediaUris.key(loaded.mediaUri()));
+    }
+
+    /** A value a speaker has reported: one it has not is unknown. */
+    private static <T> Known<T> said(T value) {
+        return Known.of(value).onlyIf(value != null);
+    }
+
+    /**
+     * What a room's coordinator is loaded with.
+     *
+     * @param shared the coordinator's reported parts
+     * @param settled whether the room's transport and the topology agree about who leads
+     * @param mediaUri the address loaded, a relay's mapped back to the favourite's own
+     * @param played what the service last played on the coordinator, or null
+     * @param playedNow whether that is what is still loaded
+     */
+    private record Loaded(PlayerParts shared, boolean settled, String mediaUri, Played played, boolean playedNow) {
+
+        static Loaded of(View view, PlayerId coordinator, boolean settled, Lookups lookups) {
+            PlayerParts shared = view.parts().getOrDefault(coordinator, PlayerParts.EMPTY);
+            Played mark = view.played().get(coordinator);
+            String mediaUri = RelayUris.unmapped(shared.mediaUri(), view.catalogue(), lookups.relayHeld());
+            return new Loaded(shared, settled, mediaUri, mark,
+                mark != null && MediaUris.same(mark.uri(), mediaUri));
+        }
+
+        private boolean media() {
+            return settled && shared.mediaSaid();
+        }
+
+        Known<String> playback() {
+            TransportState transport = shared.transport();
+            return Known.of(transport == null ? null : transport.name()).onlyIf(settled && transport != null);
+        }
+
+        Known<String> source() {
+            return Known.of(StateProjector.source(shared.source())).onlyIf(settled && shared.source() != null);
+        }
+
+        Known<Track> track() {
+            return Known.of(TrackLeaks.clean(shared.track(), played, shared.avTransportUri()))
+                .onlyIf(settled && shared.trackSaid() && shared.avTransportUri() != null);
+        }
+
+        /**
+         * With nothing loaded there is no favourite whatever the list holds; else only the list can tell, and two
+         * at one address cannot be told apart unless this service played one of them.
+         */
+        Known<String> favouriteKey(View view) {
+            String key = favourite(view.catalogue(), mediaUri, playedNow ? played : null);
+            boolean named = playedNow && key != null && key.equals(played.favourite());
+            boolean nothingLoaded = mediaUri == null || mediaUri.isEmpty();
+            boolean listTells = view.favouritesKnown()
+                && view.catalogue().favouritesWithUri(mediaUri).size() < 2;
+            return Known.of(key).onlyIf(media() && (named || nothingLoaded || listTells));
+        }
+
+        Known<ItemValue> item() {
+            return Known.of(SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null)).onlyIf(media());
+        }
+
+        Known<String> streamTitle(View view) {
+            return Known.of(playedNow ? played.streamTitle() : null)
+                .onlyIf(media() && (playedNow || !inherited(view, shared)));
+        }
+
+        Known<String> art(ArtIds artIds) {
+            String art = idOf(artRef(shared, artIds.rules()), artIds);
+            boolean told = art != null || shared.trackSaid() && (shared.trackArt() != null || shared.metadataSaid());
+            return Known.of(art).onlyIf(settled && told);
+        }
     }
 
     /**

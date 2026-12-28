@@ -13,8 +13,6 @@ class ViewReaderTest {
 
     private static final String REPORTED = "{\"reported\":{\"online\":true},\"desired\":null}";
 
-    private static final JsonMapper MAPPER = JsonMapper.shared();
-
     private final ViewReader sonos = new ViewReader(ServiceName.SONOS);
     private final ViewReader hue = new ViewReader(ServiceName.HUE);
 
@@ -59,13 +57,51 @@ class ViewReaderTest {
         }
     }
 
+    private final ViewReader music = new ViewReader(ServiceName.MUSIC);
+
+    private MusicEntryView entry(String reported) {
+        return (MusicEntryView) music.read("entries/dinner",
+            JsonMapper.builder().build().readTree("{\"reported\":" + reported + ",\"desired\":null}"))
+            .orElseThrow().view();
+    }
+
+    @Test
+    void theMusicServiceHasItsEntriesAndItsLibrary() {
+        assertThat(music.read("library/home", JsonMapper.builder().build()
+            .readTree("{\"reported\":{\"online\":true,\"list\":\"stale\"}}")).orElseThrow().view())
+            .isEqualTo(new MusicHomeView(true, "stale"));
+        for (String path : List.of("library/other", "household/home", "rooms/lounge", "entries/Not A Key",
+            "entries/")) {
+            assertThat(music.read(path, state())).as(path).isEmpty();
+        }
+        assertThat(sonos.read("entries/dinner", state())).isEmpty();
+        assertThat(hue.read("library/home", state())).isEmpty();
+    }
+
+    @Test
+    void anEntryIsReadWholeOrGivesNoItem() {
+        String item = "\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"4321\"}";
+        MusicItem album = new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "4321");
+
+        assertThat(entry("{\"name\":\"Dinner\"," + item + ",\"shuffle\":false}"))
+            .isEqualTo(new MusicEntryView(false, "Dinner", album, false));
+        assertThat(entry("{\"name\":\"Dinner\"," + item + ",\"shuffle\":null}"))
+            .isEqualTo(new MusicEntryView(false, "Dinner", album, null));
+        assertThat(entry("{\"name\":\"Dinner\"," + item + "}").item()).isEqualTo(album);
+        assertThat(entry("{\"name\":\"Dinner\"," + item + ",\"shuffle\":\"yes\"}").item()).isNull();
+        assertThat(entry("{\"name\":7," + item + "}").name()).isNull();
+        assertThat(entry("{\"name\":\"Dinner\"}").item()).isNull();
+        assertThat(entry("{\"gone\":true}").gone()).isTrue();
+        assertThat(entry("null")).isEqualTo(new MusicEntryView(false, null, null, null));
+    }
+
     /** A sleeping speaker as sonos-service sends it (ADR-0045): the deck shows the same with or without the list. */
     @Test
     void aSonosRoomThatSaysWhatItDoesNotKnowReadsAsItWouldWithoutSayingSo() throws Exception {
         String reported = "{\"reported\":{\"id\":\"a1\",\"online\":false,\"coordinator\":null,\"members\":[]%s}}";
         String unknown = ",\"unknown\":[\"apiDisabled\",\"favourite\",\"playback\",\"volume\"]";
 
-        assertThat(sonos.read("rooms/lounge", MAPPER.readTree(reported.formatted(unknown))))
-            .isEqualTo(sonos.read("rooms/lounge", MAPPER.readTree(reported.formatted(""))));
+        assertThat(sonos.read("rooms/lounge", JsonMapper.shared().readTree(reported.formatted(unknown))))
+            .isEqualTo(sonos.read("rooms/lounge", JsonMapper.shared().readTree(reported.formatted(""))));
     }
 }

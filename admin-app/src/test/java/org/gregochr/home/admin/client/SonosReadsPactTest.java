@@ -99,8 +99,9 @@ class SonosReadsPactTest {
                     reported.booleanValue("apiDisabled", false);
                     reported.array("members", members -> { });
                     // ADR-0045: a sleeping speaker really has unknown members; the app reads none of them.
-                    reported.minArrayLike("unknown", 1, PactDslJsonRootValue.stringMatcher("apiDisabled|playback|volume|muted|fixedVolume|track|source"
-                        + "|favourite|item|streamTitle|art", "volume"), 1);
+                    reported.minArrayLike("unknown", 1, PactDslJsonRootValue.stringMatcher(
+                        "apiDisabled|playback|volume|muted|fixedVolume|track|source|favourite|item|streamTitle|art",
+                        "volume"), 1);
                 }));
                 resources.object("rooms/study", room -> room.object("reported", reported -> {
                     reported.booleanValue("online", false);
