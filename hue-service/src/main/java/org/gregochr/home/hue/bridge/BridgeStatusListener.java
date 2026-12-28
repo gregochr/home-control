@@ -22,6 +22,19 @@ public interface BridgeStatusListener {
     }
 
     /**
+     * A first attempt has shown whether the bridge's identity verifies: the handshake worked or failed. Told once,
+     * after any {@link #tlsFailed} it gave rise to.
+     */
+    default void tlsAnswered() {
+    }
+
+    /**
+     * The bridge has said whether it takes the app key. Told once, after any {@link #keyRejected} it gave rise to.
+     */
+    default void keyAnswered() {
+    }
+
+    /**
      * The bridge's TLS identity failed or recovered: the certificate did not verify, the pin did not match, or
      * the bridge's ID was not the configured one.
      *

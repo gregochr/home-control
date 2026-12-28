@@ -12,6 +12,7 @@ import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.state.Known;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,6 +50,8 @@ public final class CatalogueService implements BridgeStatusListener {
     private volatile Catalogue catalogue;
     private volatile boolean online;
     private boolean attempted;
+    private boolean tlsAnswered;
+    private boolean keyAnswered;
 
     /**
      * Creates the service. It does nothing until {@link #start()}.
@@ -86,12 +89,26 @@ public final class CatalogueService implements BridgeStatusListener {
     @Override
     public synchronized void tlsFailed(boolean failed) {
         this.tlsFailed = failed;
+        this.tlsAnswered = true;
         publish();
     }
 
     @Override
     public synchronized void keyRejected(boolean rejected) {
         this.keyRejected = rejected;
+        this.keyAnswered = true;
+        publish();
+    }
+
+    @Override
+    public synchronized void tlsAnswered() {
+        this.tlsAnswered = true;
+        publish();
+    }
+
+    @Override
+    public synchronized void keyAnswered() {
+        this.keyAnswered = true;
         publish();
     }
 
@@ -214,8 +231,9 @@ public final class CatalogueService implements BridgeStatusListener {
 
     private void publishGroups(Catalogue current) {
         for (Catalogue.Group group : current.groups()) {
-            reports.report(group.resource(), StateProjector.group(group, current, view, usable(),
-                snapshots.at(group.hueId())));
+            // until a first attempt has ended, the service has not found out whether the bridge is usable
+            reports.report(group.resource(), StateProjector.group(group, current, view,
+                Known.of(usable()).onlyIf(attempted), snapshots.at(group.hueId())));
         }
     }
 
@@ -227,8 +245,10 @@ public final class CatalogueService implements BridgeStatusListener {
                 reports.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        HomeState home = StateProjector.home(current, view, ready(), tlsFailed, keyRejected);
-        reports.report(HueKinds.HOME, attempted ? home : home.beforeAnyAttempt());
+        // a bridge that is usable but not yet read is neither ready nor offline
+        reports.report(HueKinds.HOME, StateProjector.home(catalogue, view,
+            Known.of(ready()).onlyIf(attempted && !(usable() && catalogue == null)),
+            Known.of(tlsFailed).onlyIf(tlsAnswered), Known.of(keyRejected).onlyIf(keyAnswered)));
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

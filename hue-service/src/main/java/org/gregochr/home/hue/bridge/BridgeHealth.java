@@ -51,6 +51,8 @@ public final class BridgeHealth {
     private boolean tlsReported;
     private boolean keyRejected;
     private boolean attempted;
+    private boolean tlsKnown;
+    private boolean keyKnown;
     private int resets;
     private int timeouts;
     private long generation;
@@ -154,7 +156,9 @@ public final class BridgeHealth {
             tlsRejected = false;
             identityMismatch = false;
             reportTls();
+            noteTlsAnswered();
             setKeyRejected(false, 0);
+            noteKeyAnswered();
             setOnline(true);
             noteAttempted();
         }
@@ -182,6 +186,7 @@ public final class BridgeHealth {
         synchronized (this) {
             identityMismatch = true;
             force = hardFailure();
+            noteTlsAnswered();
         }
         finish(force);
     }
@@ -293,12 +298,28 @@ public final class BridgeHealth {
         timeouts = 0;
         tlsRejected = false;
         reportTls();
+        noteTlsAnswered();
+    }
+
+    private void noteTlsAnswered() {
+        if (!tlsKnown) {
+            tlsKnown = true;
+            pending.add(BridgeStatusListener::tlsAnswered);
+        }
+    }
+
+    private void noteKeyAnswered() {
+        if (!keyKnown) {
+            keyKnown = true;
+            pending.add(BridgeStatusListener::keyAnswered);
+        }
     }
 
     /** The bridge answered with a success, so the key is good: the only call result that clears a refused key. */
     private boolean succeeded() {
         handshakeWorked();
         setKeyRejected(false, 0);
+        noteKeyAnswered();
         return false;
     }
 
@@ -311,6 +332,7 @@ public final class BridgeHealth {
         handshakeWorked();
         if (status == UNAUTHORIZED || status == FORBIDDEN) {
             setKeyRejected(true, status);
+            noteKeyAnswered();
         }
         return false;
     }
@@ -338,7 +360,9 @@ public final class BridgeHealth {
             case CONNECT_REFUSED, NO_ROUTE -> hardFailure();
             case TLS -> {
                 tlsRejected = true;
-                yield hardFailure();
+                boolean force = hardFailure();
+                noteTlsAnswered();
+                yield force;
             }
             case RESET -> ++resets >= HARD_AFTER && hardFailure();
         };

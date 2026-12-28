@@ -3,6 +3,7 @@ package org.gregochr.home.hue.catalogue;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.platform.core.state.Unknown;
 
@@ -43,12 +44,29 @@ public record HomeState(String id, boolean online, boolean tlsFailed, boolean ke
     }
 
     /**
-     * The same values, before a first attempt to connect has ended: none of them says anything yet.
+     * The home's members before its state is built, each said or unknown.
      *
-     * @return the state with every member unknown
+     * @param id the bridge's opaque id
+     * @param online whether commands can work
+     * @param tlsFailed whether the bridge's identity did not verify
+     * @param keyRejected whether the bridge refused the app key
+     * @param on whether the whole home is on
+     * @param unresolved what has no usable key
      */
-    HomeState beforeAnyAttempt() {
-        return new HomeState(id, online, tlsFailed, keyRejected, on, unresolved, initial().unknown());
+    public record Said(Known<String> id, Known<Boolean> online, Known<Boolean> tlsFailed, Known<Boolean> keyRejected,
+                       Known<Boolean> on, Known<List<String>> unresolved) {
+    }
+
+    /**
+     * The one way the service makes a state: what is unknown is taken from the members themselves.
+     *
+     * @param said the members
+     * @return the state
+     */
+    static HomeState of(Said said) {
+        return new HomeState(said.id().orElse(null), said.online().orElse(false), said.tlsFailed().orElse(false),
+            said.keyRejected().orElse(false), said.on().orElse(null), said.unresolved().orElse(List.of()),
+            Unknown.from(HomeState.class, said));
     }
 
     /**
@@ -57,7 +75,7 @@ public record HomeState(String id, boolean online, boolean tlsFailed, boolean ke
      * @return offline, with nothing known
      */
     public static HomeState initial() {
-        return new HomeState(null, false, false, false, null, List.of(), Unknown.of(HomeState.class,
-            List.of("id", "online", "tlsFailed", "keyRejected", "on", "unresolved")));
+        return of(new Said(Known.unknown(), Known.unknown(), Known.unknown(), Known.unknown(), Known.unknown(),
+            Known.unknown()));
     }
 }
