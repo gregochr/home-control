@@ -57,6 +57,19 @@ the writer is one process, and the queries are a person's.
 - Bad: until a service sends `unknown`, what it has not read after a restart is taken as cleared, and then as changed
   live when it is read.
 
+## Amendment, 28 Dec 2026: what the app needs of the store
+
+- **Last heard is never the store's clock.** A heartbeat carries the service's own time (ADR-0008's stream), or
+  none, and then last heard stands still. A heartbeat read late would otherwise claim a stretch nobody listened to.
+  The time sets last heard even when it is earlier than the last event's `ts`: on one connection that only happens
+  when the service's clock stepped back, and holding the later time would leave what was not heard after the step
+  outside every gap. (The design for 13b.1b had the opposite rule, and it was dropped for this reason.)
+- **A paused stream can say why** (`pausing`), though it lost nothing itself, so its gap is not called
+  too far behind when the disk was the cause.
+- **A new gap reason, `fault`**, for an event skipped because the store cannot take it. It is a value in the `gap`
+  table's text column, so the schema does not change.
+- The free-space floor is a setting, 5 GB unless configured.
+
 ## Related
 
 - ADR-0035, ADR-0008. `docs/STEP-13.md` section 4.

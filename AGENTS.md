@@ -166,6 +166,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   report directly before it, in the same unbroken stream, said the member; else it is found, each member with its own
   moment (null if unknown or ahead of the row's clock), from when the stream was last heard before the chain first
   broke. A service that sends no `unknown` is taken at its word; no timer guesses. Nothing a service sends may throw.
+  Last heard is the service's own heartbeat time or stands still, never the history's clock; it is what was heard
+  last, so it also moves back after the service's clock does. Don't ask for a "latest time wins" guard.
   `sqlite-jdbc` overrides Boot's version for four
   CVEs until Boot catches up. History is kept 2 years, and everyone at home is happy with it recording which rooms were used
   and when, never who (owner, 2026-12-27).
