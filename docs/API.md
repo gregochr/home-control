@@ -1033,8 +1033,9 @@ ignored. The speaker is given as title your `title`, else the name of a favourit
 is that favourite's, else none. Later loads of the same music keep the title; after a restart of the service it is the
 favourite's name, else the id. A room's `favourite` is null for a play by number, `item` names the station however it was started (by a
 favourite too), and after a restart `track` carries the station's now-playing text as for a favourite. The null
-`favourite` for a station played directly is remembered in memory only: after a restart, or when another player takes
-the group's lead, a favourite of that address is named again. A favourite's
+`favourite` for a station played directly is remembered in memory only. A favourite of that address is named again
+after a restart, when another player takes the group's lead, once the speaker has played other media in between, or
+when the station's own address is put in place of the relay's from the Sonos app. A favourite's
 `item` in the catalogue is how to find a station's id. A station this service did not start, a
 favourite or one played by its number, is learned but left as it is: only a room this service played it in is moved to
 the relay. A later play of it here goes through the relay at once.

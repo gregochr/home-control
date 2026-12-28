@@ -4,11 +4,15 @@ import java.util.Optional;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.LoadRecords;
 import org.gregochr.home.sonos.room.RelayUris;
+import org.gregochr.home.sonos.room.RoomStates;
 
 /**
  * A reload's calls, made with the coordinator's lock held. A load is a SetAVTransportURI, which stops the room, and
@@ -35,9 +39,12 @@ final class ReloadSend {
     private final CoordinatorHold hold;
     private final SonosTransport transport;
 
-    ReloadSend(CoordinatorHold hold, SonosTransport transport) {
+    private final RoomStates states;
+
+    ReloadSend(CoordinatorHold hold, SonosTransport transport, RoomStates states) {
         this.hold = hold;
         this.transport = transport;
+        this.states = states;
     }
 
     /** Empties a coordinator of a relay address whose favourite is no longer known. */
@@ -51,17 +58,35 @@ final class ReloadSend {
         String relayUri = spec.move().relayUri();
         // Taken before Play can go out: what is reported from here on is of this load.
         Mark stamp = spec.gate().loading(coordinator, relayUri == null ? favourite.uri() : relayUri);
+        boolean number = GlobalPlayer.isNumber(spec.favourite().id());
+        // Written before the load can be reported, so that state never says of it what is not so.
+        LoadRecords.Writing writing = states.loads().writing(coordinator, number ? favourite : null,
+            number ? relayUri == null ? favourite.uri() : relayUri : null);
         boolean took = false;
+        boolean nothing = false;
         try {
-            Sent sent = send(run, spec, favourite, play, stamp);
+            Sent sent = send(run, spec, favourite, play, stamp, writing);
             took = sent.loaded();
+            nothing = nothingLoaded(sent);
             return sent;
         } finally {
+            if (nothing) {
+                writing.nothingLoaded();
+            } else {
+                writing.loaded();
+            }
             spec.gate().ended(coordinator, took, play);
         }
     }
 
-    private Sent send(Run run, ReloadSpec spec, Favourite favourite, boolean play, Mark stamp) {
+    /** Whether the speaker certainly holds what it held: a load it refused, or never got. */
+    private static boolean nothingLoaded(Sent sent) {
+        return !sent.loaded() && sent.failure() != null && sent.failure().step() == Step.SET_URI
+            && DeviceOutcomes.notDelivered(sent.failure());
+    }
+
+    private Sent send(Run run, ReloadSpec spec, Favourite favourite, boolean play, Mark stamp,
+                      LoadRecords.Writing writing) {
         PlayerId coordinator = spec.coordinator();
         String relayUri = spec.move().relayUri();
         CallResult<Void> first = hold.load(run, coordinator, favourite, relayUri, play);
@@ -71,12 +96,12 @@ final class ReloadSend {
         if (!play) {
             return new Sent(ReloadSpec.Result.FAILED, failure, false);
         }
-        return recover(run, spec, favourite, failure, stamp);
+        return recover(run, spec, favourite, failure, stamp, writing);
     }
 
     /** After a load that was to play and failed: what the room holds now, and what can still be done for it. */
     private Sent recover(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
-                         Mark stamp) {
+                         Mark stamp, LoadRecords.Writing writing) {
         PlayerId coordinator = spec.coordinator();
         String relayUri = spec.move().relayUri();
         Optional<Playing> now = read(run, spec);
@@ -99,29 +124,29 @@ final class ReloadSend {
         if (spec.gate().seenSince(coordinator, stamp)) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
-        return playAgain(run, spec, favourite, failure, target, stamp);
+        return playAgain(run, spec, favourite, failure, target, stamp, writing);
     }
 
     /** The room holds the new address and is stopped: Play once more, then for the relay the station. */
     private Sent playAgain(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
-                           String target, Mark stamp) {
+                           String target, Mark stamp, LoadRecords.Writing writing) {
         PlayerId coordinator = spec.coordinator();
         if (!mayPlay(spec)) {
             return owed(failure, true);
         }
         // Shutting down: the relay's address is not played again, but the station may still be loaded.
         if (spec.move().relayed() && spec.gate().closed()) {
-            return station(run, spec, favourite, failure, target);
+            return station(run, spec, favourite, failure, target, writing);
         }
         if (hold.resume(run, coordinator) instanceof CallResult.Ok<Void>) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
-        return playedTwice(run, spec, favourite, failure, target, stamp);
+        return playedTwice(run, spec, favourite, failure, target, stamp, writing);
     }
 
     /** Play failed twice. Read again: only a room found stopped with what was set is sent anything more. */
     private Sent playedTwice(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
-                             String target, Mark stamp) {
+                             String target, Mark stamp, LoadRecords.Writing writing) {
         Optional<Playing> now = read(run, spec);
         if (now.isEmpty() || now.get().mediaUri() == null) {
             return owed(failure, true);
@@ -142,12 +167,12 @@ final class ReloadSend {
         if (now.get().transport() != TransportState.STOPPED || !spec.move().relayed()) {
             return owed(failure, true);
         }
-        return station(run, spec, favourite, failure, target);
+        return station(run, spec, favourite, failure, target, writing);
     }
 
     /** The station's own address, after the relay's would not play; a load that fails is read, not taken on trust. */
     private Sent station(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
-                         String relayTarget) {
+                         String relayTarget, LoadRecords.Writing writing) {
         PlayerId coordinator = spec.coordinator();
         Sent fellBack = new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
         if (!mayPlay(spec)) {
@@ -155,6 +180,7 @@ final class ReloadSend {
         }
         // The station's own address is a load of its own to the speaker's reports.
         spec.gate().begin(coordinator, favourite.uri());
+        writing.addressed(favourite.uri());
         if (hold.load(run, coordinator, favourite, null, true) instanceof CallResult.Ok<Void>) {
             return fellBack;
         }

@@ -18,7 +18,6 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.Verdict;
-import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeStation;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
@@ -250,7 +249,6 @@ class RelayUntestedEndsTest {
     @Test
     void noRelayIsNeverShuttingDown() {
         assertThat(RelayHook.NONE.closed()).isFalse();
-        RelayHook.NONE.tuned(List.of(FakeIds.player(1)), RelayRig.radio("FV:2/1", "One", "u"));
         assertThat(new RelayLearning.Source("global_svc_901", "uri?token=SECRET")).hasToString("Source[redacted]");
     }
 

@@ -81,7 +81,6 @@ final class MusicSearchPanels {
         }).toList();
     }
 
-    /** The keys already in use: those served and those a problem names. Suggestions are added to it. */
     /** Every key the list is known to use: the served entries', and those the file is faulted for. */
     static Set<String> taken(MusicData data) {
         Set<String> taken = new HashSet<>();

@@ -63,7 +63,8 @@ final class RelayReloads {
      * catalogue's favourite (an earlier run's address), else only the key, for which the room is cleared.
      */
     ReloadSpec.Target stationTarget(RelayKey key) {
-        return directory.copyHeld(key)
+        // Not a number's kept copy: it carries the title of whichever room was taken with it last.
+        return directory.copyHeld(key).filter(held -> !GlobalPlayer.isNumber(key.favouriteId()))
             .map(held -> new ReloadSpec.Target(key, held.alias(), held.favourite().uri(), held.favourite()))
             .or(() -> target(key.favouriteId())
                 .map(listed -> new ReloadSpec.Target(key, listed.alias(), listed.uri(), listed.copy())))

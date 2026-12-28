@@ -52,8 +52,6 @@ final class RelayObserver implements DeviceListener {
             if (room.media == null && relay && (intent == null || !intent.relayed())) {
                 room.leftOver = true;
             }
-            boolean ours = intent != null && intent.relayed();
-            directory.titles().reported(player, room.media, uri, ours);
             room.media = uri;
             if (!relay) {
                 room.leftOver = false;
@@ -71,8 +69,7 @@ final class RelayObserver implements DeviceListener {
 
     @Override
     public void topologyChanged(Topology topology) {
-        // Rooms are read from the topology when they are needed; a load's title follows the players of its group.
-        directory.titles().grouped(topology);
+        // Rooms are read from the topology when they are needed.
     }
 
     @Override

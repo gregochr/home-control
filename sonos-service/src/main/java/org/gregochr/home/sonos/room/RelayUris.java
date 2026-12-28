@@ -121,9 +121,6 @@ public final class RelayUris {
             ? Optional.of(GlobalPlayer.uri(key.favouriteId())) : Optional.empty();
     }
 
-    /** What a player that follows another reports it is loaded with: its leader, not any media. */
-    private static final String FOLLOWS = "x-rincon:";
-
     /**
      * Tells whether a media URI is a relay address of a station played by its number.
      *
@@ -132,19 +129,5 @@ public final class RelayUris {
      */
     public static boolean isStationName(String uri) {
         return favouriteId(uri).filter(GlobalPlayer::isNumber).isPresent();
-    }
-
-    /**
-     * Whether a player's report says it is no longer loaded with a station this service loaded it with: other media
-     * than before, or, when our last load of it put it on the relay, the station's own address in the relay's place.
-     * A report that changes nothing, or that only says whom the player follows, says nothing.
-     */
-    static boolean leftStation(String number, String before, String now, boolean ownLoadRelayed) {
-        if (now == null || now.equals(before) || now.startsWith(FOLLOWS)) {
-            return false;
-        }
-        boolean named = favouriteId(now).filter(number::equals).isPresent();
-        boolean own = GlobalPlayer.read(now).filter(item -> item.id().equals(number)).isPresent();
-        return !named && (!own || ownLoadRelayed && isStationName(before));
     }
 }

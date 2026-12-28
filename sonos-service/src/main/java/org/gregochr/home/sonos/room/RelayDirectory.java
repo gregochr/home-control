@@ -97,7 +97,6 @@ public final class RelayDirectory {
     private Supplier<Set<RelayKey>> inUse = Set::of;
     private final QuietSpells spells;
     private final KeptVersions<Held> held = new KeptVersions<>();
-    private final StationTitles titles = new StationTitles();
     private boolean on;
     private final Reachability reachability;
 
@@ -436,15 +435,6 @@ public final class RelayDirectory {
      */
     public synchronized boolean servable(RelayKey key) {
         return entryFor(key).filter(entry -> entry.phase != Phase.UNSUITABLE).isPresent();
-    }
-
-    /**
-     * What each station played by its number was called when it was loaded.
-     *
-     * @return the titles
-     */
-    public StationTitles titles() {
-        return titles;
     }
 
     /**

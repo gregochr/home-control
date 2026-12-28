@@ -4,13 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
-import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.ItemValue;
 import org.gregochr.home.sonos.room.RelayDirectory;
@@ -18,7 +16,6 @@ import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
-import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
@@ -31,36 +28,36 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class RelayStationByNumberTest {
 
-    private static final String NUMBER = "global_svc_901";
-    private static final String FAVOURITE = "FV:2/11";
-    private static final String FAVOURITE_URI = "x-sonosapi-stream:global_svc_901?sid=279&flags=8292&sn=1";
+    static final String NUMBER = "global_svc_901";
+    static final String FAVOURITE = "FV:2/11";
+    static final String FAVOURITE_URI = "x-sonosapi-stream:global_svc_901?sid=279&flags=8292&sn=1";
     private static final String SENT = "x-sonosapi-stream:global_svc_901?sid=279&flags=8292";
     /** What a speaker says it is loaded with after a play by number: its own flags and account part. */
-    private static final String REPORTED = "x-sonosapi-stream:global_svc_901?sid=279&flags=40&sn=1";
-    private static final String NAMED = "x-rincon-mp3radio://127.0.0.1:8791/radio/global_svc_901";
+    static final String REPORTED = "x-sonosapi-stream:global_svc_901?sid=279&flags=40&sn=1";
+    static final String NAMED = "x-rincon-mp3radio://127.0.0.1:8791/radio/global_svc_901";
 
-    private static RelayRig rig(Favourite... favourites) {
+    static RelayRig rig(Favourite... favourites) {
         RelayRig relay = new RelayRig(SonosRig.of(1, 2), true, false);
         relay.rig.states.favouritesLoaded(List.of(favourites));
         relay.rig.sonos.favouritesAre(new CallResult.Ok<>(List.of(favourites)));
         return relay;
     }
 
-    private static Favourite favourite() {
+    static Favourite favourite() {
         return RelayRig.radio(FAVOURITE, "Calm", FAVOURITE_URI);
     }
 
     /** The titles of what was loaded after the first {@code count} loads. */
-    private static List<String> titlesSince(RelayRig relay, int count) {
+    static List<String> titlesSince(RelayRig relay, int count) {
         List<String> titles = relay.rig.sonos.loadedTitles();
         return titles.subList(count, titles.size());
     }
 
-    private static String roomKey(RelayRig relay, int room) {
+    static String roomKey(RelayRig relay, int room) {
         return relay.rig.states.catalogue().roomOf(FakeIds.player(room)).orElseThrow().key().value();
     }
 
-    private static void playsByNumber(RelayRig relay, int room) throws Exception {
+    static void playsByNumber(RelayRig relay, int room) throws Exception {
         String key = relay.rig.states.catalogue().roomOf(FakeIds.player(room)).orElseThrow().key().value();
         relay.commands.item(key, Bodies.json("{\"item\":{\"provider\":\"global-player\",\"type\":\"station\","
             + "\"id\":\"" + NUMBER + "\"}}"), SonosRig.CLIENT);
@@ -68,7 +65,7 @@ class RelayStationByNumberTest {
     }
 
     /** The speaker reports the direct play, with the address it has made of it and a stream address with a token. */
-    private static void reportsDirect(RelayRig relay, int room) {
+    static void reportsDirect(RelayRig relay, int room) {
         relay.rig.sonos.loadedOf(room, REPORTED, RelayRig.TRACK);
         relay.shows(room, TransportState.PLAYING, REPORTED);
     }
@@ -144,7 +141,7 @@ class RelayStationByNumberTest {
         }
     }
 
-    private static void playsTitled(RelayRig relay, int room, String title) throws Exception {
+    static void playsTitled(RelayRig relay, int room, String title) throws Exception {
         String key = relay.rig.states.catalogue().roomOf(FakeIds.player(room)).orElseThrow().key().value();
         relay.commands.item(key, Bodies.json("{\"item\":{\"provider\":\"global-player\",\"type\":\"station\","
             + "\"id\":\"" + NUMBER + "\"},\"title\":\"" + title + "\"}"), SonosRig.CLIENT);
@@ -312,143 +309,6 @@ class RelayStationByNumberTest {
             assertThat(relay.loads()).isEmpty();
             assertThat(calls(relay, "pause(")).containsExactly("pause(1)");
             assertThat(calls(relay, "play(")).isEmpty();
-        }
-    }
-
-    private static void reportsOther(RelayRig relay, int room, String uri) {
-        relay.rig.sonos.loadedOf(room, uri, RelayRig.TRACK);
-        relay.shows(room, TransportState.PLAYING, uri);
-    }
-
-    private static void assertNamesTheFavourite(RoomState state) {
-        assertThat(state.favourite()).isEqualTo("calm");
-    }
-
-    @Test
-    void theFavouriteStartedInTheAppAfterSomethingElseIsNamedAgain() throws Exception {
-        try (RelayRig relay = rig(favourite())) {
-            playsByNumber(relay, 1);
-            reportsDirect(relay, 1);
-            assertThat(relay.reported(1).favourite()).isNull();
-            relay.commands.item(roomKey(relay, 1), Bodies.json("{\"item\":{\"provider\":\"apple-music\","
-                + "\"type\":\"album\",\"id\":\"1234567890\"}}"), SonosRig.CLIENT);
-            relay.settle();
-            reportsOther(relay, 1, "x-rincon-queue:queue#0");
-
-            reportsOther(relay, 1, FAVOURITE_URI);
-
-            assertNamesTheFavourite(relay.reported(1));
-        }
-    }
-
-    @Test
-    void theStationsOwnAddressInTheRelaysPlaceWithoutALoadOfOursIsTheFavourites() throws Exception {
-        try (RelayRig relay = rig(favourite())) {
-            playsByNumber(relay, 1);
-            reportsDirect(relay, 1);
-            relay.advance(Duration.ofSeconds(10));
-            relay.tick();
-            relay.reportsBack(1);
-            assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(NAMED);
-            relay.rig.sonos.clearCalls();
-
-            reportsOther(relay, 1, FAVOURITE_URI);
-
-            assertNamesTheFavourite(relay.reported(1));
-        }
-    }
-
-    @Test
-    void ourOwnWayBackToTheStationsAddressStillNamesNoFavourite() throws Exception {
-        try (RelayRig relay = rig(favourite())) {
-            playsByNumber(relay, 1);
-            reportsDirect(relay, 1);
-            relay.advance(Duration.ofSeconds(10));
-            relay.tick();
-            relay.reportsBack(1);
-
-            relay.supervisor.giveBack(Duration.ofSeconds(2));
-            relay.settle();
-            relay.reportsBack(1);
-
-            assertThat(relay.rig.sonos.mediaNow(1)).startsWith("x-sonosapi-stream:global_svc_901");
-            assertThat(relay.reported(1).favourite()).isNull();
-        }
-    }
-
-    @Test
-    void aStationPlayedDirectlyByNumberIsTheFavouritesAfterAChangeOfLeader() throws Exception {
-        try (RelayRig relay = rig(favourite())) {
-            relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
-            playsByNumber(relay, 1);
-            reportsDirect(relay, 1);
-            assertThat(relay.reported(1).favourite()).isNull();
-
-            relay.rig.sonos.publish(Topologies.groups(60, new int[] {2}, new int[] {1}));
-            reportsOther(relay, 2, REPORTED);
-
-            assertNamesTheFavourite(relay.reported(2));
-        }
-    }
-
-    @Test
-    void theRoomThatTakesTheMusicOverCallsItWhatItsLeaderDid() throws Exception {
-        try (RelayRig relay = rig()) {
-            relay.rig.sonos.publish(Topologies.groups(2, new int[] {1}, new int[] {2}));
-            playsTitled(relay, 1, "Morning");
-            playsTitled(relay, 2, "Dinner");
-            relay.rig.sonos.publish(Topologies.groups(60, new int[] {2, 1}));
-            relay.rig.sonos.publish(Topologies.groups(61, new int[] {1}, new int[] {2}));
-            reportsDirect(relay, 1);
-            relay.advance(Duration.ofSeconds(10));
-            relay.tick();
-            relay.reportsBack(1);
-            int before = relay.rig.sonos.loadedTitles().size();
-
-            relay.supervisor.giveBack(Duration.ofSeconds(2));
-            relay.settle();
-
-            assertThat(titlesSince(relay, before)).containsExactly("Dinner");
-        }
-    }
-
-    @Test
-    void aPlayStillBeingSentAtShutdownGivesTheHandBackItsTitle() throws Exception {
-        try (RelayRig relay = rig()) {
-            playsTitled(relay, 1, "A");
-            reportsDirect(relay, 1);
-            relay.advance(Duration.ofSeconds(10));
-            relay.tick();
-            relay.reportsBack(1);
-            Gate held = relay.rig.sonos.hold(Step.PLAY, 1);
-            relay.commands.item(roomKey(relay, 1), Bodies.json("{\"item\":{\"provider\":\"global-player\","
-                + "\"type\":\"station\",\"id\":\"global_svc_901\"},\"title\":\"B\"}"), SonosRig.CLIENT);
-            held.awaitEntered();
-            int before = relay.rig.sonos.loadedTitles().size();
-
-            relay.supervisor.giveBack(Duration.ofMillis(20));
-            held.release();
-            relay.settle();
-
-            assertThat(titlesSince(relay, before)).isNotEmpty().containsOnly("B");
-        }
-    }
-
-    @Test
-    void noStreamAddressOrTokenReachesStateOrATextOfTheStation() throws Exception {
-        try (RelayRig relay = rig()) {
-            playsByNumber(relay, 1);
-            reportsDirect(relay, 1);
-            relay.tick();
-            relay.reportsBack(1);
-
-            assertThat(relay.rig.store.snapshot().values()).extracting(Object::toString)
-                .allSatisfy(text -> assertThat(text).doesNotContain("SECRET", "stream.example.com"));
-            assertThat(relay.rig.sonos.stationPlays()).extracting(Object::toString)
-                .allSatisfy(text -> assertThat(text).doesNotContain("sid=279", NUMBER));
-            assertThat(relay.reloads()).extracting(Object::toString)
-                .allSatisfy(text -> assertThat(text).doesNotContain("SECRET", "stream.example.com"));
-            assertThat(Map.of("reported", relay.reported(1)).toString()).doesNotContain("SECRET", "example.com");
         }
     }
 }

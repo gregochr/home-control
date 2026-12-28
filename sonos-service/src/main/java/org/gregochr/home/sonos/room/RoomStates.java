@@ -16,9 +16,6 @@ import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
-import org.gregochr.home.sonos.device.FavouriteIds;
-import org.gregochr.home.sonos.device.GlobalPlayer;
-import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -214,8 +211,7 @@ public final class RoomStates implements DeviceListener {
      * @return the favourite, or empty
      */
     public Optional<Favourite> listed(String favouriteId, String uri) {
-        return favourites.stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId)
-            && uri.equals(found.uri())).findFirst();
+        return LoadRecords.listed(favourites, favouriteId, uri);
     }
 
     /**
@@ -225,21 +221,30 @@ public final class RoomStates implements DeviceListener {
      * @return the favourite, or empty if the household has none of it
      */
     public Optional<Favourite> favouriteOfStation(String number) {
-        return favourites.stream().filter(found -> GlobalPlayer.read(found.uri())
-            .filter(item -> item.id().equals(number)).isPresent()).findFirst();
+        return LoadRecords.favouriteOf(favourites, number);
     }
 
     /**
-     * Records that a station was played by its number on a coordinator, so that its rooms name no favourite while the
-     * coordinator stays loaded with it.
+     * The stations each player was loaded with by number. A load is written into it before it is sent.
+     *
+     * @return the records, which state and this assembler's device reports read
+     */
+    public LoadRecords loads() {
+        return lookups.loads();
+    }
+
+    /**
+     * A load by number has had its outcome: what state says of it may have changed with no report from a speaker.
+     * Whatever was marked as played on the coordinator before is no longer what it holds, if something was loaded.
      *
      * @param coordinator the coordinator
-     * @param uri the address that was played
-     * @param relayed whether the player was given the relay's address in its place
+     * @param loaded whether the station was loaded
      */
-    public void playedStation(PlayerId coordinator, String uri, boolean relayed) {
+    public void stationLoad(PlayerId coordinator, boolean loaded) {
         lock.run(() -> {
-            played.put(coordinator, new Played(null, null, uri, true, relayed));
+            if (loaded) {
+                played.remove(coordinator);
+            }
             publish();
         });
     }
@@ -306,6 +311,7 @@ public final class RoomStates implements DeviceListener {
             }
             lastReadSeq = newTopology.readSeq();
             topology = newTopology;
+            lookups.loads().grouped(newTopology);
             refresh();
         });
     }
@@ -313,9 +319,8 @@ public final class RoomStates implements DeviceListener {
     @Override
     public void playerReport(PlayerId player, PlayerReport report) {
         lock.run(() -> {
-            String before = parts.getOrDefault(player, PlayerParts.EMPTY).mediaUri();
-            played.computeIfPresent(player,
-                (key, mark) -> mark.stationLeft(before, report.avTransportUri()) ? null : mark);
+            // Before the state is worked out from what the player now says.
+            lookups.loads().reported(player, report.avTransportUri());
             parts.compute(player, (key, old) -> (old == null ? PlayerParts.EMPTY : old).merge(report));
             publish();
         });
@@ -423,8 +428,7 @@ public final class RoomStates implements DeviceListener {
                 reports.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        HouseholdStatus household = transport.household();
-        reports.report(SonosKinds.HOME, StateProjector.home(current, household, anyUsable, apiDisabled,
+        reports.report(SonosKinds.HOME, StateProjector.home(current, transport.household(), anyUsable, apiDisabled,
             relay));
     }
 

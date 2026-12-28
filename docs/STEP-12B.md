@@ -158,7 +158,7 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
   `,"shuffle":true` or `false` when the entry says so. The name is the title only if, trimmed, every character is a
   letter or digit of any language, a space or one of `' - & . , ! + ( ) : /` (no surrogate pairs) and it is at most
   200 long; otherwise there is no title, never a cleaned-up one (of the name the deck receives: the music service has
-  already cleaned the file's of control and direction marks and `$(`). So nothing in it needs escaping inside Companion and
+  already cleaned the file's of control and direction marks and `$(`, and the deck cleans what it is served again). So nothing in it needs escaping inside Companion and
   none of it can name a Companion variable. Written by the JSON mapper from checked
   values, never cut.
 

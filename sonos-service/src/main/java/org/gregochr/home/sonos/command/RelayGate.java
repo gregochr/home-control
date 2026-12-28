@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.command;
 
-import java.util.Collection;
 import java.util.function.Supplier;
 
 import org.gregochr.home.sonos.device.Favourite;
@@ -44,27 +43,6 @@ public interface RelayGate {
      * @param favourite the favourite as the browse lists it
      */
     void took(String favouriteId, String alias, Favourite favourite);
-
-    /**
-     * A station was loaded by its number, under a title that later loads of it keep.
-     *
-     * @param players the group that was given it
-     * @param station the station as it was loaded, or null if it was something else
-     */
-    default void tuned(Collection<PlayerId> players, Favourite station) {
-        // With no relay nothing is ever loaded again.
-    }
-
-    /**
-     * A station that is loaded again under the title the player was given it with.
-     *
-     * @param coordinator the player that leads the group
-     * @param station the station as it would be loaded
-     * @return the station to load
-     */
-    default Favourite titled(PlayerId coordinator, Favourite station) {
-        return station;
-    }
 
     /**
      * A load of this coordinator is about to be sent: the next moment in the one order, which is the load's stamp.

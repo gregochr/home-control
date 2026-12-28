@@ -1,7 +1,5 @@
 package org.gregochr.home.sonos.command;
 
-import java.util.Collection;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -46,15 +44,20 @@ final class PlayRelay {
         if (offer != null) {
             note(coordinator(run), spec, offer.source().favouriteUri());
         }
+        PlayLoad load = new PlayLoad(states, station);
         return new PlayMark() {
             @Override
             public void begin(PlayerId coordinator) {
                 relay.begin(coordinator, offer == null ? null : offer.source().relayUri());
+                // With an offer, which address is sent is decided in the gate, below.
+                if (offer == null) {
+                    load.sending(coordinator, station == null ? null : station.uri());
+                }
             }
 
             @Override
             public void end(PlayerId coordinator, CallResult<FavouritePlay> result) {
-                ended(coordinator, station, result);
+                ended(coordinator, load, result);
             }
 
             @Override
@@ -73,43 +76,45 @@ final class PlayRelay {
                 return relay.send(coordinator, key, () -> {
                     // The load's stamp, taken before its Play can go out.
                     relay.stamp(coordinator);
+                    load.sending(coordinator, offer.source().relayUri());
                     return relayed.get();
-                }, direct);
+                }, () -> {
+                    load.sending(coordinator, station == null ? null : station.uri());
+                    return direct.get();
+                });
             }
 
             @Override
             public void played(PlayerId coordinator, PlaySpec played, FavouritePlay result) {
-                switch (played) {
-                    case FavouriteSpec favourite ->
-                        states.playedFavourite(coordinator, favourite.alias(), result.uri());
-                    case StreamSpec stream ->
-                        states.playedStream(coordinator, stream.stream().title(), result.uri());
-                    case ItemSpec item -> {
-                        // State reads the item from the speaker's address; only a station's mark is kept, so that it
-                        // names no favourite. The relay below lets go of the room, or takes note of it.
-                        if (item.isStation()) {
-                            states.playedStation(coordinator, result.uri(), result.relayed());
-                        }
-                    }
-                }
+                mark(coordinator, played, result, load);
                 relay.played(coordinator, played, result, offer);
             }
         };
     }
 
-    private void ended(PlayerId coordinator, Favourite station, CallResult<FavouritePlay> result) {
-        relay.ended(coordinator, result instanceof CallResult.Ok<FavouritePlay>);
-        // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
-        if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
-            relay.unstamp(coordinator);
-        } else {
-            relay.tuned(members(coordinator), station);
+    private void mark(PlayerId coordinator, PlaySpec played, FavouritePlay result, PlayLoad load) {
+        switch (played) {
+            case FavouriteSpec favourite -> states.playedFavourite(coordinator, favourite.alias(), result.uri());
+            case StreamSpec stream -> states.playedStream(coordinator, stream.stream().title(), result.uri());
+            case ItemSpec item -> {
+                // State reads the item from the speaker's address; a station's record, written before the load, has
+                // it name no favourite. The relay lets go of the room, or takes note of it.
+                if (item.isStation() && !result.relayed()) {
+                    // A play that could not use the relay gave the speaker the station's own address.
+                    load.addressed(result.uri());
+                }
+            }
         }
     }
 
-    private Collection<PlayerId> members(PlayerId coordinator) {
-        return transport.topology().flatMap(topology -> topology.groupOf(coordinator))
-            .map(group -> (Collection<PlayerId>) group.members()).orElse(List.of(coordinator));
+    private void ended(PlayerId coordinator, PlayLoad load, CallResult<FavouritePlay> result) {
+        relay.ended(coordinator, result instanceof CallResult.Ok<FavouritePlay>);
+        // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
+        boolean never = result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure);
+        if (never) {
+            relay.unstamp(coordinator);
+        }
+        load.ended(coordinator, result, never);
     }
 
     /**

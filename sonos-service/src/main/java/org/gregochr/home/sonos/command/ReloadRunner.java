@@ -59,7 +59,7 @@ final class ReloadRunner {
         this.locks = locks;
         this.refreshFavourites = refreshFavourites;
         this.hold = new CoordinatorHold(locks, transport);
-        this.sends = new ReloadSend(hold, transport);
+        this.sends = new ReloadSend(hold, transport, states);
     }
 
     Outcome.Executed run(Run run, ReloadSpec spec) throws InterruptedException, HouseholdLocks.LockWaitException {
@@ -127,10 +127,10 @@ final class ReloadRunner {
      * A station played by its number is loaded under the title it was loaded with. Asked here, with the coordinator's
      * lock held, so that a play that was still being sent when the reload was decided on has given its own.
      */
-    private static Optional<Favourite> titled(ReloadSpec spec, Optional<Favourite> favourite) {
+    private Optional<Favourite> titled(ReloadSpec spec, Optional<Favourite> favourite) {
         Favourite copy = spec.favourite().copy();
         return copy == null || !GlobalPlayer.isStation(copy) ? favourite
-            : favourite.map(found -> spec.gate().titled(spec.coordinator(), found));
+            : favourite.map(found -> states.loads().titled(spec.coordinator(), found));
     }
 
     /**
@@ -164,7 +164,7 @@ final class ReloadRunner {
         boolean play = starts(spec, now.transport(), may);
         List<String> rooms = group.orElseThrow().members().stream()
             .flatMap(player -> catalogue.roomOf(player).stream()).map(Catalogue.RoomEntry::id).toList();
-        return send(run, spec, favourite.orElse(null), group.orElseThrow().members(), rooms, play, done);
+        return send(run, spec, favourite.orElse(null), rooms, play, done);
     }
 
     /** Whether the load is to start the room; a stop that a recovery undoes by it is noted. */
@@ -218,8 +218,8 @@ final class ReloadRunner {
             .collect(Collectors.toMap(Function.identity(), run.context().ledger()::reads));
     }
 
-    private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<PlayerId> players, List<String> rooms,
-                         boolean play, ReloadOnce done) {
+    private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, boolean play,
+                         ReloadOnce done) {
         ReloadSend.Sent sent;
         spec.windows().begin(rooms);
         try {
@@ -229,20 +229,16 @@ final class ReloadRunner {
             spec.windows().sent(rooms);
         }
         boolean number = GlobalPlayer.isNumber(spec.favourite().id());
+        if (number) {
+            states.stationLoad(spec.coordinator(), sent.loaded());
+        }
         // Nothing is loaded by a clear, which has no favourite.
         if (sent.loaded()) {
-            if (number) {
-                states.playedStation(spec.coordinator(), spec.favourite().uri(),
-                    spec.move().relayed() && sent.result() == ReloadSpec.Result.SENT);
-            } else {
+            if (!number) {
                 states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
             }
         }
         done.accept(sent.result());
-        // After the note that says where the room is now: a report of this load must not have ended its title.
-        if (sent.loaded() && number) {
-            spec.gate().tuned(players, favourite);
-        }
         Outcome.Executed outcome = sent.failure() == null ? new Outcome.Succeeded(false, null)
             : DeviceOutcomes.failed(sent.failure());
         return new Attempt(sent.result(), outcome);
