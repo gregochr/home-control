@@ -2,7 +2,8 @@ package org.gregochr.home.sonos.command;
 
 /**
  * Asked by a reload that gives a room its music again, under the coordinator's lock, after every wait and right before
- * each send, whether that may still be done ({@link RecoveryGate}). It blocks nothing.
+ * each send, whether that may still be done ({@link RecoveryGate}). It waits for no device and no queue's turn; asking
+ * whether a command is still to run does take the command queues' monitor for the look-up.
  */
 @FunctionalInterface
 public interface Recovery {

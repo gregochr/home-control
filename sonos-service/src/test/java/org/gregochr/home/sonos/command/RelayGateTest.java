@@ -407,9 +407,33 @@ class RelayGateTest {
     }
 
     @Test
+    void aStopIsJudgedByThePlayItFollowedOnWhicheverRoomHasItNow() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
+            RecoveryGate gate = new RecoveryGate(relay.counts, relay.plays, command -> false,
+                relay.rig.time.ticker());
+            Mark earlier = relay.counts.mark();
+            stoppedByAnother(relay, room(relay, 2));
+            gate.recovery(RelayScript.player(2), new RecoveryGate.Cause(earlier, true, earlier, earlier.at()))
+                .starting();
+            Mark play = relay.counts.mark();
+            stoppedByAnother(relay, room(relay, 1));
+            RecoveryGate.Cause cause = new RecoveryGate.Cause(play, true, play, play.at());
+            gate.recovery(RelayScript.player(1), cause).starting();
+
+            assertThat(gate.recovery(RelayScript.player(2), cause).ask())
+                .as("its own stop of an earlier play says nothing, nor the first room's undone one")
+                .isEqualTo(Recovery.Answer.START);
+            stoppedByAnother(relay, room(relay, 2));
+            assertThat(gate.recovery(RelayScript.player(2), cause).ask())
+                .as("a second stop of the play that had one undone").isEqualTo(Recovery.Answer.SILENCED);
+        }
+    }
+
+    @Test
     void theFinalPauseOfAFadeThatLandsDuringAReloadIsNotUndone() throws Exception {
         try (RelayRig relay = owed(true)) {
             relay.advance(Duration.ofSeconds(60));
+            relay.rig.sonos.failAlways(Step.PLAY, 1, LOST);
             Gate load = relay.rig.sonos.hold(Step.SET_URI, 1);
             relay.supervisor.tick();
             load.awaitEntered();
@@ -421,10 +445,13 @@ class RelayGateTest {
             relay.settle();
             relay.advance(Duration.ofSeconds(2));
             relay.settle();
+            assertThat(relay.rig.sonos.calls()).contains("pause(1)");
+            relay.rig.sonos.healAll();
+            relay.rig.sonos.transportOf(1, TransportState.STOPPED);
+            relay.rig.sonos.clearCalls();
             minutes(relay);
 
-            assertThat(relay.rig.sonos.calls()).as("the reload, then the fade's pause, and nothing after it")
-                .endsWith("pause(1)").containsOnlyOnce("load(1,own,play)");
+            assertThat(started(relay)).isEmpty();
         }
     }
 }

@@ -66,6 +66,34 @@ class RelayHandBackDecisionTest {
     }
 
     @Test
+    void aReloadThatHasToWaitIsNoTry() {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayRoom room = leftOver(script);
+            script.answer(ReloadSpec.Result.WAIT);
+
+            script.handBack.recover();
+
+            assertThat(room.recoveries).isZero();
+            assertThat(room.leftOver).isTrue();
+        }
+    }
+
+    @Test
+    void aRampOrAGroupingPressSinceTheStartDoesNotKeepALeftOverRoomStopped() {
+        try (RelayScript script = new RelayScript(1)) {
+            leftOver(script).firstTransport = TransportState.PLAYING;
+            script.relay.counts.accepted(Set.of(RelayScript.player(1)));
+
+            script.handBack.recover();
+
+            assertThat(script.sent).singleElement().satisfies(spec -> {
+                assertThat(spec.move().playIn()).contains(TransportState.STOPPED);
+                assertThat(spec.recovery().ask()).isEqualTo(Recovery.Answer.START);
+            });
+        }
+    }
+
+    @Test
     void aReloadTheQueueRefusesIsNoTry() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = leftOver(script);

@@ -11,6 +11,7 @@ import java.util.TreeSet;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.RampCommands;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
@@ -90,9 +91,7 @@ public final class SonosCommands {
      * @return the command's id
      */
     public CommandId transport(String room, TransportSpec.Action action, String clientId) {
-        Topology topology = household();
-        Catalogue.RoomEntry entry = rooms.find(room);
-        available(entry, topology, true);
+        Catalogue.RoomEntry entry = transportRoom(room, action);
         boolean wish = action == TransportSpec.Action.PLAY || action == TransportSpec.Action.PLAYPAUSE;
         List<PlayerId> players = List.of(entry.player());
         return queues.enqueueTelling(SonosKinds.room(entry.key()), new TransportSpec(action), clientId, command -> {
@@ -106,6 +105,24 @@ public final class SonosCommands {
                 counts.wished(command, players);
             }
         });
+    }
+
+    /**
+     * The room a transport command is for, if it can take one. A pause refused because the speaker cannot be reached
+     * was asked for all the same: silence is noted, so that nothing starts the room by itself (docs/STEP-11.md 3.5).
+     */
+    private Catalogue.RoomEntry transportRoom(String room, TransportSpec.Action action) {
+        try {
+            Topology topology = household();
+            Catalogue.RoomEntry entry = rooms.find(room);
+            available(entry, topology, true);
+            return entry;
+        } catch (CommandRejectedException refused) {
+            if (action == TransportSpec.Action.PAUSE) {
+                rooms.findOptional(room).ifPresent(entry -> counts.silencing(entry.player()));
+            }
+            throw refused;
+        }
     }
 
     /**

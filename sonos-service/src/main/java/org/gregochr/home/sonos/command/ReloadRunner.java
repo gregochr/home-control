@@ -119,10 +119,11 @@ final class ReloadRunner {
 
     /**
      * Finds what the ramp check reads, reads what the speaker is doing, then makes the final checks, none of which
-     * waits for anything, and sends: nothing that can block comes between that read and the send. Looking a room's
-     * queue up takes the queues' registry monitor, so it is done before the read; the reads found then read the
-     * queues' published views, so a ramp accepted during any earlier wait is seen. A group member whose room was not
-     * in the catalogue then has nothing prepared, so nothing is sent to the relay.
+     * waits for a device or a queue, and sends: of what can block, only a recovery's short look-up of commands still
+     * to run (the command queues' monitor) comes between that read and the send. Looking a room's queue up takes the
+     * queues' registry monitor, so it is done before the read; the reads found then read the queues' published views,
+     * so a ramp accepted during any earlier wait is seen. A group member whose room was not in the catalogue then has
+     * nothing prepared, so nothing is sent to the relay.
      */
     private Attempt onPlayback(Run run, ReloadSpec spec, Optional<Favourite> favourite, Optional<Group> group,
                                ReloadOnce done) {
