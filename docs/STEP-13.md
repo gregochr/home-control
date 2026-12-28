@@ -70,12 +70,20 @@ gap(id, service, from_ts, to_ts, reason)
   interrupt is repeated until the read ends, and the read answers `read-too-slow`.
 - **Changes are judged by member of `reported`, never by state as a whole.** After a restart a service reports a resource first as `null`, then with what it has not yet read as `null`, then fills it in. Null and missing are
   the same, at every depth. `latest.reported` holds the last known value of each member, and `latest.known` which have had a value in this epoch.
-  - A member that is null or missing and **not yet known** in the epoch says nothing: no change, and the last known value stays.
-  - Its **first value in the epoch is found**, compared with the last known one: if it differs, it is a change found late, never live. Once known, any difference is live, null included.
+  - Until the resource **settles** in the epoch, a member that is null or missing and **not yet known** says nothing: no change, and the last known value stays. Its **first value in that time is found**, compared with the
+    last known one: if it differs, it is a change found late, never live. Once known, any difference is live, null included.
+  - A resource settles 2 minutes, by the events' own `ts`, after its first non-null `reported` of the epoch with `online` true, or after its first non-null `reported` if it has no `online`. Going offline before then starts
+    the wait again, so an offline resource does not settle. A healthy slow start fills a member within about 15 s (sonos-service waits 10 s for a first event, then reads with 5 s for the calls; hue-service reports whole).
+    A speaker that refuses subscriptions for longer while online would have its nulls taken as said. The time is in the file, so a kill does not lose it, and a clock that steps back neither unsettles nor puts it off.
+  - **A null that has stood until then is said.** No timer: the next event or snapshot of the resource judges it, by its `ts`, before its own content. What was last known is found cleared on that row, and after it every
+    difference is live, from null included. `gone` is different in one way: a resource that reports `online` true without it says it is not gone at once.
   - Not compared: `art` (its id changes at every restart), and `desired`, `pendingCommandId` and `ramp`.
-  - `event.found` is a JSON array of the members found late and changed in that row, or null; `not_before` speaks of those. `origin` says only how the row came: `snapshot` or `live`. A live change in a row is therefore a
-    difference in a member that already had a value in that epoch and is not in `found`.
+  - `event.found` is a JSON object, or null: each member found late in that row, with **the value found**, null for one found cleared. `not_before` speaks of those. `origin` says only how the row came: `snapshot` or
+    `live`. **How to read it:** a member in `found` whose value in the row's data is the same was changed unseen, and nothing about it is live. A member in `found` whose data holds another value was found (cleared) late
+    and then changed live, in that one event. A difference in a member not in `found` is live only if the member had been said before in that epoch: it had a value, or the resource had settled.
 - **A `state` event is always stored** (unless thinned), equal or not.
+- **A home resource's placeholders are kept.** After a restart `bridge/home` and `household/home` say `online: false` and empty counts before they are ready, and that is recorded, as hiding it could hide a real outage.
+  **13b.2's timeline folds** a home resource's offline and return right after a `service-restarted` gap into that restart.
 - **A snapshot is not stored whole.** Each resource in it is stored if something is found changed (every difference in a snapshot is found, not seen), or if its last stored row does not show what is now known.
   Missing from a snapshot means "not known", never "removed". Only `gone: true` says a resource left. A renamed room is one gone and one new.
 - **`gap`: every snapshot writes one, whatever the reason it came**, unless its epoch and `seq` equal the saved position. It runs from when the stream was last heard to the snapshot's `ts`. An event or snapshot proves the
@@ -94,7 +102,7 @@ gap(id, service, from_ts, to_ts, reason)
 **As built in 13b.1a** (ADR-0044). Added to the table above: `held` (the state a ramp's thinning is holding back, in
 the file so a kill loses nothing), `schema_meta` (the oldest app that may write, and the probe's write), and in
 `latest` the `epoch`, `reported_at`, `unseen` and `previous_at` (when each member was last surely as it is, for
-`not_before`) and `ramping`. The `command`
+`not_before`), `ramping`, and `settles_at` and `settled`. The `command`
 view exists; `what_happened` needs the causes and comes with 13b.2. The gap reason `file-replaced` is not written yet:
 nothing tells the store a restored copy apart until 13b.2 makes the copies.
 

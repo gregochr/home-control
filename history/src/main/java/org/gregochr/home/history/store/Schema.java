@@ -90,6 +90,7 @@ final class Schema {
             CREATE TABLE latest (service TEXT NOT NULL, resource TEXT NOT NULL, event_id INTEGER NOT NULL,
                 reported TEXT NOT NULL, known TEXT NOT NULL, unseen TEXT NOT NULL, previous_at TEXT,
                 epoch TEXT NOT NULL, reported_at TEXT NOT NULL, ramping INTEGER NOT NULL,
+                settles_at TEXT, settled INTEGER NOT NULL,
                 PRIMARY KEY (service, resource))""");
         statement.execute("""
             CREATE TABLE stream (service TEXT PRIMARY KEY, epoch TEXT NOT NULL, seq INTEGER NOT NULL,

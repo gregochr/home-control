@@ -269,7 +269,7 @@ class ThinningTest {
                 Fixture.state("{\"brightness\":9}", "{\"commandId\":\"ramp-2\"}"));
 
             assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.found())
-                .isEqualTo("[\"brightness\"]"));
+                .isEqualTo("{\"brightness\":9}"));
             assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("0");
         }
     }

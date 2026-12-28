@@ -162,7 +162,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   replaced; a newer schema that forbids writing is left alone. A running ramp is thinned by the events' own times, so a
   replay thins as the live stream did, and the state held back lives in the file, not in memory. A thinned state still
   moves the position. Changes are judged by member of `reported`: an unread (null) member says nothing until it has
-  had a value in the epoch, and its first value is found, never live. `sqlite-jdbc` overrides Boot's version for four
+  had a value in the epoch, and its first value is found, never live; a null that has stood for 2 minutes after the
+  resource reported online is a value (`Settling`, judged by the events' own times, no timer). `sqlite-jdbc` overrides Boot's version for four
   CVEs until Boot catches up. History is kept 2 years, and everyone at home is happy with it recording which rooms were used
   and when, never who (owner, 2026-12-27).
 - `music-service` is a fifth app with the shape of a device service although it has no device: it owns the owner's

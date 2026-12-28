@@ -13,10 +13,10 @@ final class Writer {
 
     /** What is kept of a resource: see {@link Members}; and the last stored state of it. */
     record Latest(long eventId, String reported, String known, String unseen, String previousAt, String epoch,
-            String reportedAt, boolean ramping) {
+            String reportedAt, boolean ramping, Settling settling) {
 
         Latest pointingAt(long id) {
-            return new Latest(id, reported, known, unseen, previousAt, epoch, reportedAt, ramping);
+            return new Latest(id, reported, known, unseen, previousAt, epoch, reportedAt, ramping, settling);
         }
 
         @Override
@@ -80,14 +80,15 @@ final class Writer {
 
     Latest latest(String service, String resource) throws SQLException {
         try (PreparedStatement select = connection.prepareStatement("""
-                SELECT event_id, reported, known, unseen, previous_at, epoch, reported_at, ramping FROM latest
-                    WHERE service = ? AND resource = ?""")) {
+                SELECT event_id, reported, known, unseen, previous_at, epoch, reported_at, ramping, settles_at,
+                    settled FROM latest WHERE service = ? AND resource = ?""")) {
             select.setString(1, service);
             select.setString(2, resource);
             try (ResultSet row = select.executeQuery()) {
                 return row.next()
                     ? new Latest(row.getLong(1), row.getString(2), row.getString(3), row.getString(4),
-                        row.getString(5), row.getString(6), row.getString(7), row.getInt(8) == 1)
+                        row.getString(5), row.getString(6), row.getString(7), row.getInt(8) == 1,
+                        new Settling(row.getString(9), row.getInt(10) == 1))
                     : null;
             }
         }
@@ -100,11 +101,12 @@ final class Writer {
         }
         try (PreparedStatement upsert = connection.prepareStatement("""
                 INSERT INTO latest (service, resource, event_id, reported, known, unseen, previous_at, epoch,
-                    reported_at, ramping) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    reported_at, ramping, settles_at, settled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (service, resource) DO UPDATE SET event_id = excluded.event_id,
                     reported = excluded.reported, known = excluded.known, unseen = excluded.unseen,
                     previous_at = excluded.previous_at, epoch = excluded.epoch,
-                    reported_at = excluded.reported_at, ramping = excluded.ramping""")) {
+                    reported_at = excluded.reported_at, ramping = excluded.ramping,
+                    settles_at = excluded.settles_at, settled = excluded.settled""")) {
             upsert.setString(1, service);
             upsert.setString(2, resource);
             upsert.setLong(3, latest.eventId());
@@ -115,6 +117,8 @@ final class Writer {
             upsert.setString(8, latest.epoch());
             upsert.setString(9, latest.reportedAt());
             upsert.setInt(10, latest.ramping() ? 1 : 0);
+            upsert.setString(11, latest.settling().at());
+            upsert.setInt(12, latest.settling().done() ? 1 : 0);
             upsert.executeUpdate();
         }
     }

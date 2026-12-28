@@ -198,7 +198,8 @@ class StoringTest {
                 fixture.clock.ticker(), fixture.scheduler, fixture.opener));
             database.write(connection -> {
                 new Writer(connection).latest(Fixture.SONOS, "rooms/lounge",
-                    new Writer.Latest(0, "{}", "[]", "{}", null, Fixture.EPOCH, "t", false));
+                    new Writer.Latest(0, "{}", "[]", "{}", null, Fixture.EPOCH, "t", false,
+                        Settling.NOT_YET));
                 return null;
             });
             database.close();

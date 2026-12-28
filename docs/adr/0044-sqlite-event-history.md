@@ -25,7 +25,8 @@ the writer is one process, and the queries are a person's.
   retried. It is never deleted or replaced, and it is first looked at read-only. A new one is created `0640`.
 - **A change is judged by member of `reported`.** A restarted service reports what it has not yet read as null, so a
   null member says nothing until that member has had a value in the run, and its first value is a change found late
-  (`event.found`), never a live one. The rules are in `docs/STEP-13.md` section 4.
+  (`event.found`), never a live one. A null that has stood for 2 minutes after the resource first reported online is a
+  value: what was there before is found cleared, and what comes after is live. The rules are in `docs/STEP-13.md` section 4.
 - **Only errors that trying again can cure are `disk-low`.** Corrupt and foreign files are `bad-file`; everything else
   is `fault`.
 - **Schema changes are numbered steps**, each with its `PRAGMA user_version` in one transaction. They only add, and
@@ -46,9 +47,9 @@ the writer is one process, and the queries are a person's.
 - Bad: a release that must change a table's meaning cannot, without a new ADR: steps only add.
 - Additions to the table first planned: `held` (so a kill does not lose the count of what was thinned),
   `schema_meta`, `event.found`, and what `latest` keeps to judge each member (`known`, `unseen`, `previous_at`,
-  `epoch`, `reported_at`, `ramping`).
-- A null cannot be told from "not read yet", so a member that is cleared while the history cannot see it, or whose
-  service restarted, keeps its old last known value until it has a value again.
+  `epoch`, `reported_at`, `ramping`, `settles_at`, `settled`).
+- A null cannot be told from "not read yet" at first, so a clearing across a restart is only recorded once the
+  resource has settled and reports again.
 
 ## Related
 

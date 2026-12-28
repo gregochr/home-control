@@ -91,7 +91,7 @@ final class Recorder {
         Writer.Latest latest = writer.latest(service, resource);
         Members members = Members.of(latest, report.header().epoch());
         Members.Changes changes = members.take(StateJson.reported(report.state()), false,
-            latest == null ? null : latest.reportedAt());
+            latest == null ? null : latest.reportedAt(), report.header().ts());
         Writer.Stored stored = latest == null ? null : writer.stored(latest.eventId());
         long leftOut = 0;
         long skipped = report.skipped();
@@ -160,7 +160,7 @@ final class Recorder {
         Writer.Latest latest = writer.latest(service, report.header().resource());
         Members members = Members.of(latest, report.header().epoch());
         Members.Changes changes = members.take(StateJson.reported(report.state()), true,
-            latest == null ? null : latest.reportedAt());
+            latest == null ? null : latest.reportedAt(), report.header().ts());
         long id = latest == null ? 0 : latest.eventId();
         if (!changes.found().isEmpty() || latest != null && !members.shownBy(shown(latest))) {
             long inserted = writer.insert(report.header(), new Writer.Row(received, "snapshot",
@@ -179,7 +179,7 @@ final class Recorder {
     private void keep(Report report, Members members, long eventId) throws SQLException {
         writer.latest(report.header().service(), report.header().resource(),
             new Writer.Latest(eventId, members.reported(), members.known(), members.unseen(), members.previousAt(),
-                report.header().epoch(), report.time(), StateJson.ramping(report.state())));
+                report.header().epoch(), report.time(), StateJson.ramping(report.state()), members.settling()));
     }
 
     private static String found(Members.Changes changes) {

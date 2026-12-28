@@ -20,8 +20,10 @@ class RestartTest {
     private static final String TWO = "epoch-two";
     private static final String ROWS = "SELECT seq || ' ' || origin || ' ' || coalesce(found, '-') || ' ' "
         + "|| coalesce(not_before, '-') FROM event WHERE resource = 'rooms/lounge' ORDER BY id";
-    private static final String BEFORE_THE_RESTART = "1 snapshot [\"id\",\"online\",\"apiDisabled\","
-        + "\"coordinator\",\"members\",\"playback\",\"volume\",\"muted\",\"fixedVolume\",\"track\",\"source\"] -";
+    private static final String BEFORE_THE_RESTART = "1 snapshot {\"id\":\"R1\",\"online\":true,"
+        + "\"apiDisabled\":false,\"coordinator\":\"lounge\",\"members\":[\"lounge\"],\"playback\":\"playing\","
+        + "\"volume\":20,\"muted\":false,\"fixedVolume\":false,\"track\":{\"title\":\"Invented Song\"},"
+        + "\"source\":\"queue\"} -";
     private static final String HEARD = "2027-01-10T08:00:10.000Z";
 
     @TempDir
@@ -83,7 +85,7 @@ class RestartTest {
             send(fixture, store, 6, sonos("\"playing\"", "31", "null", "\"queue\""));
 
             assertThat(fixture.query(ROWS)).isEqualTo(BEFORE_THE_RESTART
-                + ",2 live - -,3 live - -,4 live [\"volume\"] " + HEARD + ",5 live - -,6 live - -");
+                + ",2 live - -,3 live - -,4 live {\"volume\":30} " + HEARD + ",5 live - -,6 live - -");
             assertThat(fixture.query("SELECT json_extract(reported, '$.volume') || ' ' "
                 + "|| coalesce(json_extract(reported, '$.track'), 'cleared') FROM latest")).isEqualTo("31 cleared");
         }
@@ -104,9 +106,11 @@ class RestartTest {
             send(fixture, store, 2, group(false, after));
             send(fixture, store, 3, group(true, after));
 
-            String second = switchedOff ? "[\"online\",\"on\"]" : "[\"online\"]";
+            String second = switchedOff ? "{\"online\":false,\"on\":false}" : "{\"online\":false}";
             assertThat(fixture.query(ROWS)).isEqualTo(
-                "1 snapshot [\"id\",\"online\",\"on\",\"brightness\",\"mirek\"] -,2 live " + second + " " + HEARD
+                "1 snapshot {\"id\":\"G1\",\"online\":true,\"on\":true,\"brightness\":40.0,\"mirek\":300} -"
+                    + ",2 live " + second + " "
+                    + HEARD
                     + ",3 live - -");
         }
     }
@@ -205,7 +209,8 @@ class RestartTest {
         assertThat(new Writer.Held(header, "t", 0, 0, "secret data").toString()).doesNotContain("secret");
         assertThat(new Recorder.Report(header, "secret data", StateJson.object(null), 0).toString())
             .doesNotContain("secret");
-        assertThat(new Writer.Latest(1, "secret", "[\"secret\"]", "{}", null, "e", "t", false).toString())
+        assertThat(new Writer.Latest(1, "secret", "[\"secret\"]", "{}", null, "e", "t", false,
+            Settling.NOT_YET).toString())
             .doesNotContain("secret");
     }
 }
