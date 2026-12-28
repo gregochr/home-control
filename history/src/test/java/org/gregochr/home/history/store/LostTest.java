@@ -12,6 +12,8 @@ import ch.qos.logback.core.read.ListAppender;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -61,7 +63,8 @@ class LostTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, volume(30));
 
             assertThat(fixture.query(LAST)).isEqualTo("snapshot " + FOUND);
-            assertThat(store.gaps()).last().extracting(Gap::from).isEqualTo("2027-01-10T08:00:00.000Z");
+            assertThat(store.gaps()).last().extracting(Gap::from, Gap::reason)
+                .containsExactly("2027-01-10T08:00:00.000Z", "disk");
         }
     }
 
@@ -269,6 +272,54 @@ class LostTest {
             unreadable.run();
 
             assertThat(logged.list).hasSize(2);
+        } finally {
+            logger.detachAppender(logged);
+        }
+    }
+
+    /** A number no double holds cannot be compared: its resource is unreadable by itself, however it comes. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1e400", "-1e400", "1e99999", "1.5e999999999"})
+    void aNumberBeyondADoublesRangeMakesOnlyItsOwnResourceUnreadable(String number) throws Exception {
+        String absurd = Fixture.state("{\"volume\":" + number + "}", "null");
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, absurd, "rooms/kitchen", volume(5));
+            assertThat(fixture.query(LAST)).startsWith("snapshot ");
+            assertThat(fixture.query("SELECT resource FROM event ORDER BY id DESC LIMIT 1"))
+                .isEqualTo("rooms/kitchen");
+            fixture.state(store, Fixture.SONOS, 10, LOUNGE, volume(20));
+
+            fixture.state(store, Fixture.SONOS, 11, LOUNGE, absurd);
+            fixture.state(store, Fixture.SONOS, 12, LOUNGE, volume(30));
+            assertThat(fixture.query(LAST)).startsWith("live {\"volume\":");
+
+            fixture.state(store, Fixture.SONOS, 13, LOUNGE, volume(20));
+            store.unreadable(Fixture.SONOS);
+            fixture.state(store, Fixture.SONOS, 14, LOUNGE, absurd);
+            fixture.state(store, Fixture.SONOS, 15, LOUNGE, volume(30));
+            assertThat(fixture.query(LAST)).startsWith("live {\"volume\":");
+        }
+    }
+
+    @Test
+    void theEndOfTroubleThatAnUnreadableEventMetIsSaidAndSoIsTheNext() throws Exception {
+        Logger logger = (Logger) LoggerFactory.getLogger(TroubleLog.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            for (long seq = 2; seq <= 3; seq++) {
+                fixture.free.set(0);
+                store.unreadable(Fixture.SONOS);
+                fixture.free.set(1_000);
+                fixture.state(store, Fixture.SONOS, seq, LOUNGE, volume(30));
+            }
+
+            assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage).hasSize(4)
+                .satisfies(lines -> assertThat(lines.get(1)).isEqualTo("history store: disk-low has ended"))
+                .satisfies(lines -> assertThat(lines.get(3)).isEqualTo("history store: disk-low has ended"));
         } finally {
             logger.detachAppender(logged);
         }

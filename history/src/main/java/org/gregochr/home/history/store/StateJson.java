@@ -18,6 +18,7 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.DoubleNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -83,10 +84,20 @@ final class StateJson {
      * A state as a JSON value, without any member that is null: null and missing are the same, at every depth.
      *
      * @param json the state's text
-     * @return the state, or null if it is not an object that can be read
+     * @return the state, or null if it is not an object that can be read, or holds a number the store cannot keep
      */
     static ObjectNode state(String json) {
-        return read(json) instanceof ObjectNode state ? (ObjectNode) clean(state) : null;
+        return read(json) instanceof ObjectNode state && comparable(state)
+            ? (ObjectNode) clean(state) : null;
+    }
+
+    /**
+     * Whether every number can be compared and kept: one beyond a double's range is read as infinite, which has no
+     * value to compare and cannot be written back.
+     */
+    private static boolean comparable(JsonNode node) {
+        return node instanceof DoubleNode number ? Double.isFinite(number.doubleValue())
+            : node.valueStream().allMatch(StateJson::comparable);
     }
 
     /** A state's {@code reported}, or null if it has none or says null. */
@@ -102,8 +113,9 @@ final class StateJson {
 
     /**
      * Whether {@code next} differs from {@code last} in nothing but {@code brightness}, {@code mirek} or
-     * {@code volume} while the same ramp of this resource runs; or in nothing but {@code brightness} or
-     * {@code mirek} while a ramp runs on any resource of the service, as rooms and zones share lights.
+     * {@code volume} while the same ramp of this resource runs, which one that is only scheduled does not; or in
+     * nothing but {@code brightness} or {@code mirek} while a ramp runs on any resource of the service, as rooms and
+     * zones share lights.
      *
      * @param last the last stored state
      * @param next the new one
@@ -115,7 +127,8 @@ final class StateJson {
         }
         String command = Fields.text(last.path("ramp"), "commandId");
         boolean itsOwn = command != null && Objects.equals(command, Fields.text(next.path("ramp"), "commandId"))
-            && same(without(last, OWN_LEVELS), without(next, OWN_LEVELS));
+            // the two ramps are compared too, so the last one is at work if the next is
+            && ramping(next) && same(without(last, OWN_LEVELS), without(next, OWN_LEVELS));
         return itsOwn || serviceRamping && same(without(last, LIGHT_LEVELS), without(next, LIGHT_LEVELS));
     }
 

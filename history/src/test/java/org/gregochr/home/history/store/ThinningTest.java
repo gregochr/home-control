@@ -8,6 +8,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A running ramp is stored every 30 s; everything else is stored. */
 class ThinningTest {
@@ -313,6 +315,36 @@ class ThinningTest {
             assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.found())
                 .startsWith("{\"brightness\":"));
             assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("0");
+        }
+    }
+
+    /** A ramp that only waits to start moves nothing, so what changes before then is someone's own doing. */
+    @Test
+    void aScheduledRampNeverThins() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = started(fixture)) {
+            hue(fixture, store, 1, LOUNGE, light(1, "ramp-1", "scheduled", 0));
+            hue(fixture, store, 2, LOUNGE, light(2, "ramp-1", "scheduled", 0));
+            hue(fixture, store, 3, LOUNGE, light(3, "ramp-1", "scheduled", 0));
+            hue(fixture, store, 4, LOUNGE, light(4, "ramp-1", "scheduled", 0));
+            hue(fixture, store, 5, LOUNGE, light(4, "ramp-1", "running", 0));
+            hue(fixture, store, 6, LOUNGE, light(5, "ramp-1", "running", 0));
+
+            assertThat(Fixture.lines(store)).containsExactly(LOUNGE + " live 1 0", LOUNGE + " live 2 0",
+                LOUNGE + " live 3 0", LOUNGE + " live 4 0", LOUNGE + " live 5 0");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"running", "ending", "a-state-added-later"})
+    void anyRampThatIsNotOnlyScheduledThins(String phase) throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = started(fixture)) {
+            hue(fixture, store, 1, LOUNGE, light(1, "ramp-1", phase, 0));
+            hue(fixture, store, 2, LOUNGE, light(2, "ramp-1", phase, 0));
+            hue(fixture, store, 3, LOUNGE, light(3, "ramp-1", phase, 0));
+
+            assertThat(Fixture.lines(store)).containsExactly(LOUNGE + " live 1 0");
         }
     }
 }

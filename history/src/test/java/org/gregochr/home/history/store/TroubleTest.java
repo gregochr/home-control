@@ -339,7 +339,7 @@ class TroubleTest {
     }
 
     @Test
-    void aHeartbeatOnAResumedStreamEndsTheDiskAsAReason() throws Exception {
+    void aHeartbeatDoesNotWipeTheDiskFromAServiceThatLostAnEventByIt() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
@@ -351,7 +351,49 @@ class TroubleTest {
             store.heartbeat(Fixture.SONOS);
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
 
+            assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "disk");
+        }
+    }
+
+    @Test
+    void aHeartbeatShowsThatAStoreThatCouldNotWriteFromItsStartCostAServiceNothing() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+        }
+        fixture.free.set(0);
+        try (HistoryStore store = fixture.store()) {
+            refuses(store, Trouble.DISK_LOW);
+            fixture.free.set(1_000);
+            store.heartbeat(Fixture.SONOS);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
+
             assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "too-far-behind");
+        }
+    }
+
+    /** A service that lost something has not shown it lost nothing, whatever the refusal was. */
+    @Test
+    void aHeartbeatAfterALostSnapshotLeavesTheStartsTroubleToBlame() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+        }
+        fixture.free.set(0);
+        try (HistoryStore store = fixture.store()) {
+            refuses(store, Trouble.DISK_LOW);
+            fixture.free.set(1_000);
+            ConnectionOpener working = fixture.opener;
+            fixture.opener = (url, properties) -> {
+                throw new SQLException("broken");
+            };
+            assertThatThrownBy(() -> fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 20))
+                .isInstanceOfSatisfying(StoreException.class, failure -> refused(failure, Trouble.FAULT));
+            fixture.opener = working;
+            store.heartbeat(Fixture.SONOS);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
+
+            assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "disk");
         }
     }
 

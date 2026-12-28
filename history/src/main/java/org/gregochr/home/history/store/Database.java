@@ -75,13 +75,20 @@ final class Database {
         }
     }
 
-    /** Runs work on a read-only connection of its own, in one transaction, interrupted after 5 s. */
+    /**
+     * Runs work on a read-only connection of its own, in one transaction, interrupted after 5 s. The file is looked
+     * at first, on that connection, as no writing one may ever have opened it.
+     */
     <T> T read(Work<T> work) throws StoreException {
         refuseFatal();
         try (Connection connection = settings.connections().open(url(), readOnly());
                 Statement interrupter = connection.createStatement()) {
             connection.setAutoCommit(false);
+            Schema.look(connection);
             return limited(connection, new Interrupt(interrupter), work);
+        } catch (StoreException e) {
+            remember(e.trouble());
+            throw e;
         } catch (SQLException e) {
             throw failure(e);
         }

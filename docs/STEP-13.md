@@ -90,13 +90,13 @@ gap(id, service, from_ts, to_ts, reason)
   stream only up to its own `ts`; a heartbeat proves it up to now. Last heard is what was heard **last**, not the latest time, so a clock that steps back does not stretch a gap; if the ends are still reversed they are
   swapped. It is saved at most once a minute and at a disconnect. The follower sends no heartbeat before the connection's first snapshot, unless the connection resumed, as that would shorten the snapshot's gap.
   Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `disk`, `cannot-write`, `file-replaced`. `disk` (with `disk-low`) and `cannot-write` are only for a service whose own write failed and which lost
-  events by it, cleared by its next committed event, snapshot or heartbeat; and, when the app could not write from its start, for each service not yet written. A gap still open has no row, so every answer also says how far each service has been followed.
+  events by it, cleared by its next committed event or snapshot (a heartbeat clears it only for a service that lost nothing since its last); and, when the app could not write from its start, for each service not yet written. A gap still open has no row, so every answer also says how far each service has been followed.
 - **After something was lost the store does not trust the stream**, whatever the follower does. After a refused write or an event that could not be read, `last_heard` stands still, heartbeats included, until the next
   committed event or snapshot. An unreadable event breaks the chain of every resource of the service, as whose it was cannot be known; a refused event does too, unless that same event comes again.
-- **One absurd resource costs only itself**: a number, a name or a nesting beyond the read limits makes that resource unreadable and the rest of its snapshot is stored. A snapshot of more than 8 MB is refused as
-  unreadable, logged once.
+- **One absurd resource costs only itself**: a number, a name or a nesting beyond the read limits, or a number beyond a double's range (`1e400`), makes that resource unreadable and the rest of its snapshot is stored. A snapshot of more than 8 MB is refused as
+  unreadable, logged once. A snapshot that is not valid JSON (`NaN`, say) is refused whole, too.
 - **For the follower (13b.1b):** a heartbeat read after a long stall must not count as now: give the store the time it was due, or leave it out.
-- **A running ramp is thinned**: a state whose only change from the last **stored** one is `brightness`, `mirek` or `volume`, with the same `ramp.commandId`, is stored at most every 30 s per resource. Rooms and zones share
+- **A running ramp is thinned**: a state whose only change from the last **stored** one is `brightness`, `mirek` or `volume`, with the same `ramp.commandId` and the ramp not only `scheduled` in either (a scheduled one moves nothing, so never thins), is stored at most every 30 s per resource. Rooms and zones share
   lights and a zone reports no ramp, so a state whose only change is `brightness` or `mirek` is also thinned while any resource of the service has a ramp that is not only `scheduled`. A state that finds a change is never
   thinned. No state stays held back for long: any write for that service first stores what has been held for more than 30 s, and the held one is written when the ramp ends and before a pause or shutdown. `thinned` says
   how many were left out, and `skipped` carries the sum of what a stored row replaces. The position moves past a thinned event as past a stored one.

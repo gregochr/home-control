@@ -172,7 +172,10 @@ public final class HistoryStore implements AutoCloseable {
             Deadline due = saveHeard.get(service);
             if (due == null || due.hasPassed()) {
                 save(service, true, false);
-                breaks.resumed(service);
+                // a service that lost something has not resumed: its next gap keeps the reason
+                if (!lost.containsKey(service)) {
+                    breaks.resumed(service);
+                }
                 saveHeard.put(service, Deadline.after(settings.ticker(), HEARD_EVERY));
             }
         } finally {
@@ -224,7 +227,7 @@ public final class HistoryStore implements AutoCloseable {
             lost.put(service, ANY);
             Instant now = settings.clock().instant();
             String last = heard.get(service);
-            write("unreadable:" + service, null, connection -> {
+            write(noting(service), null, connection -> {
                 new Recorder(new Writer(connection), now).breakAll(service, last);
                 return null;
             });
@@ -350,6 +353,12 @@ public final class HistoryStore implements AutoCloseable {
         breaks.stored(service);
         // a stored event or snapshot writes the stream's row too
         log.worked("save:" + service);
+        // and what an unreadable event could not be noted by is done by it
+        log.worked(noting(service));
+    }
+
+    private static String noting(String service) {
+        return "unreadable:" + service;
     }
 
     private static String storing(String service) {

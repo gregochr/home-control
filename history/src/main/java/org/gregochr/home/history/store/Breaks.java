@@ -56,10 +56,11 @@ final class Breaks {
         written.add(service);
     }
 
-    /** A heartbeat was committed, so the stream resumed and not writing cost it nothing more. */
+    /**
+     * A heartbeat was committed for a service that lost nothing, so its stream resumed and a store that could not
+     * write from its start cost it nothing.
+     */
     void resumed(String service) {
-        reasons.remove(service, GapReason.DISK);
-        reasons.remove(service, GapReason.CANNOT_WRITE);
         written.add(service);
     }
 }
