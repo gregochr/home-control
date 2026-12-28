@@ -188,8 +188,9 @@ final class ModelTransport implements SonosTransport {
         } else if (speaker.state == TransportState.PLAYING
                 && group.stream().noneMatch(member -> world.truth.room(member).silenced)) {
             if (world.truth.appStartUnheard(group)) {
-                world.truth.either(group, Truth.UNHEARD);
-                world.truth.ambiguous(Truth.UNHEARD);
+                String kind = world.truth.unheardKind(group);
+                world.truth.either(group, kind);
+                world.truth.ambiguous(kind);
             } else {
                 world.violated("R7: a load without a play stops music that is playing, room " + speaker.number);
             }

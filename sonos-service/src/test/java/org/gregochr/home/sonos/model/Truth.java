@@ -288,6 +288,14 @@ final class Truth {
             && room.silences > 0 && room.playAt > room.silencedAt);
     }
 
+    /**
+     * Which of the two kinds an unheard start is: told of its music with no stop or pause seen since ours went out,
+     * the service cannot tell it from a pause that did not take; told nothing, the report is lost or late.
+     */
+    String unheardKind(List<Integer> group) {
+        return group.stream().anyMatch(number -> room(number).seen) ? CROSSING : UNHEARD;
+    }
+
     void left(int number) {
         room(number).left = true;
     }
