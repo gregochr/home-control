@@ -84,7 +84,7 @@ final class Sim {
                 continue;
             }
             Truth.Room room = world.truth.room(number);
-            if (room.silenced && !room.forgotten && speaker.moving() && speaker.usStartedAt != Long.MIN_VALUE
+            if (room.silenced && room.doubt == null && speaker.moving() && speaker.usStartedAt != Long.MIN_VALUE
                     && speaker.usStartedAt - room.silencedAt > 0) {
                 world.violated("R1: after quiet, room " + number + " plays by our doing, though silenced by "
                     + room.silencedBy);

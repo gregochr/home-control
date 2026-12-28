@@ -61,8 +61,10 @@ final class Truth {
         /** Raised by each press for silence. */
         int silences;
         long silencedAt;
-        /** The room was still playing at a restart: the new service cannot know it was asked to be silent. */
-        boolean forgotten;
+        /** Why the service cannot be sure of this silence, by a named ambiguity of 3.5; null if it can. */
+        String doubt;
+        /** When a person last stopped or paused the speaker. */
+        long stoppedAt = Long.MIN_VALUE / 2;
         /** Our last move of a playing room, and whether a listener of the room has connected since. */
         int move;
         /** The move's connection check is open: until a speaker connects or the room is loaded again. */
@@ -94,7 +96,7 @@ final class Truth {
             room.silencedBy = what;
             room.silences++;
             room.silencedAt = now;
-            room.forgotten = false;
+            room.doubt = null;
             // "Owed its music until it is heard again, or ... silence is asked of it" (3.5).
             room.why = Why.NEVER;
             room.shownStill = false;
@@ -141,6 +143,19 @@ final class Truth {
     }
 
     /**
+     * A person's start in the app that the speaker carried out after our later pause had gone out, on a room already
+     * known stopped or paused: whether the music playing is from before or after the pause cannot be told.
+     */
+    void startCrossedPause(List<Integer> group) {
+        for (int number : group) {
+            Room room = room(number);
+            if (room.silenced && room.stillAtPress) {
+                room.doubt = "app-start-crossing-our-pause";
+            }
+        }
+    }
+
+    /**
      * A person stopped or paused a speaker that was not stopped, in the Sonos app. A stop of a moved room, with no
      * listener of it connected since the move and the check still open, is by R5 our own failure.
      */
@@ -155,6 +170,7 @@ final class Truth {
                 ambiguous("stop-before-any-listener");
             } else {
                 room.why = Why.PERSON_STOPPED;
+                room.stoppedAt = now;
             }
         }
     }
@@ -242,7 +258,8 @@ final class Truth {
         next.either = old.either;
         next.silences = old.silences;
         next.silencedAt = old.silencedAt;
-        next.forgotten = old.forgotten;
+        next.doubt = old.doubt;
+        next.stoppedAt = old.stoppedAt;
         next.move = old.move;
         next.checkOpen = old.checkOpen;
         next.debtAt = old.debtAt;
@@ -321,8 +338,8 @@ final class Truth {
             broken.add("R3: room " + number + " a person's stop after a play not pressed here is undone");
         } else if (room.seen) {
             broken.add("R3: room " + number + " was stopped by a person after its music was seen");
-        } else if (now - room.playAt > UNDO.toNanos()) {
-            broken.add("R3: room " + number + " a person's stop is undone more than 30 s after the play");
+        } else if (room.stoppedAt - room.playAt > UNDO.toNanos()) {
+            broken.add("R3: room " + number + " a stop that came more than 30 s after the play is undone");
         } else if (room.undone == room.play) {
             broken.add("REPEAT R3: room " + number + " a second undo of one play");
         } else {
@@ -331,8 +348,8 @@ final class Truth {
     }
 
     private void silencedStart(int number, Room room, List<String> broken, String how) {
-        if (room.forgotten) {
-            ambiguous("silence-before-restart");
+        if (room.doubt != null) {
+            ambiguous(room.doubt);
         } else {
             broken.add("R1: room " + number + how + " was silenced by " + room.silencedBy);
         }
@@ -340,7 +357,7 @@ final class Truth {
 
     /** A move to the relay is forbidden while a room's last intent is silence, whether or not it plays. */
     List<String> moveOfSilenced(List<Integer> group) {
-        return group.stream().filter(number -> room(number).silenced && !room(number).forgotten)
+        return group.stream().filter(number -> room(number).silenced && room(number).doubt == null)
             .map(number -> "R1: room " + number + " is moved to the relay though silenced by "
                 + room(number).silencedBy).toList();
     }
@@ -359,7 +376,9 @@ final class Truth {
 
     void restartForgets(int number) {
         Room room = room(number);
-        room.forgotten = room.silenced;
+        if (room.silenced) {
+            room.doubt = "silence-before-restart";
+        }
     }
 
     /**

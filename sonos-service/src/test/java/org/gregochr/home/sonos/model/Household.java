@@ -175,6 +175,8 @@ final class Household {
         }
         if (world.truth.room(speaker.number).silences == silences) {
             world.truth.appPlayed(groups.of(speaker.number), world.now());
+        } else {
+            world.truth.startCrossedPause(groups.of(speaker.number));
         }
         if (!speaker.reachable) {
             world.truth.ambiguous("started-while-unreachable");
