@@ -140,10 +140,9 @@ final class PushBook {
             .map(sets::get);
     }
 
-    /** The guard of the set a variable belongs to, or the variable itself. */
+    /** The guard of the set a variable belongs to; only a set's variables are ever asked about. */
     String guardOf(String name) {
-        OrderedSet set = sets.get(name);
-        return set == null ? name : set.guard();
+        return sets.get(name).guard();
     }
 
     private void fly(Push push) {

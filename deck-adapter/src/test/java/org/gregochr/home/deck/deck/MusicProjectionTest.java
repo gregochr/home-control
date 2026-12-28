@@ -71,6 +71,14 @@ class MusicProjectionTest {
     }
 
     @Test
+    void anEntryWithANameButNoItemOrTheOtherWayRoundIsNotWritten() {
+        Map<String, String> values = projector.music(views("ok", Map.of(
+            "entries/calm", entry("Calm", null, null), "entries/dinner", entry(null, DINNER, null))));
+
+        assertThat(values).containsExactlyEntriesOf(Map.of("music_online", "1"));
+    }
+
+    @Test
     void shuffleOffIsSaidAndTheNameIsNeverInThePlayPart() {
         Map<String, String> values = projector.music(views("ok", Map.of(
             "entries/dinner", entry("Say \"hi\" $(custom:x) and a very long name that goes on and on", DINNER,
