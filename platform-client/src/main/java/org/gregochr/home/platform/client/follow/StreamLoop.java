@@ -98,8 +98,8 @@ public final class StreamLoop {
         this.http = new LoopHttp(stream.httpThreadPrefix(), settings);
         this.progress = new LoopProgress(environment, settings.livenessLimit(), stream.service());
         this.parts = new StreamSession.Parts(http.client(), stream.eventsUri(), settings, environment, order,
-            new EventReader(stream.service()), freshness, this::progressed, openConnections, stream, beforeTail,
-            reconnects::caughtUp);
+            new EventReader(stream.service()), freshness, progress::touch, openConnections, stream, beforeTail,
+            reconnects::caughtUp, reconnects::alive);
         environment.liveness().register(stream.livenessName(),
             () -> progress.check(started && !stopped && !parked));
     }
@@ -286,11 +286,6 @@ public final class StreamLoop {
                     stream.service());
             }
         }
-    }
-
-    private void progressed() {
-        progress.touch();
-        reconnects.alive();
     }
 
     private void awaitResume() throws InterruptedException {

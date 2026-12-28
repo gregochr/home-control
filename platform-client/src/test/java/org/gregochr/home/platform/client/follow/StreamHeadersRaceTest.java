@@ -38,7 +38,8 @@ class StreamHeadersRaceTest {
         StreamSession.Parts parts = new StreamSession.Parts(http, rig.server.eventsUri(),
             FollowerRig.shortTimeouts(Duration.ofMillis(1), 1_048_576L), rig.environment(), order,
             new EventReader("hue"), freshness, () -> { }, open, FollowerRig.stream("hue", rig.server.eventsUri()),
-            () -> { }, () -> { });
+            () -> { }, () -> { },
+            tick -> { });
         session = new StreamSession(parts, order.begin().generation(), null);
     }
 

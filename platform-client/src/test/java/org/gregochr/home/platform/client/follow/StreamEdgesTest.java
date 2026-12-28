@@ -231,7 +231,8 @@ class StreamEdgesTest {
             rig.server.eventsUri(), StreamSettings.defaults(),
             rig.environment(),
             order, new EventReader("hue"), freshness, () -> { }, open,
-            FollowerRig.stream("hue", rig.server.eventsUri()), () -> { }, () -> { });
+            FollowerRig.stream("hue", rig.server.eventsUri()), () -> { }, () -> { },
+            tick -> { });
         return new StreamSession(parts, generation, null);
     }
 

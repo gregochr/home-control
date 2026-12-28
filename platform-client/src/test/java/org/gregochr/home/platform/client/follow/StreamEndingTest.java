@@ -206,7 +206,8 @@ class StreamEndingTest {
         StreamSession session = new StreamSession(new StreamSession.Parts(ClaimingClient.cancelled(),
             rig.server.eventsUri(), LoopBench.hueSettings(), rig.environment(), order, new EventReader("hue"),
             rig.freshness, () -> { }, new AtomicInteger(), FollowerRig.stream("hue", rig.server.eventsUri()),
-            () -> { }, () -> { }), order.begin().generation(), null);
+            () -> { }, () -> { },
+            tick -> { }), order.begin().generation(), null);
 
         StreamSession.Result result = session.run();
 

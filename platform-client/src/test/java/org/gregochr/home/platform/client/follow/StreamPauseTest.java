@@ -185,7 +185,8 @@ class StreamPauseTest {
         session.set(new StreamSession(new StreamSession.Parts(client, rig.server.eventsUri(),
             LoopBench.shortTimeouts(Duration.ofMinutes(5), 1_048_576L), rig.environment(), order,
             new EventReader("hue"), rig.freshness, () -> { }, new AtomicInteger(),
-            FollowerRig.stream("hue", rig.server.eventsUri()), () -> { }, () -> { }), order.begin().generation(),
+            FollowerRig.stream("hue", rig.server.eventsUri()), () -> { }, () -> { },
+            tick -> { }), order.begin().generation(),
             null));
         AtomicReference<StreamSession.Result> result = new AtomicReference<>();
         Thread runner = new Thread(() -> {

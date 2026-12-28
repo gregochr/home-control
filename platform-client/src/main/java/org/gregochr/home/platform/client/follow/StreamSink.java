@@ -36,7 +36,7 @@ final class StreamSink implements SseBodySubscriber.Handler {
     @Override
     public void event(String id, String data) {
         deliver(() -> {
-            session.activity();
+            long arrived = session.arrived();
             Optional<StreamEvent> event = reader.read(data, id);
             if (event.isEmpty()) {
                 broken("a payload of " + data.getBytes(StandardCharsets.UTF_8).length + " bytes could not be read");
@@ -55,24 +55,29 @@ final class StreamSink implements SseBodySubscriber.Handler {
                 session.finish(StreamSession.End.PROTOCOL_ERROR, "protocol-error");
                 LOG.warn("The {} stream broke its sequence: {}", service, delivery.result());
             }
+            // Last, so that a handling that threw is not counted.
+            if (delivery.result().good()) {
+                session.good(arrived);
+            }
         });
     }
 
     @Override
     public void comment(String text) {
         deliver(() -> {
-            session.activity();
+            long arrived = session.arrived();
             if (resumed) {
                 session.caughtUp();
             }
             order.heartbeat(generation);
+            session.good(arrived);
         });
     }
 
     @Override
     public void tooLarge(long bytes) {
         deliver(() -> {
-            session.activity();
+            session.arrived();
             broken("a payload of " + bytes + " bytes is over the size limit");
         });
     }

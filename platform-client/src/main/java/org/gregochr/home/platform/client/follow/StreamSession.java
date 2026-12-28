@@ -18,6 +18,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongConsumer;
 
 import org.gregochr.home.platform.core.sse.SseBodySubscriber;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -73,7 +74,8 @@ final class StreamSession {
     /** What every connection of a loop shares. */
     record Parts(HttpClient client, URI uri, StreamSettings settings, StreamEnvironment environment,
             StreamOrder order, EventReader reader, Freshness freshness, Runnable progress,
-            AtomicInteger openConnections, FollowedStream stream, Runnable beforeTail, Runnable onCaughtUp) {
+            AtomicInteger openConnections, FollowedStream stream, Runnable beforeTail, Runnable onCaughtUp,
+            LongConsumer onGood) {
     }
 
     private static final int OK = 200;
@@ -388,9 +390,26 @@ final class StreamSession {
         }
     }
 
-    void activity() {
+    /**
+     * Bytes arrived, whatever they turn out to be: the connection is alive, for the freshness state, the loop's
+     * liveness and the idle timeout. It says nothing about recovery: that is {@link #good}.
+     *
+     * @return the tick they arrived at
+     */
+    long arrived() {
+        long tick = parts.environment().ticker().getAsLong();
         parts.freshness().activity();
         parts.progress().run();
+        return tick;
+    }
+
+    /**
+     * What arrived at {@code arrived} was a heartbeat or an event that was taken, and its handling has returned: the
+     * only signs of life that count towards a recovery. The tick is the arrival's, so a slow handling cannot make a
+     * connection healthy by itself.
+     */
+    void good(long arrived) {
+        parts.onGood().accept(arrived);
     }
 
     /** When the connection caught up, or null if it has not: it can still do so after it has ended. */
