@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -54,14 +55,18 @@ class OrderedSetPushTest {
 
     /** Sends the next request; {@code arrives} says whether Companion takes the value before the answer. */
     private boolean step(PushResult result, boolean arrives) {
-        Optional<Push> push = book.next();
+        return step(book, result, arrives);
+    }
+
+    private boolean step(PushBook target, PushResult result, boolean arrives) {
+        Optional<Push> push = target.next();
         push.ifPresent(taken -> {
             sent.add(taken.name() + "=" + taken.value());
             if (arrives) {
                 companion.put(taken.name(), taken.value());
             }
             assertNeverAMismatch("after a request");
-            book.record(taken, result);
+            target.record(taken, result);
         });
         return push.isPresent();
     }
@@ -99,7 +104,7 @@ class OrderedSetPushTest {
     }
 
     @Test
-    void anUnchangedSetSendsNothingUntilAResyncWhichEmptiesItsBodyFirst() {
+    void anUnchangedSetSendsNothingUntilAResyncWhichSendsItAsItIs() {
         holds("a");
         offer("a");
         drain();
@@ -108,7 +113,171 @@ class OrderedSetPushTest {
         book.resync();
         drain();
 
-        assertThat(sent).containsExactly("play=", "name=name-a", "item=item-a", "play=play-a");
+        assertThat(sent).containsExactly("name=name-a", "item=item-a", "play=play-a");
+        assertThat(book.status("play")).isEqualTo(PushStatus.OK);
+        sent.clear();
+        drain();
+        assertThat(sent).as("once each resync").isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3})
+    void aChangeInTheMiddleOfAResendStartsWithTheEmptyBody(int after) {
+        holds("a");
+        book.resync();
+        for (int index = 0; index < after; index++) {
+            step(OK, true);
+        }
+        sent.clear();
+
+        offer("b");
+        step(OK, true);
+
+        assertThat(sent).containsExactly("play=");
+        drain();
+        assertThat(companion).isEqualTo(version("b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void aChangeBackToTheOldValueInTheMiddleOfASetEndsOnIt(int after) {
+        holds("a");
+        offer("b");
+        for (int index = 0; index < after; index++) {
+            step(OK, true);
+        }
+
+        offer("a");
+        drain();
+
+        assertThat(companion).isEqualTo(version("a"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void aSecondResyncInTheMiddleOfAResendNeverEmptiesTheBody(int after) {
+        holds("a");
+        book.resync();
+        for (int index = 0; index < after; index++) {
+            step(OK, true);
+        }
+
+        book.resync();
+        drain();
+
+        assertThat(sent).doesNotContain("play=").endsWith("name=name-a", "item=item-a", "play=play-a");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void aSecondResyncInTheMiddleOfAChangeCarriesItOn(int after) {
+        holds("a");
+        offer("b");
+        for (int index = 0; index < after; index++) {
+            step(OK, true);
+        }
+
+        book.resync();
+        drain();
+
+        assertThat(companion).isEqualTo(version("b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"name", "item", "play"})
+    void aParkedVariableEmptiesTheBodyWhenItIsBack(String refused) {
+        holds("a");
+        book.resync();
+        for (int sends = 0; sends < 3; sends++) {
+            Optional<Push> push = book.next();
+            push.ifPresent(taken -> {
+                boolean refusedNow = taken.name().equals(refused);
+                sent.add(taken.name() + "=" + taken.value());
+                if (!refusedNow) {
+                    companion.put(taken.name(), taken.value());
+                }
+                assertNeverAMismatch("with " + refused + " refused");
+                book.record(taken, refusedNow ? new PushResult.Rejected(400) : OK);
+            });
+        }
+        assertThat(book.status(refused)).isEqualTo(PushStatus.PARKED);
+
+        book.resync();
+        drain();
+
+        assertThat(companion).isEqualTo(version("a"));
+        // A refused guard may hold anything that matched: only a refused part has to empty it.
+        assertThat(sent.contains("play=")).isEqualTo(!"play".equals(refused));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void anUnknownResultInAResendEmptiesTheBody(int failing) {
+        holds("a");
+        book.resync();
+        for (int index = 0; index < failing; index++) {
+            step(OK, true);
+        }
+
+        step(new PushResult.Interrupted(), false);
+        sent.clear();
+        drain();
+
+        if (failing < 2) {
+            assertThat(sent).startsWith("play=");
+        } else {
+            assertThat(sent).as("the body itself: the label and item are known").containsExactly("play=play-a");
+        }
+        assertThat(companion).isEqualTo(version("a"));
+    }
+
+    @Test
+    void aNewBookOverACompanionThatHoldsOtherValuesEmptiesTheBodyFirst() {
+        companion.putAll(version("old"));
+
+        offer("b");
+        drain();
+
+        assertThat(sent).containsExactly("play=", "name=name-b", "item=item-b", "play=play-b");
+    }
+
+    /**
+     * A seeded run of anything that can happen, against the model: offers, every kind of answer, resyncs and a
+     * restart of the adapter over what Companion keeps. The mismatch check runs after every request.
+     */
+    @Test
+    void noRandomRunOfChangesFailuresResyncsAndRestartsLeavesAMismatch() {
+        Random random = new Random(20261228L);
+        List<String> versions = List.of("a", "b", "c", "");
+        List<PushResult> failures = List.of(DOWN, new PushResult.Missing(), new PushResult.Rejected(400),
+            new PushResult.Interrupted());
+        PushBook running = book;
+        String wanted = "a";
+        for (int round = 0; round < 40_000; round++) {
+            int what = random.nextInt(100);
+            if (what < 8) {
+                wanted = versions.get(random.nextInt(versions.size()));
+                version(wanted).forEach(running::offer);
+            } else if (what < 12) {
+                running.resync();
+            } else if (what < 13) {
+                running = new PushBook(Set.of("name", "item", "play"), List.of(SET));
+                version(wanted).forEach(running::offer);
+            } else {
+                boolean fails = what < 30;
+                PushResult result = fails ? failures.get(random.nextInt(failures.size())) : OK;
+                boolean arrives = !fails || random.nextBoolean() && !(result instanceof PushResult.Missing)
+                    && !(result instanceof PushResult.Rejected);
+                step(running, result, arrives);
+            }
+            sent.clear();
+        }
+        version(wanted).forEach(running::offer);
+        running.resync();
+        while (step(running, OK, true)) {
+            assertThat(sent).hasSizeLessThan(20);
+        }
+        assertThat(companion).isEqualTo(version(wanted));
     }
 
     @Test

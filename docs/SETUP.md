@@ -701,7 +701,7 @@ Other keys give the same shapes: `hue_room_<key>_on` and `_brightness`, `hue_zon
 
 A music entry has `music_<key>_name`, `_item` and `_play`, and **these three have "Persist value" ticked**; the
 music service also has `music_online`, `music_link` and `music_sync_ts`. They stay `unpushed` while the adapter has no
-right list to take them from, and keep what Companion holds (`companion/README.md`); only `_play` is emptied for a moment around a change or a resync. Importing the file replaces every
+right list to take them from, and keep what Companion holds (`companion/README.md`); only `_play` is emptied for a moment around a change. A station's key needs the release with stations by number. Importing the file replaces every
 custom variable with an empty one, the persisted ones too: the adapter fills them again within a minute, if the music
 service answers with a right list.
 

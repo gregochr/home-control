@@ -71,6 +71,7 @@ public final class Pusher {
     private volatile boolean stopRequested;
     private Map<String, String> finalPushes = Map.of();
     private Deadline finalBudget;
+    private Deadline finalSetLimit;
     private Deadline nextStart;
     private Deadline retryAt;
     private int attempt;
@@ -215,8 +216,10 @@ public final class Pusher {
     }
 
     /**
-     * Pushes the given values ahead of anything pending, best effort and within one budget, then stops the worker.
-     * A request that is already in flight counts against the budget. If the worker has not finished within the
+     * Finishes an ordered set that has begun, pushes the given values ahead of anything pending, best effort and
+     * within one budget, then stops the worker. The set may use the first half of the budget, so that the values
+     * always keep the other half; no other set is begun. A request that is already in flight counts against the
+     * budget. If the worker has not finished within the
      * budget and the grace after it, it is interrupted and this returns. A second call does nothing. The request
      * already in flight when this is called keeps its own deadline (up to {@code pushDeadline}) and may use up the
      * budget, so the final values are best effort.
@@ -235,6 +238,7 @@ public final class Pusher {
             thread = worker;
             finalPushes = new LinkedHashMap<>(last);
             finalBudget = Deadline.after(environment.ticker(), settings.shutdownBudget());
+            finalSetLimit = Deadline.after(environment.ticker(), settings.shutdownBudget().dividedBy(2));
             stopRequested = true;
             resyncTask.cancel();
             wake.signalAll();
@@ -314,6 +318,7 @@ public final class Pusher {
         while (true) {
             Step step = nextStep();
             if (step == Step.STOP) {
+                finishBegunSet();
                 pushFinal();
                 return;
             }
@@ -394,6 +399,46 @@ public final class Pusher {
         }
     }
 
+    /** Sends the rest of a set that has begun, while its half of the shutdown budget lasts. */
+    private void finishBegunSet() throws InterruptedException {
+        for (Step step = nextOfBegun(); step != Step.STOP; step = nextOfBegun()) {
+            PushResult result = call(step.push(), step.limit());
+            lock.lock();
+            try {
+                book.record(step.push(), result);
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
+
+    /** Waits, with the lock held, for the spacing, but not beyond the limit. */
+    private void awaitSpacing(Deadline limit) throws InterruptedException {
+        while (nextStart != null && !nextStart.hasPassed() && !limit.hasPassed()) {
+            rounds.incrementAndGet();
+            environment.waiter().awaitUntil(wake, nextStart.earlier(limit));
+        }
+    }
+
+    private Step nextOfBegun() throws InterruptedException {
+        lock.lock();
+        try {
+            if (!book.hasBegun()) {
+                return Step.STOP;
+            }
+            awaitSpacing(finalSetLimit);
+            Optional<PushBook.Push> next = finalSetLimit.hasPassed() ? Optional.empty() : book.nextOfBegun();
+            if (next.isEmpty()) {
+                return Step.STOP;
+            }
+            nextStart = Deadline.after(environment.ticker(), settings.spacing());
+            return new Step(next.get(),
+                Deadline.after(environment.ticker(), settings.pushDeadline()).earlier(finalSetLimit));
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** The shutdown push: each given value that Companion does not already hold, within the one budget. */
     private void pushFinal() throws InterruptedException {
         for (Map.Entry<String, String> entry : finalPushes.entrySet()) {
@@ -414,10 +459,7 @@ public final class Pusher {
             if (book.confirms(entry.getKey(), entry.getValue())) {
                 return new Step(null, null);
             }
-            while (nextStart != null && !nextStart.hasPassed() && !finalBudget.hasPassed()) {
-                rounds.incrementAndGet();
-                environment.waiter().awaitUntil(wake, nextStart.earlier(finalBudget));
-            }
+            awaitSpacing(finalBudget);
             if (finalBudget.hasPassed()) {
                 LOG.warn("The shutdown push ran out of time before {}", entry.getKey());
                 return Step.STOP;
