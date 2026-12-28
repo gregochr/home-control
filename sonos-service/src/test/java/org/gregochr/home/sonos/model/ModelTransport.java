@@ -65,10 +65,11 @@ final class ModelTransport implements SonosTransport {
     private <T> CallResult<T> call(PlayerId player, Step step, Supplier<CallResult<T>> work) {
         Speaker speaker = speaker(player);
         world.spend(world.latency());
-        if (!speaker.reachable || speaker.vanished) {
-            return new CallResult.TimedOut<>(step);
+        CallResult<T> done = !speaker.reachable || speaker.vanished ? new CallResult.TimedOut<>(step) : work.get();
+        if (reloading && done instanceof CallResult.TimedOut<T>) {
+            world.truth.giveBackNotDone(household.groups.of(speaker.number));
         }
-        return work.get();
+        return done;
     }
 
     private <T> CallResult<T> write(PlayerId player, Step step, String what, Supplier<CallResult<T>> work) {
@@ -185,7 +186,12 @@ final class ModelTransport implements SonosTransport {
             world.truth.startOfStopped(group, world.now()).forEach(world::violated);
         } else if (speaker.state == TransportState.PLAYING
                 && group.stream().noneMatch(member -> world.truth.room(member).silenced)) {
-            world.violated("R7: a load without a play stops music that is playing, room " + speaker.number);
+            if (world.truth.appStartUnheard(group)) {
+                world.truth.either(group, "app-start-before-our-pause-was-shown");
+                world.truth.ambiguous("app-start-before-our-pause-was-shown");
+            } else {
+                world.violated("R7: a load without a play stops music that is playing, room " + speaker.number);
+            }
         }
         return setUri(coordinator, uri, play);
     }

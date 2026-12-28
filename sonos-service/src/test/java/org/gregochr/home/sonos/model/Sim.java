@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.model;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import org.gregochr.home.platform.core.command.CommandId;
@@ -210,13 +211,19 @@ final class Sim {
         for (int i = presses.size() - 1; i >= 0; i--) {
             Press press = presses.get(i);
             if (press.id().equals(transport.running)) {
-                if (press.toggle() && press.music() != play && i == presses.size() - 1) {
+                if (press.toggle() && press.music() != play && latestForItsRooms(i)) {
                     meant(press.group(), play, press.at(), "DECK_TOGGLE, sent as pause");
                     presses.set(i, new Press(press.id(), press.group(), play, true, press.at()));
                 }
                 return;
             }
         }
+    }
+
+    private boolean latestForItsRooms(int at) {
+        List<Integer> group = presses.get(at).group();
+        return presses.subList(at + 1, presses.size()).stream()
+            .allMatch(later -> Collections.disjoint(later.group(), group));
     }
 
     private void press(int number, Scenario.Kind kind) {

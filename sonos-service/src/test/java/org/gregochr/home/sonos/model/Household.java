@@ -79,6 +79,12 @@ final class Household {
     }
 
     private void connect(Speaker speaker, ModelStation station, int generation) {
+        if (served.apply(speaker.uri) != station) {
+            world.truth.either(groups.of(speaker.number), "relay-died-with-the-service");
+            stop(speaker, TransportState.STOPPED);
+            report(speaker);
+            return;
+        }
         station.connect(speaker.address);
         speaker.station = station;
         world.truth.connected(groups.of(speaker.number));

@@ -92,11 +92,13 @@ final class Truth {
     void pressedSilence(List<Integer> group, long now, String what) {
         for (int number : group) {
             Room room = room(number);
+            boolean startUnheard = !room.silenced && !room.pressedHere && !room.seen && room.play > 0
+                && room.lastShownStill;
             room.silenced = true;
             room.silencedBy = what;
             room.silences++;
             room.silencedAt = now;
-            room.doubt = null;
+            room.doubt = startUnheard ? "app-start-crossing-our-pause" : null;
             // "Owed its music until it is heard again, or ... silence is asked of it" (3.5).
             room.why = Why.NEVER;
             room.shownStill = false;
@@ -246,6 +248,19 @@ final class Truth {
     boolean movedMusicSeen(int number) {
         Room room = room(number);
         return room.move > 0 && room.seen && room.connectedSinceMove;
+    }
+
+    void giveBackNotDone(List<Integer> group) {
+        group.forEach(number -> room(number).givenBack = -1);
+    }
+
+    /**
+     * Whether a person started a room of the group after its silence and the service has been told nothing of it: a
+     * read finding it playing cannot tell that from a pause that did not take effect.
+     */
+    boolean appStartUnheard(List<Integer> group) {
+        return group.stream().map(this::room).anyMatch(room -> !room.pressedHere && !room.seen
+            && room.silences > 0 && room.playAt > room.silencedAt);
     }
 
     void left(int number) {
