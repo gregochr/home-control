@@ -224,7 +224,7 @@ class HueRampRunTest {
         roomOneIs(true);
         install(Fx.ROOM_1, linear(10, 60, 60_000));
         rig.kit.fake().enqueueAt(ROOM_PATH, FakeBridge.holdUntil(release, FakeBridge.json(200, HueRig.OK)));
-        RigPump.advanceUntilRequests(rig, Duration.ZERO, ROOM_PATH, 1);
+        RigPump.advanceUntilRequestsLeavingInFlight(rig, Duration.ZERO, ROOM_PATH, 1);
         assertThat(ramp(Fx.ROOM_1).pointInFlight()).isTrue();
 
         install(Fx.ZONE_C, new RampRequest("c", Curve.LINEAR, 20.0, 70.0, null, null, 60_000, null, false));
@@ -234,7 +234,7 @@ class HueRampRunTest {
         release.countDown();
         Eventually.await("the room's call to end", () -> !ramp(Fx.ROOM_1).pointInFlight());
         RigPump.advanceUntilWaits(rig, Duration.ofMillis(250), 1);
-        RigPump.advanceUntilRequests(rig, Duration.ofSeconds(1), ZONE_C_PATH, 1);
+        RigPump.releaseUntilRequests(rig, Duration.ofSeconds(1), ZONE_C_PATH, 1);
     }
 
     @Test
@@ -380,7 +380,7 @@ class HueRampRunTest {
         RigPump.advanceUntilRequests(rig, Duration.ZERO, ROOM_PATH, 1);
         awaitCalls(ROOM_PATH, 1);
         rig.kit.fake().enqueueAt(ROOM_PATH, FakeBridge.holdUntil(release, FakeBridge.json(200, HueRig.OK)));
-        RigPump.advanceUntilRequests(rig, Duration.ofSeconds(1), ROOM_PATH, 2);
+        RigPump.advanceUntilRequestsLeavingInFlight(rig, Duration.ofSeconds(1), ROOM_PATH, 2);
 
         assertThat(org.gregochr.home.platform.core.command.RampCommands.cancel(rig.queues, Fx.ROOM_1, null))
             .isInstanceOf(org.gregochr.home.platform.core.command.RampCommands.Cancellation.Cancelled.class);
