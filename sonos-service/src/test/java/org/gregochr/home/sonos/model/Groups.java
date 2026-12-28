@@ -132,6 +132,10 @@ final class Groups {
         from.uri = "";
         to.generation++;
         to.state = state == TransportState.TRANSITIONING ? TransportState.PLAYING : state;
+        // An heir to a relayed stream not yet connected fetches it itself (assumed, as above).
+        if (station == null && to.state == TransportState.PLAYING && to.onRelay() && !from.hollow) {
+            station = household.served.apply(to.uri);
+        }
         if (station != null && to.state == TransportState.PLAYING) {
             station.connect(to.address);
             to.station = station;
