@@ -14,6 +14,8 @@ final class Speaker {
     String track = "";
     boolean reachable = true;
     boolean vanished;
+    /** Holds a relay address left by a run that crashed, and the next has loaded nothing there yet. */
+    boolean leftOver;
     /** Raised by every change that ends a start under way. */
     int generation;
     /** The person's play whose music is sounding, or -1. */

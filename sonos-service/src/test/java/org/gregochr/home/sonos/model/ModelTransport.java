@@ -104,6 +104,7 @@ final class ModelTransport implements SonosTransport {
                 stoppedByOurLoad(speaker, uri, moving, play);
             }
             speaker.uri = uri;
+            speaker.leftOver = false;
             speaker.setAt = world.now();
             speaker.loadSeen = false;
             speaker.playAnsweredAt = Long.MIN_VALUE;
@@ -186,9 +187,9 @@ final class ModelTransport implements SonosTransport {
             world.truth.startOfStopped(group, world.now()).forEach(world::violated);
         } else if (speaker.state == TransportState.PLAYING
                 && group.stream().noneMatch(member -> world.truth.room(member).silenced)) {
-            if (world.truth.appStartUnheard(group, world.now())) {
-                world.truth.either(group, "app-start-before-our-pause-was-shown");
-                world.truth.ambiguous("app-start-before-our-pause-was-shown");
+            if (world.truth.appStartUnheard(group)) {
+                world.truth.either(group, Truth.UNHEARD);
+                world.truth.ambiguous(Truth.UNHEARD);
             } else {
                 world.violated("R7: a load without a play stops music that is playing, room " + speaker.number);
             }
@@ -242,6 +243,7 @@ final class ModelTransport implements SonosTransport {
     public CallResult<Void> pause(PlayerId coordinator, Deadline deadline) {
         if (!reloading) {
             sent.accept(false);
+            world.truth.pauseSent(household.groups.of(number(coordinator)));
         }
         return write(coordinator, Step.PAUSE, "Pause", () -> {
             Speaker speaker = speaker(coordinator);

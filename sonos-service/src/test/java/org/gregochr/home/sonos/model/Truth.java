@@ -23,6 +23,9 @@ import java.util.TreeMap;
  */
 final class Truth {
 
+    static final String CROSSING = "app-start-crossing-our-pause";
+    static final String UNHEARD = "app-start-report-lost-or-late";
+
     /** R4: how long after the play or the last press music stays owed. */
     static final Duration OWED = Duration.ofMinutes(10);
     /** R3: how long after a play an unheard stop may be undone. */
@@ -46,6 +49,10 @@ final class Truth {
         boolean pressedHere;
         /** A person started it before the service was shown the stop of our pause: the service may not see it. */
         boolean unseenStart;
+        /** The service was shown a stop or pause since our pause went out. */
+        boolean stillSincePause;
+        /** The service was shown a start made in the app: it was told, or read, that it plays after a known stop. */
+        boolean startHeard;
         /** The service was shown the speaker stopped or paused since the silence. */
         boolean shownStill;
         /** The last state the service was shown was stopped or paused; and whether it was at the pause. */
@@ -98,10 +105,11 @@ final class Truth {
             room.silencedBy = what;
             room.silences++;
             room.silencedAt = now;
-            room.doubt = startUnheard ? "app-start-crossing-our-pause" : null;
+            room.doubt = startUnheard ? CROSSING : null;
             // "Owed its music until it is heard again, or ... silence is asked of it" (3.5).
             room.why = Why.NEVER;
             room.shownStill = false;
+            room.stillSincePause = false;
             room.stillAtPress = room.lastShownStill;
         }
     }
@@ -141,6 +149,7 @@ final class Truth {
             room.why = Why.NEVER;
             newPlay(room, now);
             room.pressedHere = false;
+            room.startHeard = false;
         }
     }
 
@@ -152,7 +161,7 @@ final class Truth {
         for (int number : group) {
             Room room = room(number);
             if (room.silenced && room.stillAtPress) {
-                room.doubt = "app-start-crossing-our-pause";
+                room.doubt = CROSSING;
             }
         }
     }
@@ -210,7 +219,20 @@ final class Truth {
 
     /** The service was shown that the speaker plays. */
     void shownPlaying(int number) {
-        room(number).seen = true;
+        Room room = room(number);
+        room.seen = true;
+        room.startHeard |= !room.pressedHere && room.lastShownStill;
+        // A stop or pause seen since ours went out: this PLAYING is a start, and ends the silence.
+        if (CROSSING.equals(room.doubt) && room.stillSincePause) {
+            room.silenced = false;
+            room.doubt = null;
+            room.why = Why.NEVER;
+        }
+    }
+
+    /** Our pause has gone out: only what the service is shown from now tells a start after it. */
+    void pauseSent(List<Integer> group) {
+        group.forEach(number -> room(number).stillSincePause = false);
     }
 
     void shownMoving(int number) {
@@ -219,6 +241,9 @@ final class Truth {
 
     void shownStill(int number) {
         room(number).shownStill = true;
+        room(number).stillSincePause = true;
+        // Seen a stop, the start that follows is heard as one.
+        room(number).unseenStart = false;
         room(number).lastShownStill = true;
     }
 
@@ -255,13 +280,12 @@ final class Truth {
     }
 
     /**
-     * Whether a person started a room of the group after its silence and the service has been told nothing of it: a
-     * read finding it playing cannot tell that from a pause that did not take effect.
+     * Whether a person started a room of the group after its silence and nothing the service read or was told since
+     * showed it: a read finding it playing cannot tell that from a pause that did not take effect.
      */
-    boolean appStartUnheard(List<Integer> group, long now) {
-        // Its report may still be on the way, or lost: ten seconds, as a room is given to bring its music.
-        return group.stream().map(this::room).anyMatch(room -> !room.pressedHere && room.silences > 0
-            && room.playAt > room.silencedAt && now - room.playAt <= Duration.ofSeconds(10).toNanos());
+    boolean appStartUnheard(List<Integer> group) {
+        return group.stream().map(this::room).anyMatch(room -> !room.pressedHere && !room.startHeard
+            && room.silences > 0 && room.playAt > room.silencedAt);
     }
 
     void left(int number) {
@@ -290,6 +314,8 @@ final class Truth {
         next.debtAt = old.debtAt;
         next.pressedHere = old.pressedHere;
         next.unseenStart = old.unseenStart;
+        next.stillSincePause = old.stillSincePause;
+        next.startHeard = old.startHeard;
         next.shownStill = old.shownStill;
         next.lastShownStill = old.lastShownStill;
         next.stillAtPress = old.stillAtPress;

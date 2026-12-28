@@ -99,9 +99,9 @@ final class Sim {
 
     private void judgeOwed(Speaker speaker, Truth.Room room) {
         if (room.unseenStart) {
-            world.truth.ambiguous("app-start-before-our-pause-was-shown");
-        } else if (!room.pressedHere && !room.seen) {
-            world.truth.ambiguous("app-start-never-heard");
+            world.truth.ambiguous(Truth.CROSSING);
+        } else if (!room.pressedHere && !room.startHeard) {
+            world.truth.ambiguous(Truth.UNHEARD);
         } else {
             world.violated("LIVENESS R4: room " + speaker.number + " is owed its music and is " + speaker.state
                 + " " + Household.kind(speaker.uri));
@@ -149,7 +149,7 @@ final class Sim {
             service.shutDown();
         } else {
             service.crash();
-            household.crashedAt = world.now();
+            world.speakers.forEach(speaker -> speaker.leftOver = speaker.onRelay());
             world.speakers.forEach(speaker -> world.truth.debtLost(speaker.number));
         }
         household.relayDied();

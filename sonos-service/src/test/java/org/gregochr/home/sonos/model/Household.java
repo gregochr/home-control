@@ -26,7 +26,6 @@ final class Household {
     final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
     /** The stations the running service's relay serves at an address. */
     Function<String, ModelStation> served = uri -> null;
-    long crashedAt = Long.MIN_VALUE / 2;
 
     Household(World world) {
         this.world = world;
@@ -203,9 +202,9 @@ final class Household {
             world.truth.either(group, "stopped-while-unreachable");
         } else if (speaker.loading && speaker.state == TransportState.TRANSITIONING) {
             world.truth.either(group, "stop-during-load");
-        } else if (speaker.onRelay() && world.now() - crashedAt <= 30_000_000_000L) {
+        } else if (speaker.leftOver) {
             // Before the next run has dealt with what was left over, a stop is no different from the relay's death.
-            world.truth.either(group, "relay-died-with-the-service");
+            world.truth.either(group, "stop-before-left-over-recovery");
         } else {
             world.truth.appStopped(group, world.now());
         }
@@ -255,10 +254,10 @@ final class Household {
     void shown(int number, TransportState state, int sounding) {
         for (int member : groups.of(number)) {
             if (state == TransportState.PLAYING) {
+                if (sounding == world.truth.room(member).play) {
+                    world.truth.shownPlaying(member);
+                }
                 world.truth.shownMoving(member);
-            }
-            if (state == TransportState.PLAYING && sounding == world.truth.room(member).play) {
-                world.truth.shownPlaying(member);
             } else if (state == TransportState.PAUSED || state == TransportState.STOPPED) {
                 world.truth.shownStill(member);
             }

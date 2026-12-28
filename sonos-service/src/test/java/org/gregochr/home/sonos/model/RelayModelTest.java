@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -32,12 +33,15 @@ class RelayModelTest {
             }
             if (!world.truth.ambiguities().isEmpty()) {
                 ambiguousRuns++;
-                world.truth.ambiguities().forEach((name, count) -> ambiguous.merge(name, 1, Integer::sum));
+                // Runs, not loads judged: each kind's share shows a rise of its own.
+                world.truth.ambiguities().keySet().forEach(name -> ambiguous.merge(name, 1, Integer::sum));
             }
         }
         long took = (System.nanoTime() - started) / 1_000_000;
         System.out.println("relay model: " + seeds + " seeds in " + took + " ms, " + ambiguousRuns + " ambiguous "
             + ambiguous);
+        ambiguous.forEach((name, runs) -> System.out.printf(Locale.ROOT, "  ambiguous %s: %.2f%% of runs%n", name,
+            100.0 * runs / seeds));
         List<String> report = Shrinker.report(broken);
         report.forEach(System.out::println);
         assertThat(report).isEmpty();
