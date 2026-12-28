@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
@@ -18,8 +19,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * However long one play lasts and whatever goes wrong, the room's music is interrupted a few times at most
- * (docs/STEP-11.md 3.2). Every load that stops the music counts, moves out and ways back alike.
+ * However long one play lasts and whatever goes wrong, it is moved to the relay at most twice (docs/STEP-11.md 3.2):
+ * at most four gaps for a play that started directly, five for one that started through the relay. Every load that
+ * stops the music counts, moves out and ways back alike.
  */
 class RelayCapTest {
 
@@ -153,6 +155,49 @@ class RelayCapTest {
         }
     }
 
+    @Test
+    void aPlayThatStartedThroughTheRelayIsMovedOutTwiceAtMost() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.onNewStation = station -> station.silence = Duration.ofSeconds(10);
+            relay.listed();
+            relay.directory.listed(relay.rig.states.catalogue().favourites());
+            var identity = relay.directory.identity(RelayRig.id(), RelayRig.URI);
+            relay.directory.judged(identity, relay.directory.learn(RelayRig.id(), RelayRig.URI,
+                new StationAddress("https://stream.example.com/one")), Verdict.SUITABLE);
+            relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(RelayRig.URI)));
+            relay.rig.runQueued(1, relay.spec());
+            assertThat(relay.rig.sonos.calls()).contains("playFavourite(1,relay)");
+            relay.rig.sonos.loadedOf(1, relay.relayUri(), RelayRig.TRACK);
+            relay.shows(1, TransportState.PLAYING, relay.relayUri());
+
+            List<Integer> interrupted = run(relay, 3, second -> { });
+
+            assertThat(count(relay, OUT)).isEqualTo(2);
+            assertThat(interrupted).hasSizeLessThanOrEqualTo(5);
+        }
+    }
+
+    @Test
+    void failuresMoreThanAnHourApartStillReachTheCap() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.onNewStation = station -> station.silence = Duration.ofSeconds(10);
+            relay.playsDirectly(1);
+
+            var identity = relay.directory.identity(RelayRig.id(), RelayRig.URI);
+            run(relay, 8, second -> {
+                if (second % 3_660 == 0) {
+                    learnedAnew(relay);
+                } else if (RelayRig.URI.equals(relay.rig.sonos.mediaNow(1))) {
+                    // Back on its own address: nothing more is learned of the station for the rest of the hour.
+                    relay.directory.station(identity)
+                        .ifPresent(station -> relay.directory.unsuitable(identity, station));
+                }
+            });
+
+            assertThat(count(relay, OUT)).isEqualTo(2);
+        }
+    }
+
     /** A room that has been moved twice and brought back twice, so that the cap is reached. */
     private static RelayRig capped() throws Exception {
         RelayRig relay = new RelayRig(SonosRig.of(1));
@@ -172,7 +217,7 @@ class RelayCapTest {
     }
 
     @Test
-    void theCapHoldsAfterTheHourAndThroughRelearningAndAResume() throws Exception {
+    void theCapHoldsHoursLaterAndThroughRelearningAndAResume() throws Exception {
         try (RelayRig relay = capped()) {
             relay.advance(Duration.ofHours(5));
             learnedAnew(relay);

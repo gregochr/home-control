@@ -298,6 +298,51 @@ class RelayStationSharingTest {
     }
 
     @Test
+    void anOfferNamesTheFavouriteThatAsks() {
+        both();
+        learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
+
+        assertThat(directory.offer(TWO).orElseThrow().relayUri()).contains(TWO).doesNotContain(ONE);
+    }
+
+    @Test
+    void whatIsLearnedNamesItsStationBeforeAnyListIsTaken() {
+        directory.switchOn();
+        learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
+
+        assertThat(directory.stationOf(key(ONE, ONE_URI))).isEqualTo(StationIds.of(ONE, ONE_URI));
+    }
+
+    @Test
+    void aRestThatHasNotPassedOutlastsTheStationBeingJudgedAgain() {
+        both();
+        StationId identity = StationIds.of(ONE, ONE_URI);
+        var station = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
+        directory.noAudioInTime(identity, station);
+        directory.judged(identity, directory.learn(ONE, ONE_URI, ADDRESS), Verdict.SUITABLE);
+        directory.noAudioInTime(identity, station);
+
+        directory.judged(identity, directory.learn(ONE, ONE_URI, ADDRESS), Verdict.SUITABLE);
+
+        assertThat(directory.offer(ONE)).isEmpty();
+    }
+
+    @Test
+    void oneStationsStrikesAreNotAnothers() {
+        both();
+        String third = "FV:2/13";
+        String uri = "x-sonosapi-stream:global_svc_902?sid=279&flags=8292&sn=1";
+        directory.noAudio(StationIds.of(ONE, ONE_URI), learnedFrom(ONE, ONE_URI, Verdict.SUITABLE));
+        var other = directory.learn(third, uri, new StationAddress("https://stream.example.com/two"));
+        directory.judged(StationIds.of(third, uri), other, Verdict.SUITABLE);
+
+        directory.noAudio(StationIds.of(third, uri), other);
+        advance(Duration.ofMinutes(5));
+
+        assertThat(directory.wantsLearning(third, uri)).isTrue();
+    }
+
+    @Test
     void anIdentityIsTheNumberOfAGlobalPlayerStationElseTheFavouriteItself() {
         assertThat(StationIds.of(ONE, ONE_URI)).isEqualTo(StationIds.of(TWO, TWO_URI))
             .hasSameHashCodeAs(StationIds.of(TWO, TWO_URI)).isNotEqualTo(StationIds.of(ONE, OTHER_URI));

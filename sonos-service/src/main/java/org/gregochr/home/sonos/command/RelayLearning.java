@@ -178,10 +178,9 @@ final class RelayLearning {
                     new RelayRoom.Pending(intent.station(), counts.unchanged(coordinator)));
     }
 
-    /** Whether nothing is waiting or under way for the room, and it may be moved at all. */
+    /** Whether nothing is waiting or under way for the room. Whether it may be moved at all is asked with the move. */
     private static boolean free(RelayRoom room) {
-        return room.pending == null && !room.busy() && !room.working() && !room.leftOver && !room.capped()
-            && room.mayMove();
+        return room.pending == null && !room.busy() && !room.working() && !room.leftOver;
     }
 
     /** Whether the room plays directly what this service played there. */

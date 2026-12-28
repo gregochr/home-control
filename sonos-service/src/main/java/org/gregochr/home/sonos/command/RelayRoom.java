@@ -83,16 +83,14 @@ final class RelayRoom {
     record Pending(StationId station, BooleanSupplier unchanged) {
     }
 
-    /** The moves to the relay an hour allows before the room is left where it is until played again. */
+    /** The moves to the relay one play allows, however long it lasts. */
     static final int MOVES_MOST = 2;
-    static final Duration CAP_WINDOW = Duration.ofHours(1);
 
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
     private final Set<RelayKey> sent = new LinkedHashSet<>();
-    /** The moves to the relay of the last hour that may have interrupted the music, since the room was last played. */
-    private final Deque<Deadline> moves = new ArrayDeque<>();
-    private boolean latched;
+    /** The moves to the relay that may have interrupted the music, since the room was last played. */
+    private int movesOut;
     private Deadline directUntil;
     private Deadline inFlight;
     private boolean running;
@@ -203,8 +201,7 @@ final class RelayRoom {
     synchronized void played(Intent played) {
         intent = played;
         left = null;
-        moves.clear();
-        latched = false;
+        movesOut = 0;
         leftOver = false;
         check = null;
         owed = null;
@@ -324,22 +321,19 @@ final class RelayRoom {
     }
 
     /**
-     * A move of the room to the relay may have interrupted it: the second in an hour keeps it off the relay until it
-     * is played again, however the hour rolls on. A way back is never refused by this.
+     * A move of the room to the relay may have interrupted it: after the second the room is left off the relay until
+     * it is played again. A way back is never refused by this.
      *
-     * @return true if that latched it now
+     * @return true if that was the second
      */
     synchronized boolean movedOut() {
-        moves.removeIf(Deadline::hasPassed);
-        moves.add(Deadline.after(ticker, CAP_WINDOW));
-        boolean reached = !latched && moves.size() >= MOVES_MOST;
-        latched |= reached;
-        return reached;
+        movesOut++;
+        return movesOut == MOVES_MOST;
     }
 
-    /** Whether the room has been moved as often as it may be until it is played again. */
+    /** Whether the room has been moved as often as one play allows. */
     synchronized boolean capped() {
-        return latched;
+        return movesOut >= MOVES_MOST;
     }
 
     /** Whether the room may be moved to the relay: only if a reload back would still fit within the limit. */

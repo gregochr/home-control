@@ -470,7 +470,7 @@ can be relayed, and one spell of being left alone after silence, for all of them
 dropped as before, and learned again from the next direct play. A Global Player favourite edited to another station does
 not disturb a room already playing it through the relay: that room stays on the old station until it is played again. A
 room playing a favourite directly, by a command of this service, is moved to the relay as soon as the station can be,
-though never within 10 s of a command for its group, and at most twice an hour: after that it stays direct until it is
+though never within 10 s of a command for its group, and at most twice for one play: after that it stays direct until it is
 played again. What a room is given back, and what its state names, is
 still the favourite it was played with.
 

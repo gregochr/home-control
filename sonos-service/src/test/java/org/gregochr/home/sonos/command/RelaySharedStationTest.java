@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.List;
 
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.relay.Verdict;
+import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
@@ -191,6 +194,27 @@ class RelaySharedStationTest {
 
             assertThat(givenTo(relay, 1, before)).containsExactly("1 " + FIRST_URI + " <DIDL/>");
             assertThat(givenTo(relay, 2, before)).containsExactly("2 " + SECOND_URI + " <DIDL/>");
+        }
+    }
+
+    @Test
+    void aNameOfferedToARoomAndNotYetSentOutlastsEveryLaterEdit() throws Exception {
+        try (RelayRig relay = rig(1)) {
+            String shared = "x-sonosapi-stream:global_svc_901?sid=279&flags=8292&sn=1";
+            lists(relay, RelayRig.radio("FV:2/11", "Calm", shared));
+            relay.directory.listed(relay.rig.states.catalogue().favourites());
+            var identity = relay.directory.identity(FavouriteIds.of("FV:2/11"), shared);
+            relay.directory.judged(identity, relay.directory.learn(FavouriteIds.of("FV:2/11"), shared,
+                new StationAddress("https://stream.example.com/one")), Verdict.SUITABLE);
+            var offer = relay.plays.offer(FavouriteIds.of("FV:2/11"), FakeIds.player(1)).orElseThrow();
+
+            for (int edit = 10; edit < 20; edit++) {
+                lists(relay, RelayRig.radio("FV:2/11", "Calm",
+                    "x-sonosapi-stream:global_svc_" + edit + "?sid=279&flags=8292&sn=1"));
+                relay.directory.listed(relay.rig.states.catalogue().favourites());
+            }
+
+            assertThat(relay.directory.served(RelayUris.key(offer.source().relayUri()).orElseThrow())).isPresent();
         }
     }
 }

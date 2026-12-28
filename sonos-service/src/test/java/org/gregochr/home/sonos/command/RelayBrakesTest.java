@@ -3,6 +3,8 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import org.gregochr.home.sonos.device.PlayerId;
+import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -202,6 +204,29 @@ class RelayBrakesTest {
         }
     }
 
+    /** Either takes the room off its station, so the wait is read where every move asks for it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"stream", "item"})
+    void aStreamOrAnItemIsAPressToo(String command) throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            List<PlayerId> lounge = List.of(RelayScript.player(1));
+            if ("stream".equals(command)) {
+                relay.commands.stream(key(relay, 1), Bodies.json("""
+                    {"url":"http://h.example.com/s","title":"A stream"}"""), "test");
+            } else {
+                relay.commands.item(key(relay, 1), Bodies.json("""
+                    {"item":{"provider":"apple-music","type":"album","id":"1234567890"}}"""), "test");
+            }
+            relay.settle();
+
+            relay.advance(Duration.ofMillis(9_999));
+            assertThat(relay.counts.settled(lounge, id -> false)).isFalse();
+
+            relay.advance(Duration.ofMillis(1));
+            assertThat(relay.counts.settled(lounge, id -> false)).isTrue();
+        }
+    }
+
     @Test
     void theSameFavouritePressedAgainBeforeItsStationIsKnownWaitsTenSecondsToo() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
@@ -374,6 +399,39 @@ class RelayBrakesTest {
 
             relay.tick();
             assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(relayed);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
+
+            assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(RelayRig.URI);
+            assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.PLAYING);
+        }
+    }
+
+    @Test
+    void aQuietLoadDecidedWhileAPlayRunsIsNotSentAfterIt() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.moved(1);
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
+            var station = relay.stations.getFirst();
+            station.connected = false;
+            String relayed = relay.rig.sonos.mediaNow(1);
+            relay.shows(1, TransportState.STOPPED, relayed);
+            relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(RelayRig.URI)));
+            Gate play = relay.rig.sonos.hold(Step.PLAY, 1);
+            relay.commands.favourite(key(relay, 1), RelayRig.ALIAS, null, "test");
+            play.awaitEntered();
+            relay.directory.stale(StationIds.of(RelayRig.id(), null), station);
+            relay.supervisor.tick();
+            // The speaker takes the Play and still reads STOPPED, as one that cannot connect does.
+            relay.rig.sonos.onCall(call -> {
+                if ("playing(1)".equals(call)) {
+                    relay.rig.sonos.transportOf(1, TransportState.STOPPED);
+                }
+            });
+
+            play.release();
+            relay.settle();
             relay.advance(Duration.ofSeconds(6));
             relay.tick();
 

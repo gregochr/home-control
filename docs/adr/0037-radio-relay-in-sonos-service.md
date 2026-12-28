@@ -41,7 +41,7 @@ never remove, block or delay what another room depends on. So whether a room is 
 tick from what is true then, not at the moment of the verdict. Deciding that way needs brakes: a move that may have
 stopped the music counts towards the reload limit whether it worked or not; a room is not moved again to a station it came
 off until it is played again or the station is learned again; nothing is moved until 10 s after the last command for its
-group; and, whatever the cause, a room is moved at most twice an hour and then stays off until it is played again. A play
+group; and, whatever the cause, one play is moved at most twice, however long it lasts. A play
 that gets no audio marks a station stale and never forgets it, so no room's failure can leave another's address unserved.
 
 ## Options considered

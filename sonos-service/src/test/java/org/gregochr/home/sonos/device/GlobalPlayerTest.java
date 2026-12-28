@@ -48,9 +48,26 @@ class GlobalPlayerTest {
         "x-sonosapi-stream:global_svc_9a?sid=279",
         "x-sonosapi-stream:global_svc_901?sid=279#x",
         "x-sonosapi-stream:s901?sid=279",
-        "https://stream.example.com/global_svc_901?sid=279"})
+        "https://stream.example.com/global_svc_901?sid=279",
+        "x-sonosapi-stream:global_svc_901?",
+        "x-sonosapi-stream:global_svc_901?%",
+        "x-sonosapi-stream:global_svc_901?%73id=279",
+        "x-sonosapi-stream:global_svc_901?sid=279%",
+        "x-sonosapi-stream:global_svc_901?sidx=279",
+        "x-sonosapi-stream:global_svc_901?side",
+        "x-sonosapi-stream:global_svc_901?%&sid=279"})
     void anythingElseIsNoStation(String uri) {
         assertThat(GlobalPlayer.read(uri)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "x-sonosapi-stream:global_svc_901?sid=279&sidx=254",
+        "x-sonosapi-stream:global_svc_901?sid=279&side",
+        "x-sonosapi-stream:global_svc_901?side&sid=279",
+        "x-sonosapi-stream:global_svc_901?sid=279&si"})
+    void aParameterThatOnlyStartsLikeTheServiceSaysNothingOfIt(String uri) {
+        assertThat(GlobalPlayer.read(uri)).isPresent();
     }
 
     @Test

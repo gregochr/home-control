@@ -85,11 +85,11 @@ left the room owed as well as one that was sent; starting the room again does no
 group until 10 s after the last command accepted for any of its rooms, of any kind, volume and mute included, nor while
 one of them still waits or runs. This only delays: volume and mute still cancel no move and no ramp.
 
-**The cap.** Whatever the cause, a room is moved at most **twice in an hour**, counting our moves that may have interrupted
-it (sent, fell back, owed), not plays, resumes or ways back. At the second it stays off the relay until it is played again:
-the hour passing, a station learned again, another room or a resume lifts nothing. A way back to the station is never
-refused by it. So one play, however long it lasts, has at most four gaps from the relay: two out and two back. It is
-logged once, at info.
+**The cap.** Whatever the cause, one play is moved to the relay at most **twice, however long it lasts**, counting our moves
+that may have interrupted it (sent, fell back, owed), not plays, resumes or ways back. After the second the room stays off
+the relay until it is played again: time, a station learned again, another room or a resume lifts nothing. A way back to
+the station is never refused by it. So one play has at most four gaps from the relay if it started directly (two out and
+two back) and five if it started through the relay (its first way back). Reaching it is logged once, at info.
 A ramp that is queued or resolving holds a move back as a running one does. The direct read, the wait for the
 verdict and the wait for audio before a move run off the tick's thread, at most one of them for a coordinator at a time.
 
@@ -135,8 +135,8 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   while it is still the favourite's.
 - **A quiet room** (`PAUSED` or `STOPPED`, which is also how a radio pause in the Sonos app reads) on a station that can
   no longer be served (its version replaced, or unsuitable), or that is stale with nobody listening, is given the
-  favourite's own address without playing. Not while a connection check or a debt is open for it: either would then find
-  the address gone and give the room up.
+  favourite's own address without playing. Not while a connection check or a debt is open for it, asked again just before
+  sending: either would then find the address gone and give the room up.
 - **Shutdown:** before the queues stop, a room still owed its music (below) is queued to be started, and every room playing
   the relay is queued for a reload to the station (both for a room that is owed and on the relay: the `Play` that seemed
   to fail may have worked). So is every room this run has sent a relay address to: a play or a move notes the coordinator
