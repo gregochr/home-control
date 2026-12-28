@@ -251,5 +251,13 @@ class SourceRowsReadTest {
 
         assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
         assertThat(rig.heard.statuses).containsExactly(player);
+
+        // and so does going silent to two checks in a row, which is offline by another road
+        core.health.reachable(player, core.health.mark(player));
+        rig.heard.marks.clear();
+        core.health.silent(player, core.health.mark(player));
+        clock.advance(PlayerHealth.SILENCE_APART);
+        core.health.silent(player, core.health.mark(player));
+        assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
     }
 }
