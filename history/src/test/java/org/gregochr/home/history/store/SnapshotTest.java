@@ -46,7 +46,8 @@ class SnapshotTest {
                 "{\"volume\":null}", null);
             assertThat(store.events(0, 10).get(1).data()).isEqualTo(art(5, "\"a1\""));
             assertThat(store.gaps()).containsExactly(
-                new Gap("sonos", "2027-01-10T08:00:00.000Z", "2027-01-10T08:00:00.000Z", "first"));
+                new Gap("sonos", "2027-01-10T08:00:00.000Z", "2027-01-10T08:00:00.000Z", "first",
+                    "2027-01-10T08:00:00.000Z"));
         }
     }
 
@@ -76,7 +77,8 @@ class SnapshotTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 900, LOUNGE, art(8, "\"a1\""));
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T08:00:30.000Z",
-                "2027-01-10T08:20:30.000Z", "too-far-behind"));
+                "2027-01-10T08:20:30.000Z", "too-far-behind",
+                "2027-01-10T08:20:30.000Z"));
             assertThat(store.events(0, 10)).last().satisfies(row -> {
                 assertThat(row.origin()).isEqualTo("snapshot");
                 assertThat(row.found()).isEqualTo("{\"volume\":\"2027-01-10T08:00:30.000Z\"}");
@@ -143,19 +145,6 @@ class SnapshotTest {
     }
 
     @Test
-    void aClockThatSteppedBackStillGivesAGapThatRunsForwards() throws Exception {
-        Fixture fixture = new Fixture(folder);
-        try (HistoryStore store = fixture.opened()) {
-            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3);
-            fixture.clock.jumpTo(Fixture.START.minus(Duration.ofHours(1)));
-            fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1);
-
-            assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T07:00:00.000Z",
-                "2027-01-10T08:00:00.000Z", "service-restarted"));
-        }
-    }
-
-    @Test
     void lastHeardIsSavedAtMostOnceAMinuteAndAtADisconnect() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
@@ -191,7 +180,8 @@ class SnapshotTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 700);
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T08:00:00.000Z",
-                "2027-01-10T10:00:00.000Z", "too-far-behind"));
+                "2027-01-10T10:00:00.000Z", "too-far-behind",
+                "2027-01-10T10:00:00.000Z"));
         }
     }
 

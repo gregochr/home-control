@@ -80,6 +80,17 @@ final class Members {
     }
 
     /**
+     * The chain breaks for every member, and no moment is kept of when any last held: the service's clock has moved
+     * back, so none of them can be ordered against what comes.
+     */
+    void forget() {
+        broken(null);
+        unsure.propertyNames().forEach(unsure::putNull);
+        // what broke before this has a moment of the old clock too
+        broke = null;
+    }
+
+    /**
      * Takes in one report.
      *
      * @param reported the report's {@code reported} without its null members, or null if it has none

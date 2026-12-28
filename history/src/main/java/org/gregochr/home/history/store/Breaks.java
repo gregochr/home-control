@@ -33,9 +33,12 @@ final class Breaks {
         return fromTheStart != null && !written.contains(service) ? fromTheStart : GapReason.UNKNOWN;
     }
 
-    /** An event of the service was not taken. */
+    /**
+     * An event of the service was not taken. A fault stands until the next commit: the follower calls a skipped
+     * event unreadable too, straight after.
+     */
     void passedOver(String service, GapReason reason) {
-        reasons.put(service, reason);
+        reasons.merge(service, reason, (before, now) -> before == GapReason.FAULT ? before : now);
     }
 
     /** Something of a connection of the service was heard. */
@@ -78,6 +81,13 @@ final class Breaks {
         }
     }
 
+    /** Forgets why the stream was paused, unless what says so is of the connection that was paused. */
+    private void endPause(String service) {
+        if (!pausedWhileConnected.contains(service)) {
+            pauses.remove(service);
+        }
+    }
+
     private static GapReason named(Trouble trouble) {
         return switch (trouble) {
             case DISK_LOW -> GapReason.DISK;
@@ -90,10 +100,13 @@ final class Breaks {
         everWorked = true;
     }
 
-    /** An event or snapshot of the service was committed: what was wrong before it is over. */
+    /**
+     * An event or snapshot of the service was committed: what was wrong before it is over. But one committed by a
+     * connection that was being paused, as a pause lets a running one finish, shows nothing of what follows.
+     */
     void stored(String service) {
         reasons.remove(service);
-        pauses.remove(service);
+        endPause(service);
         written.add(service);
     }
 
@@ -104,8 +117,6 @@ final class Breaks {
      */
     void resumed(String service) {
         written.add(service);
-        if (!pausedWhileConnected.contains(service)) {
-            pauses.remove(service);
-        }
+        endPause(service);
     }
 }

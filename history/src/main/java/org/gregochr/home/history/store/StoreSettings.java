@@ -17,7 +17,7 @@ import org.gregochr.home.platform.core.time.Scheduler;
  * @param file the database file
  * @param minFreeBytes below this many free bytes nothing is written; 0 for no floor, never negative
  * @param freeBytes the free bytes of the file's disk, or less than 0 if they cannot be asked
- * @param clock the time, for {@code received} and when a stream was last heard
+ * @param clock the time, for {@code received}; never for when a stream was last heard, which is the service's own
  * @param ticker the monotonic ticker, for the once-a-minute and once-an-hour limits
  * @param scheduler interrupts a read that runs past its limit
  * @param connections opens JDBC connections

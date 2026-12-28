@@ -93,11 +93,25 @@ class PausingTest {
         }
     }
 
+    /** A pause lets the event being handled finish. */
     @Test
-    void aCommittedEventClearsIt() throws Exception {
+    void anEventThatThePausedConnectionStillCommitsLeavesIt() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = started(fixture)) {
             store.pausing(Fixture.SONOS, Trouble.DISK_LOW);
+            fixture.state(store, Fixture.SONOS, 2, LOUNGE, Fixture.room(1, "a"));
+            store.disconnected(Fixture.SONOS);
+
+            assertThat(nextReason(fixture, store, Fixture.SONOS)).isEqualTo("disk");
+        }
+    }
+
+    @Test
+    void aCommittedEventOfALaterConnectionClearsIt() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = started(fixture)) {
+            store.pausing(Fixture.SONOS, Trouble.DISK_LOW);
+            store.disconnected(Fixture.SONOS);
             fixture.state(store, Fixture.SONOS, 2, LOUNGE, Fixture.room(1, "a"));
 
             assertThat(nextReason(fixture, store, Fixture.SONOS)).isEqualTo("too-far-behind");
@@ -109,6 +123,7 @@ class PausingTest {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = started(fixture)) {
             store.pausing(Fixture.SONOS, Trouble.DISK_LOW);
+            store.disconnected(Fixture.SONOS);
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 40);
 
             assertThat(store.gaps()).last().extracting(Gap::reason).isEqualTo("disk");

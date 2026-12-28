@@ -168,6 +168,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   broke. A service that sends no `unknown` is taken at its word; no timer guesses. Nothing a service sends may throw.
   Last heard is the service's own heartbeat time or stands still, never the history's clock; it is what was heard
   last, so it also moves back after the service's clock does. Don't ask for a "latest time wins" guard.
+  A gap over a clock set back has a null end (`clock-moved-back`), never swapped ends; `gap` was changed in place in
+  schema step 1, as no database is live yet.
   `sqlite-jdbc` overrides Boot's version for four
   CVEs until Boot catches up. History is kept 2 years, and everyone at home is happy with it recording which rooms were used
   and when, never who (owner, 2026-12-27).

@@ -94,7 +94,8 @@ class HeartbeatTimeTest {
             snapshotAt(store, "09:40:00", 50);
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T09:30:00.000Z",
-                "2027-01-10T09:40:00.000Z", "too-far-behind"));
+                "2027-01-10T09:40:00.000Z", "too-far-behind",
+                "2027-01-10T09:40:00.000Z"));
         }
     }
 
@@ -109,7 +110,8 @@ class HeartbeatTimeTest {
             snapshotAt(store, "08:50:00", 50);
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T08:45:00.000Z",
-                "2027-01-10T08:50:00.000Z", "too-far-behind"));
+                "2027-01-10T08:50:00.000Z", "too-far-behind",
+                "2027-01-10T08:50:00.000Z"));
         }
     }
 

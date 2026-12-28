@@ -12,6 +12,7 @@ enum GapReason {
     FAULT("fault"),
     DISK("disk"),
     CANNOT_WRITE("cannot-write"),
+    CLOCK_MOVED_BACK("clock-moved-back"),
     UNKNOWN("");
 
     private final String wire;

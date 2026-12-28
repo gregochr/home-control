@@ -24,6 +24,7 @@ final class TroubleLog {
     private final LongSupplier ticker;
     private final Map<String, Trouble> failing = new HashMap<>();
     private final Set<String> refused = new HashSet<>();
+    private final Set<String> disagreeing = new HashSet<>();
     private final Map<Trouble, Deadline> next = new EnumMap<>(Trouble.class);
 
     TroubleLog(LongSupplier ticker) {
@@ -48,10 +49,19 @@ final class TroubleLog {
         }
     }
 
-    /** A line of its own for each: the file and the follower disagree, which no trouble of the disk explains. */
-    void outOfOrder(String service, long seq) {
-        LOG.warn("history store: event {} of {} has no snapshot of its epoch; the file and the follower disagree",
-            seq, service);
+    /**
+     * A line of its own: the file and the follower disagree, which no trouble of the disk explains. Said once, until
+     * something of the service is stored again, as every event until the next snapshot would say it.
+     */
+    synchronized void outOfOrder(String service, long seq) {
+        if (disagreeing.add(service)) {
+            LOG.warn("history store: event {} of {} has no snapshot of its epoch; the file and the follower disagree",
+                seq, service);
+        }
+    }
+
+    synchronized void agreed(String service) {
+        disagreeing.remove(service);
     }
 
     synchronized void taken(String service) {

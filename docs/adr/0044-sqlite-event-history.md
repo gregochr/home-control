@@ -69,6 +69,13 @@ the writer is one process, and the queries are a person's.
 - **A new gap reason, `fault`**, for an event skipped because the store cannot take it. It is a value in the `gap`
   table's text column, so the schema does not change.
 - The free-space floor is a setting, 5 GB unless configured.
+- **A gap over a clock set back has no end** (`clock-moved-back`, `gap.to_ts` null). Swapping the two ends, as the
+  first store did, made a range that looked exact and was not. It is told by a snapshot earlier than last heard, or,
+  within one run of the store, by the service's time running more than a minute short of the monotonic ticker's.
+  Every gap has `resumed_ts`, the snapshot's time, and nothing found after such a gap is dated from before it. A
+  clock set back while the history was restarted, with the snapshot still later than last heard, cannot be told.
+- The `gap` table is changed in place, in schema step 1, with no migration: no database is live anywhere yet. This is
+  the one exception to "steps only add".
 
 ## Related
 

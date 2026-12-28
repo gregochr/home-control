@@ -193,7 +193,8 @@ class RestartTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 90);
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T07:10:00.000Z",
-                "2027-01-10T07:20:00.000Z", "too-far-behind"));
+                "2027-01-10T07:20:00.000Z", "too-far-behind",
+                "2027-01-10T07:20:00.000Z"));
         }
     }
 

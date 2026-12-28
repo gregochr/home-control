@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -37,6 +38,8 @@ public final class HistoryStore implements AutoCloseable {
     private final TroubleLog log;
     private final ReentrantLock lock = new ReentrantLock();
     private final Map<String, String> heard = new HashMap<>();
+    /** The ticker when each of {@link #heard} last moved, to measure the service's clock against. */
+    private final Map<String, Long> heardTick = new HashMap<>();
     private final Map<String, Deadline> saveHeard = new HashMap<>();
     /** The services heard from since the store was made: what {@link #close} saves. */
     private final Set<String> followed = new HashSet<>();
@@ -127,7 +130,8 @@ public final class HistoryStore implements AutoCloseable {
     }
 
     /**
-     * Stores what a snapshot shows to have changed, and the gap before it.
+     * Stores what a snapshot shows to have changed, and the gap before it. If the service's clock has moved back since
+     * the stream was last heard, the gap's end is not known: see {@link Gap}.
      *
      * @param header its header
      * @param data the text of its {@code data} member
@@ -151,9 +155,11 @@ public final class HistoryStore implements AutoCloseable {
             breaks.connected(service);
             String last = heard.get(service);
             GapReason why = breaks.why(service);
+            Long tick = heardTick.get(service);
+            Long ran = tick == null ? null : TimeUnit.NANOSECONDS.toMillis(settings.ticker().getAsLong() - tick);
             try {
                 write(storing(service), service, connection -> {
-                    new Recorder(new Writer(connection), now).snapshot(header, states, last, why);
+                    new Recorder(new Writer(connection), now).snapshot(header, states, last, ran, why);
                     return null;
                 });
             } catch (StoreException e) {
@@ -202,7 +208,7 @@ public final class HistoryStore implements AutoCloseable {
             breaks.connected(service);
             followed.add(service);
             if (upTo != null && !lost.containsKey(service)) {
-                heard.put(service, upTo);
+                hear(service, upTo);
             }
             Deadline due = saveHeard.get(service);
             if (due == null || due.hasPassed()) {
@@ -221,8 +227,9 @@ public final class HistoryStore implements AutoCloseable {
     /**
      * Notes why a stream that lost nothing itself is being paused, so that its next gap says so if the service no
      * longer holds what was missed. Only a trouble that stops all writing for a while names a reason: disk low, or
-     * cannot write. It writes nothing. The next committed event or snapshot clears it, and so does a heartbeat of a
-     * later connection, if nothing of the service was lost. A reason of the service's own loss comes first.
+     * cannot write. It writes nothing. A committed event or snapshot of a later connection clears it, and so does a
+     * heartbeat of one, if nothing of the service was lost: what the paused connection still hands over does not. A
+     * reason of the service's own loss comes first.
      *
      * @param service the service
      * @param trouble what stopped the writing
@@ -285,7 +292,7 @@ public final class HistoryStore implements AutoCloseable {
 
     /**
      * Notes that an event was read but skipped because the store cannot take it. As {@link #unreadable}, with the
-     * gap's reason {@code fault}.
+     * gap's reason {@code fault}, which a following {@link #unreadable} leaves standing.
      *
      * @param service the service
      */
@@ -423,13 +430,20 @@ public final class HistoryStore implements AutoCloseable {
     private void saved(String service, Instant ts) {
         lost.remove(service);
         followed.add(service);
-        heard.put(service, Times.text(ts));
+        hear(service, Times.text(ts));
         saveHeard.put(service, Deadline.after(settings.ticker(), HEARD_EVERY));
         breaks.stored(service);
+        log.agreed(service);
         // a stored event or snapshot writes the stream's row too
         log.worked("save:" + service);
         // and what an unreadable event could not be noted by is done by it
         log.worked(noting(service));
+    }
+
+    /** When the stream was last heard moves: by the service's time, with the ticker noted beside it. */
+    private void hear(String service, String time) {
+        heard.put(service, time);
+        heardTick.put(service, settings.ticker().getAsLong());
     }
 
     private static String noting(String service) {

@@ -24,12 +24,4 @@ final class Times {
     static String text(Instant time) {
         return FORM.format(time);
     }
-
-    static String earlier(String one, String other) {
-        return one.compareTo(other) <= 0 ? one : other;
-    }
-
-    static String later(String one, String other) {
-        return one.compareTo(other) >= 0 ? one : other;
-    }
 }

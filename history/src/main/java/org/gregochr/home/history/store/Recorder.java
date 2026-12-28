@@ -16,6 +16,8 @@ import tools.jackson.databind.node.ObjectNode;
 final class Recorder {
 
     private static final Duration THINNING = Duration.ofSeconds(30);
+    /** How much less than the ticker's the service's time may run before its clock is taken to have moved back. */
+    private static final Duration SHORT_BY = Duration.ofMinutes(1);
 
     /** One resource's state as it arrived: its header, its text, that text as a value, and what was passed over. */
     record Report(EventHeader header, String data, ObjectNode state, long skipped) {
@@ -101,11 +103,40 @@ final class Recorder {
         }
     }
 
-    /** Breaks the chain of every member of a resource. */
+    /**
+     * The gap before a snapshot. Over a clock set back its ends are of different readings of the clock, so where it
+     * ends cannot be said.
+     */
+    private static Gap missed(EventHeader header, Followed position, String heard, boolean movedBack, GapReason why) {
+        String resumed = Times.text(header.ts());
+        return movedBack
+            ? new Gap(header.service(), heard, null, GapReason.CLOCK_MOVED_BACK.wire(), resumed)
+            : new Gap(header.service(), heard, resumed, why.of(position, header.epoch()).wire(), resumed);
+    }
+
+    /**
+     * Whether the service's clock has been set back since the stream was last heard: the snapshot is earlier than
+     * that, or the service's time between them is short of the ticker's by more than a minute.
+     */
+    private static boolean movedBack(String heard, Instant ts, Long ran) {
+        if (Times.text(ts).compareTo(heard) < 0) {
+            return true;
+        }
+        return ran != null && ran - (ts.toEpochMilli() - Instant.parse(heard).toEpochMilli()) > SHORT_BY.toMillis();
+    }
+
+    /**
+     * Breaks the chain of every member of a resource. With no time, the service's clock has moved and no earlier
+     * moment of it is kept.
+     */
     private void broken(String service, String resource, Writer.Latest latest, String heard, boolean ramping)
             throws SQLException {
         Members members = Members.of(latest);
-        members.broken(heard);
+        if (heard == null) {
+            members.forget();
+        } else {
+            members.broken(heard);
+        }
         writer.latest(service, resource, new Writer.Latest(latest.eventId(), members.reported(), members.silent(),
             members.unsure(), members.broke(), latest.epoch(), ramping));
     }
@@ -152,9 +183,10 @@ final class Recorder {
      * A resource that is missing is not known, never removed.
      *
      * @param lastHeard when the stream was last heard, or null if not since the store was made
+     * @param ran the milliseconds of the ticker since then, or null if the store did not see it move
      * @param why the reason if there is something better to say than a restart or too far behind
      */
-    void snapshot(EventHeader header, Map<String, String> resources, String lastHeard, GapReason why)
+    void snapshot(EventHeader header, Map<String, String> resources, String lastHeard, Long ran, GapReason why)
             throws SQLException {
         String service = header.service();
         Followed position = writer.stream(service);
@@ -165,11 +197,34 @@ final class Recorder {
             heard = lastHeard == null ? position.lastHeard() : lastHeard;
         }
         boolean gap = position == null || !position.epoch().equals(header.epoch()) || position.seq() != header.seq();
+        boolean movedBack = gap && position != null && movedBack(heard, header.ts(), ran);
         if (gap) {
-            // a clock that has stepped back would put the end before the start
-            writer.gap(new Gap(service, Times.earlier(heard, to), Times.later(heard, to),
-                why.of(position, header.epoch()).wire()));
+            writer.gap(missed(header, position, heard, movedBack, why));
         }
+        Map<String, ObjectNode> states = readable(resources);
+        breakBefore(service, states.keySet(), gap, movedBack ? null : heard);
+        for (Map.Entry<String, ObjectNode> state : states.entrySet()) {
+            EventHeader row = new EventHeader(service, "state", header.epoch(), header.seq(), header.ts(),
+                state.getKey(), header.eventId());
+            seen(new Report(row, resources.get(state.getKey()), state.getValue(), 0), heard);
+        }
+        writer.stream(new Followed(service, header.epoch(), header.seq(), to, true));
+    }
+
+    /** Breaks what a snapshot's gap broke, or else what it does not show. */
+    private void breakBefore(String service, Set<String> shown, boolean gap, String heard) throws SQLException {
+        for (String resource : writer.resources(service)) {
+            boolean there = shown.contains(resource);
+            if (gap || !there) {
+                Writer.Latest latest = writer.latest(service, resource);
+                // a resource that is not there is not known to be ramping
+                broken(service, resource, latest, heard, there && latest.ramping());
+            }
+        }
+    }
+
+    /** The resources of a snapshot whose state can be read. */
+    private static Map<String, ObjectNode> readable(Map<String, String> resources) {
         Map<String, ObjectNode> states = new LinkedHashMap<>();
         resources.forEach((resource, data) -> {
             ObjectNode state = StateJson.state(data);
@@ -177,20 +232,7 @@ final class Recorder {
                 states.put(resource, state);
             }
         });
-        for (String resource : writer.resources(service)) {
-            boolean there = states.containsKey(resource);
-            if (gap || !there) {
-                Writer.Latest latest = writer.latest(service, resource);
-                // a resource that is not there is not known to be ramping
-                broken(service, resource, latest, heard, there && latest.ramping());
-            }
-        }
-        for (Map.Entry<String, ObjectNode> state : states.entrySet()) {
-            EventHeader row = new EventHeader(service, "state", header.epoch(), header.seq(), header.ts(),
-                state.getKey(), header.eventId());
-            seen(new Report(row, resources.get(state.getKey()), state.getValue(), 0), heard);
-        }
-        writer.stream(new Followed(service, header.epoch(), header.seq(), to, true));
+        return states;
     }
 
     /**

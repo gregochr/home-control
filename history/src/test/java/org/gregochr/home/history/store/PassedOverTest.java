@@ -51,6 +51,19 @@ class PassedOverTest {
         }
     }
 
+    /** As the follower has it: the feed says skipped and throws, and the follower then says unreadable. */
+    @Test
+    void theUnreadableThatFollowsASkippedEventLeavesItsFault() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.skipped(Fixture.SONOS);
+            store.unreadable(Fixture.SONOS);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, LOUNGE, volume(30));
+
+            assertThat(store.gaps()).last().extracting(Gap::reason).isEqualTo("fault");
+        }
+    }
+
     /** The follower's next connection could not say it, but a store restarted before it keeps the break. */
     @Test
     void theBreakForASkippedEventIsInTheFile() throws Exception {
@@ -82,25 +95,37 @@ class PassedOverTest {
     }
 
     @Test
-    void eachEventWithNoSnapshotOfItsEpochHasALineOfItsOwn() throws Exception {
+    void eventsWithNoSnapshotOfTheirEpochAreSaidOnceForEachServiceUntilSomethingOfItIsStored() throws Exception {
         Logger logger = (Logger) LoggerFactory.getLogger(TroubleLog.class);
         ListAppender<ILoggingEvent> logged = new ListAppender<>();
         logged.start();
         logger.addAppender(logged);
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
-            for (long seq = 4; seq <= 5; seq++) {
-                long next = seq;
-                assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, next, LOUNGE, volume(30)))
-                    .isInstanceOf(OutOfOrder.class);
-            }
+            disagrees(fixture, store, Fixture.SONOS, 4);
+            disagrees(fixture, store, Fixture.SONOS, 5);
+            disagrees(fixture, store, Fixture.HUE, 6);
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 7);
+            disagrees(fixture, store, Fixture.SONOS, 8);
+            fixture.state(store, Fixture.SONOS, 9, LOUNGE, volume(30));
+            disagrees(fixture, store, Fixture.SONOS, 10);
 
-            assertThat(logged.list).extracting(ILoggingEvent::getLevel).containsExactly(Level.WARN, Level.WARN);
+            assertThat(logged.list).extracting(ILoggingEvent::getLevel).containsOnly(Level.WARN);
             assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-                "history store: event 4 of sonos has no snapshot of its epoch; the file and the follower disagree",
-                "history store: event 5 of sonos has no snapshot of its epoch; the file and the follower disagree");
+                line(4, Fixture.SONOS), line(6, Fixture.HUE), line(8, Fixture.SONOS), line(10, Fixture.SONOS));
         } finally {
             logger.detachAppender(logged);
         }
+    }
+
+    /** An event of a run that no snapshot was stored of. */
+    private static void disagrees(Fixture fixture, HistoryStore store, String service, long seq) {
+        assertThatThrownBy(() -> store.event(fixture.header(service, "state", "another", seq, LOUNGE), volume(30)))
+            .isInstanceOf(OutOfOrder.class);
+    }
+
+    private static String line(long seq, String service) {
+        return "history store: event " + seq + " of " + service
+            + " has no snapshot of its epoch; the file and the follower disagree";
     }
 }
