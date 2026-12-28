@@ -80,6 +80,7 @@ final class StreamOrder {
     private final AtomicInteger protocolErrors = new AtomicInteger();
     private final Skips skips = new Skips();
     private volatile String lastEventId;
+    private volatile boolean closed;
     private String epoch;
     private long generation;
     private long lastSeq;
@@ -112,9 +113,17 @@ final class StreamOrder {
         return skips.count();
     }
 
-    /** True once after the stream has got past the events it skipped. */
-    boolean takeRecovered() {
-        return skips.takeRecovered();
+    /** The stream has been healthy for long enough: false if it is not yet past the events it skipped. */
+    boolean recover() {
+        return locked(skips::recover);
+    }
+
+    /**
+     * Passes on nothing that has not begun yet, from any connection. It takes no lock, so it does not wait for a
+     * handler that is running.
+     */
+    void close() {
+        closed = true;
     }
 
     /**
@@ -139,7 +148,7 @@ final class StreamOrder {
      */
     void sequenceBroken(long forGeneration) {
         locked(() -> {
-            if (forGeneration == generation) {
+            if (forGeneration == generation && !closed) {
                 lastEventId = null;
                 protocolErrors.incrementAndGet();
                 handler.unreadable();
@@ -156,7 +165,7 @@ final class StreamOrder {
     void heartbeat(long forGeneration) {
         locked(() -> {
             // A connection that resumes from nothing has heard nothing of the service's state until its snapshot.
-            if (forGeneration == generation && (resumed || !first)) {
+            if (forGeneration == generation && !closed && (resumed || !first)) {
                 handler.heartbeat();
             }
             return null;
@@ -170,7 +179,9 @@ final class StreamOrder {
     void disconnected() {
         locked(() -> {
             generation++;
-            handler.disconnected();
+            if (!closed) {
+                handler.disconnected();
+            }
             return null;
         });
     }
@@ -187,7 +198,7 @@ final class StreamOrder {
     }
 
     private Delivery applyLocked(long forGeneration, StreamEvent event) {
-        if (forGeneration != generation) {
+        if (forGeneration != generation || closed) {
             return new Delivery(Result.DROPPED, StreamHandler.NOTHING);
         }
         boolean opening = first;
@@ -235,7 +246,9 @@ final class StreamOrder {
         lastEventId = null;
         skips.skipped(event, snapshot);
         try {
-            handler.unreadable();
+            if (!closed) {
+                handler.unreadable();
+            }
         } catch (RuntimeException e) {
             LOG.warn("The {} stream's handler threw {} on a skipped event", event.service(),
                 e.getClass().getSimpleName());

@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
+import org.gregochr.home.deck.testing.FakeEventServer;
+
 import org.gregochr.home.platform.core.time.Waiter;
 
 /** The follower on its own: its handler records what it is given and announces every snapshot and state. */
@@ -86,6 +88,20 @@ final class FollowerRig extends LoopBench {
     /** A rig whose headers timeout is 300 ms real time, for the tests that wait it out. */
     static FollowerRig hueShortHeaders() throws IOException {
         return of(shortTimeouts(Duration.ofMillis(300), 1_048_576L));
+    }
+
+    /** Moves the clock on in 30-second steps, with a heartbeat each time so the idle timeout never fires. */
+    void keepAliveFor(FakeEventServer.Connection connection, long total) throws InterruptedException {
+        // The idle watch is scheduled by the loop thread just after the headers: move the clock only once it exists.
+        until("the idle watch to be scheduled", () -> scheduler.pendingTasks() > 0);
+        long done = 0;
+        while (done < total) {
+            long step = Math.min(30, total - done);
+            scheduler.advance(Duration.ofSeconds(step));
+            done += step;
+            connection.send(": heartbeat\n\n");
+            until("the heartbeat to count", () -> freshness.activityAge().isZero());
+        }
     }
 
     /** The {@code seq} of each event given, in order. */

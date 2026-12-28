@@ -37,10 +37,12 @@ the thread and liveness names are given to it. Three things are new, and the dec
 - **the position moves only when the handler returns normally.** If it throws, the connection ends and the next resumes from the last position the handler gave back;
 - **pause and resume.** A paused loop counts as alive. A pause has taken effect only once the connection has ended and the handler has been told (`StreamLoop.parked()`): whatever must follow the last event waits for that.
 
-**What a handler's throw means.** `UnusableEvent` says this event can never be taken. The follower gives it up: one log line for each distinct one (type and `seq` only), a count (`skippedEvents`), `unreadable()`, and a reconnect without an
-id, for a fresh snapshot. The delay grows from 1 s to 30 s as usual and a successful connect doesn't reset it; it starts again once an event at or after the skipped one's `seq`, or of another epoch, has been taken (after an unusable
-snapshot, any snapshot). Until a snapshot has been taken the handler is told nothing that would close its gap. **Any other throw** means "try again": the next connection resumes from the last event taken. A null `ts` is the handler's to
-judge. Once a connection is over, or the follower closed, nothing more of it reaches the handler.
+**What a handler's throw means.** `UnusableEvent` says this event can never be taken. The follower gives it up: one log line for the first (type and `seq` only) and, while the stream has not recovered, only a count, with a line at every hundredth and
+one with the total when it recovers; a count (`skippedEvents`), `unreadable()`, and a reconnect without an id, for a fresh snapshot. The delay grows from 1 s to 30 s as usual. It goes back only once the stream is past the skipped event (one at
+or after its `seq`, or of another epoch, has been taken; after an unusable snapshot, any snapshot) **and** has then stayed caught up for 60 s with no further skip or protocol error; a connection that ends for another reason sooner does not reset
+it, and protocol errors follow the same rule. (With the real services each reconnect's snapshot is past the last skip at once, so being past it alone would leave the delay at 1 s for ever.) Until a snapshot has been taken the handler is told
+nothing that would close its gap. **Any other throw** means "try again": the next connection resumes from the last event taken. A null `ts` is the handler's to judge. Once a connection is over, or the follower closed, nothing more of it reaches
+the handler. **Close** waits up to the join timeout and says whether the loop has ended; if a handler call outlasts it, nothing not yet begun (the `disconnected()` call too) is passed on, and `ended()` says when the handler's resources may be closed.
 
 **13a.2, the move**: the follower and its tests go to a new library module, `platform-client`, with `git mv` and nothing else. It depends on `platform-core` only; its tests also use the starter. The fake event server
 and the rig become its test jar. The proof for the deck: **its pact files don't change by a byte**, and its projection and start-up tests pass.

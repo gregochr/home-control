@@ -193,8 +193,9 @@ class StreamLoopResumeTest {
         URI uri = rig.server.eventsUri();
         FollowedStream named = new FollowedStream("lights", uri, "history", "history-follow-lights",
             "history-http-lights-", "history-check-lights");
-        try (StreamLoop loop = new StreamLoop(named, LoopBench.hueSettings(), rig.environment(),
-            new Freshness(LoopBench.SECOND, rig.clock.ticker()), event -> StreamHandler.NOTHING)) {
+        StreamLoop loop = new StreamLoop(named, LoopBench.hueSettings(), rig.environment(),
+            new Freshness(LoopBench.SECOND, rig.clock.ticker()), event -> StreamHandler.NOTHING);
+        try {
             loop.start();
 
             assertThat(rig.server.awaitRequest(1).headers()).containsEntry("x-client-id", "history");
@@ -202,6 +203,8 @@ class StreamLoopResumeTest {
                 .contains("history-follow-lights");
             rig.clock.advance(LoopBench.SECOND.multipliedBy(600));
             assertThat(rig.liveness.evaluate().checks()).containsKey("history-check-lights");
+        } finally {
+            loop.close();
         }
     }
 }

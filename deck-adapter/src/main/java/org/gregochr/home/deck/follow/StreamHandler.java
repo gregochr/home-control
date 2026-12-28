@@ -4,7 +4,8 @@ package org.gregochr.home.deck.follow;
  * The caller's half of a followed stream. Its methods are never called concurrently (the follower holds its ordering
  * lock across each call), but they are not all called on one thread. A method that throws ends the connection, except
  * {@link #disconnected()}, whose failure is only logged. Nothing is called once {@link #disconnected()} has been,
- * until a new connection, and nothing after the follower is closed.
+ * until a new connection, and nothing after the follower is closed (but see {@link StreamLoop#close()} for a call that
+ * is running then).
  */
 @FunctionalInterface
 public interface StreamHandler {
@@ -24,6 +25,8 @@ public interface StreamHandler {
      *
      * <p>The follower does not judge an event's {@code ts}: it may be null, and what that means is the handler's to
      * say.
+     *
+     * <p>What it returns runs outside the lock, so it may run after {@link #disconnected()} has been called.
      *
      * @param event the event
      * @return what to run once the position has moved and the lock is released, such as telling listeners

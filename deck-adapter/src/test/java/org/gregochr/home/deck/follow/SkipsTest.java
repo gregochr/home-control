@@ -17,14 +17,21 @@ class SkipsTest {
     }
 
     @Test
-    void itHasRecoveredOnceAnEventAtOrAfterTheSkippedOneIsTaken() {
+    void itIsPastThemOnceAnEventAtOrAfterTheSkippedOneIsTaken() {
         skips.skipped(event("state", RUN, 5), false);
 
         skips.taken(event("snapshot", RUN, 4), true);
-        assertThat(skips.takeRecovered()).isFalse();
+        assertThat(skips.recover()).isFalse();
         skips.taken(event("state", RUN, 5), false);
-        assertThat(skips.takeRecovered()).isTrue();
-        assertThat(skips.takeRecovered()).as("told once").isFalse();
+        assertThat(skips.recover()).isTrue();
+    }
+
+    @Test
+    void withNothingSkippedThereIsNothingToBePast() {
+        try (LogCapture log = new LogCapture()) {
+            assertThat(skips.recover()).isTrue();
+            assertThat(log.messages()).isEmpty();
+        }
     }
 
     @Test
@@ -33,7 +40,7 @@ class SkipsTest {
 
         skips.taken(event("snapshot", "run2", 1), true);
 
-        assertThat(skips.takeRecovered()).isTrue();
+        assertThat(skips.recover()).isTrue();
     }
 
     @Test
@@ -42,7 +49,7 @@ class SkipsTest {
 
         skips.taken(event("snapshot", RUN, 3), true);
 
-        assertThat(skips.takeRecovered()).isTrue();
+        assertThat(skips.recover()).isTrue();
     }
 
     @Test
@@ -52,21 +59,29 @@ class SkipsTest {
 
         skips.taken(event("state", RUN, 6), false);
 
-        assertThat(skips.takeRecovered()).isFalse();
+        assertThat(skips.recover()).isFalse();
         assertThat(skips.count()).isEqualTo(2);
     }
 
     @Test
-    void anUnusableSnapshotIsSaidOnceUntilOneIsTakenHoweverItsSeqMoves() {
+    void theFirstSkipIsLoggedThenEveryHundredthAndTheCountAtTheRecovery() {
         try (LogCapture log = new LogCapture()) {
-            skips.skipped(event("snapshot", RUN, 1), true);
-            skips.skipped(event("snapshot", RUN, 2), true);
-            skips.taken(event("snapshot", RUN, 3), true);
-            skips.skipped(event("snapshot", RUN, 4), true);
+            for (long seq = 1; seq <= 201; seq++) {
+                skips.skipped(event("state", RUN, seq), false);
+            }
+            skips.taken(event("state", RUN, 201), false);
+            skips.recover();
+            skips.recover();
+            skips.skipped(event("state", RUN, 300), false);
+            skips.taken(event("state", RUN, 300), false);
+            skips.recover();
 
             assertThat(log.messages()).containsExactly(
-                "The hue stream skipped an event its handler cannot use: type snapshot, seq 1",
-                "The hue stream skipped an event its handler cannot use: type snapshot, seq 4");
+                "The hue stream skipped an event its handler cannot use: type state, seq 1",
+                "The hue stream has skipped 100 events without recovering",
+                "The hue stream has skipped 200 events without recovering",
+                "The hue stream recovered after skipping 201 events",
+                "The hue stream skipped an event its handler cannot use: type state, seq 300");
         }
     }
 
@@ -77,21 +92,6 @@ class SkipsTest {
 
             assertThat(log.messages()).containsExactly(
                 "The hue stream skipped an event its handler cannot use: type " + "x".repeat(40) + ", seq 7");
-        }
-    }
-
-    @Test
-    void onlySoManyDistinctSkipsAreRemembered() {
-        try (LogCapture log = new LogCapture()) {
-            for (long seq = 1; seq <= 65; seq++) {
-                skips.skipped(event("state", RUN, seq), false);
-            }
-            skips.skipped(event("state", RUN, 65), false);
-            assertThat(log.messages()).hasSize(65);
-
-            skips.skipped(event("state", RUN, 1), false);
-
-            assertThat(log.messages()).as("the oldest was forgotten").hasSize(66);
         }
     }
 

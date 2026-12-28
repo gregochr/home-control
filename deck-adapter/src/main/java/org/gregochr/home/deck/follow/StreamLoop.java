@@ -17,15 +17,19 @@ import org.slf4j.LoggerFactory;
  * <p>After a connection ends the loop waits a jittered backoff from 1 s doubling to 30 s, reset only once a
  * connection has stayed caught up for 60 s. A 503 waits the larger of the backoff and its {@code Retry-After}, held
  * to 30 s; a 403 (the Host check refused the URL, a configuration error) waits the longest backoff. A protocol error
- * never resets the backoff. An event the handler gives up as {@link UnusableEvent} ends the connection too, and the
- * delay grows until an event at or after it, or a snapshot in place of an unusable one, has been taken. When a stream
+ * never resets the backoff. An event the handler gives up as {@link UnusableEvent} ends the connection too. The delay
+ * those two grew goes back only once the stream is past the event and has then stayed caught up for 60 s with neither
+ * again; a connection that ends for another reason sooner does not reset it. When a stream
  * that was logged as down gets its snapshot again, the loop logs one INFO "back" line for that outage (the first
  * connect logs nothing). Logs name the service and the kind of failure, never a body or a payload.
  *
  * <p>{@link #pause()} ends the connection and opens no other until {@link #resume()}, which connects at once from the
  * last position. A loop parked in a pause counts as alive. {@link #parked()} says when the pause has taken effect.
+ *
+ * <p>{@link #close()} may give up waiting for a handler that is still running. A handler's resources may be closed
+ * only once {@link #ended()} says so.
  */
-public final class StreamLoop implements AutoCloseable {
+public final class StreamLoop {
 
     private static final Logger LOG = LoggerFactory.getLogger(StreamLoop.class);
 
@@ -90,11 +94,11 @@ public final class StreamLoop implements AutoCloseable {
         this.freshness = freshness;
         this.parking = new Parking(stream.service(), settings, environment, () -> stopped);
         this.order = new StreamOrder(handler, start);
-        this.reconnects = new Reconnects(stream.service(), settings, environment);
+        this.reconnects = new Reconnects(stream.service(), settings, environment, order::recover);
         this.http = new LoopHttp(stream.httpThreadPrefix(), settings);
         this.progress = new LoopProgress(environment, settings.livenessLimit(), stream.service());
         this.parts = new StreamSession.Parts(http.client(), stream.eventsUri(), settings, environment, order,
-            new EventReader(stream.service()), freshness, progress::touch, openConnections, stream, beforeTail,
+            new EventReader(stream.service()), freshness, this::progressed, openConnections, stream, beforeTail,
             reconnects::caughtUp);
         environment.liveness().register(stream.livenessName(),
             () -> progress.check(started && !stopped && !parked));
@@ -112,9 +116,15 @@ public final class StreamLoop implements AutoCloseable {
         thread.start();
     }
 
-    /** Stops the loop: ends the connection, wakes the thread and waits for it, up to the join timeout. */
-    @Override
-    public void close() {
+    /**
+     * Stops the loop: ends the connection, wakes the thread and waits for it, up to the join timeout. Once it has
+     * returned, nothing that had not already begun reaches the handler, {@link StreamHandler#disconnected()} included.
+     * A call of the handler that was running then cannot be recalled.
+     *
+     * @return whether the loop has ended; false if it was still waiting for the handler, which {@link #ended()} can
+     *     be asked about later
+     */
+    public boolean close() {
         requestStop();
         Thread joining;
         synchronized (this) {
@@ -130,7 +140,19 @@ public final class StreamLoop implements AutoCloseable {
                 LOG.warn("The {} stream thread did not stop within {}", stream.service(), settings.joinTimeout());
             }
         }
+        order.close();
         http.shutdown();
+        return ended();
+    }
+
+    /**
+     * Whether the loop is over for good: its thread has finished, so no call of the handler made under the ordering
+     * lock is running or will be made. A loop that was closed without being started has ended.
+     *
+     * @return true once the loop has ended
+     */
+    public synchronized boolean ended() {
+        return thread == null ? stopped : !thread.isAlive();
     }
 
     /**
@@ -182,12 +204,13 @@ public final class StreamLoop implements AutoCloseable {
     /**
      * Whether a pause has taken effect: the connection is over, the handler has been told so, and nothing more reaches
      * it until {@link #resume()}. A caller that must act after the last event waits for this. A loop that was never
-     * started is not parked (nothing reaches its handler either).
+     * started is not parked (nothing reaches its handler either). A loop that has {@link #ended()} counts as parked,
+     * since nothing more will ever reach the handler.
      *
-     * @return true while the loop's thread waits out a pause
+     * @return true while the loop's thread waits out a pause, and once the loop has ended
      */
     public boolean parked() {
-        return parked && paused;
+        return parked && paused || ended();
     }
 
     /** The ordering this loop's connections go through, for a test to hold. */
@@ -244,9 +267,6 @@ public final class StreamLoop implements AutoCloseable {
                 if (stopped) {
                     return;
                 }
-                if (order.takeRecovered()) {
-                    reconnects.recovered();
-                }
                 if (result.end() == StreamSession.End.PAUSED) {
                     reconnects.paused(result);
                 } else {
@@ -265,6 +285,11 @@ public final class StreamLoop implements AutoCloseable {
                     stream.service());
             }
         }
+    }
+
+    private void progressed() {
+        progress.touch();
+        reconnects.alive();
     }
 
     private void awaitResume() throws InterruptedException {

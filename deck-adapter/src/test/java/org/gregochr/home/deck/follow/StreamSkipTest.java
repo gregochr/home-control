@@ -50,9 +50,13 @@ class StreamSkipTest {
         };
     }
 
+    /**
+     * What the services really send: each new connection gets a snapshot at the event that was refused, and the next
+     * event is refused too.
+     */
     @ParameterizedTest
     @ValueSource(strings = {"state", "snapshot"})
-    void aStreamThatAlwaysComesBackToTheSameEventBacksOffAndSaysSoOnce(String poisoned) throws Exception {
+    void aStreamWhoseEveryNewEventIsRefusedBacksOffAndSaysSoRarely(String poisoned) throws Exception {
         // A slice longer than the hour, so no open connection's wait can name the moment a later back-off ends at.
         StreamSettings usual = LoopBench.hueSettings();
         rig = FollowerRig.of(new StreamSettings(usual.connectTimeout(), usual.headersTimeout(), usual.joinTimeout(),
@@ -67,7 +71,8 @@ class StreamSkipTest {
             int connections = 0;
             while (elapsed < 3_600) {
                 Connection connection = rig.server.awaitConnection(++connections);
-                connection.send("state".equals(poisoned) ? snapshot(1) + state(2) : snapshot(1));
+                connection.send("state".equals(poisoned) ? snapshot(connections) + state(connections + 1)
+                    : snapshot(connections));
                 // The wait is recorded only if it is exactly this long, so a shorter one fails here.
                 rig.reconnect(seconds(delay));
                 elapsed += delay;
@@ -81,48 +86,119 @@ class StreamSkipTest {
             assertThat(rig.unreadables).hasValue(124);
             assertThat(log.messages()).filteredOn(message -> message.startsWith("The hue stream"))
                 .containsExactly("The hue stream skipped an event its handler cannot use: type " + poisoned
-                    + ", seq " + ("state".equals(poisoned) ? 2 : 1));
+                    + ", seq " + ("state".equals(poisoned) ? 2 : 1),
+                    "The hue stream has skipped 100 events without recovering");
             assertThat(log.messages()).noneMatch(message -> message.contains("is down"));
         }
     }
 
-    @Test
-    void onceTheStreamHasGotPastItTheDelayStartsAgainAndEventsArrive() throws Exception {
-        rig = FollowerRig.hue();
+    /** Refuses {@code count} events in a row, each on its own connection, at 1, 2, 4 ... seconds. */
+    private void skipsInARow(int count) throws Exception {
         refuse("state");
         rig.loop.start();
-        for (int connection = 1; connection <= 3; connection++) {
-            rig.server.awaitConnection(connection).send(snapshot(1) + state(2));
+        for (int connection = 1; connection <= count; connection++) {
+            rig.server.awaitConnection(connection).send(snapshot(connection) + state(connection + 1));
             rig.reconnect(seconds(1L << (connection - 1)));
         }
-        rig.onEvent = event -> { };
-        Connection good = rig.server.awaitConnection(4);
-        assertThat(rig.server.awaitRequest(4).headers()).doesNotContainKey("last-event-id");
-        good.send(snapshot(1) + state(2) + state(3));
-        LoopBench.until("the events after it", () -> rig.seqs().contains(3L));
-
-        good.end();
-
-        rig.reconnect(seconds(1));
-        assertThat(rig.server.awaitRequest(5).headers()).containsEntry("last-event-id", "run1-3");
     }
 
     @Test
-    void aSnapshotThatIncludesTheEventIsEnoughToHaveGotPastIt() throws Exception {
+    void anUnreadablePayloadBetweenSkipsCarriesTheDelayOn() throws Exception {
         rig = FollowerRig.hue();
-        refuse("state");
-        rig.loop.start();
-        for (int connection = 1; connection <= 3; connection++) {
-            rig.server.awaitConnection(connection).send(snapshot(1) + state(2));
-            rig.reconnect(seconds(1L << (connection - 1)));
-        }
+        skipsInARow(2);
+        rig.server.awaitConnection(3).send(snapshot(3) + "data: this is not json\n\n");
+        rig.reconnect(seconds(4));
+        rig.server.awaitConnection(4).send(snapshot(4) + state(5));
+        rig.reconnect(seconds(8));
+
+        assertThat(rig.server.awaitRequest(5)).isNotNull();
+        assertThat(rig.loop.protocolErrors()).isEqualTo(1);
+        assertThat(rig.loop.skippedEvents()).isEqualTo(3);
+    }
+
+    @Test
+    void anOrdinaryEndSoonAfterASkipDoesNotStartTheDelayAgain() throws Exception {
+        rig = FollowerRig.hue();
+        skipsInARow(3);
+        rig.onEvent = event -> { };
         Connection good = rig.server.awaitConnection(4);
-        good.send(snapshot(2));
-        LoopBench.until("the snapshot", () -> rig.seqs().getLast() == 2L && rig.link() == LinkState.OK);
+        assertThat(rig.server.awaitRequest(4).headers()).doesNotContainKey("last-event-id");
+        good.send(snapshot(4) + state(5));
+        LoopBench.until("the events after it", () -> rig.seqs().contains(5L));
 
         good.end();
 
+        rig.reconnect(seconds(8));
+        assertThat(rig.server.awaitRequest(5).headers()).containsEntry("last-event-id", "run1-5");
+    }
+
+    @Test
+    void sixtyGoodSecondsPastTheSkipsStartTheDelayAgainAndSayHowManyWereSkipped() throws Exception {
+        rig = FollowerRig.hue();
+        try (LogCapture log = new LogCapture()) {
+            skipsInARow(3);
+            rig.onEvent = event -> { };
+            Connection good = rig.server.awaitConnection(4);
+            good.send(snapshot(4));
+            rig.awaitAnnouncements(4);
+            rig.keepAliveFor(good, 60);
+
+            assertThat(log.messages()).contains("The hue stream recovered after skipping 3 events");
+            refuse("state");
+            good.send(state(9));
+            rig.reconnect(seconds(1));
+            assertThat(rig.server.awaitRequest(5)).isNotNull();
+        }
+    }
+
+    @Test
+    void fiftyNineGoodSecondsAreNotEnough() throws Exception {
+        rig = FollowerRig.hue();
+        try (LogCapture log = new LogCapture()) {
+            skipsInARow(3);
+            rig.onEvent = event -> { };
+            Connection good = rig.server.awaitConnection(4);
+            good.send(snapshot(4));
+            rig.awaitAnnouncements(4);
+            rig.keepAliveFor(good, 59);
+            refuse("state");
+            good.send(state(9));
+            rig.reconnect(seconds(8));
+
+            assertThat(rig.server.awaitRequest(5)).isNotNull();
+            assertThat(log.messages()).noneMatch(message -> message.contains("recovered"));
+        }
+    }
+
+    @Test
+    void aSingleBadEventAndSixtyGoodSecondsLeaveTheNextOneToStartFromASecond() throws Exception {
+        rig = FollowerRig.hue();
+        skipsInARow(1);
+        rig.onEvent = event -> { };
+        Connection good = rig.server.awaitConnection(2);
+        good.send(snapshot(2));
+        rig.awaitAnnouncements(2);
+        rig.keepAliveFor(good, 60);
+        refuse("state");
+        good.send(state(3));
+
         rig.reconnect(seconds(1));
+        assertThat(rig.server.awaitRequest(3)).isNotNull();
+    }
+
+    @Test
+    void sixtySecondsCaughtUpShortOfTheSkippedEventDoNotCount() throws Exception {
+        rig = FollowerRig.hue();
+        skipsInARow(3);
+        rig.onEvent = event -> { };
+        Connection behind = rig.server.awaitConnection(4);
+        behind.send(snapshot(2));
+        rig.awaitAnnouncements(4);
+        rig.keepAliveFor(behind, 60);
+        refuse("state");
+        behind.send(state(3));
+
+        rig.reconnect(seconds(8));
         assertThat(rig.server.awaitRequest(5)).isNotNull();
     }
 

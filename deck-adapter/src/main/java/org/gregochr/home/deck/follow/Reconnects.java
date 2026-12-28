@@ -6,6 +6,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 import org.gregochr.home.platform.core.time.Backoff;
 import org.gregochr.home.platform.core.time.Ticker;
@@ -14,7 +15,12 @@ import org.slf4j.LoggerFactory;
 
 /**
  * What a {@link StreamLoop} does about a connection that ended: how long to wait before the next one, and the one line
- * each outage gets in the log. Used by the loop's thread, except {@link #caughtUp()}, which a stream's thread calls.
+ * each outage gets in the log. Used by the loop's thread, except {@link #caughtUp()} and {@link #alive()}, which a
+ * stream's thread calls; the loop's thread reads what they change only once the connection is quiet.
+ *
+ * <p>An event given up as unusable and a payload that broke the sequence follow one rule: the delay they grew goes
+ * back only when the stream is past the event and has then stayed caught up for {@code backoffResetAfter}, with
+ * neither in between.
  */
 final class Reconnects {
 
@@ -28,13 +34,19 @@ final class Reconnects {
     private final StreamSettings settings;
     private final StreamEnvironment environment;
     private final Backoff backoff;
+    private final BooleanSupplier recover;
     private int attempt;
+    /** Whether the delay holds a skip or a protocol error that 60 good seconds have not yet followed. */
+    private boolean broken;
+    /** When the live connection caught up, until it has been judged healthy; null otherwise. */
+    private volatile Long since;
     private boolean failureLogged;
     /** True from an outage's "down" line until its "back" line; set by the loop thread, cleared by a stream one. */
     private final AtomicBoolean downLogged = new AtomicBoolean();
     private boolean forbiddenLogged;
 
-    Reconnects(String service, StreamSettings settings, StreamEnvironment environment) {
+    Reconnects(String service, StreamSettings settings, StreamEnvironment environment, BooleanSupplier recover) {
+        this.recover = recover;
         this.service = service;
         this.settings = settings;
         this.environment = environment;
@@ -43,6 +55,7 @@ final class Reconnects {
 
     /** Logs how the connection ended, updates the backoff, and returns how long to wait. */
     Duration after(StreamSession.Result result) {
+        since = null;
         resetBackoffAfterHealth(result);
         if (OPENED.contains(result.end())) {
             failureLogged = false;
@@ -56,13 +69,22 @@ final class Reconnects {
         return Collections.min(List.of(Collections.max(List.of(base, result.retryAfter())), settings.backoffMax()));
     }
 
-    /** The stream has got past the events it skipped: the next delay starts again. */
-    void recovered() {
-        attempt = 0;
+    /** The live connection gave a sign of life: once it has been caught up long enough, what broke before is over. */
+    void alive() {
+        Long from = since;
+        if (from != null && environment.ticker().getAsLong() - from >= Ticker.nanos(settings.backoffResetAfter())
+                && recover.getAsBoolean()) {
+            since = null;
+            if (broken) {
+                broken = false;
+                attempt = 0;
+            }
+        }
     }
 
     /** A pause is not a failure: nothing is logged and nothing is waited out. */
     void paused(StreamSession.Result result) {
+        since = null;
         resetBackoffAfterHealth(result);
         if (result.caughtUpTick() != null) {
             failureLogged = false;
@@ -72,6 +94,9 @@ final class Reconnects {
 
     /** A connection has its snapshot: if the stream was logged as down, this is the one line that says it is back. */
     void caughtUp() {
+        if (since == null) {
+            since = environment.ticker().getAsLong();
+        }
         if (downLogged.compareAndSet(true, false)) {
             LOG.info("The {} event stream is back: it has its snapshot", service);
         }
@@ -79,14 +104,17 @@ final class Reconnects {
 
     private void resetBackoffAfterHealth(StreamSession.Result result) {
         long now = environment.ticker().getAsLong();
-        // A protocol error never resets the backoff, however long the connection was healthy before it (STEP-5): a
+        // A connection that breaks never resets the backoff by ending, however long it was healthy before (STEP-5): a
         // service that keeps sending something unreadable is retried at rising intervals, never in a hot loop.
         boolean healthyLongEnough = result.caughtUpTick() != null
             && now - result.caughtUpTick() >= Ticker.nanos(settings.backoffResetAfter());
-        boolean broken = result.end() == StreamSession.End.PROTOCOL_ERROR
+        boolean breaks = result.end() == StreamSession.End.PROTOCOL_ERROR
             || result.end() == StreamSession.End.SKIPPED;
-        if (healthyLongEnough && !broken) {
+        if (breaks) {
+            broken = true;
+        } else if (healthyLongEnough) {
             attempt = 0;
+            broken = false;
         }
     }
 
