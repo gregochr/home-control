@@ -3,10 +3,12 @@ package org.gregochr.home.deck.config;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
 import org.gregochr.home.deck.companion.CompanionApi;
+import org.gregochr.home.deck.companion.OrderedSet;
 import org.gregochr.home.deck.companion.Pusher;
 import org.gregochr.home.deck.companion.PusherSettings;
 import org.gregochr.home.deck.deck.DeckLayout;
@@ -47,9 +49,16 @@ class CompanionBeans {
     Pusher companionPusher(DeckLayout layout, CompanionApi api,
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler,
             LivenessRegistry liveness) {
-        return new Pusher(new HashSet<>(VariableNames.all(layout)), api,
+        return new Pusher(new HashSet<>(VariableNames.all(layout)), musicSets(layout), api,
             PusherSettings.defaults(layout.resyncPeriod()),
             new Pusher.Environment(ticker, new ClockWaiter(), RandomGenerator.getDefault(), scheduler, liveness));
+    }
+
+    /** Each music entry's label and item describe what its play body plays: they are never allowed to disagree. */
+    static List<OrderedSet> musicSets(DeckLayout layout) {
+        return layout.musicEntries().stream().map(key -> new OrderedSet(
+            List.of(VariableNames.musicName(key), VariableNames.musicItem(key)), VariableNames.musicPlay(key)))
+            .toList();
     }
 
     @Bean

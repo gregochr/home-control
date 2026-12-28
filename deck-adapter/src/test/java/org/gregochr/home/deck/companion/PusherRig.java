@@ -2,6 +2,7 @@ package org.gregochr.home.deck.companion;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -38,15 +39,26 @@ final class PusherRig implements AutoCloseable {
     final LivenessRegistry liveness = new LivenessRegistry();
     final Pusher pusher;
 
+    static final OrderedSet SET = new OrderedSet(List.of("a", "b"), "c");
+
     PusherRig() {
         this(PusherSettings.defaults(Duration.ofSeconds(60)), null);
     }
 
     /** A rig whose pusher calls {@code custom} instead of the fake, if that is not null. */
     PusherRig(PusherSettings settings, CompanionApi custom) {
+        this(List.of(), settings, custom);
+    }
+
+    /** A rig with ordered sets among its variables. */
+    PusherRig(List<OrderedSet> sets, PusherSettings settings, CompanionApi custom) {
+        this(NAMES, sets, settings, custom);
+    }
+
+    PusherRig(Set<String> names, List<OrderedSet> sets, PusherSettings settings, CompanionApi custom) {
         clock.coupleTicker(new ManualTicker());
         waiter = new ParkingWaiter(clock);
-        pusher = new Pusher(NAMES, custom == null ? companion : custom, settings, new Pusher.Environment(
+        pusher = new Pusher(names, sets, custom == null ? companion : custom, settings, new Pusher.Environment(
             clock.ticker(), waiter, new FixedRandom(0.5), scheduler, liveness));
     }
 
