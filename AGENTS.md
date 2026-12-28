@@ -615,6 +615,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   address only the service's own play names one, and a mark never
   names a key the catalogue no longer holds. A favourite without a key is never reported. `MediaUris` is the one place
   that rule lives; only `StateProjector` and `Catalogue` use it.
+- deck-adapter never empties a `music_<entry>_…` variable because the music service is away, restarted or has a
+  wrong file: only when the entry is absent or gone from a list that is `ok` (STEP-12B section 5). An entry it cannot
+  read whole is left as it was too. `deck.music-url` has no default, so an existing config follows no third stream.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
   flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
   would need the room in its name. A room has eight variables (`_muted`, then `_item`, joined them), so the most

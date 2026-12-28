@@ -109,7 +109,12 @@
             <classifier>tests</classifier>
             <scope>test</scope>
         </dependency>
-        <!-- Verifying admin-app's pact. -->
+        <!-- Verifying the pacts of admin-app and deck-adapter. -->
+        <dependency>
+            <groupId>au.com.dius.pact.core</groupId>
+            <artifactId>model</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>au.com.dius.pact.provider</groupId>
             <artifactId>spring7</artifactId>

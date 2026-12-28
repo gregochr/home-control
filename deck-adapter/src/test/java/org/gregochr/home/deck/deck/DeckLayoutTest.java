@@ -3,6 +3,7 @@ package org.gregochr.home.deck.deck;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,25 +20,26 @@ class DeckLayoutTest {
     private static Raw valid() {
         return new Raw("http://127.0.0.1:8000", "http://127.0.0.1:8781", "http://127.0.0.1:8782", "deck",
             Duration.ofSeconds(60), Duration.ofSeconds(15), List.of("lounge"), List.of("lounge", "bed1"),
-            List.of("guest_room"), List.of("lounge_relax"));
+            List.of("guest_room"), List.of("lounge_relax"), "", List.of());
     }
 
     private static Raw with(String companion, String sonos, String hue, String clientId) {
         Raw base = valid();
         return new Raw(companion, sonos, hue, clientId, base.resyncPeriod(), base.syncPeriod(), base.sonosRooms(),
-            base.hueRooms(), base.hueZones(), base.hueScenes());
+            base.hueRooms(), base.hueZones(), base.hueScenes(), base.musicUrl(), base.musicEntries());
     }
 
     private static Raw periods(Duration resync, Duration sync) {
         Raw base = valid();
         return new Raw(base.companionUrl(), base.sonosUrl(), base.hueUrl(), base.clientId(), resync, sync,
-            base.sonosRooms(), base.hueRooms(), base.hueZones(), base.hueScenes());
+            base.sonosRooms(), base.hueRooms(), base.hueZones(), base.hueScenes(), base.musicUrl(),
+            base.musicEntries());
     }
 
     private static Raw keys(List<String> sonos, List<String> rooms, List<String> zones, List<String> scenes) {
         Raw base = valid();
         return new Raw(base.companionUrl(), base.sonosUrl(), base.hueUrl(), base.clientId(), base.resyncPeriod(),
-            base.syncPeriod(), sonos, rooms, zones, scenes);
+            base.syncPeriod(), sonos, rooms, zones, scenes, base.musicUrl(), base.musicEntries());
     }
 
     private static void rejects(Raw raw, String... fragments) {
@@ -200,5 +202,47 @@ class DeckLayoutTest {
         rejects(with("http://127.0.0.1:8000", null, "http://127.0.0.1:8782", "deck"), "deck.sonos-url");
         rejects(with("http://127.0.0.1:8000", "http://127.0.0.1:8781", null, "deck"), "deck.hue-url");
         rejects(periods(null, Duration.ofSeconds(15)), "deck.resync-period");
+    }
+
+    @Test
+    void theMusicServiceIsOptionalAndBlankMeansNoThirdStream() {
+        for (String url : java.util.Arrays.asList("", "  ", null)) {
+            DeckLayout layout = DeckLayout.parse(music(url, List.of()));
+
+            assertThat(layout.musicUrl()).as(url).isNull();
+            assertThat(layout.services()).containsExactly(ServiceName.HUE, ServiceName.SONOS);
+            assertThat(VariableNames.all(layout)).noneMatch(name -> name.startsWith("music_"));
+        }
+    }
+
+    @Test
+    void aMusicUrlAddsItsStreamAndItsEntries() {
+        DeckLayout layout = DeckLayout.parse(music("http://127.0.0.1:8785/", List.of("calm")));
+
+        assertThat(layout.services()).containsExactly(ServiceName.HUE, ServiceName.SONOS, ServiceName.MUSIC);
+        assertThat(layout.eventsUri(ServiceName.MUSIC)).isEqualTo(URI.create("http://127.0.0.1:8785/v1/events"));
+        assertThat(layout.resourcePaths(ServiceName.MUSIC)).containsExactly("entries/calm");
+        assertThat(layout.variableCount()).isEqualTo(DeckLayout.parse(valid()).variableCount() + 3 + 3);
+    }
+
+    @Test
+    void entriesNeedAUrlAndTheirKeysAreChecked() {
+        rejects(music("", List.of("calm")), "deck.variables.music-entries", "deck.music-url");
+        rejects(music("ftp://127.0.0.1", List.of()), "deck.music-url");
+        rejects(music("http://127.0.0.1:8785", List.of("Not A Key")), "deck.variables.music-entries[0]");
+        rejects(music("http://127.0.0.1:8785", List.of("calm", "calm")), "deck.variables.music-entries[1]");
+    }
+
+    @Test
+    void theMusicVariablesCountTowardsTheMost() {
+        List<String> entries = java.util.stream.IntStream.range(0, 90).mapToObj(index -> "e" + index).toList();
+
+        rejects(music("http://127.0.0.1:8785", entries), "256");
+    }
+
+    private static Raw music(String url, List<String> entries) {
+        Raw base = valid();
+        return new Raw(base.companionUrl(), base.sonosUrl(), base.hueUrl(), base.clientId(), base.resyncPeriod(),
+            base.syncPeriod(), base.sonosRooms(), base.hueRooms(), base.hueZones(), base.hueScenes(), url, entries);
     }
 }

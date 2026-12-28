@@ -140,6 +140,17 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
 - `music_<key>_play`: a body part, `"item":{…}` plus `,"shuffle":true` or `false` when the entry says so. Written by the JSON mapper from checked
   values, never cut, and with no name in it, so nothing needs escaping.
 
+As built (12.3d):
+
+- Both keys are optional, and `music-url` has no default, so an existing `config.yaml` adds no stream and no variable.
+  Entries without a URL are refused at start-up.
+- With a URL the deck also writes `music_online`, `music_link` and `music_sync_ts`, as for the other services. The
+  watch does not look at `music_sync_ts`: a missing music service is never an alert of the deck's.
+- An entry is emptied when it is absent or `gone` while `library/home` says `ok`, at start-up too: that includes a
+  configured key the list has never had.
+- An entry is written only when it can be read whole (name, item and a `shuffle` that is true, false or null). One
+  that cannot, a provider the deck does not know for instance, is left as Companion holds it, on an `ok` list too.
+
 **The button calls sonos-service directly**, as every button does: `POST /v1/rooms/<room>/item` with `{$(custom:music_dinner_play),"volume":15}`.
 Changing what a key plays needs nothing in Companion. **A new key on the deck** needs a line in `config.yaml`, its three variables made in
 Companion straight away (or the nightly backup fails), and an adapter restart.
@@ -206,6 +217,38 @@ music-service's own.
 **The advert check is no longer a condition for 12.3a.** It was to compare, by ear over several advert breaks, a
 station played by its number with the same station's favourite. Both lead the speaker to the same stream address, so
 listening cannot tell them apart and would decide nothing about which way to play it.
+
+### Companion 5.1.3: from the source, still to be seen on the box
+
+Read on 2026-12-28 at `bitfocus/companion` v5.1.3 and `bitfocus/companion-module-generic-http` v3.2.0 (the template
+names no module version, so look at the installed one). **Both hold.**
+
+**A variable inside the JSON body.** The body is a text field with `useVariables: true` (the module's `src/fields.js`,
+lines 11 to 19), so Companion fills variables in before the module sees it (`companion/lib/Variables/Util.ts`, lines
+103 to 104, and `parseVariablesInString` from line 196, which replaces only the `$(…)` itself). The module then runs
+`JSON.parse` on the result (`src/index.js`, line 83) and sends it (line 161). Quotes and braces arrive as written.
+
+- **Empty variable:** the text is `{,"volume":15}`, the parse fails, the module logs "Malformed JSON Body", marks the
+  connection with an error and **sends nothing** (lines 84 to 91).
+- **No such variable:** it is replaced by `$NA` (`shared-lib/lib/Variables.ts`, line 1; `Util.ts`, lines 259 and
+  265), so the text is `{$NA,"volume":15}` and the same happens.
+
+**A persisted value through a restart.** With "Persist value" on, every set writes the value as the variable's default
+(`companion/lib/Variables/CustomVariable.ts`, lines 552 to 560) and into the database at once
+(`companion/lib/Data/StoreBase.ts`, lines 700 to 706); the HTTP API sets it by the same path
+(`companion/lib/Service/HttpApi.ts`, line 605). At start-up each variable takes its default (`CustomVariable.ts`,
+lines 275 to 281). Without the tick the default stays empty, so the value is lost. **An import of custom variables
+takes the file's defaults** (lines 292 to 300), so importing the template empties them.
+
+**The one-minute check (owner).** Once the deck release has pushed a real entry, here `calm`:
+
+1. Give a spare key the action `sonos` POST `/v1/rooms/<room>/item` with the body
+   `{$(custom:music_calm_play),"volume":15}` and the `X-Client-Id` header. Press it: the room plays it.
+2. Stop the adapter's container, so that nothing can write the value again:
+   `docker stop $(docker ps -q --filter name=deck-adapter)`. Note the id it prints.
+3. `sudo systemctl restart companion`, then `curl -s http://127.0.0.1:8000/api/custom-variable/music_calm_play/value`.
+   The value is still there.
+4. `docker start <id>`, and delete the spare key.
 
 ## 8. Tests that matter
 

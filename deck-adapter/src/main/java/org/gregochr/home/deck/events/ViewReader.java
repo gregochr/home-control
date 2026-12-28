@@ -52,11 +52,15 @@ final class ViewReader {
             case HUE_HOME -> new HueHomeView(Fields.bool(reported, "online"));
             case SONOS_ROOM -> sonosRoom(reported, desired);
             case SONOS_HOME -> new SonosHomeView(Fields.bool(reported, "online"));
+            case MUSIC_ENTRY -> musicEntry(reported);
+            case MUSIC_HOME -> new MusicHomeView(Fields.bool(reported, "online"), Fields.text(reported, "list"));
         };
         return Optional.of(new Read(view, unexpected));
     }
 
-    private enum Kind { HUE_GROUP, HUE_HOME, SONOS_ROOM, SONOS_HOME }
+    private enum Kind {
+        HUE_GROUP, HUE_HOME, SONOS_ROOM, SONOS_HOME, MUSIC_ENTRY, MUSIC_HOME
+    }
 
     private Kind kindOf(String path) {
         int slash = path.indexOf('/');
@@ -65,10 +69,25 @@ final class ViewReader {
         }
         String head = path.substring(0, slash);
         String key = path.substring(slash + 1);
-        if (service == ServiceName.HUE) {
-            return hueKind(head, key);
+        return switch (service) {
+            case HUE -> hueKind(head, key);
+            case SONOS -> sonosKind(head, key);
+            case MUSIC -> musicKind(head, key);
+        };
+    }
+
+    private static Kind musicKind(String head, String key) {
+        if ("library".equals(head) && HOME.equals(key)) {
+            return Kind.MUSIC_HOME;
         }
-        return sonosKind(head, key);
+        return "entries".equals(head) && ResourceKey.isValid(key) ? Kind.MUSIC_ENTRY : null;
+    }
+
+    private static View musicEntry(JsonNode reported) {
+        JsonNode shuffle = reported.path("shuffle");
+        boolean readable = shuffle.isBoolean() || shuffle.isNull() || shuffle.isMissingNode();
+        return new MusicEntryView(Fields.isTrue(reported, "gone"), Fields.text(reported, "name"),
+            readable ? item(reported.path("item")) : null, Fields.bool(reported, "shuffle"));
     }
 
     private static Kind hueKind(String head, String key) {

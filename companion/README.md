@@ -45,6 +45,18 @@ reads `missing` has no Companion variable yet), or import the template and add t
 picks up a variable created later at its next resync, within a minute. All variables are text with an empty default;
 the adapter writes them.
 
+### The music list's variables
+
+With `deck.music-url` set, each entry in `deck.variables.music-entries` has three variables:
+`music_<key>_name` (the label), `music_<key>_item` (`<provider>:<type>:<id>`) and `music_<key>_play` (the part of a
+play request's body). **Tick "Persist value" on these three** (the template does): without it a Companion restart
+empties them, and they stay empty until the music service answers again. Nothing else needs the tick.
+
+The adapter never empties them because the music service is away, restarted or reading a wrong file. It empties them
+only when the entry has left a list that is right. **An empty label therefore means the key has nothing to play**: the
+entry is not in `music.yaml`, or its variables were made or imported while the service had no right list. Its button
+then sends nothing (Companion reports a malformed body on the connection).
+
 ## Buttons
 
 The template has no buttons: the layout is the owner's decision (below), and the real buttons are made in the UI.
@@ -77,6 +89,26 @@ The same button can name the item instead, which is also what the feedback compa
 ```
 
 The body also takes `members` and `volume`; see `docs/API.md`.
+
+### A music list entry as a button
+
+The button plays what the list says now, so changing the entry changes the button with nothing to do in Companion. Show
+`$(custom:music_dinner_name)` as its text. Its action is `sonos` **POST** `/v1/rooms/lounge/item` with the
+`X-Client-Id` header as above and this body (the outer braces and `volume` are yours; add `members` the same way):
+
+```
+{$(custom:music_dinner_play),"volume":15}
+```
+
+It is lit while the room plays it: **Variable: Check boolean expression** with
+`$(custom:sonos_room_lounge_item) == $(custom:music_dinner_item) && $(custom:sonos_room_lounge_playing) == 1`.
+
+The other form, should the first not work on the box (`docs/STEP-12B.md` section 7): the button carries the item
+itself, as in "A share link as a button", and the entry gives only its name.
+
+```json
+{"item": {"provider": "apple-music", "type": "playlist", "id": "pl.0123456789abcdef0123456789abcdef"}, "volume": 15}
+```
 
 ### Feedbacks
 

@@ -46,6 +46,8 @@ class CompanionFilesTest {
     private static final Set<String> TOP_LEVEL_KEYS = Set.of("version", "type", "instances", "custom_variables");
     private static final int EXPORT_FORMAT_VERSION = 12;
     private static final Set<String> ALLOWED_URLS = Set.of("http://127.0.0.1:8781", "http://127.0.0.1:8782");
+    /** An entry's variables, which must keep their value through a Companion restart (docs/STEP-12B.md 5). */
+    private static final Pattern PERSISTED = Pattern.compile("music_[a-z0-9_]+_(name|item|play)");
     private static final Pattern URL = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://[^\\s\"\\\\]*");
     private static final Pattern IPV4 = Pattern.compile("(?<![0-9.])\\d{1,3}(?:\\.\\d{1,3}){3}(?![0-9])");
     private static final Pattern IPV6 = Pattern.compile(
@@ -114,6 +116,17 @@ class CompanionFilesTest {
         String template = validTemplate().replace("\"defaultValue\": \"\"", "\"defaultValue\": \"on\"");
 
         assertThat(problems(template, List.of("sonos_online"))).singleElement().asString().contains("default");
+    }
+
+    @Test
+    void onlyAMusicEntrysVariablesKeepTheirValue() throws IOException {
+        String persisted = validTemplate().replace("\"persistCurrentValue\": false", "\"persistCurrentValue\": true");
+        String entry = validTemplate().replace("sonos_online", "music_calm_play");
+
+        assertThat(problems(persisted, List.of("sonos_online"))).singleElement().asString().contains("persist");
+        assertThat(problems(entry, List.of("music_calm_play"))).singleElement().asString().contains("persist");
+        assertThat(problems(entry.replace("\"persistCurrentValue\": false", "\"persistCurrentValue\": true"),
+            List.of("music_calm_play"))).isEmpty();
     }
 
     @Test
@@ -237,6 +250,9 @@ class CompanionFilesTest {
         for (String name : names) {
             if (!"".equals(definitions.path(name).path("defaultValue").asString("x"))) {
                 problems.add("the variable " + name + " must have an empty default");
+            }
+            if (definitions.path(name).path("persistCurrentValue").asBoolean() != PERSISTED.matcher(name).matches()) {
+                problems.add("the variable " + name + " must persist its value only if it is a music entry's");
             }
         }
         return problems;

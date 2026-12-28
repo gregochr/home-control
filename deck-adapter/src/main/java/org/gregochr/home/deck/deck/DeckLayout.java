@@ -4,6 +4,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -12,13 +13,15 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.http.BaseUrl;
 
 /**
- * What the owner configured for the deck (PLAN 4, STEP-5 5a "Configuration"), checked: three base URLs, the buttons'
+ * What the owner configured for the deck (PLAN 4, STEP-5 5a "Configuration"), checked: the services' base
+ * URLs, the buttons'
  * client id, the two periods and which resources the deck shows. Every rule about those values lives in
  * {@link #parse}, which names the property that breaks it and never the value of a URL.
  *
  * @param companionUrl Companion's base URL, an {@code http} URL whose host is exactly {@code 127.0.0.1}
  * @param sonosUrl sonos-service's base URL
  * @param hueUrl hue-service's base URL
+ * @param musicUrl music-service's base URL, or null when the deck does not follow it
  * @param clientId the buttons' {@code X-Client-Id}
  * @param resyncPeriod how often every variable is pushed again from the cache
  * @param syncPeriod how often the sync timestamps are pushed
@@ -26,10 +29,11 @@ import org.gregochr.home.platform.core.http.BaseUrl;
  * @param hueRooms the Hue room keys the deck shows
  * @param hueZones the Hue zone keys the deck shows
  * @param hueScenes the Hue scene keys the deck shows
+ * @param musicEntries the keys of the music list's entries the deck shows
  */
-public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clientId, Duration resyncPeriod,
-        Duration syncPeriod, List<String> sonosRooms, List<String> hueRooms, List<String> hueZones,
-        List<String> hueScenes) {
+public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, URI musicUrl, String clientId,
+        Duration resyncPeriod, Duration syncPeriod, List<String> sonosRooms, List<String> hueRooms,
+        List<String> hueZones, List<String> hueScenes, List<String> musicEntries) {
 
     /** The stream's own client id, which the buttons' must differ from. */
     public static final String STREAM_CLIENT_ID = "deck_adapter";
@@ -41,6 +45,8 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
     private static final int PER_HUE_GROUP = 2;
     private static final int PER_HUE_SCENE = 1;
     private static final int PER_SONOS_ROOM = 8;
+    private static final int MUSIC_GLOBAL_VARIABLES = 3;
+    private static final int PER_MUSIC_ENTRY = 3;
     private static final String COMPANION_HOST = "127.0.0.1";
     private static final Duration RESYNC_MIN = Duration.ofSeconds(10);
     private static final Duration RESYNC_MAX = Duration.ofMinutes(10);
@@ -60,10 +66,12 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
      * @param hueRooms {@code deck.variables.hue-rooms}
      * @param hueZones {@code deck.variables.hue-zones}
      * @param hueScenes {@code deck.variables.hue-scenes}
+     * @param musicUrl {@code deck.music-url}, blank or null for none
+     * @param musicEntries {@code deck.variables.music-entries}
      */
     public record Raw(String companionUrl, String sonosUrl, String hueUrl, String clientId, Duration resyncPeriod,
             Duration syncPeriod, List<String> sonosRooms, List<String> hueRooms, List<String> hueZones,
-            List<String> hueScenes) {
+            List<String> hueScenes, String musicUrl, List<String> musicEntries) {
     }
 
     /**
@@ -84,10 +92,16 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
         checkClientId(raw.clientId());
         checkRange("deck.resync-period", raw.resyncPeriod(), RESYNC_MIN, RESYNC_MAX);
         checkRange("deck.sync-period", raw.syncPeriod(), SYNC_MIN, SYNC_MAX);
-        DeckLayout layout = new DeckLayout(companion, sonos, hue, raw.clientId(), raw.resyncPeriod(),
+        URI music = raw.musicUrl() == null || raw.musicUrl().isBlank() ? null
+            : BaseUrl.parse("deck.music-url", raw.musicUrl());
+        List<String> entries = keys("deck.variables.music-entries", raw.musicEntries());
+        if (music == null && !entries.isEmpty()) {
+            throw new IllegalArgumentException("deck.variables.music-entries needs deck.music-url");
+        }
+        DeckLayout layout = new DeckLayout(companion, sonos, hue, music, raw.clientId(), raw.resyncPeriod(),
             raw.syncPeriod(), keys("deck.variables.sonos-rooms", raw.sonosRooms()),
             keys("deck.variables.hue-rooms", raw.hueRooms()), keys("deck.variables.hue-zones", raw.hueZones()),
-            keys("deck.variables.hue-scenes", raw.hueScenes()));
+            keys("deck.variables.hue-scenes", raw.hueScenes()), entries);
         if (layout.variableCount() > MAX_VARIABLES) {
             throw new IllegalArgumentException("deck.variables would produce " + layout.variableCount()
                 + " Companion variables; the most is " + MAX_VARIABLES);
@@ -102,17 +116,31 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
      */
     public int variableCount() {
         return GLOBAL_VARIABLES + PER_SONOS_ROOM * sonosRooms.size()
-            + PER_HUE_GROUP * (hueRooms.size() + hueZones.size()) + PER_HUE_SCENE * hueScenes.size();
+            + PER_HUE_GROUP * (hueRooms.size() + hueZones.size()) + PER_HUE_SCENE * hueScenes.size()
+            + (musicUrl == null ? 0 : MUSIC_GLOBAL_VARIABLES + PER_MUSIC_ENTRY * musicEntries.size());
+    }
+
+    /**
+     * Returns the services the deck follows.
+     *
+     * @return Hue and Sonos, and the music service when it has a URL
+     */
+    public List<ServiceName> services() {
+        return musicUrl == null ? List.of(ServiceName.HUE, ServiceName.SONOS) : List.of(ServiceName.values());
     }
 
     /**
      * Returns the URI of a service's event stream.
      *
-     * @param service the service
+     * @param service a service the deck follows
      * @return its base URL followed by {@code /v1/events}
      */
     public URI eventsUri(ServiceName service) {
-        URI base = service == ServiceName.HUE ? hueUrl : sonosUrl;
+        URI base = switch (service) {
+            case HUE -> hueUrl;
+            case SONOS -> sonosUrl;
+            case MUSIC -> Objects.requireNonNull(musicUrl, "deck.music-url");
+        };
         return URI.create(base + "/v1/events");
     }
 
@@ -124,11 +152,12 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
      * @return paths such as {@code rooms/lounge}
      */
     public List<String> resourcePaths(ServiceName service) {
-        if (service == ServiceName.SONOS) {
-            return sonosRooms.stream().map(key -> "rooms/" + key).toList();
-        }
-        return Stream.concat(hueRooms.stream().map(key -> "rooms/" + key),
-            hueZones.stream().map(key -> "zones/" + key)).toList();
+        return switch (service) {
+            case SONOS -> sonosRooms.stream().map(key -> "rooms/" + key).toList();
+            case HUE -> Stream.concat(hueRooms.stream().map(key -> "rooms/" + key),
+                hueZones.stream().map(key -> "zones/" + key)).toList();
+            case MUSIC -> musicEntries.stream().map(key -> "entries/" + key).toList();
+        };
     }
 
     private static void checkClientId(String clientId) {
