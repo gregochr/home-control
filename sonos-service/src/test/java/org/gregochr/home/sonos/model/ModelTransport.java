@@ -1,0 +1,338 @@
+package org.gregochr.home.sonos.model;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+import org.gregochr.home.platform.core.command.CommandId;
+
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Deadlines;
+import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouritePlay;
+import org.gregochr.home.sonos.device.HouseholdStatus;
+import org.gregochr.home.sonos.device.ItemTarget;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.device.Playing;
+import org.gregochr.home.sonos.device.RelaySource;
+import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.StreamTarget;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.FakeIds;
+
+/** The calls to the speakers: each takes time, may fail before or after doing it, and is judged as it arrives. */
+final class ModelTransport implements SonosTransport {
+
+    /** A wire fault waiting for the next write to a room. */
+    enum Fault { NONE, BEFORE, AFTER }
+
+    final Fault[] faults;
+    /** Whether the command running now is one of the service's own reloads. */
+    boolean reloading;
+    /** Told what a command really sent: true for a Play, false for a Pause. */
+    Consumer<Boolean> sent = play -> { };
+    /** The command running now. */
+    CommandId running;
+    private final Household household;
+    private final World world;
+    private final List<Favourite> favourites;
+
+    ModelTransport(Household household, List<Favourite> favourites) {
+        this.household = household;
+        this.world = household.world;
+        this.favourites = favourites;
+        this.faults = new Fault[world.speakers.size()];
+        java.util.Arrays.fill(faults, Fault.NONE);
+    }
+
+    private static int number(PlayerId player) {
+        return FakeIds.PLAYERS.indexOf(player.uuid()) + 1;
+    }
+
+    private Speaker speaker(PlayerId player) {
+        return world.speaker(number(player));
+    }
+
+    private <T> CallResult<T> call(PlayerId player, Step step, Supplier<CallResult<T>> work) {
+        Speaker speaker = speaker(player);
+        world.spend(world.latency());
+        if (!speaker.reachable || speaker.vanished) {
+            return new CallResult.TimedOut<>(step);
+        }
+        return work.get();
+    }
+
+    private <T> CallResult<T> write(PlayerId player, Step step, String what, Supplier<CallResult<T>> work) {
+        return call(player, step, () -> {
+            int index = number(player) - 1;
+            Fault fault = faults[index];
+            faults[index] = Fault.NONE;
+            String by = reloading ? "reload" : "command";
+            if (fault == Fault.BEFORE) {
+                world.log(by + ": " + what + " to " + number(player) + " fails, not done");
+                return new CallResult.TimedOut<>(step);
+            }
+            world.log(by + ": " + what + " to " + number(player)
+                + (fault == Fault.AFTER ? ", done, but no answer" : ""));
+            CallResult<T> done = work.get();
+            return fault == Fault.AFTER ? new CallResult.TimedOut<>(step) : done;
+        });
+    }
+
+    private CallResult<Void> setUri(PlayerId player, String uri) {
+        return setUri(player, uri, true);
+    }
+
+    private CallResult<Void> setUri(PlayerId player, String uri, boolean play) {
+        return write(player, Step.SET_URI, "set " + Household.kind(uri), () -> {
+            Speaker speaker = speaker(player);
+            boolean moving = speaker.moving();
+            household.stop(speaker, TransportState.STOPPED);
+            if (reloading) {
+                stoppedByOurLoad(speaker, uri, moving, play);
+            }
+            speaker.uri = uri;
+            speaker.track = Household.isRelayAddress(uri) ? uri : Household.TRACK;
+            if (moving) {
+                household.report(speaker);
+            }
+            return new CallResult.Ok<>(null);
+        });
+    }
+
+    /** A reload has taken an address: music it stopped is owed, and a move's connection is now to be checked. */
+    private void stoppedByOurLoad(Speaker speaker, String uri, boolean moving, boolean play) {
+        List<Integer> group = household.groups.of(speaker.number);
+        world.truth.loaded(group);
+        if (moving) {
+            world.truth.ourFailure(group, world.now(), true);
+            if (play && Household.isRelayAddress(uri)) {
+                world.truth.moved(group);
+            }
+        }
+    }
+
+    private CallResult<Void> sendPlay(PlayerId player, boolean ofAMove) {
+        return write(player, Step.PLAY, "Play", () -> {
+            Speaker speaker = speaker(player);
+            if (!speaker.uri.isEmpty() && speaker.state != TransportState.PLAYING) {
+                household.start(speaker, true, ofAMove);
+            }
+            return new CallResult.Ok<>(null);
+        });
+    }
+
+    @Override
+    public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
+        if (reloading) {
+            judgeStart(coordinator);
+        } else {
+            sent.accept(true);
+        }
+        return sendPlay(coordinator, reloading);
+    }
+
+    /** A start by the service's own doing, of a speaker that may or may not be playing. */
+    private void judgeStart(PlayerId coordinator) {
+        Speaker speaker = speaker(coordinator);
+        List<Integer> group = household.groups.of(speaker.number);
+        List<String> broken = speaker.moving() ? world.truth.startOfPlaying(group)
+            : world.truth.startOfStopped(group, world.now());
+        broken.forEach(world::violated);
+    }
+
+    @Override
+    public CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
+            Deadlines deadlines) {
+        String uri = relayUri == null ? favourite.uri() : relayUri;
+        Speaker speaker = speaker(coordinator);
+        world.log("reload of " + speaker.number + ": load " + Household.kind(uri) + (play ? " and play" : ", keep"));
+        CallResult<Void> set = setUriJudged(coordinator, uri, play);
+        return play ? set.flatMap(done -> sendPlay(coordinator, true)) : set;
+    }
+
+    /** A load is judged as it is sent, by what the speaker is really doing then. */
+    private CallResult<Void> setUriJudged(PlayerId coordinator, String uri, boolean play) {
+        Speaker speaker = speaker(coordinator);
+        List<Integer> group = household.groups.of(speaker.number);
+        boolean moving = speaker.moving();
+        if (play && moving) {
+            world.truth.startOfPlaying(group).forEach(world::violated);
+        } else if (play) {
+            world.truth.startOfStopped(group, world.now()).forEach(world::violated);
+        } else if (speaker.state == TransportState.PLAYING
+                && group.stream().noneMatch(member -> world.truth.room(member).silenced)) {
+            world.violated("R7: a load without a play stops music that is playing, room " + speaker.number);
+        }
+        return setUri(coordinator, uri, play);
+    }
+
+    @Override
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
+        return setUri(coordinator, Household.FAVOURITE_URI).flatMap(done -> sendPlay(coordinator, false))
+            .map(done -> new FavouritePlay(FavouritePlay.Kind.PLAYED, Household.FAVOURITE_URI));
+    }
+
+    @Override
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
+            Deadlines deadlines) {
+        if (!relay.favouriteUri().equals(Household.FAVOURITE_URI)) {
+            return playFavourite(coordinator, favouriteId, deadlines);
+        }
+        CallResult<Void> relayed = setUri(coordinator, relay.relayUri())
+            .flatMap(done -> sendPlay(coordinator, false));
+        if (relayed instanceof CallResult.Ok<Void>) {
+            return new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, Household.FAVOURITE_URI,
+                favourites.get(0), false));
+        }
+        return playFavourite(coordinator, favouriteId, deadlines).map(
+            done -> new FavouritePlay(done.kind(), done.uri(), null, true));
+    }
+
+    @Override
+    public CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines) {
+        return call(coordinator, Step.TRANSPORT_INFO, () -> {
+            Speaker speaker = speaker(coordinator);
+            household.shown(speaker.number, speaker.state, speaker.sounding);
+            world.log("read of " + speaker.number + ": " + speaker.state + " " + Household.kind(speaker.uri));
+            return new CallResult.Ok<>(new Playing(speaker.state, speaker.uri, speaker.track));
+        });
+    }
+
+    @Override
+    public CallResult<TransportState> transportInfo(PlayerId player, Deadline deadline) {
+        return call(player, Step.TRANSPORT_INFO, () -> {
+            Speaker speaker = speaker(player);
+            household.shown(speaker.number, speaker.state, speaker.sounding);
+            return new CallResult.Ok<>(speaker.state);
+        });
+    }
+
+    @Override
+    public CallResult<Void> pause(PlayerId coordinator, Deadline deadline) {
+        if (!reloading) {
+            sent.accept(false);
+        }
+        return write(coordinator, Step.PAUSE, "Pause", () -> {
+            Speaker speaker = speaker(coordinator);
+            if (speaker.moving()) {
+                household.stop(speaker, TransportState.PAUSED);
+                household.report(speaker);
+            }
+            return new CallResult.Ok<>(null);
+        });
+    }
+
+    @Override
+    public CallResult<Void> clear(PlayerId coordinator, Deadline deadline) {
+        return write(coordinator, Step.SET_URI, "clear", () -> {
+            Speaker speaker = speaker(coordinator);
+            household.stop(speaker, TransportState.STOPPED);
+            speaker.uri = "";
+            return new CallResult.Ok<>(null);
+        });
+    }
+
+    @Override
+    public CallResult<Void> next(PlayerId coordinator, Deadline deadline) {
+        return write(coordinator, Step.NEXT, "Next", () -> new CallResult.Ok<>(null));
+    }
+
+    @Override
+    public CallResult<Void> previous(PlayerId coordinator, Deadline deadline) {
+        return write(coordinator, Step.PREVIOUS, "Previous", () -> new CallResult.Ok<>(null));
+    }
+
+    @Override
+    public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
+        return call(from, Step.READ_TOPOLOGY, () -> new CallResult.Ok<>(household.groups.topology()));
+    }
+
+    @Override
+    public CallResult<Integer> volume(PlayerId player, Deadline deadline) {
+        return call(player, Step.GET_VOLUME, () -> new CallResult.Ok<>(20));
+    }
+
+    @Override
+    public CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline) {
+        return call(player, Step.SET_VOLUME, () -> new CallResult.Ok<>(null));
+    }
+
+    @Override
+    public CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
+        return call(player, Step.GET_MUTE, () -> new CallResult.Ok<>(false));
+    }
+
+    @Override
+    public CallResult<Void> setMute(PlayerId player, boolean muted, Deadline deadline) {
+        return call(player, Step.SET_MUTE, () -> new CallResult.Ok<>(null));
+    }
+
+    @Override
+    public CallResult<List<Favourite>> favourites(PlayerId from, Deadline deadline) {
+        return call(from, Step.BROWSE, () -> new CallResult.Ok<>(favourites));
+    }
+
+    @Override
+    public CallResult<List<Favourite>> favourites(Deadline deadline) {
+        return new CallResult.Ok<>(favourites);
+    }
+
+    @Override
+    public CallResult<String> model(PlayerId player, Deadline deadline) {
+        return call(player, Step.DEVICE_DESCRIPTION, () -> new CallResult.Ok<>("Model"));
+    }
+
+    @Override
+    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Deadline deadline) {
+        return call(player, Step.JOIN, () -> new CallResult.Ok<>(null));
+    }
+
+    @Override
+    public CallResult<Void> leave(PlayerId player, Deadline deadline) {
+        return call(player, Step.LEAVE, () -> new CallResult.Ok<>(null));
+    }
+
+    @Override
+    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
+        return new CallResult.Ok<>(null);
+    }
+
+    @Override
+    public CallResult<Void> playItem(PlayerId coordinator, ItemTarget target, Deadlines addDeadlines,
+            Deadlines deadlines) {
+        return new CallResult.Ok<>(null);
+    }
+
+    @Override
+    public Optional<Topology> topology() {
+        return Optional.of(household.groups.topology());
+    }
+
+    @Override
+    public void refresh(PlayerId player, EventService service) {
+        // Nothing to refresh: the household tells of every change itself.
+    }
+
+    @Override
+    public PlayerStatus status(PlayerId player) {
+        return new PlayerStatus(speaker(player).reachable, false);
+    }
+
+    @Override
+    public HouseholdStatus household() {
+        return FakeIds.household();
+    }
+
+    @Override
+    public void addListener(DeviceListener listener) {
+        household.listeners.add(listener);
+    }
+}

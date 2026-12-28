@@ -1,0 +1,238 @@
+package org.gregochr.home.sonos.model;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+
+import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RelayUris;
+import org.gregochr.home.sonos.testing.FakeIds;
+
+/** What the speakers really do: how they start, stop and report. */
+final class Household {
+
+    static final String FAVOURITE_URI = "x-sonosapi-stream:s1?sid=254";
+    static final String TRACK = "aac://" + "https://stream.example.com/one";
+
+    final World world;
+    final Groups groups;
+    final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
+    /** The stations the running service's relay serves at an address. */
+    Function<String, ModelStation> served = uri -> null;
+
+    Household(World world) {
+        this.world = world;
+        this.groups = new Groups(this);
+    }
+
+    /** A speaker starts towards what it holds; {@code byUs} when the service sent it. */
+    void start(Speaker speaker, boolean byUs, boolean ofAMove) {
+        int generation = ++speaker.generation;
+        speaker.state = TransportState.TRANSITIONING;
+        speaker.usStartedAt = byUs ? world.now() : Long.MIN_VALUE;
+        speaker.loading = byUs;
+        report(speaker);
+        int roll = world.quiet || !byUs ? 0 : world.random.nextInt(100);
+        if (speaker.onRelay()) {
+            startRelayed(speaker, generation, roll, ofAMove);
+        } else if (roll >= 96) {
+            later(speaker, generation, 5_000, () -> failed(speaker, ofAMove, "never started"));
+        } else {
+            later(speaker, generation, 300 + world.random.nextInt(1_200), () -> playing(speaker));
+        }
+    }
+
+    private void startRelayed(Speaker speaker, int generation, int roll, boolean ofAMove) {
+        ModelStation station = served.apply(speaker.uri);
+        if (station == null) {
+            later(speaker, generation, 500, () -> failed(speaker, ofAMove, "address not served"));
+        } else if (roll < 60) {
+            later(speaker, generation, 400 + world.random.nextInt(800), () -> connect(speaker, station, generation));
+        } else if (roll < 70) {
+            later(speaker, generation, 6_000 + world.random.nextInt(5_000),
+                () -> connect(speaker, station, generation));
+        } else if (roll < 90) {
+            later(speaker, generation, 12_000, () -> failed(speaker, ofAMove, "never connected"));
+        } else {
+            later(speaker, generation, 500, () -> {
+                connect(speaker, station, generation);
+                later(speaker, generation, 2_000 + world.random.nextInt(15_000), () -> gaveUp(speaker));
+            });
+        }
+    }
+
+    private void later(Speaker speaker, int generation, long millis, Runnable action) {
+        world.in(millis, () -> {
+            if (speaker.generation == generation && !speaker.vanished) {
+                action.run();
+            }
+        });
+    }
+
+    private void connect(Speaker speaker, ModelStation station, int generation) {
+        station.connect(speaker.address);
+        speaker.station = station;
+        world.truth.connected(groups.of(speaker.number));
+        world.log("speaker " + speaker.number + " connects to the relay");
+        later(speaker, generation, 300, () -> playing(speaker));
+    }
+
+    private void playing(Speaker speaker) {
+        speaker.state = TransportState.PLAYING;
+        speaker.sounding = world.truth.room(speaker.number).play;
+        speaker.loading = false;
+        groups.of(speaker.number).forEach(world.truth::playing);
+        world.log("speaker " + speaker.number + " plays");
+        report(speaker);
+    }
+
+    private void failed(Speaker speaker, boolean ofAMove, String how) {
+        world.log("speaker " + speaker.number + " stops: " + how);
+        // The relay's rules cover what the relay did: a direct play that never starts is as it always was.
+        if (speaker.onRelay()) {
+            world.truth.ourFailure(groups.of(speaker.number), world.now(), ofAMove);
+        } else if (ofAMove) {
+            // Given its station's own address and giving up: to the service no different from a person's stop.
+            world.truth.either(groups.of(speaker.number), "speaker-gave-up-by-itself");
+        }
+        stop(speaker, TransportState.STOPPED);
+        report(speaker);
+    }
+
+    private void gaveUp(Speaker speaker) {
+        world.log("speaker " + speaker.number + " gives up by itself (looks like a person's stop)");
+        if (speaker.reachable) {
+            world.truth.appStopped(groups.of(speaker.number), world.now());
+        } else {
+            world.truth.either(groups.of(speaker.number), "stopped-while-unreachable");
+        }
+        stop(speaker, TransportState.STOPPED);
+        report(speaker);
+    }
+
+    void stop(Speaker speaker, TransportState state) {
+        speaker.generation++;
+        speaker.state = state;
+        speaker.loading = false;
+        speaker.disconnect();
+    }
+
+    /** The service and its relay are gone: a speaker they were feeding stops in a moment. */
+    void relayDied() {
+        for (Speaker speaker : world.speakers) {
+            if (speaker.station != null) {
+                speaker.disconnect();
+                later(speaker, speaker.generation, 2_000 + world.random.nextInt(4_000), () -> {
+                    // A person's stop just then would look the same: 3.5, stops made before a restart.
+                    world.truth.either(groups.of(speaker.number), "relay-died-with-the-service");
+                    stop(speaker, TransportState.STOPPED);
+                    report(speaker);
+                });
+            }
+        }
+    }
+
+    /** A person presses play in the Sonos app. */
+    void appPlay(int number) {
+        Speaker speaker = groups.head(number);
+        if (speaker.vanished || speaker.moving()) {
+            return;
+        }
+        if (speaker.uri.isEmpty()) {
+            speaker.uri = FAVOURITE_URI;
+            speaker.track = TRACK;
+        }
+        int silences = world.truth.room(speaker.number).silences;
+        int generation = ++speaker.generation;
+        speaker.usStartedAt = Long.MIN_VALUE;
+        ModelStation station = speaker.onRelay() ? served.apply(speaker.uri) : null;
+        if (speaker.onRelay() && station == null) {
+            world.log("app play on speaker " + speaker.number + " finds nothing at the address");
+            return;
+        }
+        later(speaker, generation, 300, () -> {
+            if (station != null) {
+                station.connect(speaker.address);
+                speaker.station = station;
+                world.truth.connected(groups.of(number));
+            }
+            if (world.truth.room(speaker.number).silences == silences) {
+                world.truth.appPlayed(groups.of(speaker.number), world.now());
+            }
+            if (!speaker.reachable) {
+                world.truth.ambiguous("started-while-unreachable");
+            }
+            playing(speaker);
+        });
+    }
+
+    /** A person presses stop, or pause, in the Sonos app. */
+    void appStop(int number, TransportState to) {
+        Speaker speaker = groups.head(number);
+        boolean something = speaker.moving() || to == TransportState.STOPPED && speaker.state == TransportState.PAUSED;
+        if (speaker.vanished || !something) {
+            return;
+        }
+        List<Integer> group = groups.of(speaker.number);
+        if (!speaker.reachable) {
+            world.truth.either(group, "stopped-while-unreachable");
+        } else if (speaker.loading && speaker.state == TransportState.TRANSITIONING) {
+            world.truth.either(group, "stop-during-load");
+        } else {
+            world.truth.appStopped(group, world.now());
+        }
+        stop(speaker, to);
+        report(speaker);
+    }
+
+    /** The speaker sends what it now is, which arrives later, in order, or not at all. */
+    void report(Speaker speaker) {
+        if (!speaker.reachable || speaker.vanished || world.lost()) {
+            return;
+        }
+        TransportState state = speaker.state;
+        String uri = speaker.uri;
+        String track = speaker.track;
+        int sounding = speaker.sounding;
+        long at = Math.max(speaker.lastDelivery, world.now() + world.reportDelay() * 1_000_000L);
+        speaker.lastDelivery = at;
+        world.in((at - world.now()) / 1_000_000L, () -> {
+            world.log("report of " + speaker.number + " arrives: " + state + " " + kind(uri));
+            shown(speaker.number, state, sounding);
+            PlayerReport report = new PlayerReport(state, uri, SourceKind.RADIO, null, null, track,
+                TrackState.ABSENT, null, null, null);
+            listeners.forEach(listener -> listener.playerReport(FakeIds.player(speaker.number), report));
+        });
+    }
+
+    /** The service is shown a speaker's state. */
+    void shown(int number, TransportState state, int sounding) {
+        for (int member : groups.of(number)) {
+            if (state == TransportState.PLAYING && sounding == world.truth.room(member).play) {
+                world.truth.shownPlaying(member);
+            } else if (state == TransportState.PAUSED || state == TransportState.STOPPED) {
+                world.truth.shownStill(member);
+            }
+        }
+    }
+
+    static String kind(String uri) {
+        if (uri.startsWith("x-rincon-mp3radio:")) {
+            return "(relay)";
+        }
+        return uri.isEmpty() ? "(empty)" : uri.startsWith("x-rincon:") ? "(member)" : "(direct)";
+    }
+
+    static boolean isRelayAddress(String uri) {
+        return RelayUris.key(uri).isPresent();
+    }
+
+    List<Speaker> speakers() {
+        return new ArrayList<>(world.speakers);
+    }
+}
