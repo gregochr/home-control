@@ -27,6 +27,7 @@
         <module>music-service</module>
         <module>hue-service</module>
         <module>sonos-service</module>
+        <module>history</module>
     </modules>
 
     <properties>
@@ -48,6 +49,9 @@
         <bcpkix.version>1.87</bcpkix.version>
         <!-- Test scope only: admin-app's page tests parse the rendered HTML. Boot doesn't manage it. -->
         <jsoup.version>1.24.1</jsoup.version>
+        <!-- Overrides Spring Boot's: 3.53.4.0 has CVE-2026-119373, -119374, -119379 and -119586, all fixed in
+             3.55.0.0. Delete this and the managed dependency below once Boot manages 3.55 or later. -->
+        <sqlite-jdbc.version>3.55.0.0</sqlite-jdbc.version>
 
         <!-- Plugin versions (goldenhour's, unless noted) -->
         <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
@@ -92,6 +96,12 @@
                 <groupId>org.gregochr.home</groupId>
                 <artifactId>platform-spring-boot-starter</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <!-- Declared here as well as in Boot's parent, so that Dependabot sees a use of the property. -->
+            <dependency>
+                <groupId>org.xerial</groupId>
+                <artifactId>sqlite-jdbc</artifactId>
+                <version>${sqlite-jdbc.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.tngtech.archunit</groupId>
