@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.StationAddress;
@@ -44,6 +45,18 @@ class RelayDirectoryTest {
     private void learned(Verdict verdict) {
         directory.switchOn();
         directory.judged(StationIds.of(ID, null), directory.learn(ID, URI, ADDRESS), verdict);
+    }
+
+    @Test
+    void aFavouriteEditedSinceItsStationWasLearnedIsOfferedOnlyAsItWasThen() {
+        learned(Verdict.SUITABLE);
+        directory.listed(List.of(new Catalogue.FavouriteEntry(ResourceKey.of("radio"), ID, "Radio", "radio", true,
+            "x-sonosapi-stream:s2", false)));
+
+        assertThat(directory.offer(ID)).hasValueSatisfying(known -> {
+            assertThat(known.favouriteUri()).isEqualTo(URI);
+            assertThat(known.relayUri()).endsWith(RelayKey.of(ID, URI).version());
+        });
     }
 
     @Test

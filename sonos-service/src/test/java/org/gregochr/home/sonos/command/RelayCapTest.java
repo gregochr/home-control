@@ -177,6 +177,40 @@ class RelayCapTest {
         }
     }
 
+    /** Only the room's own note of the station holds it: the station stays suitable and the room may still be moved. */
+    @Test
+    void aStationTheRelayWouldNotStartIsNotMovedToUntilItIsLearnedAgain() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.onNewStation = station -> station.verdict = Verdict.SUITABLE;
+            relay.listed();
+            relay.directory.listed(relay.rig.states.catalogue().favourites());
+            var identity = relay.directory.identity(RelayRig.id(), RelayRig.URI);
+            var station = relay.directory.learn(RelayRig.id(), RelayRig.URI,
+                new StationAddress("https://stream.example.com/one"));
+            relay.directory.judged(identity, station, Verdict.SUITABLE);
+            relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(RelayRig.URI)));
+            relay.rig.sonos.failNext(org.gregochr.home.sonos.device.Step.SET_URI, 1,
+                new CallResult.TimedOut<>(org.gregochr.home.sonos.device.Step.SET_URI));
+            relay.rig.runQueued(1, relay.spec());
+            assertThat(relay.rig.sonos.calls()).contains("playFavourite(1,relay)", "playFavourite(1,direct)");
+            relay.rig.sonos.loadedOf(1, RelayRig.URI, RelayRig.TRACK);
+            relay.shows(1, TransportState.PLAYING, RelayRig.URI);
+
+            for (int tick = 0; tick < 4; tick++) {
+                relay.advance(Duration.ofSeconds(15));
+                relay.tick();
+            }
+            assertThat(count(relay, OUT)).isZero();
+
+            relay.directory.stale(identity, station);
+            for (int tick = 0; tick < 4; tick++) {
+                relay.advance(Duration.ofSeconds(15));
+                relay.tick();
+            }
+            assertThat(count(relay, OUT)).isEqualTo(1);
+        }
+    }
+
     @Test
     void failuresMoreThanAnHourApartStillReachTheCap() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {

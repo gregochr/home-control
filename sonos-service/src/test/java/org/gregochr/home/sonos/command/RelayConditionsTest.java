@@ -361,6 +361,19 @@ class RelayConditionsTest {
         }
     }
 
+    @Test
+    void noQuietLoadIsDecidedWhileACheckIsOpen() {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayRoom room = quietOnAStaleStation(script, TransportState.STOPPED);
+            room.check = new RelayRoom.Check(RelayKey.of(FavouriteIds.of("any"), "any"), null, 0, null, () -> true,
+                false, false);
+
+            script.fallbacks.watch(RelayScript.player(1));
+
+            assertThat(script.sent).isEmpty();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"a check", "a debt"})
     void theQuietLoadIsNoLongerWantedOnceSomethingIsOpenForTheRoom(String what) {
