@@ -94,8 +94,16 @@ class EventReaderTest {
         "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":1.5,\"resource\":\"a\"}",
         "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":99999999999999999999,\"resource\":\"a\"}",
         "{\"epoch\":\"e\",\"seq\":1}", "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":1}",
+        "{\"type\":null,\"epoch\":\"e\",\"seq\":1}", "{\"type\":7,\"epoch\":\"e\",\"seq\":1}",
+        "{\"type\":\"x\",\"seq\":1}", "{\"type\":\"x\",\"epoch\":null,\"seq\":1}",
+        "{\"type\":\"x\",\"epoch\":7,\"seq\":1}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":\"1\"}",
+        "{\"type\":\"x\",\"epoch\":\"e\"}",
         "{\"type\":\"snapshot\",\"epoch\":\"e\",\"seq\":1,\"data\":{}}"})
     void whatCannotBeReadIsNothing(String payload) {
         assertThat(reader.read(payload, null)).isEmpty();
+    }
+    @Test
+    void theFirstSeqIsNought() {
+        assertThat(reader.read("{\"type\":\"x\",\"epoch\":\"e\",\"seq\":0}", null)).isPresent();
     }
 }
