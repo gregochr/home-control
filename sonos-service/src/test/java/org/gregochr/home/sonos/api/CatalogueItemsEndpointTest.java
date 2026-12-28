@@ -29,16 +29,21 @@ class CatalogueItemsEndpointTest extends SonosApiTestBase {
         List<Favourite> listed = List.of(
             PactHousehold.instantPlay("FV:2/4", "Calm",
                 "x-sonosapi-stream:global_svc_374?sid=279&flags=8292&sn=1"),
-            PactHousehold.instantPlay("FV:2/5", "Other", "x-sonosapi-stream:s901?sid=254"));
+            PactHousehold.instantPlay("FV:2/5", "Other", "x-sonosapi-stream:s901?sid=254"),
+            PactHousehold.instantPlay("FV:2/6", "Zed album",
+                "x-rincon-cpcontainer:1004206calbum%3a1234567890?sid=204&flags=8300&sn=1"));
         sonos.favouritesAre(new CallResult.Ok<>(listed));
         states.favouritesLoaded(listed);
-        Eventually.await("the favourites in the catalogue", () -> states.catalogue().favourites().size() == 2);
+        Eventually.await("the favourites in the catalogue", () -> states.catalogue().favourites().size() == 3);
 
         mvc.perform(get("/v1/catalogue")).andExpect(status().isOk())
             .andExpect(jsonPath("$.favourites[0].item.provider").value("global-player"))
             .andExpect(jsonPath("$.favourites[0].item.type").value("station"))
             .andExpect(jsonPath("$.favourites[0].item.id").value("global_svc_374"))
             .andExpect(jsonPath("$.favourites[1].item").value(nullValue()))
+            .andExpect(jsonPath("$.favourites[2].item.provider").value("apple-music"))
+            .andExpect(jsonPath("$.favourites[2].item.type").value("album"))
+            .andExpect(jsonPath("$.favourites[2].item.id").value("1234567890"))
             .andExpect(jsonPath("$.items[?(@.provider=='global-player')].types[*]").value("station"))
             .andExpect(jsonPath("$.items[?(@.provider=='apple-music')].types[*]",
                 contains("playlist", "album", "track")))

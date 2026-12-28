@@ -265,11 +265,11 @@
             "type" : [ "array", "null" ]
           },
           "shuffle" : {
-            "description" : "Shuffle on or off, keeping the repeat mode; absent leaves the play mode as it is",
+            "description" : "Shuffle on or off, keeping the repeat mode; absent leaves the play mode as it is. Ignored for a station",
             "type" : [ "boolean", "null" ]
           },
           "title" : {
-            "description" : "What the speaker is given as the title. Control characters are removed and it is cut to 200 characters; it must not be blank after that",
+            "description" : "What the speaker is given as the title. Control characters are removed and it is cut to 200 characters; it must not be blank after that. Without one a station is called by a favourite of it, else by its id",
             "minLength" : 1,
             "type" : [ "string", "null" ]
           },
@@ -327,16 +327,17 @@
       "MusicItem" : {
         "properties" : {
           "id" : {
-            "description" : "The service's id: 1 to 20 digits for an album or a track; pl. and 1 to 64 letters, digits and dashes for a playlist",
+            "description" : "The service's id: 1 to 20 digits for an Apple Music album or track; pl. and 1 to 64 letters, digits and dashes for a playlist; global_svc_ and 1 to 6 digits for a Global Player station",
             "type" : "string"
           },
           "provider" : {
             "description" : "The music service",
-            "enum" : [ "apple-music" ],
+            "enum" : [ "apple-music", "global-player" ],
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "playlist", "album", "track" ],
+            "description" : "What kind of thing; each service has its own kinds",
+            "enum" : [ "playlist", "album", "track", "station" ],
             "type" : "string"
           }
         },

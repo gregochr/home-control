@@ -98,6 +98,7 @@ class MusicProjectionTest {
         assertThat(play("  Calm  ", false)).isEqualTo(ITEM_PART + ",\"title\":\"Calm\",\"shuffle\":false");
     }
 
+    /** The name judged here is the one served, which the deck's reader passes on as it is (ViewReaderTest). */
     @ParameterizedTest
     @ValueSource(strings = {"$(custom:x)", "Say \"hi\"", "back\\slash", "Party \uD83C\uDF89", "\uD835\uDC00 bold",
         "lone \uD800", "Fifty $", "[Live]", "{Live}", "Tab\there", "Line\nbreak", "bidi \u202E over",

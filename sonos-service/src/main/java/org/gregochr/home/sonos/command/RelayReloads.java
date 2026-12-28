@@ -150,21 +150,13 @@ final class RelayReloads {
                 }
             }
         };
-        ReloadSpec.Target loaded = titled(coordinator, favourite);
-        ReloadSpec spec = new ReloadSpec(coordinator, loaded, move, guard, windows, plays, noted, may);
+        ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, guard, windows, plays, noted, may);
         Optional<CommandId> queued = queue.enqueue(entry.get().resource(), spec);
         if (queued.isEmpty()) {
             room.release();
             room.failed(unchanged);
         }
         return queued;
-    }
-
-    /** A station played by its number is loaded again under the title it was loaded with. */
-    private ReloadSpec.Target titled(PlayerId coordinator, ReloadSpec.Target target) {
-        Favourite copy = target.copy();
-        return copy == null || !GlobalPlayer.isStation(copy) ? target : new ReloadSpec.Target(target.key(),
-            target.alias(), target.uri(), directory.titles().titled(coordinator, copy));
     }
 
     private void note(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,

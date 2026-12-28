@@ -364,7 +364,8 @@ class MusicPageTest {
             entry("configured", true), entry("statusRead", true), entry("statusName", "ok"),
             entry("statusTone", "good"), entry("statusText", page.statusText()), entry("hasProblems", false),
             entry("problems", page.problems()), entry("listRead", true), entry("listEmpty", false),
-            entry("entries", page.entries()), entry("noStations", true), entry("stations", page.stations()),
+            entry("entries", page.entries()), entry("noStations", true), entry("hasStations", false),
+            entry("stations", page.stations()),
             entry("panel", page.panel()));
     }
 

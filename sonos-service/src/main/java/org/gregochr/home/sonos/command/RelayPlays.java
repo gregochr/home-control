@@ -96,6 +96,11 @@ public final class RelayPlays implements RelayHook {
         directory.titles().loaded(players, station);
     }
 
+    @Override
+    public Favourite titled(PlayerId coordinator, Favourite station) {
+        return directory.titles().titled(coordinator, station);
+    }
+
     /** A speaker could not be given, or did not reach, the relay. */
     void miss() {
         rooms.missed(directory.missed());

@@ -25,7 +25,9 @@
 <h2 id="stations-heading">Stations sonos-service can play</h2>
 <p class="detail">The radio stations among the Sonos favourites that play by their number. Once in <code>music.yaml</code> a station plays even if the favourite is deleted.</p>
 {{#noStations}}<p class="empty">No favourite is such a station.</p>
-{{/noStations}}<ul class="cards results">
+{{/noStations}}{{#hasStations}}<p class="path">Add under <code>entries:</code> in <code>music.yaml</code>. If it says <code>entries: {}</code>, take the braces off first. Check that the key is not already there.</p>
+{{^listRead}}<p class="banner" role="status">The list could not be read, so a key offered below may already be in use.</p>
+{{/listRead}}{{/hasStations}}<ul class="cards results">
 {{#stations}}<li class="card">
 <div class="card-body">
 <h3>{{resultName}}</h3>

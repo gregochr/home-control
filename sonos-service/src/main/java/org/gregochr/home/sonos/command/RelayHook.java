@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.command;
 
-import java.util.Collection;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -67,16 +66,6 @@ public interface RelayHook extends RelayGate {
      * @return the offer, or empty to play directly
      */
     Optional<Offer> offer(String favouriteId, PlayerId coordinator);
-
-    /**
-     * A station was loaded by its number, under a title that later loads of it keep.
-     *
-     * @param players the group that was given it
-     * @param station the station as it was loaded
-     */
-    default void tuned(Collection<PlayerId> players, Favourite station) {
-        // With no relay nothing is ever loaded again.
-    }
 
     /**
      * A play started. Called with the coordinator's lock held, so it only takes a note.

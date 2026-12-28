@@ -544,7 +544,7 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
 | `favourites[].type` | `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`. |
 | `favourites[].art` | An opaque id of the favourite's artwork, or null when it has none or none the service will fetch. Fetch the image from `GET /v1/favourites/{alias}/art`. It changes when the art does and at every restart. |
 | `favourites[].playable` | `true` when the service has a way to play it. Shortcuts, favourites whose details cannot be read and ones of an unknown kind are `false`. |
-| `favourites[].item` | The item that plays the same station by its number, or null. |
+| `favourites[].item` | The music item the favourite's address names, as `POST /v1/rooms/{room}/item` takes it: a station by its number, or an Apple Music playlist or album; else null. |
 | `items[]` | What `POST /v1/rooms/{room}/item` can play: `{provider, types}`. |
 | `households[]` | Every household found; `chosen` marks the one followed. |
 | `unresolved[]` | `{kind, id, reason, key?}` for what has no usable key, or a setting that matches nothing. `reason` is `collision` (two rooms or favourites whose names make the same key), `no-key` (a name that makes no usable key), `pin-unmatched` (a pin whose id matches nothing now, with the pinned `key`; for `kind` `household` it is `sonos.household` naming no household found), `no-room` (kind `max-volume-per-room` or `default-coordinator`: a setting that names a room that is not among those found) or `ambiguous` (kind `household`: several households were found and none is chosen). `id` and `key` are absent when the entry has none. |
@@ -1032,7 +1032,9 @@ favourite, through the radio relay like a favourite where it can. It leaves the 
 ignored. The speaker is given as title your `title`, else the name of a favourite of that station, else its id; its art
 is that favourite's, else none. Later loads of the same music keep the title; after a restart of the service it is the
 favourite's name, else the id. A room's `favourite` is null for a play by number, `item` names the station however it was started (by a
-favourite too), and after a restart `track` carries the station's now-playing text as for a favourite. A favourite's
+favourite too), and after a restart `track` carries the station's now-playing text as for a favourite. The null
+`favourite` for a station played directly is remembered in memory only: after a restart, or when another player takes
+the group's lead, a favourite of that address is named again. A favourite's
 `item` in the catalogue is how to find a station's id. A station this service did not start, a
 favourite or one played by its number, is learned but left as it is: only a room this service played it in is moved to
 the relay. A later play of it here goes through the relay at once.

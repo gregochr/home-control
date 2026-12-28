@@ -61,7 +61,8 @@ music-service right"), so the first rule is about what happens when it is not th
   the same music keeps it (after a restart, the favourite's name or the id). A failed play's problem names `item` as
   well as `favourite`.
 - State's `item` names a station however it was started, through the relay too, beside `favourite`.
-- **A favourite in the catalogue gains `item`**, or null: that is how a station's id is found. The catalogue also says what the player can
+- **A favourite in the catalogue gains `item`**, or null: the item its address names, so a station's id is found there
+  (an Apple Music favourite of a playlist or album has one too). The catalogue also says what the player can
   play: `items: [{provider, types}]`.
 
 **As built (12.3a).** As above. `POST /v1/rooms/{room}/item` takes a station, the catalogue says `item` for a favourite
@@ -156,7 +157,8 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
 - `music_<key>_play`: a body part, `"item":{…}`, then `,"title":"<name>"` when the name is harmless, then
   `,"shuffle":true` or `false` when the entry says so. The name is the title only if, trimmed, every character is a
   letter or digit of any language, a space or one of `' - & . , ! + ( ) : /` (no surrogate pairs) and it is at most
-  200 long; otherwise there is no title, never a cleaned-up one. So nothing in it needs escaping inside Companion and
+  200 long; otherwise there is no title, never a cleaned-up one (of the name the deck receives: the music service has
+  already cleaned the file's of control and direction marks and `$(`). So nothing in it needs escaping inside Companion and
   none of it can name a Companion variable. Written by the JSON mapper from checked
   values, never cut.
 

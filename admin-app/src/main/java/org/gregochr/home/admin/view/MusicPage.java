@@ -114,6 +114,7 @@ public record MusicPage(Frame frame, List<Banner> banners, boolean configured, b
         model.put("listEmpty", listEmpty);
         model.put("entries", entries);
         model.put("noStations", noStations);
+        model.put("hasStations", !stations.isEmpty());
         model.put("stations", stations);
         model.put("panel", panel);
         return model;

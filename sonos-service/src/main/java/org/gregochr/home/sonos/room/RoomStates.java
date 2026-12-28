@@ -235,10 +235,11 @@ public final class RoomStates implements DeviceListener {
      *
      * @param coordinator the coordinator
      * @param uri the address that was played
+     * @param relayed whether the player was given the relay's address in its place
      */
-    public void playedStation(PlayerId coordinator, String uri) {
+    public void playedStation(PlayerId coordinator, String uri, boolean relayed) {
         lock.run(() -> {
-            played.put(coordinator, new Played(null, null, uri, true));
+            played.put(coordinator, new Played(null, null, uri, true, relayed));
             publish();
         });
     }
@@ -312,6 +313,9 @@ public final class RoomStates implements DeviceListener {
     @Override
     public void playerReport(PlayerId player, PlayerReport report) {
         lock.run(() -> {
+            String before = parts.getOrDefault(player, PlayerParts.EMPTY).mediaUri();
+            played.computeIfPresent(player,
+                (key, mark) -> mark.stationLeft(before, report.avTransportUri()) ? null : mark);
             parts.compute(player, (key, old) -> (old == null ? PlayerParts.EMPTY : old).merge(report));
             publish();
         });

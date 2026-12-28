@@ -16,7 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The name goes through Companion, which puts the variable's text into the body and would expand a variable named
  * in it. So it is given only if every character is a letter or digit of any language, a space, or one of
  * {@code ' - & . , ! + ( ) : /}: a list of what is allowed, so that what nobody thought of is left out. A name with
- * anything else, a surrogate pair included, is not cleaned up; there is just no title. sonos-service guards its own
+ * anything else, a surrogate pair included, is not cleaned up; there is just no title. That is of the name as the
+ * music service serves it, which has cleaned the file's of control and direction marks. sonos-service guards its own
  * input whatever a client sends.
  */
 final class PlayBody {

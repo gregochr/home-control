@@ -71,7 +71,6 @@ final class MusicSearchPanels {
         return rows;
     }
 
-    /** Every key the list is known to use: the served entries', and those the file is faulted for. */
     /** The lines to copy for each station; none suggests a key already in use or suggested above. */
     static List<MusicResultRow> stations(List<MusicStation> stations, Set<String> taken) {
         return stations.stream().map(station -> {
@@ -83,6 +82,7 @@ final class MusicSearchPanels {
     }
 
     /** The keys already in use: those served and those a problem names. Suggestions are added to it. */
+    /** Every key the list is known to use: the served entries', and those the file is faulted for. */
     static Set<String> taken(MusicData data) {
         Set<String> taken = new HashSet<>();
         if (data.catalogue() instanceof Read.Got<MusicCatalogue> got) {

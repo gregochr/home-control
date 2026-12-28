@@ -68,6 +68,11 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
+    public Favourite titled(PlayerId coordinator, Favourite station) {
+        return hook.titled(coordinator, station);
+    }
+
+    @Override
     public Mark loading(PlayerId coordinator, String target) {
         return hook.loading(coordinator, target);
     }

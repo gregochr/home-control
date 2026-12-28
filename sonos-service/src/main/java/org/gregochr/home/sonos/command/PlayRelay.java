@@ -88,7 +88,7 @@ final class PlayRelay {
                         // State reads the item from the speaker's address; only a station's mark is kept, so that it
                         // names no favourite. The relay below lets go of the room, or takes note of it.
                         if (item.isStation()) {
-                            states.playedStation(coordinator, result.uri());
+                            states.playedStation(coordinator, result.uri(), result.relayed());
                         }
                     }
                 }
@@ -102,7 +102,7 @@ final class PlayRelay {
         // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
         if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
             relay.unstamp(coordinator);
-        } else if (station != null) {
+        } else {
             relay.tuned(members(coordinator), station);
         }
     }

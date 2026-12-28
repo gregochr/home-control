@@ -5,6 +5,7 @@
 # album or a song. The deck sends the name as the title the Sonos app shows only if it holds nothing but letters,
 # digits, spaces and ' - & . , ! + ( ) : / (no quotes, $, brackets or emoji); otherwise it sends no title. `shuffle`
 # (true or false) is optional and is an error on a station. At most 200 entries.
+# The service removes control and direction marks and `$(` from a name before anything else sees it.
 # An empty list is written `entries: {}`. The playlist and album ids below are made up.
 entries:
   calm:
