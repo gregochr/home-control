@@ -1006,9 +1006,10 @@ unofficial local interface, so a speaker update can break it. Body (required):
 `global-player`, `type` is `station` and `id` is `global_svc_` followed by 1 to 6 digits.
 
 **A station** (`{"provider":"global-player","type":"station","id":"global_svc_374"}`) plays by its number, with no Sonos
-favourite, through the radio relay like a favourite where it can. It leaves the queue alone, and `title` and
-`shuffle` are ignored. The speaker is given as title the name of a favourite of that station, else its id; its art is
-that favourite's, else none. A room's `favourite` is null for a play by number, `item` names the station however it was started (by a
+favourite, through the radio relay like a favourite where it can. It leaves the queue alone, and `shuffle` is
+ignored. The speaker is given as title your `title`, else the name of a favourite of that station, else its id; its art
+is that favourite's, else none. Later loads of the same music keep the title; after a restart of the service it is the
+favourite's name, else the id. A room's `favourite` is null for a play by number, `item` names the station however it was started (by a
 favourite too), and after a restart `track` carries the station's now-playing text as for a favourite. A favourite's
 `item` in the catalogue is how to find a station's id.
 

@@ -511,7 +511,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   per favourite and version, and a name a room is on, was offered or was given is never dropped from the bounded maps
   (STEP-12B section 3). A station is also an item (`global-player` / `station`) played by its number with no favourite:
   its relay name is `/radio/global_svc_<n>`, its identity is service 279 and the number (never the whole address, which
-  a speaker rewrites), it counts as a favourite's play does, and it names no `favourite` in state. A station address
+  a speaker rewrites), it counts as a favourite's play does, and it names no `favourite` in state. It is called by the
+  caller's `title`, else by a favourite of the station, else by its id, and later loads of the same music keep that
+  title (`StationTitles`, in memory; after a restart the favourite's name or the id); identity and state never depend on
+  it, and `shuffle` is ignored. A station address
   can carry a token, so it is never in state, events, problems, logs or a `toString`. A favourite's play makes the same
   calls as before. What is learned of a station is every room's; what happens to a room (a failed play or read, a
   missed move) is its own, and never removes, blocks or delays what another room depends on; a room is moved from what

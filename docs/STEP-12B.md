@@ -53,7 +53,10 @@ music-service right"), so the first rule is about what happens when it is not th
   of 12.3a, and it gets two review lenses. **A station is not offered as an item until the relay takes it.**
 - There is no fallback through a favourite: the station played by its number (section 7).
 - How it plays is a detail inside sonos-service: clients name the station.
-- `title` and `shuffle` are ignored for a station. A failed play's problem names `item` as well as `favourite`.
+- `shuffle` is ignored for a station. Its `title` is used, as any item's: without a favourite the Sonos app would show
+  the id. The order is the caller's title, else the name of a favourite of the station, else the id; every later load of
+  the same music keeps it (after a restart, the favourite's name or the id). A failed play's problem names `item` as
+  well as `favourite`.
 - State's `item` names a station however it was started, through the relay too, beside `favourite`.
 - **A favourite in the catalogue gains `item`**, or null: that is how a station's id is found. The catalogue also says what the player can
   play: `items: [{provider, types}]`.

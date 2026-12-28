@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -88,6 +89,11 @@ public final class RelayPlays implements RelayHook {
             took(id, spec.alias(), result.relayedFrom());
             check(coordinator, key, offer.station(), offer.since());
         }
+    }
+
+    @Override
+    public void tuned(Collection<PlayerId> players, Favourite station) {
+        directory.titles().loaded(players, station);
     }
 
     /** A speaker could not be given, or did not reach, the relay. */

@@ -190,11 +190,11 @@ class ItemRequestsTest {
     }
 
     @Test
-    void aStationsTitleAndShuffleAreIgnored() {
+    void aStationKeepsItsTitleAndItsShuffleIsIgnored() {
         ItemTarget station = target("{\"item\":{\"provider\":\"global-player\",\"type\":\"station\","
             + "\"id\":\"global_svc_901\"},\"title\":\"Mine\",\"shuffle\":true}");
 
-        assertThat(station.title()).isEmpty();
+        assertThat(station.title()).isEqualTo("Mine");
         assertThat(station.shuffle()).isEqualTo(Shuffle.LEFT_ALONE);
     }
 

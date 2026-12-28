@@ -29,10 +29,8 @@ final class ItemRequests {
         MusicItem music = item == null ? fromLink(link) : fromItem(item);
         String title = title(body);
         Shuffle shuffle = shuffle(body);
-        // A station is called what the household's own favourite calls it, and one station has nothing to shuffle:
-        // the caller's title and shuffle are checked and then ignored.
-        return music.type() == MusicItem.Type.STATION ? new ItemTarget(music, "", Shuffle.LEFT_ALONE)
-            : new ItemTarget(music, title, shuffle);
+        // One station has nothing to shuffle: the caller's choice is checked and then ignored.
+        return new ItemTarget(music, title, music.type() == MusicItem.Type.STATION ? Shuffle.LEFT_ALONE : shuffle);
     }
 
     private static Shuffle shuffle(JsonNode body) {

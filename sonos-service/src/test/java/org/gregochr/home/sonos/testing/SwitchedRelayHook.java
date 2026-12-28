@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.testing;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -59,6 +60,11 @@ public final class SwitchedRelayHook implements RelayHook {
     @Override
     public void took(String favouriteId, String alias, Favourite favourite) {
         hook.took(favouriteId, alias, favourite);
+    }
+
+    @Override
+    public void tuned(Collection<PlayerId> players, Favourite station) {
+        hook.tuned(players, station);
     }
 
     @Override

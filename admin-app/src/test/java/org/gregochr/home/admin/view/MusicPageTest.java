@@ -195,7 +195,7 @@ class MusicPageTest {
         assertThat(page.stations()).extracting(MusicResultRow::resultName).containsExactly("Calm", "global_svc_9");
         assertThat(page.stations().getFirst().resultYaml()).contains("\"calm_2\":", "global-player", "station",
             "global_svc_374");
-        assertThat(page.stations().getLast().resultYaml()).contains("name: \"global_svc_9\"", "global_svc_9");
+        assertThat(page.stations().getLast().resultYaml()).contains("name: \"\"", "global_svc_9");
         assertThat(page.noStations()).isFalse();
     }
 

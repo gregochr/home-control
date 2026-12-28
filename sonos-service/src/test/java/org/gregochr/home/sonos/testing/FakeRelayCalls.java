@@ -35,6 +35,7 @@ abstract class FakeRelayCalls implements SonosTransport {
     }
 
     private final List<String> loaded = new CopyOnWriteArrayList<>();
+    private final List<String> loadedTitles = new CopyOnWriteArrayList<>();
     private final List<ItemPlay> items = new CopyOnWriteArrayList<>();
     private final List<Favourite> stationPlays = new CopyOnWriteArrayList<>();
 
@@ -69,6 +70,11 @@ abstract class FakeRelayCalls implements SonosTransport {
      */
     public List<String> loadedFavourites() {
         return List.copyOf(loaded);
+    }
+
+    /** The title of each favourite or station loaded, in order. */
+    public List<String> loadedTitles() {
+        return List.copyOf(loadedTitles);
     }
 
     /** What a fake player is loaded with now. */
@@ -146,6 +152,7 @@ abstract class FakeRelayCalls implements SonosTransport {
             + (play ? "play" : "keep") + ")";
         loaded.add(FakeSonos.number(coordinator) + " " + favourite.uri() + " " + favourite.metadata()
             + (relayUri == null ? "" : " relay"));
+        loadedTitles.add(favourite.title());
         return setAndPlay(coordinator, text, relayUri == null ? favourite.uri() : relayUri, play, deadlines);
     }
 

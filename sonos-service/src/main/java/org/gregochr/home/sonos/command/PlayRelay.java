@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -52,11 +54,7 @@ final class PlayRelay {
 
             @Override
             public void end(PlayerId coordinator, CallResult<FavouritePlay> result) {
-                relay.ended(coordinator, result instanceof CallResult.Ok<FavouritePlay>);
-                // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
-                if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
-                    relay.unstamp(coordinator);
-                }
+                ended(coordinator, station, result);
             }
 
             @Override
@@ -99,9 +97,24 @@ final class PlayRelay {
         };
     }
 
+    private void ended(PlayerId coordinator, Favourite station, CallResult<FavouritePlay> result) {
+        relay.ended(coordinator, result instanceof CallResult.Ok<FavouritePlay>);
+        // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
+        if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
+            relay.unstamp(coordinator);
+        } else if (station != null) {
+            relay.tuned(members(coordinator), station);
+        }
+    }
+
+    private Collection<PlayerId> members(PlayerId coordinator) {
+        return transport.topology().flatMap(topology -> topology.groupOf(coordinator))
+            .map(group -> (Collection<PlayerId>) group.members()).orElse(List.of(coordinator));
+    }
+
     /**
-     * The station a play of a station by its number loads: called what a favourite of it is called, and with that
-     * favourite's picture.
+     * The station a play of a station by its number loads: called what the caller calls it, else what a favourite of
+     * it is called, else its number; with that favourite's picture.
      */
     private Favourite station(PlaySpec spec) {
         if (!(spec instanceof ItemSpec item) || !item.isStation()) {
@@ -109,7 +122,9 @@ final class PlayRelay {
         }
         String number = item.target().item().id();
         Optional<Favourite> favourite = states.favouriteOfStation(number);
-        return GlobalPlayer.station(number, favourite.map(Favourite::title).orElse(""),
+        String title = item.target().title().isEmpty()
+            ? favourite.map(Favourite::title).orElse("") : item.target().title();
+        return GlobalPlayer.station(number, title,
             favourite.map(Favourite::artUri).orElse(null));
     }
 

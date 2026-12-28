@@ -13,6 +13,7 @@ import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.ItemValue;
 import org.gregochr.home.sonos.room.RoomState;
+import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.SonosRig;
@@ -127,15 +128,60 @@ class RelayStationByNumberTest {
         }
     }
 
+    private static void playsTitled(RelayRig relay, int room, String title) throws Exception {
+        String key = relay.rig.states.catalogue().roomOf(FakeIds.player(room)).orElseThrow().key().value();
+        relay.commands.item(key, Bodies.json("{\"item\":{\"provider\":\"global-player\",\"type\":\"station\","
+            + "\"id\":\"" + NUMBER + "\"},\"title\":\"" + title + "\"}"), SonosRig.CLIENT);
+        relay.settle();
+    }
+
     @Test
-    void theSpeakerIsGivenNoTitleOfTheCallersButTheNumberWhereNoFavouriteNamesTheStation() throws Exception {
+    void theSpeakerIsGivenTheCallersTitleElseAFavouritesNameElseTheNumber() throws Exception {
+        try (RelayRig relay = rig(favourite())) {
+            playsTitled(relay, 1, "Mine");
+            playsByNumber(relay, 2);
+
+            assertThat(relay.rig.sonos.stationPlays()).extracting(Favourite::title).containsExactly("Mine", "Calm");
+        }
         try (RelayRig relay = rig()) {
-            String key = relay.rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow().key().value();
-            relay.commands.item(key, Bodies.json("{\"item\":{\"provider\":\"global-player\",\"type\":\"station\","
-                + "\"id\":\"" + NUMBER + "\"},\"title\":\"Mine\",\"shuffle\":true}"), SonosRig.CLIENT);
-            relay.settle();
+            playsByNumber(relay, 1);
 
             assertThat(relay.rig.sonos.stationPlays()).extracting(Favourite::title).containsExactly(NUMBER);
+        }
+    }
+
+    @Test
+    void theTitleOfTheLoadStaysThroughTheMoveToTheRelayAndTheWayBack() throws Exception {
+        try (RelayRig relay = rig(favourite())) {
+            playsTitled(relay, 1, "Mine");
+            reportsDirect(relay, 1);
+            relay.advance(Duration.ofSeconds(10));
+            relay.tick();
+            relay.reportsBack(1);
+            assertThat(relay.rig.sonos.loadedTitles()).containsExactly("Mine");
+
+            relay.advance(Duration.ofSeconds(6));
+            relay.tick();
+            relay.shows(1, TransportState.STOPPED, NAMED);
+            Current.unsuitable(relay.directory, NUMBER);
+            relay.tick();
+
+            assertThat(relay.loads()).containsExactly("load(1,relay,play)", "load(1,own,keep)");
+            assertThat(relay.rig.sonos.loadedTitles()).containsExactly("Mine", "Mine");
+        }
+    }
+
+    @Test
+    void aMoveUsesTheTitleOfTheLastLoad() throws Exception {
+        try (RelayRig relay = rig(favourite())) {
+            playsTitled(relay, 1, "Old");
+            playsTitled(relay, 1, "New");
+            reportsDirect(relay, 1);
+            relay.advance(Duration.ofSeconds(10));
+            relay.tick();
+            relay.reportsBack(1);
+
+            assertThat(relay.rig.sonos.loadedTitles()).containsExactly("New");
         }
     }
 
