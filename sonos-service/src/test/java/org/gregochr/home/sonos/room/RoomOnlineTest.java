@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.RecordingReports;
@@ -109,8 +110,9 @@ class RoomOnlineTest {
         HouseholdStatus household = new HouseholdStatus(Discovery.SEED, HouseholdChoice.CHOSEN, List.of(chosen),
             chosen, 2, false, false);
 
-        HomeState home = StateProjector.home(Catalogue.EMPTY, household, anyUsable, anyRefuses, true,
-            "off", true);
+        List<PlayerStatus> players = List.of(new PlayerStatus(anyUsable, false),
+            new PlayerStatus(anyUsable, anyRefuses));
+        HomeState home = StateProjector.home(Catalogue.EMPTY, household, players, "off", true);
 
         assertThat(home.online()).isEqualTo(anyUsable);
         assertThat(home.apiDisabled()).isEqualTo(anyRefuses);

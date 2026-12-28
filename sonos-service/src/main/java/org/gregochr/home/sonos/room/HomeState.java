@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.gregochr.home.platform.core.state.ReportsOnline;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.state.Unknown;
 
 /**
@@ -43,12 +44,45 @@ public record HomeState(String id, boolean online, int playersFound, String disc
     }
 
     /**
+     * The household's members before its state is built, each said or unknown.
+     *
+     * @param id the household's hashed id
+     * @param online whether any player is usable
+     * @param playersFound how many visible players there are
+     * @param discovery how the household was found
+     * @param apiDisabled whether any player refuses the service
+     * @param eventsSilent whether a subscription delivered no event
+     * @param unresolved what matched nothing or collided
+     * @param relay the radio relay
+     */
+    public record Said(Known<String> id, Known<Boolean> online, Known<Integer> playersFound, Known<String> discovery,
+                       Known<Boolean> apiDisabled, Known<Boolean> eventsSilent, Known<List<String>> unresolved,
+                       Known<String> relay) {
+
+        static Said nothing() {
+            return new Said(Known.unknown(), Known.unknown(), Known.unknown(), Known.unknown(), Known.unknown(),
+                Known.unknown(), Known.unknown(), Known.unknown());
+        }
+    }
+
+    /**
+     * The one way the service makes a state: what is unknown is taken from the members themselves.
+     *
+     * @param said the members
+     * @return the state
+     */
+    public static HomeState of(Said said) {
+        return new HomeState(said.id().orElse(null), said.online().orElse(false), said.playersFound().orElse(0),
+            said.discovery().orElse("none"), said.apiDisabled().orElse(false), said.eventsSilent().orElse(false),
+            said.unresolved().orElse(List.of()), said.relay().orElse("off"), Unknown.from(HomeState.class, said));
+    }
+
+    /**
      * The state before anything is known.
      *
      * @return the state
      */
     public static HomeState initial() {
-        return new HomeState(null, false, 0, "none", false, false, List.of(), "off", Unknown.of(HomeState.class,
-            List.of("id", "online", "playersFound", "discovery", "apiDisabled", "unresolved")));
+        return of(Said.nothing());
     }
 }

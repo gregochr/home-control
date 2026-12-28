@@ -77,6 +77,11 @@ final class ListenerHub implements DeviceListener {
     }
 
     @Override
+    public void eventsLost(PlayerId player) {
+        dispatch(listener -> listener.eventsLost(player));
+    }
+
+    @Override
     public void statusChanged(PlayerId player) {
         dispatch(listener -> listener.statusChanged(player));
     }

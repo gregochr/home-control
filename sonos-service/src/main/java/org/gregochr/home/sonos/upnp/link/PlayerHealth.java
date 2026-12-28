@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -218,6 +219,7 @@ final class PlayerHealth {
         answer(player, mark, state -> {
             state.online = true;
             state.apiDisabled = false;
+            state.apiAnswered = true;
         });
     }
 
@@ -244,6 +246,7 @@ final class PlayerHealth {
                     + "(docs/SETUP.md) player={}", player.hashed());
             }
             state.apiDisabled = true;
+            state.apiAnswered = true;
             state.contacted = true;
         });
         answered(player, mark);
@@ -340,7 +343,8 @@ final class PlayerHealth {
         if (state.answers.get() != mark.answers()) {
             return Silence.ASK;
         }
-        if (!state.online) {
+        // one never heard of counts too: two silences are how it becomes known to be offline
+        if (!state.online && state.contacted) {
             return Silence.NOTHING;
         }
         if (state.voids(mark)) {
@@ -391,8 +395,9 @@ final class PlayerHealth {
     PlayerStatus status(PlayerId player) {
         synchronized (this) {
             PlayerState state = players.get(player);
-            return state == null ? new PlayerStatus(false, false, false)
-                : new PlayerStatus(state.online, state.apiDisabled, state.contacted);
+            return state == null ? PlayerStatus.UNCONTACTED : new PlayerStatus(
+                Known.of(state.online).onlyIf(state.contacted),
+                Known.of(state.apiDisabled).onlyIf(state.apiAnswered));
         }
     }
 
@@ -436,9 +441,11 @@ final class PlayerHealth {
             boolean wasOnline = state.online;
             boolean wasDisabled = state.apiDisabled;
             boolean wasContacted = state.contacted;
+            boolean hadAnswered = state.apiAnswered;
             rule.accept(state);
             turned = wasOnline != state.online;
-            notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
+            notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted
+                || hadAnswered != state.apiAnswered;
             line = logLine(state, wasOnline);
         }
         if (line != null) {

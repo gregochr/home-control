@@ -49,6 +49,11 @@ class EventProcessorTest {
             }
 
             @Override
+            public void eventsLost(PlayerId player) {
+                calls.add("lost");
+            }
+
+            @Override
             public void favouritesChanged() {
                 calls.add("favourites");
             }
@@ -156,6 +161,7 @@ class EventProcessorTest {
         assertThat(reports).hasSize(1);
         sink.gap();
         assertThat(fullReads).containsExactly(AV);
+        assertThat(calls).as("what only events say may have been missed").contains("lost");
     }
 
     @Test

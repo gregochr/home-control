@@ -1,32 +1,64 @@
 package org.gregochr.home.sonos.device;
 
+import org.gregochr.home.platform.core.state.Known;
+
 /**
- * What the service knows about whether it can reach a player. It is fed by every call to the player and never by a
- * NOTIFY.
+ * Whether a player answers, and whether it refuses the service, each said or not yet known.
  *
- * @param online whether our own last calls reached the player
- * @param apiDisabled whether the player answered 401 or 403, which means its UPnP API is off or needs a login
- * @param contacted whether any contact has succeeded or failed; until then the two above say nothing
+ * @param reachable whether it can be used at all: said once any contact has succeeded or failed
+ * @param refuses whether it answered 401 or 403: said only once its API has answered
  */
-public record PlayerStatus(boolean online, boolean apiDisabled, boolean contacted) {
+public record PlayerStatus(Known<Boolean> reachable, Known<Boolean> refuses) {
+
+    /** A player of which nothing is known. */
+    public static final PlayerStatus UNCONTACTED = new PlayerStatus(Known.unknown(), Known.unknown());
 
     /**
-     * The status of a player that has been contacted.
+     * A status of which both are known.
      *
-     * @param online whether our own last calls reached it
-     * @param apiDisabled whether it refused the service
+     * @param online whether it answers
+     * @param apiDisabled whether it refuses the service
      */
     public PlayerStatus(boolean online, boolean apiDisabled) {
-        this(online, apiDisabled, true);
+        this(Known.of(online), Known.of(apiDisabled));
     }
 
     /**
-     * Whether commands to the player can work: it answers and does not refuse the service. The one rule behind a
-     * room's reported {@code online}, the household's, the subscriptions and a command's check.
+     * Whether the player answers.
      *
-     * @return true if so
+     * @return true only if it is known to
+     */
+    public boolean online() {
+        return reachable.orElse(false);
+    }
+
+    /**
+     * Whether the player refuses the service.
+     *
+     * @return true only if it is known to
+     */
+    public boolean apiDisabled() {
+        return refuses.orElse(false);
+    }
+
+    /**
+     * Whether commands to the player can work: it answers and does not refuse the service.
+     *
+     * @return true if usable
      */
     public boolean usable() {
-        return online && !apiDisabled;
+        return online() && !apiDisabled();
+    }
+
+    /**
+     * Whether it is known that commands can or cannot work.
+     *
+     * @return said once it is
+     */
+    public Known<Boolean> saidUsable() {
+        if (Boolean.FALSE.equals(reachable.value()) || Boolean.TRUE.equals(refuses.value())) {
+            return Known.of(false);
+        }
+        return Known.both(reachable, refuses, (answers, refused) -> answers && !refused);
     }
 }

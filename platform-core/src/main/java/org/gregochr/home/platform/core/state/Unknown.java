@@ -31,6 +31,32 @@ public record Unknown(@JsonValue List<String> names) {
     }
 
     /**
+     * The unknown members of a state, taken from the members it was built from, so the two cannot disagree.
+     *
+     * @param state the state's record
+     * @param members a record of {@link Known} members named as the state's are
+     * @return those not said, sorted
+     * @throws IllegalArgumentException if one is not a member of the state, or a component is not a {@link Known}
+     */
+    public static Unknown from(Class<? extends Record> state, Record members) {
+        return of(state, Arrays.stream(members.getClass().getRecordComponents())
+            .filter(component -> !said(members, component))
+            .map(RecordComponent::getName)
+            .toList());
+    }
+
+    private static boolean said(Record members, RecordComponent component) {
+        try {
+            if (component.getAccessor().invoke(members) instanceof Known<?> known) {
+                return known.said();
+            }
+            throw new IllegalArgumentException("Not a Known member: " + component.getName());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
      * The unknown members of a state.
      *
      * @param state the state's record

@@ -231,6 +231,11 @@ public final class FakeSonos extends FakeRelayCalls {
         listeners.forEach(listener -> listener.playerReport(FakeIds.player(player), report));
     }
 
+    /** Tells every listener that events of what a player plays were lost. */
+    public void eventsLost(int player) {
+        listeners.forEach(listener -> listener.eventsLost(FakeIds.player(player)));
+    }
+
     /** Tells every listener that a player's status changed. */
     public void statusChanged(int player) {
         listeners.forEach(listener -> listener.statusChanged(FakeIds.player(player)));

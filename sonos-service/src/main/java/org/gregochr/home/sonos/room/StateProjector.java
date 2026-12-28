@@ -1,13 +1,12 @@
 package org.gregochr.home.sonos.room;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
-import org.gregochr.home.platform.core.state.Unknown;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.Group;
@@ -20,6 +19,8 @@ import org.gregochr.home.sonos.device.Topology;
 
 /** Works a room's, and the household's, reported state out of what the devices said. Pure. */
 final class StateProjector {
+
+    private static final String MEMBER_PREFIX = "x-rincon:";
 
     private StateProjector() {
     }
@@ -39,106 +40,90 @@ final class StateProjector {
     }
 
     /**
-     * A room's state. A relay address is mapped back to its favourite's own URI first, so the favourite and the
-     * media key are as they are for a station played directly.
+     * Everything a room's state is worked out from, beside its own player's status.
      *
-     * @param room the room
      * @param catalogue the catalogue, which names the other rooms of the group
      * @param topology the last topology, or null
      * @param parts everything reported so far, by player
      * @param played what the service last played on each coordinator, to name a favourite or a stream
+     * @param foundLoaded the media keys of what players were already loaded with when first read
+     * @param favouritesKnown whether the favourites have been read
+     */
+    record View(Catalogue catalogue, Topology topology, Map<PlayerId, PlayerParts> parts,
+                Map<PlayerId, Played> played, Set<String> foundLoaded, boolean favouritesKnown) {
+    }
+
+    /**
+     * A room's state. A relay address is mapped back to its favourite's own URI first, so the favourite and the
+     * media key are as they are for a station played directly.
+     *
+     * @param room the room
+     * @param view what the speakers and this service said
      * @param status whether the room's player is online
      * @param lookups what else the state is worked out with
      * @return the state
      */
-    static RoomState room(Catalogue.RoomEntry room, Catalogue catalogue, Topology topology,
-                          Map<PlayerId, PlayerParts> parts, Map<PlayerId, Played> played, PlayerStatus status,
-                          Lookups lookups) {
+    static RoomState room(Catalogue.RoomEntry room, View view, PlayerStatus status, Lookups lookups) {
         if (room.sleeping()) {
             return RoomState.asleep(room.id());
         }
-        PlayerId coordinator = coordinatorOf(room, topology);
-        GroupingValue grouping = GroupingValue.of(catalogue, topology, room.player());
-        PlayerParts own = parts.getOrDefault(room.player(), PlayerParts.EMPTY);
-        PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
-        Played mark = played.get(coordinator);
+        Catalogue catalogue = view.catalogue();
+        PlayerId coordinator = coordinatorOf(room, view.topology());
+        GroupingValue grouping = GroupingValue.of(catalogue, view.topology(), room.player());
+        PlayerParts own = view.parts().getOrDefault(room.player(), PlayerParts.EMPTY);
+        PlayerParts shared = view.parts().getOrDefault(coordinator, PlayerParts.EMPTY);
+        Played mark = view.played().get(coordinator);
         String mediaUri = RelayUris.unmapped(shared.mediaUri(), catalogue, lookups.relayHeld());
         boolean playedNow = mark != null && MediaUris.same(mark.uri(), mediaUri);
+        // while the topology and the speaker's own transport disagree about who leads, neither is believed
+        boolean settled = !disagrees(own, room.player(), coordinator);
+        boolean media = settled && shared.mediaSaid();
+        boolean track = settled && shared.trackSaid() && shared.avTransportUri() != null;
         String art = idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds());
-        return new RoomState(room.id(), status.usable(), status.apiDisabled(), grouping.coordinator(),
-            grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
-            own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
-            source(shared.source()),
-            favourite(catalogue, mediaUri, playedNow ? mark : null),
-            SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null),
-            playedNow ? mark.streamTitle() : null, art,
-            Unknown.of(RoomState.class, unknown(own, shared, status, topology, new Media(art, playedNow,
-                playedNow && mark.favourite() != null, catalogue.favouritesWithUri(mediaUri).size()))),
-            MediaUris.key(mediaUri));
-    }
-
-    /** What is loaded, as far as it bears on what is unknown. */
-    private record Media(String art, boolean playedNow, boolean favouriteNamed, int candidates) {
+        boolean artSaid = art != null || shared.trackSaid() && (shared.trackArt() != null || shared.metadataSaid());
+        String favourite = favourite(catalogue, mediaUri, playedNow ? mark : null);
+        boolean named = playedNow && favourite != null && favourite.equals(mark.favourite());
+        // with nothing loaded there is no favourite whatever the list holds; else only the list can tell, and two
+        // at one address cannot be told apart unless this service played one of them
+        boolean favouriteSaid = named || mediaUri == null || mediaUri.isEmpty()
+            || view.favouritesKnown() && catalogue.favouritesWithUri(mediaUri).size() < 2;
+        boolean titleSaid = playedNow || !inherited(view, shared);
+        return RoomState.of(new RoomState.Said(Known.of(room.id()), status.saidUsable(), status.refuses(),
+            Known.of(grouping.coordinator()).onlyIf(view.topology() != null),
+            Known.of(grouping.members()).onlyIf(view.topology() != null),
+            Known.of(shared.transport() == null ? null : shared.transport().name())
+                .onlyIf(settled && shared.transport() != null),
+            Known.of(own.volume()).onlyIf(own.volume() != null),
+            Known.of(own.muted()).onlyIf(own.muted() != null),
+            Known.of(own.fixedVolume()).onlyIf(own.fixedVolume() != null),
+            Known.of(TrackLeaks.clean(shared.track(), mark, shared.avTransportUri())).onlyIf(track),
+            Known.of(source(shared.source())).onlyIf(settled && shared.source() != null),
+            Known.of(favourite).onlyIf(media && favouriteSaid),
+            Known.of(SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null)).onlyIf(media),
+            Known.of(playedNow ? mark.streamTitle() : null).onlyIf(media && titleSaid),
+            Known.of(art).onlyIf(settled && artSaid)), MediaUris.key(mediaUri));
     }
 
     /**
-     * The members not said yet: by the speaker, or, where the answer depends on what was played on it, by this run.
+     * Whether a player's own transport and the topology disagree about who leads it, as they do for a moment while
+     * rooms are joined and unjoined.
      */
-    private static List<String> unknown(PlayerParts own, PlayerParts shared, PlayerStatus status, Topology topology,
-                                        Media media) {
-        List<String> names = new ArrayList<>();
-        if (!status.contacted()) {
-            Collections.addAll(names, "online", "apiDisabled");
+    private static boolean disagrees(PlayerParts own, PlayerId player, PlayerId coordinator) {
+        if (own.source() == null || own.avTransportUri() == null) {
+            return false;
         }
-        if (topology == null) {
-            Collections.addAll(names, "coordinator", "members");
+        boolean follows = own.source() == SourceKind.MEMBER;
+        if (player.equals(coordinator)) {
+            return follows;
         }
-        ownUnknown(own, names);
-        sharedUnknown(shared, media, names);
-        return names;
+        return !follows || !own.avTransportUri().equals(MEMBER_PREFIX + coordinator.uuid());
     }
 
-    private static void ownUnknown(PlayerParts own, List<String> names) {
-        if (own.volume() == null) {
-            names.add("volume");
-        }
-        if (own.muted() == null) {
-            names.add("muted");
-        }
-        if (own.fixedVolume() == null) {
-            names.add("fixedVolume");
-        }
-    }
-
-    private static void sharedUnknown(PlayerParts shared, Media media, List<String> names) {
-        if (shared.transport() == null) {
-            names.add("playback");
-        }
-        if (shared.source() == null) {
-            names.add("source");
-        }
-        if (!shared.heard().track()) {
-            names.add("track");
-        }
-        if (media.art() == null && (!shared.heard().track()
-            || shared.trackArt() == null && !shared.heard().metadata())) {
-            names.add("art");
-        }
-        if (!shared.mediaSaid()) {
-            Collections.addAll(names, "favourite", "item", "streamTitle");
-        } else if (!media.playedNow() && shared.sinceBeforeThisRun()) {
-            inherited(shared, media, names);
-        }
-    }
-
-    /** What was there before this run: whether this service started it, and as which favourite, is not known. */
-    private static void inherited(PlayerParts shared, Media media, List<String> names) {
-        if (shared.source() == SourceKind.STREAM || shared.source() == SourceKind.RADIO) {
-            names.add("streamTitle");
-        }
-        if (!media.favouriteNamed() && media.candidates() > 1) {
-            names.add("favourite");
-        }
+    /** A stream that was there before this run may or may not be one this service started, so has a title or none. */
+    private static boolean inherited(View view, PlayerParts shared) {
+        String key = MediaUris.key(shared.mediaUri());
+        return (shared.source() == SourceKind.STREAM || shared.source() == SourceKind.RADIO)
+            && key != null && view.foundLoaded().contains(key);
     }
 
     /**
@@ -199,39 +184,45 @@ final class StateProjector {
      *
      * @param catalogue the catalogue
      * @param household what discovery knows
-     * @param anyUsable whether any player is usable (online and not refusing the service): the reported
-     *     {@code online}, as the commands' household check refuses only when every player refuses
-     * @param apiDisabled whether any player refuses the service, kept as a diagnostic
-     * @param allContacted whether every player has been reached, or found not to be
-     * @param relay the radio relay's state
+     * @param players the status of every visible player, or null before the first topology
+     * @param relay the radio relay's state, or null before its first status
      * @param favouritesKnown whether the favourites have been read, without which an unresolved pin cannot be told
      * @return the state
      */
-    static HomeState home(Catalogue catalogue, HouseholdStatus household, boolean anyUsable, boolean apiDisabled,
-                          boolean allContacted, String relay, boolean favouritesKnown) {
+    static HomeState home(Catalogue catalogue, HouseholdStatus household, List<PlayerStatus> players, String relay,
+                          boolean favouritesKnown) {
+        boolean found = players != null;
         List<String> unresolved = catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct().sorted()
             .toList();
-        List<String> unknown = unknownHome(household, favouritesKnown);
-        if (household.searched() && !allContacted && !anyUsable) {
-            unknown.add("online");
-        }
-        if (household.searched() && !allContacted && !apiDisabled) {
-            unknown.add("apiDisabled");
-        }
-        return new HomeState(household.chosen(), anyUsable, household.playersFound(),
-            household.discovery().name().toLowerCase(Locale.ROOT), apiDisabled, household.eventsSilent(),
-            unresolved, relay, Unknown.of(HomeState.class, unknown));
+        return HomeState.of(new HomeState.Said(
+            Known.of(household.chosen()).onlyIf(found && household.chosen() != null),
+            // the household's commands work while any player is usable, and are refused only when every one is not
+            found ? any(players.stream().map(PlayerStatus::saidUsable).toList()) : Known.unknown(),
+            Known.of(household.playersFound()).onlyIf(found),
+            Known.of(household.discovery().name().toLowerCase(Locale.ROOT)).onlyIf(found || household.searched()),
+            found ? anyRefuses(players) : Known.unknown(),
+            household.silence(),
+            Known.of(unresolved).onlyIf(found && favouritesKnown),
+            Known.of(relay).onlyIf(relay != null)));
     }
 
-    /** What of the household is unknown, whatever its players say. */
-    private static List<String> unknownHome(HouseholdStatus household, boolean favouritesKnown) {
-        List<String> names = new ArrayList<>();
-        if (!household.searched()) {
-            Collections.addAll(names, "id", "online", "playersFound", "discovery", "apiDisabled", "unresolved");
-        } else if (household.playersFound() > 0 && !favouritesKnown) {
-            names.add("unresolved");
-        }
-        return names;
+    /** True if any is; false once every one is known not to be. */
+    private static Known<Boolean> any(List<Known<Boolean>> each) {
+        boolean one = each.stream().anyMatch(known -> Boolean.TRUE.equals(known.value()));
+        return Known.of(one).onlyIf(one || each.stream().allMatch(Known::said));
+    }
+
+    /**
+     * Whether any player refuses the service. A player known to be offline cannot be asked and holds nothing up, but
+     * one not yet tried does, and with no API answer at all nothing is known.
+     */
+    private static Known<Boolean> anyRefuses(List<PlayerStatus> players) {
+        boolean one = players.stream().anyMatch(PlayerStatus::apiDisabled);
+        boolean settled = players.isEmpty()
+            || players.stream().anyMatch(status -> status.refuses().said())
+            && players.stream().allMatch(status -> status.refuses().said()
+                || status.reachable().said() && !status.online());
+        return Known.of(one).onlyIf(one || settled);
     }
 
     private static String source(SourceKind kind) {

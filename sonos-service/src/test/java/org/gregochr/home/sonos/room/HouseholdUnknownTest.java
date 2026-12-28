@@ -1,0 +1,90 @@
+package org.gregochr.home.sonos.room;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+
+import org.gregochr.home.platform.core.state.Known;
+import org.gregochr.home.sonos.device.Discovery;
+import org.gregochr.home.sonos.device.HouseholdChoice;
+import org.gregochr.home.sonos.device.HouseholdStatus;
+import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.RecordingReports;
+import org.gregochr.home.sonos.testing.TestSettings;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** What the household's state says it does not know, from before the first topology on. */
+class HouseholdUnknownTest {
+
+    private final FakeSonos sonos = new FakeSonos();
+    private final RecordingReports sink = new RecordingReports();
+    private RoomStates states;
+
+    @BeforeEach
+    void start() {
+        states = new RoomStates(sonos, sink, TestSettings.defaults(), StateLock.plain());
+        sonos.addListener(states);
+        states.start();
+    }
+
+    private HomeState home() {
+        return (HomeState) sink.latest().get(SonosKinds.HOME);
+    }
+
+    private void household(Discovery discovery, String chosen, Known<Boolean> silence, boolean searched) {
+        sonos.household(new HouseholdStatus(discovery, HouseholdChoice.CHOSEN, List.of(), chosen, 0, silence, false,
+            searched));
+        sonos.householdChanged();
+    }
+
+    @Test
+    void beforeAnythingEveryMemberIsUnknown() {
+        household(Discovery.NONE, null, Known.unknown(), false);
+
+        assertThat(home().unknown().names()).containsExactly("apiDisabled", "discovery", "eventsSilent", "id",
+            "online", "playersFound", "relay", "unresolved");
+    }
+
+    @Test
+    void aSpeakerFoundWhoseTopologyCannotBeReadSettlesOnlyHowItWasLookedFor() {
+        household(Discovery.SSDP, "h", Known.unknown(), true);
+        states.relayStatus("off");
+
+        assertThat(home().unknown().names()).containsExactly("apiDisabled", "eventsSilent", "id", "online",
+            "playersFound", "unresolved");
+    }
+
+    @Test
+    void theRelayIsUnknownUntilItsFirstStatusAndSilenceUntilThereIsASubscription() {
+        household(Discovery.SSDP, "h", Known.unknown(), true);
+        assertThat(home().unknown().names()).contains("relay", "eventsSilent");
+
+        states.relayStatus("off");
+        household(Discovery.SSDP, "h", Known.of(false), true);
+
+        assertThat(home().unknown().names()).doesNotContain("relay", "eventsSilent");
+    }
+
+    @Test
+    void aSpeakerThatIsOfflineDoesNotHoldTheHouseholdUnknown() {
+        sonos.status(1, new PlayerStatus(true, false));
+        sonos.status(2, new PlayerStatus(Known.of(false), Known.unknown()));
+        sonos.publish(Topologies.of(1, 1, 2));
+        household(Discovery.SSDP, "h", Known.of(false), true);
+
+        assertThat(home().unknown().names()).doesNotContain("online", "apiDisabled", "playersFound", "id");
+        assertThat(home().online()).isTrue();
+    }
+
+    @Test
+    void withNoSpeakerAnsweringItsApiWhetherAnyRefusesIsUnknown() {
+        sonos.status(1, new PlayerStatus(Known.of(false), Known.unknown()));
+        sonos.publish(Topologies.of(1, 1));
+        household(Discovery.SSDP, "h", Known.of(false), true);
+
+        assertThat(home().unknown().names()).contains("apiDisabled").doesNotContain("online");
+    }
+}

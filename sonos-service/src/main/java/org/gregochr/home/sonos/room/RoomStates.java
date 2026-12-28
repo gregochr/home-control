@@ -9,6 +9,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -62,7 +63,10 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, String> models = new HashMap<>();
     private volatile List<Favourite> favourites = List.of();
     private volatile boolean favouritesKnown;
-    private String relay = "off";
+    /** Null until the relay's first status. */
+    private String relay;
+    /** The media keys of what players were already loaded with when first read. */
+    private final Set<String> foundLoaded = new HashSet<>();
     private final StateProjector.Lookups lookups;
     private Topology topology;
     private long lastReadSeq = Long.MIN_VALUE;
@@ -188,7 +192,7 @@ public final class RoomStates implements DeviceListener {
      */
     public void relayStatus(String status) {
         lock.run(() -> {
-            if (!relay.equals(status)) {
+            if (!status.equals(relay)) {
                 relay = status;
                 publish();
             }
@@ -268,6 +272,11 @@ public final class RoomStates implements DeviceListener {
                 return;
             }
             lastReadSeq = newTopology.readSeq();
+            if (topology != null) {
+                // one that has gone to sleep or left is read afresh when it comes back
+                Set<PlayerId> here = newTopology.players().stream().map(Player::id).collect(Collectors.toSet());
+                topology.players().stream().map(Player::id).filter(id -> !here.contains(id)).forEach(parts::remove);
+            }
             topology = newTopology;
             refresh();
         });
@@ -276,14 +285,38 @@ public final class RoomStates implements DeviceListener {
     @Override
     public void playerReport(PlayerId player, PlayerReport report) {
         lock.run(() -> {
-            parts.compute(player, (key, old) -> (old == null ? PlayerParts.EMPTY : old).merge(report));
+            PlayerParts before = parts.getOrDefault(player, PlayerParts.EMPTY);
+            PlayerParts after = before.merge(report);
+            parts.put(player, after);
+            if (!before.mediaSaid() && after.mediaSaid()) {
+                // already there when first read: whether this service had started it cannot be told
+                String found = MediaUris.key(after.mediaUri());
+                if (found != null) {
+                    foundLoaded.add(found);
+                }
+            }
             publish();
         });
     }
 
     @Override
     public void statusChanged(PlayerId player) {
-        lock.run(this::publish);
+        lock.run(() -> {
+            PlayerStatus status = transport.status(player);
+            if (status.reachable().said() && !status.usable()) {
+                // no more events are to be expected, so what was read of it stops counting
+                parts.remove(player);
+            }
+            publish();
+        });
+    }
+
+    @Override
+    public void eventsLost(PlayerId player) {
+        lock.run(() -> {
+            parts.computeIfPresent(player, (key, old) -> old.withoutOrigin());
+            publish();
+        });
     }
 
     @Override
@@ -363,21 +396,13 @@ public final class RoomStates implements DeviceListener {
     private void publishRooms(Catalogue current) {
         for (Catalogue.RoomEntry room : current.rooms()) {
             PlayerStatus status = transport.status(room.player());
-            reports.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status,
+            reports.report(room.resource(), StateProjector.room(room,
+                new StateProjector.View(current, topology, parts, played, foundLoaded, favouritesKnown), status,
                 lookups));
         }
     }
 
     private void publishGoneAndHome(Catalogue current) {
-        boolean anyUsable = false;
-        boolean apiDisabled = false;
-        boolean allContacted = true;
-        for (Player player : topology == null ? List.<Player>of() : topology.players()) {
-            PlayerStatus status = transport.status(player.id());
-            anyUsable |= status.usable();
-            apiDisabled |= status.apiDisabled();
-            allContacted &= status.contacted();
-        }
         Set<ResourceId> live = new HashSet<>();
         current.rooms().forEach(room -> live.add(room.resource()));
         for (ResourceId resource : registered) {
@@ -386,8 +411,9 @@ public final class RoomStates implements DeviceListener {
             }
         }
         HouseholdStatus household = transport.household();
-        reports.report(SonosKinds.HOME, StateProjector.home(current, household, anyUsable, apiDisabled, allContacted,
-            relay, favouritesKnown));
+        List<PlayerStatus> players = topology == null ? null
+            : topology.players().stream().map(player -> transport.status(player.id())).toList();
+        reports.report(SonosKinds.HOME, StateProjector.home(current, household, players, relay, favouritesKnown));
     }
 
     private void warnAboutUnresolved(Catalogue next) {

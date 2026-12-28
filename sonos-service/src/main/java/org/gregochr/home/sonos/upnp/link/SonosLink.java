@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -188,7 +189,10 @@ public final class SonosLink implements AutoCloseable {
 
     private HouseholdStatus householdStatus() {
         int found = core.cache.current().map(topology -> topology.players().size()).orElse(0);
-        return household.status(found, eventing.silent(), eventing.off());
+        // with no subscription and nothing silent, whether events arrive is not yet known
+        Known<Boolean> silence = Known.of(eventing.silent())
+            .onlyIf(eventing.silent() || eventing.subscriptions().activeCount() > 0);
+        return household.status(found, silence, eventing.off());
     }
 
     private DeviceStatus deviceStatus() {

@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdIds;
@@ -56,10 +57,10 @@ final class HouseholdState {
         return ignoredLogged.add(household);
     }
 
-    synchronized HouseholdStatus status(int playersFound, boolean eventsSilent, boolean eventingOff) {
+    synchronized HouseholdStatus status(int playersFound, Known<Boolean> silence, boolean eventingOff) {
         List<String> hashed = confirmed.stream().map(HouseholdIds::hashed).sorted().toList();
         String chosenId = chosen == null ? null : HouseholdIds.hashed(chosen);
-        return new HouseholdStatus(discovery, choice, hashed, chosenId, playersFound, eventsSilent, eventingOff,
+        return new HouseholdStatus(discovery, choice, hashed, chosenId, playersFound, silence, eventingOff,
             searched);
     }
 }

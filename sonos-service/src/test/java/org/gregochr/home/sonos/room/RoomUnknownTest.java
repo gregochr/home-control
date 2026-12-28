@@ -6,11 +6,9 @@ import java.util.List;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
-import org.gregochr.home.sonos.device.Discovery;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
-import org.gregochr.home.sonos.device.HouseholdChoice;
-import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SourceKind;
@@ -87,7 +85,7 @@ class RoomUnknownTest {
         sonos.report(1, new PlayerReport(TransportState.PLAYING, STATION, SourceKind.RADIO, "", null, null,
             new TrackState.Present(new Track("Invented Song", null, null)), 20, false, false, null, null));
 
-        assertThat(unknown()).containsExactly("streamTitle");
+        assertThat(unknown()).containsExactly("favourite", "streamTitle");
         assertThat(room(ROOM_1).volume()).isEqualTo(20);
     }
 
@@ -126,6 +124,7 @@ class RoomUnknownTest {
 
     @Test
     void aStationThatWasThereBeforeThisRunMayOrMayNotBeAStreamItStarted() {
+        states.favouritesLoaded(List.of());
         sonos.report(1, sound());
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
         assertThat(unknown()).containsExactly("streamTitle");
@@ -134,11 +133,118 @@ class RoomUnknownTest {
         assertThat(unknown()).isEmpty();
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
 
+        assertThat(unknown()).as("still the one found loaded, whoever plays it now").containsExactly("streamTitle");
+    }
+
+    @Test
+    void aStreamFoundLoadedStaysUntoldWhenAnotherCoordinatorTakesItOver() {
+        states.favouritesLoaded(List.of());
+        sonos.publish(Topologies.of(2, 1, 2));
+        sonos.report(1, sound());
+        sonos.report(2, sound());
+        sonos.report(1, playing(STATION, SourceKind.RADIO, null));
+        sonos.report(2, playing("", SourceKind.NONE, null));
+
+        sonos.report(2, playing(STATION, SourceKind.RADIO, null));
+
+        assertThat(room(ROOM_2).unknown().names()).containsExactly("streamTitle");
+    }
+
+    @Test
+    void noFavouriteCanBeToldUntilTheListHasBeenReadAndThenItIsMatchOrNoMatch() {
+        sonos.report(1, sound());
+        sonos.report(1, playing(STATION, SourceKind.RADIO, null));
+        assertThat(unknown()).containsExactly("favourite", "streamTitle");
+
+        states.favouritesLoaded(List.of(favourite("FV:1", "Morning")));
+        assertThat(unknown()).containsExactly("streamTitle");
+        assertThat(room(ROOM_1).favourite()).isEqualTo("morning");
+
+        states.favouritesLoaded(List.of());
+        assertThat(unknown()).containsExactly("streamTitle");
+        assertThat(room(ROOM_1).favourite()).isNull();
+    }
+
+    @Test
+    void twoFavouritesAtOneAddressCannotBeToldApartWheneverTheStationBegan() {
+        states.favouritesLoaded(List.of(favourite("FV:1", "Morning"), favourite("FV:2", "Evening")));
+        sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE, null));
+
+        sonos.report(1, playing(STATION, SourceKind.RADIO, null));
+
+        assertThat(unknown()).containsExactly("favourite");
+    }
+
+    @Test
+    void whatASleeperOrOneThatLeftHadSaidCountsForNothingWhenItComesBack() {
+        sonos.publish(Topologies.of(2, 1, 2));
+        sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE, null));
+        assertThat(unknown()).isEmpty();
+
+        sonos.publish(Topologies.of(3, 2));
+        sonos.publish(Topologies.of(4, 1, 2));
+
+        assertThat(unknown()).containsExactly("art", "favourite", "fixedVolume", "item", "muted", "playback",
+            "source", "streamTitle", "track", "volume");
+    }
+
+    @Test
+    void whatASpeakerThatStoppedAnsweringHadSaidCountsForNothing() {
+        sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE, null));
+
+        sonos.status(1, new PlayerStatus(false, false));
+        sonos.status(1, new PlayerStatus(true, false));
+
+        assertThat(unknown()).contains("playback", "volume");
+    }
+
+    @Test
+    void anUnjoinedRoomWhoseTransportStillFollowsAnotherSaysNothingOfWhatPlays() {
+        sonos.publish(Topologies.of(2, 1, 2));
+        sonos.report(1, sound());
+
+        sonos.report(1, playing("x-rincon:" + FakeIds.player(2).uuid(), SourceKind.MEMBER, null));
+
+        assertThat(unknown()).containsExactly("art", "favourite", "item", "playback", "source", "streamTitle",
+            "track");
+        assertThat(room(ROOM_1).source()).isNull();
+    }
+
+    @Test
+    void aJoinedRoomWhoseTransportStillPlaysItsOwnSaysNothingOfWhatPlays() {
+        sonos.report(2, sound());
+        sonos.report(2, playing("", SourceKind.NONE, null));
+        sonos.report(1, playing("", SourceKind.NONE, null));
+        sonos.report(2, playing(STATION, SourceKind.RADIO, null));
+
+        sonos.publish(Topologies.grouped(3, 1, 2));
+
+        assertThat(room(ROOM_2).unknown().names()).containsExactly("art", "favourite", "item", "playback", "source",
+            "streamTitle", "track");
+        sonos.report(2, playing("x-rincon:" + FakeIds.player(1).uuid(), SourceKind.MEMBER, null));
+        assertThat(room(ROOM_2).unknown().names()).isEmpty();
+    }
+
+    @Test
+    void aQueueFoundAfterALostEventHasNoOriginUntilAnEventGivesIt() {
+        sonos.report(1, sound());
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, ""));
+        assertThat(unknown()).isEmpty();
+
+        sonos.eventsLost(1);
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, null));
+        assertThat(unknown()).containsExactly("favourite", "item", "streamTitle");
+
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, ""));
         assertThat(unknown()).isEmpty();
     }
 
     @Test
     void whatThisRunPlayedItKnowsEvenIfItWasThereBefore() {
+        states.favouritesLoaded(List.of());
         sonos.report(1, sound());
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
 
@@ -150,6 +256,7 @@ class RoomUnknownTest {
 
     @Test
     void whatStartsFromAnEmptyRoomWasNotThereBefore() {
+        states.favouritesLoaded(List.of());
         sonos.report(1, sound());
         sonos.report(1, playing("", SourceKind.NONE, null));
 
@@ -193,52 +300,27 @@ class RoomUnknownTest {
         assertThat(room(ROOM_2).unknown().names()).containsExactly("art", "favourite", "item", "playback", "source",
             "streamTitle", "track");
         sonos.report(1, playing("", SourceKind.NONE, null));
+        assertThat(room(ROOM_2).unknown().names()).as("its own transport has not yet said it follows")
+            .contains("playback", "source", "track");
+        sonos.report(2, playing("x-rincon:" + FakeIds.player(1).uuid(), SourceKind.MEMBER, null));
         assertThat(room(ROOM_2).unknown().names()).isEmpty();
     }
 
     @Test
     void aSpeakerNotYetReachedIsNotKnownToBeOfflineOrAllowed() {
-        sonos.status(1, new PlayerStatus(false, false, false));
+        sonos.status(1, PlayerStatus.UNCONTACTED);
         assertThat(unknown()).contains("online", "apiDisabled");
-        assertThat(home().unknown().names()).containsExactly("apiDisabled", "online");
+        assertThat(home().unknown().names()).contains("apiDisabled", "online");
 
-        sonos.status(1, new PlayerStatus(false, false, true));
+        sonos.status(1, new PlayerStatus(Known.of(false), Known.unknown()));
 
-        assertThat(unknown()).doesNotContain("online", "apiDisabled");
-        assertThat(home().unknown().names()).isEmpty();
-    }
-
-    @Test
-    void theHomeKnowsNothingOfDiscoveryUntilARoundHasEnded() {
-        sonos.household(new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), null, 0, false,
-            false, false));
-        sonos.householdChanged();
-        assertThat(home().unknown().names()).containsExactly("apiDisabled", "discovery", "id", "online",
-            "playersFound", "unresolved");
-
-        sonos.household(new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), null, 0, false,
-            false));
-        sonos.householdChanged();
-
-        assertThat(home().unknown().names()).isEmpty();
-    }
-
-    @Test
-    void whatIsUnresolvedIsNotKnownUntilTheFavouritesHaveBeenRead() {
-        sonos.household(new HouseholdStatus(Discovery.SSDP, HouseholdChoice.CHOSEN, List.of(), null, 1, false,
-            false));
-        sonos.householdChanged();
-        assertThat(home().unknown().names()).containsExactly("unresolved");
-
-        states.favouritesLoaded(List.of());
-
-        assertThat(home().unknown().names()).isEmpty();
+        assertThat(unknown()).contains("apiDisabled").doesNotContain("online");
     }
 
     @Test
     void aSleepingSpeakerKeepsNothingSoNothingOfItIsSaidToBeEmpty() {
-        assertThat(RoomState.asleep("R").unknown().names()).containsExactly("art", "favourite", "fixedVolume", "item",
-            "muted", "playback", "source", "streamTitle", "track", "volume");
+        assertThat(RoomState.asleep("R").unknown().names()).containsExactly("apiDisabled", "art",
+            "favourite", "fixedVolume", "item", "muted", "playback", "source", "streamTitle", "track", "volume");
     }
 
     private static Favourite favourite(String id, String title) {

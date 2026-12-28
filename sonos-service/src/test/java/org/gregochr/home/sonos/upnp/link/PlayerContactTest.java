@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -29,7 +30,7 @@ class PlayerContactTest {
     }
 
     private boolean contacted() {
-        return health.status(ONE).contacted();
+        return health.status(ONE).reachable().said();
     }
 
     @Test
@@ -60,6 +61,29 @@ class PlayerContactTest {
         health.apiDisabled(ONE, health.mark(ONE));
 
         assertThat(contacted()).isTrue();
+    }
+
+    @Test
+    void twoSilencesTenSecondsApartMakeAPlayerNeverHeardOfKnownToBeOfflineAndAreToldOnce() {
+        health.silent(ONE, health.mark(ONE));
+        assertThat(contacted()).isFalse();
+        clock.advance(PlayerHealth.SILENCE_APART);
+
+        health.silent(ONE, health.mark(ONE));
+        clock.advance(PlayerHealth.SILENCE_APART);
+        health.silent(ONE, health.mark(ONE));
+
+        assertThat(health.status(ONE).reachable()).isEqualTo(Known.of(false));
+        assertThat(health.status(ONE).refuses()).isEqualTo(Known.unknown());
+        assertThat(changes).containsExactly(ONE);
+    }
+
+    @Test
+    void aRefusedFirstContactSaysOfflineAndNothingOfTheApi() {
+        health.record(ONE, health.mark(ONE), new CallResult.Unreachable<String>(Reason.CONNECT_REFUSED, Step.PLAY));
+
+        assertThat(health.status(ONE).reachable()).isEqualTo(Known.of(false));
+        assertThat(health.status(ONE).refuses()).isEqualTo(Known.unknown());
     }
 
     @Test

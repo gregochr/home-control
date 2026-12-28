@@ -25,6 +25,15 @@ public interface DeviceListener {
         // Ignored unless the listener wants reports.
     }
 
+    /**
+     * Events of what a player plays were lost or could not be read, so what only an event says may be out of date.
+     *
+     * @param player the player
+     */
+    default void eventsLost(PlayerId player) {
+        // Ignored unless the listener keeps what events said.
+    }
+
     /** The favourites may have changed, so the cache should browse again. */
     default void favouritesChanged() {
         // Ignored unless the listener holds favourites.

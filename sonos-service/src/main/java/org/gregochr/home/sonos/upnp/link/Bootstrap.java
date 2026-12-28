@@ -149,8 +149,9 @@ final class Bootstrap {
                     : wait.multipliedBy(2);
                 scheduleRetry(wait);
             }
+            // a search that threw has ended too, and that is news
+            changed.run();
         }
-        changed.run();
     }
 
     /** Schedules the next attempt, unless the work was stopped meanwhile: the scheduler may be shut down by then. */

@@ -64,7 +64,9 @@ class RoomStatesTest {
     void startRegistersTheHouseholdAndReportsItAsNotFoundYet() {
         assertThat(sink.registered()).containsExactly(SonosKinds.HOME);
         assertThat(sink.latest().get(SonosKinds.HOME)).isEqualTo(new HomeState(null, false, 0, "ssdp", false, false,
-            List.of()));
+            List.of(), "off",
+            Unknown.of(HomeState.class, List.of("apiDisabled", "id", "online", "playersFound", "relay",
+                "unresolved"))));
         assertThat(states.catalogue()).isEqualTo(Catalogue.EMPTY);
     }
 
@@ -183,7 +185,7 @@ class RoomStatesTest {
 
         assertThat(coordinator).isEqualTo(new RoomState(FakeIds.player(1).hashed(), true, false, "room_1",
             List.of("room_1", "room_2"), "PLAYING", 25, false, false, new Track("Title", "Artist", "Album"), "radio",
-            null, null, null, null, Unknown.of(RoomState.class, List.of("art", "streamTitle")),
+            null, null, null, null, Unknown.of(RoomState.class, List.of("art", "favourite", "streamTitle")),
             MediaUris.key("x-sonosapi-stream:1")));
         assertThat(member.coordinator()).isEqualTo("room_1");
         assertThat(member.members()).containsExactly("room_1", "room_2");
@@ -260,7 +262,7 @@ class RoomStatesTest {
         sonos.publish(Topologies.of(1, 1, 2));
 
         assertThat(sink.latest().get(SonosKinds.HOME)).isEqualTo(new HomeState(chosen, true, 2, "seed", true, true,
-            List.of()));
+            List.of(), "off", Unknown.of(HomeState.class, List.of("relay"))));
     }
 
     @Test
@@ -293,6 +295,7 @@ class RoomStatesTest {
         RoomStates strict = new RoomStates(sonos, sink, TestSettings.of(3, 60, Map.of("attic", 20), "", Map.of(),
             Map.of()), StateLock.plain());
         sonos.addListener(strict);
+        strict.favouritesLoaded(List.of());
 
         sonos.publish(Topologies.of(1, 1));
 

@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.upnp.LastChangeParser;
 import org.gregochr.home.sonos.upnp.PropertySetParser;
@@ -52,7 +53,7 @@ final class EventProcessor {
 
             @Override
             public void gap() {
-                fullRead.accept(key);
+                lost(key);
             }
         };
     }
@@ -63,7 +64,7 @@ final class EventProcessor {
             variables = PropertySetParser.parse(event.body());
         } catch (XmlRejectedException e) {
             LOG.warn("A NOTIFY body was rejected key={} size={}", key, event.body().length());
-            fullRead.accept(key);
+            lost(key);
             return;
         }
         switch (key.service()) {
@@ -87,7 +88,7 @@ final class EventProcessor {
             report = parser.parse(lastChange);
         } catch (XmlRejectedException e) {
             LOG.warn("A LastChange was rejected key={} size={}", key, event.body().length());
-            fullRead.accept(key);
+            lost(key);
             return;
         }
         synchronized (applied.lock(key)) {
@@ -95,6 +96,14 @@ final class EventProcessor {
             told.update(key.player(), report);
             hub.playerReport(key.player(), report);
         }
+    }
+
+    /** Says so if what only events say may have been missed, then reads the player afresh. */
+    private void lost(LinkKey key) {
+        if (key.service() == EventService.AV_TRANSPORT) {
+            hub.eventsLost(key.player());
+        }
+        fullRead.accept(key);
     }
 
     private static boolean namesFavourites(String containerUpdateIds) {

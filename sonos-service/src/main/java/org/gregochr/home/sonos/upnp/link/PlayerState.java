@@ -14,6 +14,8 @@ final class PlayerState {
     boolean apiDisabled;
     /** Whether any contact has succeeded or failed: until then neither of the two above says anything. */
     boolean contacted;
+    /** Whether its API has answered, without which {@code apiDisabled} says nothing. */
+    boolean apiAnswered;
     /** Read without the lock by {@code mark}: how many answers and address changes there have been. */
     final AtomicLong answers = new AtomicLong();
     /** Read without the lock by {@code mark}: how many signs of life there have been. */

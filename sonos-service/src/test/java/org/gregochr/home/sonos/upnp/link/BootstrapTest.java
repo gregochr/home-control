@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.sonos.device.Discovery;
@@ -101,7 +102,7 @@ class BootstrapTest {
         claim(rig.speaker(1), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         bootstrap("", TestTimings.normal(), Runnable::run).kick();
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SSDP);
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.SSDP);
         assertThat(rig.heard.topologies).hasSize(2);
         assertThat(rig.cache.addressOf(FakeIds.player(1))).contains(rig.speaker(1).address());
         assertThat(scheduler.pendingTasks()).isZero();
@@ -109,13 +110,25 @@ class BootstrapTest {
     }
 
     @Test
+    void aSearchThatThrowsStillTellsThatARoundHasEnded() {
+        claim(rig.speaker(1), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        Bootstrap bootstrap = bootstrap("", TestTimings.normal(), Runnable::run, List.of(), (from, deadline, seq) -> {
+            throw new IllegalStateException("no topology");
+        });
+
+        assertThatThrownBy(bootstrap::kick).isInstanceOf(IllegalStateException.class);
+
+        assertThat(changes.get()).isEqualTo(1);
+    }
+
+    @Test
     void aRoundThatHasEndedIsSaidWhetherItFoundAnythingOrNot() {
-        assertThat(state.status(0, false, false).searched()).isFalse();
+        assertThat(state.status(0, Known.of(false), false).searched()).isFalse();
 
         bootstrap("", TestTimings.normal(), Runnable::run).kick();
 
-        assertThat(state.status(0, false, false).discovery()).isEqualTo(Discovery.NONE);
-        assertThat(state.status(0, false, false).searched()).isTrue();
+        assertThat(state.status(0, Known.of(false), false).discovery()).isEqualTo(Discovery.NONE);
+        assertThat(state.status(0, Known.of(false), false).searched()).isTrue();
     }
 
     @Test
@@ -130,7 +143,7 @@ class BootstrapTest {
             rig.ticker, TestTimings.normal(), changes::incrementAndGet).kick();
 
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.MDNS);
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.MDNS);
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -138,7 +151,7 @@ class BootstrapTest {
     void whenNothingIsFoundTheWaitStartsAtTheMinimumDoublesAndStopsAtTheMaximum() {
         bootstrap("", TestTimings.rediscovery(Duration.ofSeconds(5), Duration.ofSeconds(7)), Runnable::run).kick();
         assertThat(attempts()).isEqualTo(1);
-        assertThat(state.status(0, false, false).discovery()).isEqualTo(Discovery.NONE);
+        assertThat(state.status(0, Known.of(false), false).discovery()).isEqualTo(Discovery.NONE);
         scheduler.advance(Duration.ofMillis(4999));
         assertThat(attempts()).isEqualTo(1);
         scheduler.advance(Duration.ofMillis(1));
@@ -192,7 +205,7 @@ class BootstrapTest {
             assertThat(log.messages()).anyMatch(message -> message.startsWith("No household could be chosen"));
         }
         assertThat(state.chosen()).isNull();
-        assertThat(state.status(0, false, false).choice()).isEqualTo(HouseholdChoice.AMBIGUOUS);
+        assertThat(state.status(0, Known.of(false), false).choice()).isEqualTo(HouseholdChoice.AMBIGUOUS);
         assertThat(scheduler.pendingTasks()).isEqualTo(1);
         assertThat(rig.heard.topologies).hasSize(1);
     }
@@ -229,8 +242,8 @@ class BootstrapTest {
                 .hasSize(1);
         }
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SEED);
-        assertThat(state.status(1, false, false).choice()).isEqualTo(HouseholdChoice.CHOSEN);
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.SEED);
+        assertThat(state.status(1, Known.of(false), false).choice()).isEqualTo(HouseholdChoice.CHOSEN);
         assertThat(rig.cache.addressOf(FakeIds.player(1))).contains(rig.speaker(1).address());
         assertThat(scheduler.pendingTasks()).isZero();
     }
@@ -241,7 +254,7 @@ class BootstrapTest {
         rig.speaker(1).answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml"));
         bootstrap("", TestTimings.normal(), Runnable::run, List.of(rig.speaker(1).address())).kick();
         assertThat(state.chosen()).isNull();
-        assertThat(state.status(0, false, false).choice()).isEqualTo(HouseholdChoice.AMBIGUOUS);
+        assertThat(state.status(0, Known.of(false), false).choice()).isEqualTo(HouseholdChoice.AMBIGUOUS);
         assertThat(rig.heard.topologies).hasSize(1);
     }
 
@@ -263,7 +276,7 @@ class BootstrapTest {
         claim(second, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
         bootstrap.kick();
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SEED);
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.SEED);
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -350,7 +363,7 @@ class BootstrapTest {
         bootstrap("", TestTimings.normal(), Runnable::run).kick();
 
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SEED);
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.SEED);
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -359,12 +372,12 @@ class BootstrapTest {
         claim(rig.speaker(1), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         Bootstrap bootstrap = bootstrap("", TestTimings.normal(), Runnable::run);
         bootstrap.kick();
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SSDP);
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.SSDP);
         rig.speaker(1).fail("GetHouseholdID", 500, "");
 
         bootstrap.kick();
 
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.NONE);
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.NONE);
     }
 
     @Test
