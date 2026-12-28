@@ -310,6 +310,7 @@ class RelayHearingTest {
             });
 
             relay.tick();
+            relay.rig.sonos.transportOf(1, TransportState.STOPPED);
             after(relay, 6);
             after(relay, 11);
 
@@ -444,6 +445,52 @@ class RelayHearingTest {
             assertThatThrownBy(() -> relay.commands.favourite(key, RelayRig.ALIAS, null, "test"))
                 .isInstanceOf(CommandRejectedException.class);
             assertThat(silent(relay, 1)).isFalse();
+        }
+    }
+
+    @Test
+    void aLateStopWhoseReadFindsTheRoomPlayingCountsAsHeardSoALaterStopIsSomeones() throws Exception {
+        try (RelayRig relay = moved(true, false)) {
+            reports(relay, TransportState.STOPPED);
+            relay.rig.sonos.transportOf(1, TransportState.PLAYING);
+            relay.tick();
+            relay.rig.sonos.clearCalls();
+
+            relay.rig.sonos.transportOf(1, TransportState.STOPPED);
+            after(relay, 6);
+            after(relay, 11);
+
+            assertThat(started(relay)).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"reported", "read"})
+    void aRoomWeMovedThatConnectedAndIsFoundStoppedIsGivenItsStationWithoutPlaying(String how) throws Exception {
+        try (RelayRig relay = moved(true, false)) {
+            relay.rig.sonos.transportOf(1, TransportState.STOPPED);
+            if ("reported".equals(how)) {
+                reports(relay, TransportState.TRANSITIONING);
+                reports(relay, TransportState.STOPPED);
+            }
+
+            after(relay, 11);
+            after(relay, 60);
+
+            assertThat(silent(relay, 1)).isTrue();
+            assertThat(relay.loads()).containsExactly("load(1,own,keep)");
+        }
+    }
+
+    @Test
+    void aRoomWeMovedThatConnectedAndIsStillOpeningIsGivenItsStationAndPlayed() throws Exception {
+        try (RelayRig relay = moved(true, false)) {
+            reports(relay, TransportState.TRANSITIONING);
+            relay.rig.sonos.transportOf(1, TransportState.TRANSITIONING);
+
+            after(relay, 11);
+
+            assertThat(started(relay)).containsExactly(BACK);
         }
     }
 }

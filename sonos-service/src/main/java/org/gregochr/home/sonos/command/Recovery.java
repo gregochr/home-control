@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * Asked by a reload that gives a room its music again, under the coordinator's lock, after every wait and right before
  * each send, whether that may still be done ({@link RecoveryGate}). It waits for no device and no queue's turn; asking
@@ -60,5 +62,22 @@ public interface Recovery {
     /** A load that starts the room is about to be sent. */
     default void starting() {
         // Only a load not yet heard remembers it.
+    }
+
+    /** This recovery, but one refused for silence loads without playing where {@code where} says so when asked. */
+    default Recovery quietlyWhere(BooleanSupplier where) {
+        Recovery all = this;
+        return new Recovery() {
+            @Override
+            public Recovery.Answer ask() {
+                Recovery.Answer may = all.ask();
+                return may == Recovery.Answer.SILENCED && where.getAsBoolean() ? Recovery.Answer.HUSH : may;
+            }
+
+            @Override
+            public void starting() {
+                all.starting();
+            }
+        };
     }
 }

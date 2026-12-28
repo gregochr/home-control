@@ -130,7 +130,9 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   reported `PLAYING` or `PAUSED`. The load's stamp is taken just before it is sent, so a `PLAYING` report made while the
   call is still out (or one read after it failed) counts as heard; a report from before does not. A room that reads
   `STOPPED`, or has not reported `PLAYING` within 10 s, is given its station's own address, and played if the gate
-  allows. The station is not blamed. A speaker that a direct read finds `PLAYING` counts as heard, and nothing is sent to
+  allows. **But after a move of music that had been seen playing, a speaker that did connect and is then said (by a report
+  or a read) to be `STOPPED` or `PAUSED` was stopped by a person:** it is given its station's own address without playing,
+  and the silence is written down. One still `TRANSITIONING`, or not answering, is given it with `Play` as above. The station is not blamed. A speaker that a direct read finds `PLAYING` counts as heard, and nothing is sent to
   it.
 - **When a stopped room may be started (owner decision, 28 Dec 2026).** A silent speaker gets its music back, within two
   limits.
@@ -142,7 +144,8 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   - A press is written down when the command arrives, before anything can refuse it, for the rooms of the group as it is
     then: offline (503), a full queue (429), the queue's own offline check, expiry, a drop and a failure on the wire all
     leave it (the first intent of a room as much as any later one). A room that joins a group takes over the group's
-    record; one that leaves keeps it. When the command runs, what was really sent replaces it, at the same press moment.
+    record; one that leaves keeps it. A command for a room that has vanished, answered 404, is written down all the same
+    where the service knows which player the key stood for. When the command runs, what was really sent replaces it, at the same press moment.
   - Silence: a pause, a stop seen made in the Sonos app, the final pause of a fade with `thenOff` (written when it is
     sent). Music: play, next, previous, any play of a favourite, item or stream, and a start seen in the Sonos app.
   - **Play-or-pause** is what was shown: what a command still waiting asks, else what the speaker last reported.
@@ -171,7 +174,8 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
     how a coordinator that leaves its group, and stops before the new grouping is seen, silences no room that plays on.
   - After a pause or a fade's pause of ours: only a change into `PLAYING` from `STOPPED` or `PAUSED` (`TRANSITIONING` is
     no state of its own, and what was known survives a spell out of reach). Not while a play or pause of the group has
-    still to run; not when an earlier play of ours, its music not yet seen, explains it; and, after our pause went out,
+    still to run; not when an earlier play of ours, its music not yet seen, explains it (no longer, once the speaker has
+    said after our pause went out that it stopped or paused); and, after our pause went out,
     not from a speaker that was opening or playing then and has not since said it stopped or paused.
   - Music asked for counts as seen only once that command's own call has gone out.
 - **A speaker that never got our stream** (28 Dec 2026). While a move's connection check is open and no speaker has
@@ -239,7 +243,8 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
     play it. After silence it never plays, whatever the speaker reads, and a load that does not play makes no debt.
 - **What cannot be told apart** (a list to keep honest):
   - a speaker that gives up by itself and a person's stop: nothing received marks an error (`LastChange` carries only the
-    transport state). So one that connected to the relay and then gave up stays silent;
+    transport state). So one that connected to the relay and then gave up, or stalled and reports `STOPPED` by itself
+    after music that had been seen, stays silent;
   - a person who presses stop in the app before the speaker has connected after a move gets the music back once;
   - an unreachable speaker stopped in the app meanwhile: it is given its music within the 10 minutes (owner);
   - a stop made in the app while our load is under way, before the load is seen to start: taken for ours;

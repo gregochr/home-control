@@ -205,6 +205,7 @@ class RelaySilenceTest {
     void aReportOfWhatTheLoadReplacesIsNotTheLoadSeen(boolean playFails) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
             relay.rig.sonos.publish(Topologies.groups(2, new int[] {1}, new int[] {2}));
+            relay.onNewStation = station -> station.connected = false;
             relay.playsDirectly(1);
             AtomicBoolean once = new AtomicBoolean(true);
             relay.rig.sonos.onCall(call -> {
