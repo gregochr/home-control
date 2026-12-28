@@ -74,6 +74,16 @@ class SonosItemApiTest extends SonosApiTestBase {
             .isEqualTo(Map.of("provider", "apple-music", "type", "track", "id", "4321"));
     }
 
+    @Test
+    void theStateServedNamesTheStationARoomIsLoadedWith() throws Exception {
+        sonos.report(1, new PlayerReport(null, "x-sonosapi-stream:global_svc_374?sid=279&flags=40&sn=3",
+            SourceKind.RADIO, null, null, null, TrackState.ABSENT, null, null, null));
+
+        Eventually.await("the item", () -> served("/v1/rooms/room_1").contains("\"item\":{"));
+        assertThat(JsonPath.<Map<String, String>>read(served("/v1/rooms/room_1"), "$.reported.item"))
+            .isEqualTo(Map.of("provider", "global-player", "type", "station", "id", "global_svc_374"));
+    }
+
     private String served(String path) {
         try {
             return mvc.perform(get(path)).andReturn().getResponse().getContentAsString();
