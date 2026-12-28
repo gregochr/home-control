@@ -447,6 +447,19 @@ class RadioCutsTest {
     }
 
     @Test
+    void aCutStillSettlingDoesNotHoldBackTheOneBeforeItAndGoesInTheNext() {
+        playing(FIRST);
+        ends(cut(1, 1, 10, LOUNGE), 12, true);
+        ends(cut(1, 2, 13, LOUNGE), 15, true);
+
+        at(17);
+        assertThat(cuts).singleElement().extracting(RadioCuts.Occurrence::count).isEqualTo(1);
+
+        at(77);
+        assertThat(cuts).extracting(RadioCuts.Occurrence::count).containsExactly(1, 1);
+    }
+
+    @Test
     void nothingIsHeldOfAStationOrAStopOnceItCanTellNoMore() {
         playing(FIRST);
         ends(cut(1, 1, 10, LOUNGE), 12, true);
