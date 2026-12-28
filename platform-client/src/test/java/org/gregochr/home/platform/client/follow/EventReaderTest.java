@@ -98,6 +98,7 @@ class EventReaderTest {
         "{\"type\":\"x\",\"seq\":1}", "{\"type\":\"x\",\"epoch\":null,\"seq\":1}",
         "{\"type\":\"x\",\"epoch\":7,\"seq\":1}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":\"1\"}",
         "{\"type\":\"x\",\"epoch\":\"e\"}",
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1.0}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1} {}",
         "{\"type\":\"snapshot\",\"epoch\":\"e\",\"seq\":1,\"data\":{}}"})
     void whatCannotBeReadIsNothing(String payload) {
         assertThat(reader.read(payload, null)).isEmpty();
