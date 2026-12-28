@@ -1,9 +1,11 @@
 package org.gregochr.home.platform.core.state;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -62,14 +64,23 @@ public final class Subscriber {
     record EventEntry(Event event) implements Entry {
     }
 
-    /** A heartbeat waiting for delivery. */
-    record HeartbeatEntry() implements Entry {
+    /** A heartbeat waiting for delivery, with the time it was queued. */
+    record HeartbeatEntry(Instant at) implements Entry {
+    }
+
+    /**
+     * What a stream opens with: the snapshot or the replay, and the time they were taken at, which the opening
+     * heartbeat says. Both come from one hold of the store's lock.
+     */
+    record Opening(List<Event> events, Instant at) {
     }
 
     private final SubscriberSink sink;
     private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Consumer<Subscriber> onClose;
+    private final Consumer<Subscriber> beat;
+    private final Instant openedAt;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition ready = lock.newCondition();
@@ -88,16 +99,18 @@ public final class Subscriber {
      * @param ticker the monotonic source (nanoseconds) for stall detection
      * @param scheduler runs the stall check and the heartbeat
      * @param onClose releases this subscriber's slot; it runs first when the subscriber closes
-     * @param opening the events that open the stream; they are delivered first and do not count toward the
-     *     queue's capacity
+     * @param beat queues a heartbeat on this subscriber, stamped under the lock that orders events
+     * @param opening what opens the stream; it is delivered first and does not count toward the queue's capacity
      */
     Subscriber(SubscriberSink sink, LongSupplier ticker, Scheduler scheduler, Consumer<Subscriber> onClose,
-            List<Event> opening) {
+            Consumer<Subscriber> beat, Opening opening) {
         this.sink = Objects.requireNonNull(sink, "sink");
         this.ticker = Objects.requireNonNull(ticker, "ticker");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.onClose = Objects.requireNonNull(onClose, "onClose");
-        opening.forEach(event -> initial.addLast(new EventEntry(event)));
+        this.beat = Objects.requireNonNull(beat, "beat");
+        opening.events().forEach(event -> initial.addLast(new EventEntry(event)));
+        this.openedAt = Objects.requireNonNull(opening.at(), "at");
     }
 
     /**
@@ -111,9 +124,10 @@ public final class Subscriber {
                 return;
             }
             // Behind the snapshot or replay and ahead of every live event, and like them not counted in the capacity.
-            initial.addLast(new HeartbeatEntry());
+            initial.addLast(new HeartbeatEntry(openedAt));
             timers.add(scheduler.scheduleAtFixedRate(this::checkStall, STALL_CHECK_PERIOD, STALL_CHECK_PERIOD));
-            timers.add(scheduler.scheduleAtFixedRate(this::heartbeat, HEARTBEAT_PERIOD, HEARTBEAT_PERIOD));
+            timers.add(scheduler.scheduleAtFixedRate(() -> beat.accept(this), HEARTBEAT_PERIOD,
+                HEARTBEAT_PERIOD));
             Thread.ofVirtual().name("event-subscriber").start(this::runSender);
         } finally {
             lock.unlock();
@@ -130,9 +144,14 @@ public final class Subscriber {
         append(new EventEntry(event), event.type() == EventType.STATE ? event.resource() : null);
     }
 
-    /** Appends a heartbeat to the queue, behind every event already queued. */
-    void heartbeat() {
-        append(new HeartbeatEntry(), null);
+    /**
+     * Appends a heartbeat to the queue, behind every event already queued. The caller holds the lock that stamps and
+     * orders events while it reads {@code at} and calls this, so that no event from before that time comes after.
+     *
+     * @param at the time the heartbeat says
+     */
+    void heartbeat(Instant at) {
+        append(new HeartbeatEntry(at), null);
     }
 
     private void append(Entry entry, String stateResource) {
@@ -143,7 +162,7 @@ public final class Subscriber {
                 return;
             }
             if (stateResource != null) {
-                queue.removeIf(queued -> isStateOf(queued, stateResource));
+                merge(stateResource);
             }
             full = queue.size() >= QUEUE_CAPACITY;
             if (!full) {
@@ -155,6 +174,22 @@ public final class Subscriber {
         }
         if (full) {
             close();
+        }
+    }
+
+    /**
+     * Removes the resource's pending state event, which the new one replaces at the tail. A heartbeat queued behind
+     * it would then say a time up to which not everything had been sent, so it goes too.
+     */
+    private void merge(String resource) {
+        boolean removed = false;
+        for (Iterator<Entry> pending = queue.iterator(); pending.hasNext();) {
+            Entry entry = pending.next();
+            boolean replaced = isStateOf(entry, resource);
+            removed |= replaced;
+            if (replaced || removed && entry instanceof HeartbeatEntry) {
+                pending.remove();
+            }
         }
     }
 
@@ -236,7 +271,7 @@ public final class Subscriber {
     private void deliver(Entry entry) throws IOException {
         switch (entry) {
             case EventEntry queued -> sink.send(queued.event());
-            case HeartbeatEntry ignored -> sink.sendHeartbeat();
+            case HeartbeatEntry queued -> sink.sendHeartbeat(queued.at());
         }
     }
 

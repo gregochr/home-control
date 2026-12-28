@@ -6,6 +6,7 @@ import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 import static org.gregochr.home.platform.core.testing.TestPatience.SOCKET_SECONDS;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Instant;
 import java.time.Duration;
 import java.io.IOException;
 import java.util.List;
@@ -178,7 +179,7 @@ class AbandonedHolderTest {
             }
 
             @Override
-            public void sendHeartbeat() {
+            public void sendHeartbeat(Instant at) {
                 // not needed
             }
 

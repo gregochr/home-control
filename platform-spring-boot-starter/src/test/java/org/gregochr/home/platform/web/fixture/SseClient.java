@@ -144,7 +144,9 @@ public final class SseClient implements AutoCloseable {
             pending[1] = null;
             pending[2] = null;
         } else if (line.startsWith(":")) {
-            pending[2] = line.substring(1).trim();
+            String comment = line.substring(1).trim();
+            // Two comment lines of one frame: a heartbeat and its time
+            pending[2] = pending[2] == null ? comment : pending[2] + "\n" + comment;
         } else if (line.startsWith("id:")) {
             pending[0] = line.substring(3).trim();
         } else if (line.startsWith("data:")) {

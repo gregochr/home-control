@@ -1009,7 +1009,7 @@
             "description" : "A problem (RFC 9457)"
           }
         },
-        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
+        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID; each heartbeat comment is followed by a ts comment saying the service's time",
         "tags" : [ "events-controller" ]
       },
       "head" : {
@@ -1029,7 +1029,7 @@
             "description" : "A problem (RFC 9457)"
           }
         },
-        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
+        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID; each heartbeat comment is followed by a ts comment saying the service's time",
         "tags" : [ "events-controller" ]
       }
     },

@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.testing;
 
 import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
+import java.time.Instant;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,7 @@ public final class RecordingSubscriber implements SubscriberSink {
     public static final String HEARTBEAT = "heartbeat";
 
     private final List<Object> delivered = new CopyOnWriteArrayList<>();
+    private final List<Instant> heartbeatTimes = new CopyOnWriteArrayList<>();
     private final AtomicInteger closeCalls = new AtomicInteger();
     private volatile CountDownLatch gate = new CountDownLatch(0);
     private volatile CountDownLatch entered = new CountDownLatch(1);
@@ -99,6 +101,15 @@ public final class RecordingSubscriber implements SubscriberSink {
     }
 
     /**
+     * Returns the time each delivered heartbeat said, in delivery order.
+     *
+     * @return a copy of the times
+     */
+    public List<Instant> heartbeatTimes() {
+        return List.copyOf(heartbeatTimes);
+    }
+
+    /**
      * Returns how many times {@link #close()} ran.
      *
      * @return the count
@@ -114,8 +125,9 @@ public final class RecordingSubscriber implements SubscriberSink {
     }
 
     @Override
-    public void sendHeartbeat() throws IOException {
+    public void sendHeartbeat(Instant at) throws IOException {
         pass();
+        heartbeatTimes.add(at);
         delivered.add(HEARTBEAT);
     }
 
