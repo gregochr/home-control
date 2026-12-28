@@ -136,9 +136,17 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
 `deck.music-url` blank means no third stream. For each entry deck-adapter pushes:
 
 - `music_<key>_name`: the label, cut to 40 characters;
-- `music_<key>_item`: `<provider>:<type>:<id>`, the form of `sonos_room_<room>_item`: the button lights when the two are equal and the room plays;
+- `music_<key>_item`: `<provider>:<type>:<id>`, the form of `sonos_room_<room>_item`: the button lights when the two are equal, not empty, and the room plays:
+  `$(custom:sonos_room_<room>_item) == $(custom:music_<key>_item) && $(custom:sonos_room_<room>_playing) == 1 && $(custom:music_<key>_item) != ''`
+  (without the last part a blank key lights up while the radio plays, as `"" == ""`);
 - `music_<key>_play`: a body part, `"item":{…}` plus `,"shuffle":true` or `false` when the entry says so. Written by the JSON mapper from checked
   values, never cut, and with no name in it, so nothing needs escaping.
+
+**The label and the play body never disagree.** The three are one ordered set in the adapter's push book. When an entry changes, and at every resync
+(what Companion holds is then unknown), `_play` is emptied first, then `_name` and `_item` are sent, and the new `_play` only after both were taken.
+A request that fails stops the set there, to be retried from there; a newer change replaces the rest and starts with the empty `_play` again. A removal
+empties `_play` first too. So a key pressed in between does nothing, never the wrong thing, also after a stop in the middle. Nothing is emptied because
+the service is away; `_play` is emptied only for the moment of a real change or a resync.
 
 As built (12.3d):
 
@@ -193,6 +201,8 @@ music-service's own.
 
 12.3b.1 is foundational: two review lenses before it opens. In `<modules>` music-service comes after deck-adapter and admin-app, whose pacts it verifies.
 
+A key for a **station** works only from the release that has sonos-service take stations as items (12.3a's second part, in the same release as 12.3d).
+
 **What 12.3b.2 must get right:**
 - compose mounts the **directory** `./music` read-only: a single-file mount keeps the old file after an editor replaces it. A YAML merge
   replaces a list, so the service's `volumes` repeats the `config.yaml` mount; `compose.test.sh`'s parity check allows this one difference.
@@ -240,15 +250,18 @@ lines 11 to 19), so Companion fills variables in before the module sees it (`com
 lines 275 to 281). Without the tick the default stays empty, so the value is lost. **An import of custom variables
 takes the file's defaults** (lines 292 to 300), so importing the template empties them.
 
-**The one-minute check (owner).** Once the deck release has pushed a real entry, here `calm`:
+**The one-minute check (owner).** Once the deck release has pushed a real entry, here `dinner`, an Apple Music album. A **station** key needs the
+release that also has sonos-service take a station as an item (12.3a's second part, which goes into the same release):
 
 1. Give a spare key the action `sonos` POST `/v1/rooms/<room>/item` with the body
-   `{$(custom:music_calm_play),"volume":15}` and the `X-Client-Id` header. Press it: the room plays it.
+   `{$(custom:music_dinner_play),"volume":15}` and the `X-Client-Id` header. Press it: the room plays it.
 2. Stop the adapter's container, so that nothing can write the value again:
-   `docker stop $(docker ps -q --filter name=deck-adapter)`. Note the id it prints.
-3. `sudo systemctl restart companion`, then `curl -s http://127.0.0.1:8000/api/custom-variable/music_calm_play/value`.
+   `docker stop $(docker ps -q --filter name=deck-adapter)`. Note the id it prints. Left stopped for more than 300 seconds the watch alerts, as it
+   should.
+3. `sudo systemctl restart companion`, then `curl -s --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8000/api/custom-variable/music_dinner_play/value`.
    The value is still there.
-4. `docker start <id>`, and delete the spare key.
+4. `docker start <id>`.
+5. While a radio favourite plays in the room, a spare key with the feedback of section 5 for an entry that has no item stays dark. Delete the spare key.
 
 ## 8. Tests that matter
 

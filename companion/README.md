@@ -52,8 +52,10 @@ With `deck.music-url` set, each entry in `deck.variables.music-entries` has thre
 play request's body). **Tick "Persist value" on these three** (the template does): without it a Companion restart
 empties them, and they stay empty until the music service answers again. Nothing else needs the tick.
 
-The adapter never empties them because the music service is away, restarted or reading a wrong file. It empties them
-only when the entry has left a list that is right. **An empty label therefore means the key has nothing to play**: the
+The adapter never empties them because the music service is away, restarted or reading a wrong file. It empties all
+three only when the entry has left a list that is right. So that a key never shows one thing and plays another,
+`_play` is also emptied for a moment whenever the entry changes, and at each resync: it is emptied first, then the
+label and item are sent, then the new `_play`. A press in that moment does nothing. **An empty label therefore means the key has nothing to play**: the
 entry is not in `music.yaml`, or its variables were made or imported while the service had no right list. Its button
 then sends nothing (Companion reports a malformed body on the connection).
 
@@ -101,7 +103,8 @@ The button plays what the list says now, so changing the entry changes the butto
 ```
 
 It is lit while the room plays it: **Variable: Check boolean expression** with
-`$(custom:sonos_room_lounge_item) == $(custom:music_dinner_item) && $(custom:sonos_room_lounge_playing) == 1`.
+`$(custom:sonos_room_lounge_item) == $(custom:music_dinner_item) && $(custom:sonos_room_lounge_playing) == 1 && $(custom:music_dinner_item) != ''`.
+The last part keeps a blank key dark: both items are empty while the radio plays.
 
 The other form, should the first not work on the box (`docs/STEP-12B.md` section 7): the button carries the item
 itself, as in "A share link as a button", and the entry gives only its name.

@@ -14,9 +14,9 @@ import org.gregochr.home.platform.core.http.BaseUrl;
 
 /**
  * What the owner configured for the deck (PLAN 4, STEP-5 5a "Configuration"), checked: the services' base
- * URLs, the buttons'
- * client id, the two periods and which resources the deck shows. Every rule about those values lives in
- * {@link #parse}, which names the property that breaks it and never the value of a URL.
+ * URLs, the buttons' client id, the two periods and which resources the deck shows. Every rule about those values
+ * lives
+ * in {@link #parse}, which names the property that breaks it and never the value of a URL.
  *
  * @param companionUrl Companion's base URL, an {@code http} URL whose host is exactly {@code 127.0.0.1}
  * @param sonosUrl sonos-service's base URL

@@ -240,6 +240,21 @@ class DeckLayoutTest {
         rejects(music("http://127.0.0.1:8785", entries), "256");
     }
 
+    @Test
+    void exactlyTheMostVariablesWithMusicEntriesIsAcceptedAndOneMoreIsNot() {
+        List<String> entries = java.util.stream.IntStream.range(0, 81).mapToObj(index -> "e" + index).toList();
+        Raw base = music("http://127.0.0.1:8785", entries);
+
+        assertThat(DeckLayout.parse(scenes(base, List.of("a", "b"))).variableCount())
+            .isEqualTo(DeckLayout.MAX_VARIABLES);
+        rejects(scenes(base, List.of("a", "b", "c")), "deck.variables", "257");
+    }
+
+    private static Raw scenes(Raw base, List<String> scenes) {
+        return new Raw(base.companionUrl(), base.sonosUrl(), base.hueUrl(), base.clientId(), base.resyncPeriod(),
+            base.syncPeriod(), List.of(), List.of(), List.of(), scenes, base.musicUrl(), base.musicEntries());
+    }
+
     private static Raw music(String url, List<String> entries) {
         Raw base = valid();
         return new Raw(base.companionUrl(), base.sonosUrl(), base.hueUrl(), base.clientId(), base.resyncPeriod(),

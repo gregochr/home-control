@@ -2,6 +2,7 @@ package org.gregochr.home.deck.companion;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -83,11 +84,25 @@ public final class Pusher {
      * @param environment the ticker, waiter, jitter source, scheduler and liveness registry
      */
     public Pusher(Set<String> names, CompanionApi api, PusherSettings settings, Environment environment) {
+        this(names, List.of(), api, settings, environment);
+    }
+
+    /**
+     * As the other, with variables that are sent only in their set's order.
+     *
+     * @param names every variable the pusher may be offered
+     * @param ordered the sets among them; a set's variables are offered together, in one call
+     * @param api how to set a variable
+     * @param settings spacing, deadlines and backoff
+     * @param environment the ticker, waiter, jitter source, scheduler and liveness registry
+     */
+    public Pusher(Set<String> names, List<OrderedSet> ordered, CompanionApi api, PusherSettings settings,
+            Environment environment) {
         this.api = api;
         this.settings = settings;
         this.environment = environment;
         this.backoff = new Backoff(settings.backoffInitial(), settings.backoffMax(), environment.random());
-        this.book = new PushBook(names);
+        this.book = new PushBook(names, ordered);
         environment.liveness().register("deck-companion", this::liveness);
     }
 

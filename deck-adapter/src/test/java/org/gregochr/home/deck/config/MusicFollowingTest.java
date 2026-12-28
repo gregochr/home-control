@@ -154,22 +154,21 @@ class MusicFollowingTest {
         FakeEventServer.Connection list = music.awaitConnection(1);
         snapshot(list, "run1", "ok", resource("calm", CALM),
             resource("dinner", entry("Dinner", "apple-music", "album", "1234567890")));
-        awaitBodies(PLAY, CALM_PLAY);
+        awaitBodies(PLAY, "", CALM_PLAY);
         awaitBodies("music_dinner_item", "apple-music:album:1234567890");
 
         list.end();
-        Eventually.await("the link to be offline", () -> bodies("music_link").getLast().equals("offline"));
         FakeEventServer.Connection again = music.awaitConnection(2);
         snapshot(again, "run2", "incomplete");
         change(again, "run2", 2, "library/home", library("stale"));
         change(again, "run2", 3, "entries/dinner", entry("Supper", "apple-music", "album", "1234567890"));
         awaitBodies("music_dinner_name", "Dinner", "Supper");
-        assertThat(bodies(PLAY)).containsExactly(CALM_PLAY);
+        assertThat(bodies(PLAY)).containsExactly("", CALM_PLAY);
         assertThat(bodies("music_calm_name")).containsExactly("Calm");
         assertThat(bodies("music_calm_item")).containsExactly("global-player:station:global_svc_374");
 
         change(again, "run2", 4, "library/home", library("ok"));
-        awaitBodies(PLAY, CALM_PLAY, "");
+        awaitBodies(PLAY, "", CALM_PLAY, "");
         awaitBodies("music_calm_name", "Calm", "");
         awaitBodies("music_calm_item", "global-player:station:global_svc_374", "");
 
@@ -178,16 +177,34 @@ class MusicFollowingTest {
     }
 
     @Test
+    void aRenamedEntrysPlayBodyIsEmptiedBeforeItsLabelMovesAndSentAfterIt() throws Exception {
+        start(base(music));
+        FakeEventServer.Connection list = music.awaitConnection(1);
+        snapshot(list, "run1", "ok", resource("calm", CALM));
+        awaitBodies(PLAY, "", CALM_PLAY);
+        int before = companion.requests().size();
+
+        change(list, "run1", 2, "entries/calm", entry("Quiet", "global-player", "station", "global_svc_374"));
+        awaitBodies(PLAY, "", CALM_PLAY, "", CALM_PLAY);
+
+        assertThat(companion.requests().stream().skip(before)
+            .filter(request -> request.path().contains("music_calm"))
+            .map(request -> request.path().replace("/api/custom-variable/music_calm_", "").replace("/value", "")
+                + "=" + JSON.readValue(request.body(), String.class)))
+            .containsExactly("play=", "name=Quiet", "play=" + CALM_PLAY);
+    }
+
+    @Test
     void stoppingPushesTheMusicLinkAsOfflineAndClearsNothing() throws Exception {
         start(base(music));
         FakeEventServer.Connection list = music.awaitConnection(1);
         snapshot(list, "run1", "ok", resource("calm", CALM));
-        awaitBodies(PLAY, CALM_PLAY);
+        awaitBodies(PLAY, "", CALM_PLAY);
         Eventually.await("the link to be ok", () -> bodies("music_link").contains("ok"));
 
         context.close();
 
         assertThat(bodies("music_link").getLast()).isEqualTo("offline");
-        assertThat(bodies(PLAY)).containsExactly(CALM_PLAY);
+        assertThat(bodies(PLAY)).containsExactly("", CALM_PLAY);
     }
 }
