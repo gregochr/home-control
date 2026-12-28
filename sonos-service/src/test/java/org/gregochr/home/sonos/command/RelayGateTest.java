@@ -150,7 +150,8 @@ class RelayGateTest {
             Gate held = busy(relay, 1);
             press(relay, 1, TransportSpec.Action.PLAYPAUSE);
             relay.supervisor.tick();
-            relay.advance(Duration.ofSeconds(6));
+            // A press has its ten seconds, whatever became of it.
+            relay.advance(Duration.ofSeconds(10));
 
             held.release();
             relay.settle();

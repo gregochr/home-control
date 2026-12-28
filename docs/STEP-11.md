@@ -162,6 +162,11 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   room's coordinator (a member's is the grouping's), that our own load did not cause. A **start** is a change into
   `PLAYING` after a `STOPPED` or `PAUSED` reported since the silence, so a `PLAYING` from before a pause was carried out
   ends nothing. `STOPPED` after a state nobody knows and `STOPPED` repeated are no change.
+- **A speaker that never got our stream** (28 Dec 2026). While a move's connection check is open and no speaker has
+  connected to the station since the move, a `STOPPED` is our failed move, no one's stop: the station is given back and
+  played, through the gate (a pause still wins). A speaker the relay turned away did not get the stream either. Once a
+  listener has connected since the move, or any listener that cannot be told to be another's (a shared station, a pair's
+  other speaker), or the check has closed, a `STOPPED` is someone's. One give-back per move; the 10 minutes bound it.
 - **Our own load's `STOPPED`:**
   - between `SetAVTransportURI` and the answer to our `Play` it is ours, unless `TRANSITIONING` or `PLAYING` of the load
     has been seen;
@@ -219,7 +224,8 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
     play it. After silence it never plays, whatever the speaker reads, and a load that does not play makes no debt.
 - **What cannot be told apart** (a list to keep honest):
   - a speaker that gives up by itself and a person's stop: nothing received marks an error (`LastChange` carries only the
-    transport state). So a move whose `Play` was accepted, whose speaker cannot connect and stops, stays silent;
+    transport state). So one that connected to the relay and then gave up stays silent;
+  - a person who presses stop in the app before the speaker has connected after a move gets the music back once;
   - an unreachable speaker stopped in the app meanwhile: it is given its music within the 10 minutes (owner);
   - a stop made in the app while our load is under way, before the load is seen to start: taken for ours;
   - our own stop arriving after a report of the address it replaced: taken for a person's;

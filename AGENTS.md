@@ -522,7 +522,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   the send; do not add checks elsewhere that decide it. A volume, grouping or ramp command ends no debt and stops no
   recovery under way; only a move to the relay gives way to it. A play or pause not yet run makes a recovery wait without holding anything. A debt ends 10 minutes after
   it was made, is waited on for 10 s after a group change, and passes to another player only when its owner no longer
-  holds the address or leads. Only a coordinator's stop or start is anyone's doing, and our own load's `STOPPED` is told
+  holds the address or leads. While a move's connection check is open and no listener has connected since, a
+  `STOPPED` is our failed move. Only a coordinator's stop or start is anyone's doing, and our own load's `STOPPED` is told
   apart by order (STEP-11 3.5). **Owner decisions, 28 Dec 2026** (do not raise them again): a stop in the Sonos app may
   be undone only within 30 s of a play not yet seen playing, once per play, and never for music seen playing; music owed
   after our own failed move is owed for 10 minutes; a speaker the service could not reach, back `STOPPED`, gets the music

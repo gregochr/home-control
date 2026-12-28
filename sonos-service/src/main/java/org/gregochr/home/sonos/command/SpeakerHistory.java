@@ -70,14 +70,15 @@ final class SpeakerHistory {
             ownStop = true;
             return old ? Change.STALE : Change.NONE;
         }
-        Change change = old ? Change.STALE : judge(state, at, uri);
+        // A stop is someone's whatever address it shows; nothing else of a replaced address says anything.
+        Change change = judge(state, at, uri, old);
         note(state, at, old);
-        return change;
+        return old && change != Change.STOPPED ? Change.STALE : change;
     }
 
-    private Change judge(TransportState state, Mark at, String uri) {
+    private Change judge(TransportState state, Mark at, String uri, boolean old) {
         if (state == TransportState.STOPPED) {
-            return stopped(at, uri);
+            return stopped(at, uri, old);
         }
         if (MOVING.contains(state)) {
             started |= underLoad;
@@ -90,13 +91,18 @@ final class SpeakerHistory {
         return state == TransportState.PLAYING && !underLoad && quiet != null ? Change.STARTED : Change.NONE;
     }
 
-    private Change stopped(Mark at, String uri) {
+    private Change stopped(Mark at, String uri, boolean old) {
         if (awaited != null && uri != null && RelayUris.sameMedia(awaited, uri)) {
             awaited = null;
             return Change.NONE;
         }
         boolean after = armed;
         armed = false;
+        // A stop that shows neither the address last loaded nor the one it replaced is a change of source, as when the
+        // room is regrouped, not a stop of that music.
+        if (!old && asked != null && uri != null && !RelayUris.sameMedia(asked, uri)) {
+            return Change.NONE;
+        }
         if (after && !ownStop) {
             quiet = at;
             doubt = at;
@@ -135,6 +141,11 @@ final class SpeakerHistory {
      * at any other time it is as good as a report.
      */
     synchronized Change found(TransportState state, Mark at, String uri) {
+        if (!underLoad && armed && state == TransportState.STOPPED) {
+            // Only a report is judged against the load: a read that finds it stopped says nobody stopped it.
+            note(state, at, stale(uri));
+            return Change.NONE;
+        }
         if (!underLoad) {
             return observed(state, at, uri);
         }

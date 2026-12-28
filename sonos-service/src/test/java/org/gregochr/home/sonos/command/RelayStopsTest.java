@@ -208,8 +208,7 @@ class RelayStopsTest {
     @ParameterizedTest
     @ValueSource(strings = {"TRANSITIONING", "STOPPED", "unreadable"})
     void theFirstStopAfterAMoveWithNoneSeenIsJudgedByReadingTheSpeaker(String read) throws Exception {
-        try (RelayRig relay = playing()) {
-            relay.advance(Duration.ofHours(1));
+        try (RelayRig relay = moved(true, false)) {
             if ("unreadable".equals(read)) {
                 relay.rig.sonos.failNext(Step.TRANSPORT_INFO, 1,
                     new CallResult.TimedOut<>(Step.TRANSPORT_INFO));
@@ -251,7 +250,7 @@ class RelayStopsTest {
             after(relay, 11);
             after(relay, 60);
 
-            assertThat(relay.loads()).noneMatch(load -> load.startsWith("load(2,"));
+            assertThat(started(relay)).noneMatch(load -> load.startsWith("load(2,"));
         }
     }
 
