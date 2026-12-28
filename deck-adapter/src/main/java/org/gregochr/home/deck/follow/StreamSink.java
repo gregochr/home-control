@@ -48,6 +48,9 @@ final class StreamSink implements SseBodySubscriber.Handler {
                 session.caughtUp();
             }
             delivery.afterwards().run();
+            if (delivery.result() == StreamOrder.Result.SKIPPED) {
+                session.finish(StreamSession.End.SKIPPED, "unusable-event");
+            }
             if (delivery.result().protocolError()) {
                 session.finish(StreamSession.End.PROTOCOL_ERROR, "protocol-error");
                 LOG.warn("The {} stream broke its sequence: {}", service, delivery.result());
@@ -111,8 +114,12 @@ final class StreamSink implements SseBodySubscriber.Handler {
     }
 
     private void broken(String what) {
-        order.sequenceBroken(generation);
-        session.finish(StreamSession.End.PROTOCOL_ERROR, "protocol-error");
+        try {
+            order.sequenceBroken(generation);
+        } finally {
+            // Also when the handler's unreadable() throws: the sequence is broken whatever it says.
+            session.finish(StreamSession.End.PROTOCOL_ERROR, "protocol-error");
+        }
         LOG.warn("The {} stream broke its sequence: {}", service, what);
     }
 }

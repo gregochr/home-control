@@ -38,6 +38,8 @@ public abstract class LoopBench implements AutoCloseable {
     private final Semaphore waitCalls = new Semaphore(0);
     /** When set, whatever the handler runs afterwards blocks on it, as a listener that does not return would. */
     public volatile CountDownLatch hold;
+    /** Runs each time the freshness state reads the ticker, in the reading thread, so a test can hold one. */
+    public volatile Runnable onTick = () -> { };
     public Freshness freshness;
     public StreamLoop loop;
 
@@ -52,9 +54,18 @@ public abstract class LoopBench implements AutoCloseable {
      */
     protected final void follow(String service, StreamSettings settings, UnaryOperator<URI> target, Waiter custom,
             Runnable beforeTail, StreamHandler handler, StreamPosition start) {
-        freshness = new Freshness(settings.freshWindow(), clock.ticker());
-        loop = new StreamLoop(FollowerRig.stream(service, target.apply(server.eventsUri())), settings,
-            environment(custom == null ? waiter : custom), freshness, handler,
+        follow(FollowerRig.stream(service, target.apply(server.eventsUri())), settings, custom, beforeTail, handler,
+            start);
+    }
+
+    /** As the other, with the caller's own stream and names. */
+    protected final void follow(FollowedStream stream, StreamSettings settings, Waiter custom, Runnable beforeTail,
+            StreamHandler handler, StreamPosition start) {
+        freshness = new Freshness(settings.freshWindow(), () -> {
+            onTick.run();
+            return clock.ticker().getAsLong();
+        });
+        loop = new StreamLoop(stream, settings, environment(custom == null ? waiter : custom), freshness, handler,
             start, beforeTail);
     }
 

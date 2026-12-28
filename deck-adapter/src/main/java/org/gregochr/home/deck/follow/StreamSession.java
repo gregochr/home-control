@@ -45,6 +45,8 @@ final class StreamSession {
         IDLE_TIMEOUT,
         /** A payload broke the sequence. */
         PROTOCOL_ERROR,
+        /** The handler gave an event up as {@link UnusableEvent}. */
+        SKIPPED,
         /** The loop was stopped. */
         STOPPED,
         /** The loop was paused. */
@@ -141,7 +143,8 @@ final class StreamSession {
             future.cancel(true);
             return failed(End.OPEN_FAILED, "timeout");
         } catch (CancellationException e) {
-            return result();
+            // A pause or a stop has already ended the session and this changes nothing; anything else is a failure.
+            return failed(End.OPEN_FAILED, "cancelled");
         } catch (ExecutionException e) {
             return failed(End.OPEN_FAILED, kind(e.getCause()));
         } catch (InterruptedException e) {
@@ -387,6 +390,16 @@ final class StreamSession {
     void activity() {
         parts.freshness().activity();
         parts.progress().run();
+    }
+
+    /** When the connection caught up, or null if it has not: it can still do so after it has ended. */
+    Long caughtUpTick() {
+        lock.lock();
+        try {
+            return caughtUpTick;
+        } finally {
+            lock.unlock();
+        }
     }
 
     void caughtUp() {

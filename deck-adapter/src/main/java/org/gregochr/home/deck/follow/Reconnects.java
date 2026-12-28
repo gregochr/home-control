@@ -56,6 +56,11 @@ final class Reconnects {
         return Collections.min(List.of(Collections.max(List.of(base, result.retryAfter())), settings.backoffMax()));
     }
 
+    /** The stream has got past the events it skipped: the next delay starts again. */
+    void recovered() {
+        attempt = 0;
+    }
+
     /** A pause is not a failure: nothing is logged and nothing is waited out. */
     void paused(StreamSession.Result result) {
         resetBackoffAfterHealth(result);
@@ -78,13 +83,19 @@ final class Reconnects {
         // service that keeps sending something unreadable is retried at rising intervals, never in a hot loop.
         boolean healthyLongEnough = result.caughtUpTick() != null
             && now - result.caughtUpTick() >= Ticker.nanos(settings.backoffResetAfter());
-        if (healthyLongEnough && result.end() != StreamSession.End.PROTOCOL_ERROR) {
+        boolean broken = result.end() == StreamSession.End.PROTOCOL_ERROR
+            || result.end() == StreamSession.End.SKIPPED;
+        if (healthyLongEnough && !broken) {
             attempt = 0;
         }
     }
 
     private void logEnd(StreamSession.Result result) {
-        if (result.end() == StreamSession.End.FORBIDDEN) {
+        if (result.end() == StreamSession.End.SKIPPED) {
+            // The skip has its own line, once; a stream that keeps coming back to it is not a new outage each time.
+            failureLogged = false;
+            forbiddenLogged = false;
+        } else if (result.end() == StreamSession.End.FORBIDDEN) {
             downLogged.set(true);
             if (!forbiddenLogged) {
                 forbiddenLogged = true;

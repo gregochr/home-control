@@ -90,6 +90,6 @@ final class PactFeed {
      * @throws Exception if the connection is interrupted
      */
     static FollowKit.Refused openAgainst(ServiceName service, MockServer server) throws Exception {
-        return FollowKit.openRefused(service.wire(), URI.create(server.getUrl() + "/v1/events"));
+        return FollowKit.openRefused(MirrorFeed.stream(service, URI.create(server.getUrl() + "/v1/events")));
     }
 }

@@ -31,6 +31,7 @@ public final class ClaimingClient extends HttpClient {
     private final int status;
     private Runnable onSend;
     private CompletableFuture<?> sent;
+    private boolean cancelled;
 
     /**
      * Makes a client that answers as a service would, without ever completing the future.
@@ -65,6 +66,17 @@ public final class ClaimingClient extends HttpClient {
     }
 
     /**
+     * Makes a client whose response future is already cancelled, by nobody the caller knows of.
+     *
+     * @return the client
+     */
+    public static ClaimingClient cancelled() {
+        ClaimingClient client = silent(() -> { });
+        client.cancelled = true;
+        return client;
+    }
+
+    /**
      * The future of the last request a silent client was given.
      *
      * @return the future
@@ -80,6 +92,9 @@ public final class ClaimingClient extends HttpClient {
             onSend.run();
             CompletableFuture<HttpResponse<T>> never = new CompletableFuture<>();
             sent = never;
+            if (cancelled) {
+                never.cancel(false);
+            }
             return never;
         }
         HttpHeaders headers = HttpHeaders.of(Map.of("Content-Type", List.of(contentType)), (name, value) -> true);

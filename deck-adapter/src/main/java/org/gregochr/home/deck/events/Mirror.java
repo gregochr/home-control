@@ -11,10 +11,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * One service's resources as the adapter last heard them: an immutable map from resource path to {@link View},
- * replaced copy-on-write, as one immutable {@link Contents}, under one lock (the applier holds it for its epoch,
- * {@code seq} and generation checks too). Readers take the current map without locking. It keeps at most
- * {@code maxResources} views, nothing else about the stream, and the latest failed or stale command as the
- * candidate for the deck's error display.
+ * replaced copy-on-write, as one immutable {@link Contents}, under one lock (the follower checks epoch, {@code seq}
+ * and generation under its own lock, and this one is only ever taken inside that). Readers take the current map
+ * without locking. It keeps at most {@code maxResources} views, nothing else about the stream, and the latest failed
+ * or stale command as the candidate for the deck's error display.
  *
  * <p>It is kept while the service is unreachable, so the deck shows the last known values.
  */

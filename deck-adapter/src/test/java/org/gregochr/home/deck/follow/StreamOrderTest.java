@@ -254,10 +254,35 @@ class StreamOrderTest {
         plain.apply(generation, snapshot(RUN, 1));
 
         plain.heartbeat(generation);
-        plain.disconnected();
         plain.sequenceBroken(generation);
+        plain.disconnected();
 
         assertThat(plain.protocolErrors()).isEqualTo(1);
+    }
+
+    @Test
+    void aSecondEventWithNoSnapshotBeforeItIsRefusedToo() {
+        long generation = order.begin().generation();
+        apply(generation, state(RUN, 1));
+
+        assertThat(apply(generation, state(RUN, 2))).isEqualTo(Result.NO_SNAPSHOT_YET);
+        assertThat(order.protocolErrors()).isEqualTo(2);
+        assertThat(given).isEmpty();
+    }
+
+    @Test
+    void nothingIsTakenFromAConnectionOnceItIsSaidToBeOver() {
+        long generation = order.begin().generation();
+        apply(generation, snapshot(RUN, 1));
+
+        order.disconnected();
+
+        assertThat(apply(generation, state(RUN, 2))).isEqualTo(Result.DROPPED);
+        order.heartbeat(generation);
+        order.sequenceBroken(generation);
+        assertThat(order.lastEventId()).isEqualTo("run1-1");
+        assertThat(heartbeats).hasValue(0);
+        assertThat(unreadables).hasValue(0);
     }
 
     @Test

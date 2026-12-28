@@ -53,6 +53,7 @@ final class StreamRig extends LoopBench {
             told();
         });
         StreamHandler feed = new MirrorFeed(mirror, CLIENT_ID);
-        follow(service.wire(), settings, target, custom, beforeTail, feed, null);
+        follow(MirrorFeed.stream(service, target.apply(server.eventsUri())), settings, custom, beforeTail, feed,
+            null);
     }
 }

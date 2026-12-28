@@ -15,6 +15,7 @@ import org.gregochr.home.deck.testing.FakeEventServer;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.Bounded;
+import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -101,14 +102,23 @@ class StreamPauseTest {
 
     @Test
     void aPauseAndResumeTogetherInABackOffStillEndIt() throws Exception {
-        rig = FollowerRig.hue();
+        ParkingWaiter[] real = new ParkingWaiter[1];
+        AtomicBoolean pressed = new AtomicBoolean();
+        // From inside the back-off's own wait, on the loop's thread: both happen before it looks again.
+        rig = FollowerRig.of(LoopBench.hueSettings(), (condition, deadline) -> {
+            if (!pressed.getAndSet(true)) {
+                rig.loop.pause();
+                rig.loop.resume();
+                return true;
+            }
+            return real[0].awaitUntil(condition, deadline);
+        }, () -> { });
+        real[0] = rig.waiter;
         rig.server.script(FakeEventServer.status(500, null));
+
         rig.loop.start();
-        rig.waiter.awaitUntilRecorded(rig.clock.instant().plus(LoopBench.SECOND));
 
-        rig.loop.pause();
-        rig.loop.resume();
-
+        // The clock never moves, so only the pause can have ended the back-off.
         assertThat(rig.server.awaitRequest(2)).isNotNull();
     }
 

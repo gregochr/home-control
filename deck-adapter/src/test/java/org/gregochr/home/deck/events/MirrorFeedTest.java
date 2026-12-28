@@ -2,6 +2,7 @@ package org.gregochr.home.deck.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.events.MirrorFeed.Applied;
 import org.gregochr.home.deck.follow.EventReader;
+import org.gregochr.home.deck.follow.FollowedStream;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.Bounded;
@@ -110,6 +112,40 @@ class MirrorFeedTest {
         assertThat(announced).as("nothing is told under the follower's lock").isEmpty();
         announce.run();
         assertThat(announced).containsExactly(ServiceName.HUE);
+    }
+
+    private void handle(String payload) {
+        feed.handle(new EventReader("hue").read(payload, null).orElseThrow()).run();
+    }
+
+    @Test
+    void onlyWhatChangedSomethingIsAnnounced() {
+        handle(Envelopes.snapshot("hue", RUN, 1, Envelopes.resource("rooms/a", Envelopes.HUE_LIT, "null"),
+            Envelopes.resource("rooms/b", Envelopes.HUE_LIT, "null"),
+            Envelopes.resource("rooms/c", Envelopes.HUE_LIT, "null")));
+        announced.clear();
+
+        handle(Envelopes.occurrence("hue", RUN, 2));
+        handle(Envelopes.state("hue", RUN, 3, "scenes/x", Envelopes.HUE_DARK, "null"));
+        handle(Envelopes.command("hue", RUN, 4, "rooms/a",
+            new Envelopes.Cmd("on", "failed", "cinelight", "t", "2026-12-05T10:00:00Z")));
+        handle(Envelopes.state("hue", RUN, 5, "rooms/d", Envelopes.HUE_DARK, "null"));
+        assertThat(announced).isEmpty();
+
+        handle(Envelopes.state("hue", RUN, 6, "rooms/a", Envelopes.HUE_DARK, "null"));
+        handle(Envelopes.command("hue", RUN, 7, "rooms/a",
+            new Envelopes.Cmd("on", "failed", "deck", "t", "2026-12-05T10:00:00Z")));
+        assertThat(announced).containsExactly(ServiceName.HUE, ServiceName.HUE);
+    }
+
+    @Test
+    void theStreamOfEachServiceGoesByTheseNames() {
+        URI uri = URI.create("http://127.0.0.1:1/v1/events");
+
+        assertThat(MirrorFeed.stream(ServiceName.HUE, uri)).isEqualTo(new FollowedStream("hue", uri, "deck_adapter",
+            "deck-events-hue", "deck-http-hue-", "deck-events-hue"));
+        assertThat(MirrorFeed.stream(ServiceName.SONOS, uri)).isEqualTo(new FollowedStream("sonos", uri,
+            "deck_adapter", "deck-events-sonos", "deck-http-sonos-", "deck-events-sonos"));
     }
 
     @Test

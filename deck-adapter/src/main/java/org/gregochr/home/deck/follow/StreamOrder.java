@@ -5,6 +5,9 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * Keeps one stream's events in order (STEP-5, "Resume, epoch and ordering"). Each event is checked and handed to the
  * {@link StreamHandler} under this class's lock, with the generation, epoch and {@code seq} checks in the same
@@ -14,7 +17,8 @@ import java.util.regex.Pattern;
  * <p>It keeps the run's {@code epoch}, the {@code seq} of the last event taken and the {@code Last-Event-ID} to resume
  * from. They move only when the handler returns normally. A snapshot is how an epoch change arrives. Any other event
  * is taken only if its epoch is the current one and its {@code seq} is higher than the last; gaps in {@code seq} are
- * normal and never detected.
+ * normal and never detected. {@link #disconnected()} ends the generation, so nothing an ended connection still
+ * delivers reaches the handler.
  */
 final class StreamOrder {
 
@@ -28,6 +32,8 @@ final class StreamOrder {
         DUPLICATE(false),
         /** An event from a connection that is no longer the current one. */
         DROPPED(false),
+        /** The handler threw {@link UnusableEvent}: the event is given up. */
+        SKIPPED(false),
         /** The first event of a connection opened without {@code Last-Event-ID} was not a snapshot. */
         NOT_SNAPSHOT_FIRST(true),
         /** A non-snapshot event named an epoch other than the current one. */
@@ -64,6 +70,7 @@ final class StreamOrder {
     record Opening(long generation, String resumeFrom) {
     }
 
+    private static final Logger LOG = LoggerFactory.getLogger(StreamLoop.class);
     private static final Pattern EVENT_ID = Pattern.compile("[\\x21-\\x7E]{1,128}-[0-9]{1,18}");
     private static final String SNAPSHOT_TYPE = "snapshot";
 
@@ -71,6 +78,7 @@ final class StreamOrder {
     private final ReentrantLock lock = new ReentrantLock();
     private final AtomicInteger epochChanges = new AtomicInteger();
     private final AtomicInteger protocolErrors = new AtomicInteger();
+    private final Skips skips = new Skips();
     private volatile String lastEventId;
     private String epoch;
     private long generation;
@@ -98,6 +106,15 @@ final class StreamOrder {
 
     int protocolErrors() {
         return protocolErrors.get();
+    }
+
+    int skippedEvents() {
+        return skips.count();
+    }
+
+    /** True once after the stream has got past the events it skipped. */
+    boolean takeRecovered() {
+        return skips.takeRecovered();
     }
 
     /**
@@ -146,9 +163,13 @@ final class StreamOrder {
         });
     }
 
-    /** Tells the handler that a connection which had opened is over. */
+    /**
+     * Tells the handler that a connection which had opened is over. Its generation ends first: a thread of it that is
+     * still reading a payload delivers nothing afterwards.
+     */
     void disconnected() {
         locked(() -> {
+            generation++;
             handler.disconnected();
             return null;
         });
@@ -184,9 +205,19 @@ final class StreamOrder {
                 return new Delivery(Result.DUPLICATE, StreamHandler.NOTHING);
             }
         }
+        return handOver(event, snapshot);
+    }
+
+    private Delivery handOver(StreamEvent event, boolean snapshot) {
         String id = valid(event.id());
-        Runnable afterwards = handler.handle(new StreamEvent(event.type(), event.service(), event.epoch(),
-            event.seq(), event.ts(), event.resource(), id, event.data()));
+        Runnable afterwards;
+        try {
+            afterwards = handler.handle(new StreamEvent(event.type(), event.service(), event.epoch(),
+                event.seq(), event.ts(), event.resource(), id, event.data()));
+        } catch (UnusableEvent e) {
+            skip(event, snapshot);
+            return new Delivery(Result.SKIPPED, StreamHandler.NOTHING);
+        }
         // Only now, so that a handler that threw is given the same event again.
         if (snapshot) {
             if (epoch != null && !epoch.equals(event.epoch())) {
@@ -196,7 +227,19 @@ final class StreamOrder {
         }
         lastSeq = event.seq();
         lastEventId = id;
+        skips.taken(event, snapshot);
         return new Delivery(snapshot ? Result.SNAPSHOT : Result.DELIVERED, afterwards);
+    }
+
+    private void skip(StreamEvent event, boolean snapshot) {
+        lastEventId = null;
+        skips.skipped(event, snapshot);
+        try {
+            handler.unreadable();
+        } catch (RuntimeException e) {
+            LOG.warn("The {} stream's handler threw {} on a skipped event", event.service(),
+                e.getClass().getSimpleName());
+        }
     }
 
     private Result check(boolean opening, StreamEvent event) {

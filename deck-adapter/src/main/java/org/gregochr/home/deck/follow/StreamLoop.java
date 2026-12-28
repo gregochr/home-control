@@ -17,12 +17,13 @@ import org.slf4j.LoggerFactory;
  * <p>After a connection ends the loop waits a jittered backoff from 1 s doubling to 30 s, reset only once a
  * connection has stayed caught up for 60 s. A 503 waits the larger of the backoff and its {@code Retry-After}, held
  * to 30 s; a 403 (the Host check refused the URL, a configuration error) waits the longest backoff. A protocol error
- * never resets the backoff. When a stream that was logged as down gets its snapshot again, the loop logs one INFO
- * "back" line for that outage (the first connect logs nothing). Logs name the service and the kind of failure,
- * never a body or a payload.
+ * never resets the backoff. An event the handler gives up as {@link UnusableEvent} ends the connection too, and the
+ * delay grows until an event at or after it, or a snapshot in place of an unusable one, has been taken. When a stream
+ * that was logged as down gets its snapshot again, the loop logs one INFO "back" line for that outage (the first
+ * connect logs nothing). Logs name the service and the kind of failure, never a body or a payload.
  *
  * <p>{@link #pause()} ends the connection and opens no other until {@link #resume()}, which connects at once from the
- * last position. A loop parked in a pause counts as alive.
+ * last position. A loop parked in a pause counts as alive. {@link #parked()} says when the pause has taken effect.
  */
 public final class StreamLoop implements AutoCloseable {
 
@@ -149,8 +150,9 @@ public final class StreamLoop implements AutoCloseable {
 
     /**
      * Ends the connection and opens no other until {@link #resume()}. It does not wait: an event being handled when
-     * it is called is finished, and its position moves if the handler returns. It may be called from the handler,
-     * and before {@link #start()}.
+     * it is called is finished, and its position moves if the handler returns. The pause has taken effect only when
+     * the connection has ended, which {@link #parked()} says. It may be called from the handler, and before
+     * {@link #start()}.
      */
     public void pause() {
         paused = true;
@@ -177,9 +179,15 @@ public final class StreamLoop implements AutoCloseable {
         return openConnections.get();
     }
 
-    /** True while the loop's thread waits out a pause, with no connection. */
-    boolean parked() {
-        return parked;
+    /**
+     * Whether a pause has taken effect: the connection is over, the handler has been told so, and nothing more reaches
+     * it until {@link #resume()}. A caller that must act after the last event waits for this. A loop that was never
+     * started is not parked (nothing reaches its handler either).
+     *
+     * @return true while the loop's thread waits out a pause
+     */
+    public boolean parked() {
+        return parked && paused;
     }
 
     /** The ordering this loop's connections go through, for a test to hold. */
@@ -205,6 +213,15 @@ public final class StreamLoop implements AutoCloseable {
         return order.protocolErrors();
     }
 
+    /**
+     * Counts the events the handler gave up as {@link UnusableEvent}, one count for each time.
+     *
+     * @return the count
+     */
+    public int skippedEvents() {
+        return order.skippedEvents();
+    }
+
     /** The stop without the interrupt: the flag every wait and join checks, and the end of the current connection. */
     void markStopped() {
         stopped = true;
@@ -227,6 +244,9 @@ public final class StreamLoop implements AutoCloseable {
                 if (stopped) {
                     return;
                 }
+                if (order.takeRecovered()) {
+                    reconnects.recovered();
+                }
                 if (result.end() == StreamSession.End.PAUSED) {
                     reconnects.paused(result);
                 } else {
@@ -237,7 +257,8 @@ public final class StreamLoop implements AutoCloseable {
             }
         } catch (InterruptedException e) {
             // An interrupt in connect() has already ended the connection as stopped (StreamSession.run), and the
-            // loop is ending, so there is no next connection to protect and no join to do.
+            // loop is ending, so there is no next connection to protect. A callback of the old one may still be
+            // running: disconnected() ends its generation, so it delivers nothing afterwards.
             Thread.currentThread().interrupt();
             if (!stopped) {
                 LOG.warn("The {} stream loop was interrupted by something other than a close; it ends",
@@ -276,7 +297,9 @@ public final class StreamLoop implements AutoCloseable {
                 result = new StreamSession.Result(StreamSession.End.OPEN_FAILED, kind, Duration.ZERO, null);
             }
             join(session);
-            return result;
+            // Read again after the join: the snapshot being handled as the connection ended has caught up by now.
+            return new StreamSession.Result(result.end(), result.reason(), result.retryAfter(),
+                session.caughtUpTick());
         } finally {
             // Also when a close interrupts the connection, so a handler always hears that one it had is over.
             if (session.opened()) {

@@ -1,6 +1,5 @@
 package org.gregochr.home.deck.follow;
 
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,8 +39,8 @@ public final class FollowKit {
     public record Refused(String end, Duration retryAfter) {
     }
 
-    /** Opens one connection to the events URI, which the service is expected to refuse, and says how it ended. */
-    public static Refused openRefused(String service, URI eventsUri) throws InterruptedException {
+    /** Opens one connection of a stream, which the service is expected to refuse, and says how it ended. */
+    public static Refused openRefused(FollowedStream stream) throws InterruptedException {
         HttpClient client = HttpClient.newHttpClient();
         try {
             ManualScheduler scheduler = new ManualScheduler();
@@ -50,10 +49,11 @@ public final class FollowKit {
             StreamOrder order = new StreamOrder(event -> {
                 throw new AssertionError("A refused open hands nothing over");
             }, null);
-            StreamSession.Parts parts = new StreamSession.Parts(client, eventsUri,
-                LoopBench.settings(Duration.ofMillis(300), 1_048_576L), environment, order, new EventReader(service),
+            StreamSession.Parts parts = new StreamSession.Parts(client, stream.eventsUri(),
+                LoopBench.settings(Duration.ofMillis(300), 1_048_576L), environment, order,
+                new EventReader(stream.service()),
                 new Freshness(Duration.ofSeconds(30), scheduler.clock().ticker()), () -> { }, new AtomicInteger(),
-                FollowerRig.stream(service, eventsUri), () -> { }, () -> { });
+                stream, () -> { }, () -> { });
             StreamSession.Result result = new StreamSession(parts, order.begin().generation(), null).run();
             return new Refused(result.end().name(), result.retryAfter());
         } finally {

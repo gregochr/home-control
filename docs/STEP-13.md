@@ -35,7 +35,12 @@ when an open connection ended and when a payload could not be read; the deck ign
 the thread and liveness names are given to it. Three things are new, and the deck uses none of them:
 - **a starting position.** A replay with no snapshot is then accepted if its epoch matches;
 - **the position moves only when the handler returns normally.** If it throws, the connection ends and the next resumes from the last position the handler gave back;
-- **pause and resume.** A paused loop counts as alive.
+- **pause and resume.** A paused loop counts as alive. A pause has taken effect only once the connection has ended and the handler has been told (`StreamLoop.parked()`): whatever must follow the last event waits for that.
+
+**What a handler's throw means.** `UnusableEvent` says this event can never be taken. The follower gives it up: one log line for each distinct one (type and `seq` only), a count (`skippedEvents`), `unreadable()`, and a reconnect without an
+id, for a fresh snapshot. The delay grows from 1 s to 30 s as usual and a successful connect doesn't reset it; it starts again once an event at or after the skipped one's `seq`, or of another epoch, has been taken (after an unusable
+snapshot, any snapshot). Until a snapshot has been taken the handler is told nothing that would close its gap. **Any other throw** means "try again": the next connection resumes from the last event taken. A null `ts` is the handler's to
+judge. Once a connection is over, or the follower closed, nothing more of it reaches the handler.
 
 **13a.2, the move**: the follower and its tests go to a new library module, `platform-client`, with `git mv` and nothing else. It depends on `platform-core` only; its tests also use the starter. The fake event server
 and the rig become its test jar. The proof for the deck: **its pact files don't change by a byte**, and its projection and start-up tests pass.
