@@ -157,6 +157,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service
   boundaries from the start, and the cross-process cost is accepted (owner, 2026-12-05).
   [ADR-0002](docs/adr/0002-three-apps-one-maven-repo.md)
+- The event history ([ADR-0044](docs/adr/0044-sqlite-event-history.md), `docs/STEP-13.md`): SQLite through
+  `java.sql` in `history.store` alone, no Spring Data or migration tool. A bad or foreign file is never deleted or
+  replaced; a newer schema that forbids writing is left alone. A running ramp is thinned by the events' own times, so a
+  replay thins as the live stream did, and the state held back lives in the file, not in memory. A thinned state still
+  moves the position. Changes are judged by member of `reported`: a member named in `reported.unknown` says nothing and
+  keeps its last value; every other is said, null and missing included. A difference is live only if the resource's
+  report directly before it, in the same unbroken stream, said the member; else it is found, each member with its own
+  moment (null if unknown or ahead of the row's clock), from when the stream was last heard before the chain first
+  broke. A service that sends no `unknown` is taken at its word; no timer guesses. Nothing a service sends may throw.
+  `sqlite-jdbc` overrides Boot's version for four
+  CVEs until Boot catches up. History is kept 2 years, and everyone at home is happy with it recording which rooms were used
+  and when, never who (owner, 2026-12-27).
 - `music-service` is a fifth app with the shape of a device service although it has no device: it owns the owner's
   list of things to play, takes no commands, and a wrong list file is state, never ill health. The list is a file on
   the box because there is no login, so no write API. Don't ask for a write endpoint or a health failure for a bad
@@ -646,6 +658,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   address only the service's own play names one, and a mark never
   names a key the catalogue no longer holds. A favourite without a key is never reported. `MediaUris` is the one place
   that rule lives; only `StateProjector` and `Catalogue` use it.
+- deck-adapter never empties a `music_<entry>_…` variable because the music service is away, restarted or has a
+  wrong file: only when the entry is absent or gone from a list that is `ok` (STEP-12B section 5). `_play` alone is
+  emptied, before `_name` and `_item` move and until they are taken (`OrderedSet`), when they really change or what
+  Companion holds is unknown, so a label and a play body never disagree. A periodic resync empties nothing. An entry it cannot read whole is left as it was. `deck.music-url` has no default, so an existing config follows no third stream.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
   flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
   would need the room in its name. A room has eight variables (`_muted`, then `_item`, joined them), so the most

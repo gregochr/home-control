@@ -43,6 +43,8 @@ class ExampleConfigTest {
         assertThat(layout.hueRooms()).isEmpty();
         assertThat(layout.hueZones()).containsExactly("lounge");
         assertThat(layout.hueScenes()).containsExactly("lounge_relax");
+        assertThat(layout.musicUrl()).isEqualTo(URI.create("http://127.0.0.1:8785"));
+        assertThat(layout.musicEntries()).containsExactly("calm", "dinner");
     }
 
     @Test
@@ -50,11 +52,14 @@ class ExampleConfigTest {
         List<String> names = VariableNames.all(bind().layout());
 
         assertThat(names).containsExactly("deck_sync_ts", "deck_last_error", "hue_online", "hue_link",
-            "hue_sync_ts", "sonos_online", "sonos_link", "sonos_sync_ts",
+            "hue_sync_ts", "sonos_online", "sonos_link", "sonos_sync_ts", "music_online", "music_link",
+            "music_sync_ts",
             "hue_zone_lounge_on", "hue_zone_lounge_brightness", "hue_scene_lounge_relax_active",
             "sonos_room_lounge_online", "sonos_room_lounge_playing", "sonos_room_lounge_grouped",
             "sonos_room_lounge_muted", "sonos_room_lounge_volume", "sonos_room_lounge_track",
-            "sonos_room_lounge_favourite", "sonos_room_lounge_item");
+            "sonos_room_lounge_favourite", "sonos_room_lounge_item",
+            "music_calm_name", "music_calm_item", "music_calm_play", "music_dinner_name", "music_dinner_item",
+            "music_dinner_play");
     }
 
     private static DeckProperties bind() throws IOException {

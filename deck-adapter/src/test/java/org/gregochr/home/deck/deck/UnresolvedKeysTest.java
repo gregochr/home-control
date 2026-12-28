@@ -12,6 +12,7 @@ import org.gregochr.home.deck.events.HueGroupView;
 import org.gregochr.home.deck.events.HueHomeView;
 import org.gregochr.home.deck.events.Mirror;
 import org.gregochr.home.deck.events.MirrorKit;
+import org.gregochr.home.deck.events.MusicHomeView;
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.View;
@@ -26,13 +27,33 @@ class UnresolvedKeysTest {
     private final Mirror hue = new Mirror(ServiceName.HUE, 100, service -> { });
     private final Mirror sonos = new Mirror(ServiceName.SONOS, 100, service -> { });
     private final Map<ServiceName, Mirror> mirrors = new EnumMap<>(Map.of(ServiceName.HUE, hue,
-        ServiceName.SONOS, sonos));
-    private final UnresolvedKeys keys = new UnresolvedKeys(mirrors::get,
-        service -> service == ServiceName.HUE ? List.of("rooms/lounge", "zones/bed1") : List.of("rooms/lounge"),
+        ServiceName.SONOS, sonos, ServiceName.MUSIC, new Mirror(ServiceName.MUSIC, 100, service -> { })));
+    private final UnresolvedKeys keys = new UnresolvedKeys(mirrors::get, UnresolvedKeysTest::configured,
         clock.ticker(), Duration.ofSeconds(60));
+
+    private static List<String> configured(ServiceName service) {
+        return switch (service) {
+            case HUE -> List.of("rooms/lounge", "zones/bed1");
+            case SONOS -> List.of("rooms/lounge");
+            case MUSIC -> List.of();
+        };
+    }
 
     private static void snapshot(Mirror mirror, String epoch, Map<String, View> views) {
         MirrorKit.snapshot(mirror, epoch, views);
+    }
+
+    @Test
+    void aMusicEntryTheListLacksIsCountedOnceItsLibraryHasBeenOnlineForTheGrace() {
+        Mirror music = new Mirror(ServiceName.MUSIC, 100, service -> { });
+        UnresolvedKeys entries = new UnresolvedKeys(service -> music, service -> List.of("entries/calm"),
+            clock.ticker(), Duration.ofSeconds(60));
+        snapshot(music, "run1", Map.of("library/home", new MusicHomeView(true, "ok")));
+        entries.observe(ServiceName.MUSIC);
+
+        clock.advance(Duration.ofSeconds(60));
+
+        assertThat(entries.unresolved(ServiceName.MUSIC)).isEqualTo(1);
     }
 
     @Test
