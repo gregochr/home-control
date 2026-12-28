@@ -6,8 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import java.time.Duration;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
 /**
  * After something was lost the stream is not trusted, whatever the follower does: when it was last heard stands
@@ -163,6 +168,109 @@ class LostTest {
             fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
 
             assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void theLossIsDatedFromTheLastHeardEvenIfThatWasNotYetSaved() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.heartbeat(Fixture.SONOS);
+            fixture.advance(Duration.ofSeconds(30));
+            store.heartbeat(Fixture.SONOS);
+            store.unreadable(Fixture.SONOS);
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live {\"volume\":\"2027-01-10T08:05:30.000Z\"}");
+        }
+    }
+
+    @Test
+    void anUnreadableEventFirstThingAfterARestartIsDatedFromWhatWasSaved() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.disconnected(Fixture.SONOS);
+        }
+        try (HistoryStore store = fixture.opened()) {
+            store.unreadable(Fixture.SONOS);
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void aMomentTheSameAsTheRowsOwnIsSaid() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, volume(20));
+            store.unreadable(Fixture.SONOS);
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void aSecondDifferentRefusedEventLeavesNoneThatCanFollowOn() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            refuse(fixture, store, 2);
+            refuse(fixture, store, 3);
+            fixture.state(store, Fixture.SONOS, 2, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void nothingFollowsOnFromBeforeARefusedSnapshot() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            fixture.free.set(0);
+            assertThatThrownBy(() -> fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, volume(30)))
+                .isInstanceOf(StoreException.class);
+            fixture.free.set(1_000);
+            fixture.state(store, Fixture.SONOS, 2, LOUNGE, volume(30));
+
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND);
+        }
+    }
+
+    @Test
+    void aSnapshotOfExactlyEightMegabytesIsStored() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        String start = "{\"resources\":{\"rooms/lounge\":" + volume(30) + "},\"padding\":\"";
+        String data = start + "x".repeat(8 * 1024 * 1024 - start.length() - 2) + "\"}";
+        try (HistoryStore store = atEight(fixture)) {
+            store.snapshot(fixture.header(Fixture.SONOS, "snapshot", Fixture.EPOCH, 9, null), data);
+
+            assertThat(fixture.query(LAST)).startsWith("snapshot ");
+        }
+    }
+
+    @Test
+    void aSnapshotThatCannotBeReadIsSaidOnceUntilOneIsStored() throws Exception {
+        Logger logger = (Logger) LoggerFactory.getLogger(TroubleLog.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            EventHeader header = fixture.header(Fixture.SONOS, "snapshot", Fixture.EPOCH, 9, null);
+            Runnable unreadable = () -> assertThatThrownBy(() -> store.snapshot(header, "{}"))
+                .isInstanceOf(IllegalArgumentException.class);
+            unreadable.run();
+            unreadable.run();
+            assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("history store: a snapshot of sonos cannot be read");
+
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 9, LOUNGE, volume(30));
+            unreadable.run();
+
+            assertThat(logged.list).hasSize(2);
+        } finally {
+            logger.detachAppender(logged);
         }
     }
 }
