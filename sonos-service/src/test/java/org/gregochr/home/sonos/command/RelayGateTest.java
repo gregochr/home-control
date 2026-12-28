@@ -218,6 +218,20 @@ class RelayGateTest {
     }
 
     @Test
+    void anOwedRoomSeenPlayingSomethingElseSinceIsNotStartedWhenItStops() throws Exception {
+        try (RelayRig relay = owed(false)) {
+            String held = relay.rig.sonos.mediaNow(1);
+            report(relay, 1, TransportState.PLAYING, QUEUE);
+            report(relay, 1, TransportState.STOPPED, held);
+            relay.rig.sonos.clearCalls();
+
+            minutes(relay);
+
+            assertThat(relay.loads()).isEmpty();
+        }
+    }
+
+    @Test
     void aPlayingReportedWhileTheFailingPlayIsOutCounts() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.playsDirectly(1);
