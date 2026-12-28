@@ -83,6 +83,17 @@ class PausingTest {
     }
 
     @Test
+    void aLaterPauseThatNamesNoReasonKeepsTheEarlierOne() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = started(fixture)) {
+            store.pausing(Fixture.SONOS, Trouble.DISK_LOW);
+            store.pausing(Fixture.SONOS, Trouble.FAULT);
+
+            assertThat(nextReason(fixture, store, Fixture.SONOS)).isEqualTo("disk");
+        }
+    }
+
+    @Test
     void aCommittedEventClearsIt() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = started(fixture)) {

@@ -66,6 +66,18 @@ class HeartbeatTimeTest {
         }
     }
 
+    @Test
+    void aHeartbeatWithoutATimeKeepsWhatTheOneBeforeItSaidThoughNotYetSaved() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture)) {
+            store.heartbeat(Fixture.SONOS, at("08:00:15"));
+            store.heartbeat(Fixture.SONOS);
+            store.disconnected(Fixture.SONOS);
+
+            assertThat(fixture.query(LAST_HEARD)).isEqualTo("2027-01-10T08:00:15.000Z");
+        }
+    }
+
     /**
      * An event at ten, then the service's clock steps back an hour and more: what it says it sent up to is what was
      * heard last, and the time not heard is all inside the gap.
