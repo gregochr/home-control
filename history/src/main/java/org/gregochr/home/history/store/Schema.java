@@ -88,7 +88,7 @@ final class Schema {
                 UNIQUE (service, epoch, seq, resource, type))""");
         statement.execute("""
             CREATE TABLE latest (service TEXT NOT NULL, resource TEXT NOT NULL, event_id INTEGER NOT NULL,
-                reported TEXT NOT NULL, pending TEXT, unseen TEXT NOT NULL, mark INTEGER, epoch TEXT NOT NULL,
+                reported TEXT NOT NULL, silent TEXT, unsure TEXT NOT NULL, broke TEXT, epoch TEXT NOT NULL,
                 ramping INTEGER NOT NULL, PRIMARY KEY (service, resource))""");
         statement.execute("""
             CREATE TABLE stream (service TEXT PRIMARY KEY, epoch TEXT NOT NULL, seq INTEGER NOT NULL,
@@ -110,7 +110,6 @@ final class Schema {
             CREATE INDEX event_command ON event (json_extract(data, '$.commandId'))
                 WHERE type = 'command' AND json_valid(data)""");
         statement.execute("CREATE INDEX gap_from ON gap (service, from_ts)");
-        statement.execute("CREATE INDEX gap_order ON gap (service, id)");
         statement.execute("""
             CREATE VIEW command AS SELECT id AS event_id, service, epoch, seq, ts, resource,
                 json_extract(data, '$.commandId') AS command_id, json_extract(data, '$.command') AS command,

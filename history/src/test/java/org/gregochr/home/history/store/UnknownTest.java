@@ -54,7 +54,7 @@ class UnknownTest {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, Fixture.state("null", "null"));
-            assertThat(fixture.query("SELECT count(*) FROM latest WHERE mark IS NULL")).isEqualTo("1");
+            assertThat(fixture.query("SELECT count(*) FROM latest WHERE silent IS NULL")).isEqualTo("1");
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 2, LOUNGE,
                 said("\"unknown\":[\"online\"],\"online\":false"));
             fixture.state(store, Fixture.SONOS, 3, LOUNGE, room(20, "null"));
@@ -178,7 +178,7 @@ class UnknownTest {
     }
 
     @Test
-    void aClockSteppedBackDoesNotPassOverTheFirstGap() throws Exception {
+    void aClockSteppedBackDoesNotMoveWhenAValueLastHeld() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, room(20, "\"one\""));
@@ -191,7 +191,7 @@ class UnknownTest {
             fixture.snapshot(store, Fixture.SONOS, TWO, 5, LOUNGE, room(30, "\"one\""));
 
             assertThat(store.events(0, 10)).last().satisfies(row -> assertThat(row.notBefore())
-                .isEqualTo("2027-01-10T07:00:00.000Z"));
+                .isEqualTo("2027-01-10T08:00:00.000Z"));
         }
     }
 

@@ -71,13 +71,17 @@ gap(id, service, from_ts, to_ts, reason)
 - **Changes are judged by member of `reported`, never by state as a whole.** After a restart a service reports a resource before it has read all of it. **It says which members it does not know yet**, in
   `reported.unknown`, an optional array of member names: null cannot say that, as it also means empty. Null and missing are the same, at every depth. `latest.reported` holds the last known value of each member.
   - A member named in `unknown` says nothing, whatever value it shows (`online` included): no change, and the last known value stays.
-  - **Every other member is said**, null and missing included, from the first non-null `reported` of the epoch. A service that sends no `unknown` is taken at its word.
-  - The **first saying** of a member in an epoch is **found**, compared with the last known value: if it differs, a clearing included, it is a change found late, never live. After that a difference is live.
+  - **Every other member is said**, null and missing included. A service that sends no `unknown` is taken at its word.
+  - **One rule for live:** a member's difference is live only if the report of this resource directly before it, in the same unbroken stream, said that member, and the difference comes in an event. In every other case it is
+    **found**, and `not_before` is the last moment the old value is known to have held. A difference in a snapshot is always found: no one saw it happen.
+  - **The chain breaks** for a member at a gap; while it is in `unknown`; at a snapshot that lacks the resource, or has it unreadable; at an unreadable state event; and at a report with no `reported`, or whose
+    `unknown` is not an array of names (such a report says nothing of any member). It mends when a report says the member again.
+  - **The last moment** is when the stream was last heard before whatever broke the chain first. It is fixed then: a later gap, a new run, a restart or the clock never moves it. A member never known has none.
   - `unknown` itself is never compared as a change, but its rows are stored, so the record shows from when to when a member was not known.
   - Not compared: `art` (its id changes at every restart), and `desired`, `pendingCommandId` and `ramp`.
-  - `event.found` is a JSON array, or null: the members found late in that row, and `not_before` speaks of those. `origin` says only how the row came: `snapshot` or `live`. **How to read it:** a member in `found` was
-    changed unseen, and nothing about that change is live. A difference in any other member, from the last row where it was not in `unknown`, is live in a `live` row, and unseen in a `snapshot` row.
-- **A `state` event is always stored** (unless thinned), equal or not.
+  - `event.found` is a JSON array, or null: the members found late in that row, and `not_before` speaks of those (the earliest of their last moments). `origin` says only how the row came: `snapshot` or `live`. **How to
+    read it:** a member in `found` was changed unseen, and nothing about that change is live. A difference in any other member of a `live` row happened as it was seen.
+- **A `state` event is always stored** (unless thinned), equal or not, and a resource's first of a run is never thinned.
 - **A snapshot is not stored whole.** Each resource in it is stored if it is the resource's first row of the epoch, equal or not; if something is found changed (every difference in a snapshot is found, not seen); if its
   `unknown` differs from the last stored row's; or if that row does not show what is now known. So the stored rows alone show what each run of a service said. Missing from a snapshot means "not known", never
   "removed". Only `gone: true` says a resource left. A renamed room is one gone and one new.
@@ -91,14 +95,13 @@ gap(id, service, from_ts, to_ts, reason)
   thinned. No state stays held back for long: any write for that service first stores what has been held for more than 30 s, and the held one is written when the ramp ends and before a pause or shutdown. `thinned` says
   how many were left out, and `skipped` carries the sum of what a stored row replaces. The position moves past a thinned event as past a stored one.
 - **Views**: `command` (the outcome's columns, read from `event` with `json_extract`, so there is nothing to keep in step) and `what_happened`.
-- **Order** is `ts`, then `id`. Within one service and epoch `seq` is the true order. Indexes on `(ts, id)`, `(service, resource, ts)`, the command's id, `gap(service, from_ts)` and `gap(service, id)`.
+- **Order** is `ts`, then `id`. Within one service and epoch `seq` is the true order. Indexes on `(ts, id)`, `(service, resource, ts)`, the command's id and `gap(service, from_ts)`.
 - **A day is a day at home**: `history.zone` (required), so two days a year have 23 or 25 hours.
 
 **As built in 13b.1a** (ADR-0044). Added to the table above: `held` (the state a ramp's thinning is holding back, in
 the file so a kill loses nothing), `schema_meta` (the oldest app that may write, and the probe's write), and in
-`latest` the `epoch`, `pending` (the members only named unknown so far in the epoch), `unseen` and `mark` (the newest
-gap when each member was last surely as it is; `not_before` is the start of the first gap after it, chosen by the gaps'
-order, never by a clock), and `ramping`. The `command`
+`latest` the `epoch`, `silent` (the names the resource's last report did not say; null if it said nothing or the chain has broken since), `unsure` (for each member not said since, when its value last held, or
+null if never known), `broke` (the same for everything else, after a break of the whole resource) and `ramping`. The `command`
 view exists; `what_happened` needs the causes and comes with 13b.2. The gap reason `file-replaced` is not written yet:
 nothing tells the store a restored copy apart until 13b.2 makes the copies.
 
@@ -135,8 +138,8 @@ Answers carry `Cache-Control: no-store`. A problem names the bad parameter, neve
 
 - **Disk full, or under 5 GB free** (`disk-low`): the transaction rolls back, the streams pause and a small write is tried every 30 s; then they resume from the saved position. What the services no longer hold is a gap.
   Only the free-space floor and SQLite's "full" (13) are called this.
-- **Cannot write for now** (`cannot-write`): the other errors that trying again can cure (SQLite's 3, 5, 6, 7, 8, 10, 14 and 15: busy, read-only, an I/O error, cannot open). Handled the same way, without blaming the disk's space.
-- **Any other database error** (`fault`), such as the driver's native library not loading: tried again like the above, but not reported as either of them. A fault in a read does not stop the writer.
+- **Cannot write for now** (`cannot-write`): the other errors that trying again can cure (SQLite's 3, 5, 6, 7, 8, 10, 14 and 15: busy, read-only, an I/O error, cannot open), and a folder that is missing or cannot be asked for its free space. Handled the same way, without blaming the disk's space.
+- **Any other database error, or any other failure inside a write** (`fault`), such as the driver's native library not loading: tried again like the above, but not reported as either of them. A fault in a read does not stop the writer.
 - **A corrupt file, or not ours** (`bad-file`): it stops, never retries, and never deletes or replaces the file. An existing file is first looked at read-only, so looking changes nothing, a left-over `-wal` included.
   A `-journal` left by a kill while the file was first made cannot be played back by a read-only look: then the file's own header decides. Ours, or one page at most without a mark, goes on to the writing open, which
   looks again before it changes anything; anything else is `bad-file`, both files untouched.
@@ -165,7 +168,7 @@ right for all of the kept time. The one it replaces goes. Gaps go once they end 
 - **Restore**: stop it, delete `history.db`, **`-wal` and `-shm`**, put the copy back, start it. Its position is old, so it writes a gap.
 - **The watch gets a third check of its own** (`secrets/hc-ping-url-history`; no file means not set up): alive, `ok`, both device streams caught up, and a copy under 2 days old. It stays out of the services check, where it could hide a dead service.
   `TimeoutStartSec` becomes 120.
-- **Plain SQL on the box**: `sqlite3 -readonly` on the live file while the app runs, or on last night's copy at any time. `docs/HISTORY.md` has ready queries, and says to close the session after use.
+- **Plain SQL on the box**: `sqlite3 -readonly` on the live file while the app runs, or on last night's copy at any time. A reader without write permission to the folder can read only so: while the app runs, or the copy. `docs/HISTORY.md` has ready queries, and says to close the session after use.
 
 ## 6. The radio's cuts (13c)
 
@@ -212,7 +215,8 @@ ADR-0044) and updates CLAUDE.md, PLAN and `AGENTS.md`; the first writable mount 
 - disk full, low, read-only and corrupt; paused past the liveness limit without a halt; pruned at the size cap and still writing; pruned by age and by size with a resource last changed before the cut, which then changes: `at` is right on both sides, and just after the cut; a year's end, a clock step back, both clock changes;
 - a new app migrates, the old one starts, the new one returns; a restore from last night's copy with an old `-wal` beside it;
 - a first read that fails and then works: unknown, then the value as found, never a cleared state; an idle room read as empty, its music live hours later; two restarts before a member is read;
-- a process really killed at every boundary of the set-up; a journal left by a kill, ours and another program's;
+- the chain broken by a gap, `unknown`, a missing or unreadable resource and an unreadable event, each also across a restart and a clock step back; every shape of rubbish as an event and in a snapshot;
+- the files as they stand at every boundary of the set-up, copied while a child process waits, and two real halts; a journal left by a kill, ours and another program's;
 - no resource, name or value in a log line, a problem or the status.
 
 ## 10. For the owner

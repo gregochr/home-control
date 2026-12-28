@@ -159,6 +159,10 @@ device service's code.</message>
                             <targetTests combine.self="override">
                                 <param>org.gregochr.home.history.*</param>
                             </targetTests>
+                            <!-- KilledSetupTest runs its subject in a child JVM, which never sees a mutant. -->
+                            <excludedTestClasses combine.children="append">
+                                <param>org.gregochr.home.history.store.KilledSetupTest</param>
+                            </excludedTestClasses>
                         </configuration>
                     </plugin>
                 </plugins>

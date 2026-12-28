@@ -3,8 +3,8 @@ package org.gregochr.home.history.store;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 
 import tools.jackson.databind.node.ObjectNode;
 
@@ -35,6 +35,15 @@ final class Recorder {
         this.received = Times.text(now);
     }
 
+    /** An event of a run that no snapshot was stored of: the caller's mistake, not the store's. */
+    static final class OutOfOrder extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        OutOfOrder() {
+            super("An event arrived before a snapshot of its epoch");
+        }
+    }
+
     /** Stores what has been held back too long; any write of a service does it first. */
     void flushStale(String service) throws SQLException {
         writer.flushStale(service, Times.text(now.minus(THINNING)), received);
@@ -43,12 +52,13 @@ final class Recorder {
     /**
      * One event after the snapshot.
      *
+     * @param lastHeard when the stream was last heard, or null if not since the store was made
      * @return false for one at or below the saved position, a replay, which changes nothing
      */
-    boolean event(EventHeader header, String data) throws SQLException {
+    boolean event(EventHeader header, String data, String lastHeard) throws SQLException {
         Followed position = writer.stream(header.service());
         if (position == null || !position.epoch().equals(header.epoch())) {
-            throw new IllegalStateException("An event arrived before a snapshot of its epoch");
+            throw new OutOfOrder();
         }
         if (header.seq() <= position.seq()) {
             return false;
@@ -56,10 +66,11 @@ final class Recorder {
         flushStale(header.service());
         long skipped = header.seq() - position.seq() - 1;
         ObjectNode state = "state".equals(header.type()) && header.resource() != null ? StateJson.state(data) : null;
+        String heard = lastHeard == null ? position.lastHeard() : lastHeard;
         if (state == null) {
-            unread(header, data, skipped);
+            unread(header, data, skipped, heard);
         } else {
-            state(new Report(header, data, state, skipped));
+            state(new Report(header, data, state, skipped), heard);
         }
         writer.stream(new Followed(header.service(), header.epoch(), header.seq(), Times.text(header.ts()), true));
         return true;
@@ -67,9 +78,9 @@ final class Recorder {
 
     /**
      * An event that is no state, or a state that cannot be read: stored, and after a state the one that thinning
-     * compares with. What is known stays.
+     * compares with. What is known stays, but the chain of an unreadable state's resource breaks.
      */
-    private void unread(EventHeader header, String data, long skipped) throws SQLException {
+    private void unread(EventHeader header, String data, long skipped, String heard) throws SQLException {
         boolean state = "state".equals(header.type()) && header.resource() != null;
         if (state) {
             writer.flush(header.service(), header.resource());
@@ -77,21 +88,32 @@ final class Recorder {
         long id = writer.insert(header, new Writer.Row(received, "live", null, null, skipped, 0), data);
         Writer.Latest latest = state ? writer.latest(header.service(), header.resource()) : null;
         if (latest != null) {
-            writer.latest(header.service(), header.resource(), latest.pointingAt(id));
+            broken(header.service(), header.resource(), latest.pointingAt(id), heard, latest.ramping());
         }
     }
 
+    /** Breaks the chain of every member of a resource. */
+    private void broken(String service, String resource, Writer.Latest latest, String heard, boolean ramping)
+            throws SQLException {
+        Members members = Members.of(latest);
+        members.broken(heard);
+        writer.latest(service, resource, new Writer.Latest(latest.eventId(), members.reported(), members.silent(),
+            members.unsure(), members.broke(), latest.epoch(), ramping));
+    }
+
     /** A state event is always stored, unless it is thinned. */
-    private void state(Report report) throws SQLException {
+    private void state(Report report, String heard) throws SQLException {
         String service = report.header().service();
         String resource = report.header().resource();
         Writer.Latest latest = writer.latest(service, resource);
-        Members members = Members.of(latest, report.header().epoch());
-        Members.Changes changes = members.take(StateJson.reported(report.state()), false, writer.newestGap(service));
+        Members members = Members.of(latest);
+        Members.Changes changes = members.take(StateJson.reported(report.state()), false, heard);
         Writer.Stored stored = latest == null ? null : writer.stored(latest.eventId());
         long leftOut = 0;
         long skipped = report.skipped();
-        boolean thinnable = stored != null && changes.found().isEmpty() && StateJson.onlyALevelMoved(
+        // the first state of a resource in a run is always stored
+        boolean thinnable = stored != null && latest.epoch().equals(report.header().epoch())
+            && changes.found().isEmpty() && StateJson.onlyALevelMoved(
             StateJson.state(stored.data()), report.state(), writer.ramping(service, report.header().epoch()));
         if (thinnable) {
             Writer.Held held = writer.held(service, resource);
@@ -110,7 +132,7 @@ final class Recorder {
         } else {
             writer.flush(service, resource);
         }
-        long id = writer.insert(report.header(), new Writer.Row(received, "live", notBefore(service, changes),
+        long id = writer.insert(report.header(), new Writer.Row(received, "live", notBefore(changes),
             found(changes), skipped, leftOut), report.data());
         keep(report, members, id);
     }
@@ -124,60 +146,75 @@ final class Recorder {
      */
     void snapshot(EventHeader header, Map<String, String> resources, String lastHeard, GapReason why)
             throws SQLException {
-        Followed position = writer.stream(header.service());
-        writer.flush(header.service());
-        if (position == null || !position.epoch().equals(header.epoch()) || position.seq() != header.seq()) {
-            String to = Times.text(header.ts());
-            String from = to;
-            if (position != null) {
-                from = lastHeard == null ? position.lastHeard() : lastHeard;
-            }
+        String service = header.service();
+        Followed position = writer.stream(service);
+        writer.flush(service);
+        String to = Times.text(header.ts());
+        String heard = to;
+        if (position != null) {
+            heard = lastHeard == null ? position.lastHeard() : lastHeard;
+        }
+        boolean gap = position == null || !position.epoch().equals(header.epoch()) || position.seq() != header.seq();
+        if (gap) {
             // a clock that has stepped back would put the end before the start
-            writer.gap(new Gap(header.service(), Times.earlier(from, to), Times.later(from, to),
+            writer.gap(new Gap(service, Times.earlier(heard, to), Times.later(heard, to),
                 why.of(position, header.epoch()).wire()));
         }
-        for (Map.Entry<String, String> resource : resources.entrySet()) {
-            ObjectNode state = StateJson.state(resource.getValue());
+        Map<String, ObjectNode> states = new LinkedHashMap<>();
+        resources.forEach((resource, data) -> {
+            ObjectNode state = StateJson.state(data);
             if (state != null) {
-                EventHeader row = new EventHeader(header.service(), "state", header.epoch(), header.seq(),
-                    header.ts(), resource.getKey(), header.eventId());
-                seen(new Report(row, resource.getValue(), state, 0));
+                states.put(resource, state);
+            }
+        });
+        for (String resource : writer.resources(service)) {
+            boolean there = states.containsKey(resource);
+            if (gap || !there) {
+                Writer.Latest latest = writer.latest(service, resource);
+                // a resource that is not there is not known to be ramping
+                broken(service, resource, latest, heard, there && latest.ramping());
             }
         }
-        writer.stream(new Followed(header.service(), header.epoch(), header.seq(), Times.text(header.ts()), true));
+        for (Map.Entry<String, ObjectNode> state : states.entrySet()) {
+            EventHeader row = new EventHeader(service, "state", header.epoch(), header.seq(), header.ts(),
+                state.getKey(), header.eventId());
+            seen(new Report(row, resources.get(state.getKey()), state.getValue(), 0), heard);
+        }
+        writer.stream(new Followed(service, header.epoch(), header.seq(), to, true));
     }
 
     /**
      * One resource of a snapshot: stored if it is its first of the epoch, if something is found changed, or if its
      * last stored state does not show what is now known and unknown.
      */
-    private void seen(Report report) throws SQLException {
+    private void seen(Report report, String heard) throws SQLException {
         String service = report.header().service();
         Writer.Latest latest = writer.latest(service, report.header().resource());
-        Members members = Members.of(latest, report.header().epoch());
+        Members members = Members.of(latest);
         ObjectNode reported = StateJson.reported(report.state());
-        Members.Changes changes = members.take(reported, true, writer.newestGap(service));
+        Members.Changes changes = members.take(reported, true, heard);
+        boolean said = reported != null && StateJson.unknown(reported) != null;
         boolean first = latest == null || !latest.epoch().equals(report.header().epoch());
         long id = latest == null ? 0 : latest.eventId();
-        if (first || !changes.found().isEmpty() || reported != null && !members.shownBy(shown(latest), reported)) {
+        if (first || !changes.found().isEmpty() || said && !members.shownBy(shown(latest), reported)) {
             long inserted = writer.insert(report.header(), new Writer.Row(received, "snapshot",
-                notBefore(service, changes), found(changes), 0, 0), report.data());
+                notBefore(changes), found(changes), 0, 0), report.data());
             // a second find at the same position is already there, and the one stored stays the last
             id = inserted == 0 ? id : inserted;
         }
         keep(report, members, id);
     }
 
+    /** What the last stored state of a resource shows, or null if it shows nothing. */
     private ObjectNode shown(Writer.Latest latest) throws SQLException {
-        // what is stored was read as a state before it was stored
-        ObjectNode state = Objects.requireNonNull(StateJson.state(writer.stored(latest.eventId()).data()));
-        ObjectNode reported = StateJson.reported(state);
-        return reported == null ? StateJson.object(null) : reported;
+        // an event that could not be read may be the last stored
+        ObjectNode state = StateJson.state(writer.stored(latest.eventId()).data());
+        return state == null ? null : StateJson.reported(state);
     }
 
     private void keep(Report report, Members members, long eventId) throws SQLException {
         writer.latest(report.header().service(), report.header().resource(),
-            new Writer.Latest(eventId, members.reported(), members.pending(), members.unseen(), members.mark(),
+            new Writer.Latest(eventId, members.reported(), members.silent(), members.unsure(), members.broke(),
                 report.header().epoch(), StateJson.ramping(report.state())));
     }
 
@@ -185,9 +222,8 @@ final class Recorder {
         return changes.found().isEmpty() ? null : StateJson.text(changes.found());
     }
 
-    /** The earliest moment one of the found members was last surely as it was: the start of the gap after it. */
-    private String notBefore(String service, Members.Changes changes) throws SQLException {
-        Long oldest = changes.since().stream().min(Long::compare).orElse(null);
-        return oldest == null ? null : writer.firstGapAfter(service, oldest);
+    /** The earliest moment at which one of the found members last surely held its old value. */
+    private static String notBefore(Members.Changes changes) {
+        return changes.since().stream().min(String::compareTo).orElse(null);
     }
 }

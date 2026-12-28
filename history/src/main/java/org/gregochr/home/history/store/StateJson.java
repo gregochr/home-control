@@ -26,6 +26,10 @@ final class StateJson {
     private static final long MAX_CHARS = 1_048_576L;
     private static final int MAX_DEPTH = 32;
     private static final JsonMapper MAPPER = Json.mapper(MAX_CHARS, MAX_DEPTH);
+    /** Deeper, only to cut a text into its members: one resource nested too far must not hide the others. */
+    private static final JsonMapper SPLITTER = Json.mapper(MAX_CHARS, 500);
+    /** The member of {@code reported} that names those the service does not know yet. */
+    static final String UNKNOWN = "unknown";
     private static final String REPORTED = "reported";
     private static final List<String> LIGHT_LEVELS = List.of("brightness", "mirek");
     private static final List<String> OWN_LEVELS = List.of("brightness", "mirek", "volume");
@@ -41,7 +45,7 @@ final class StateJson {
      */
     static Map<String, String> members(String json) {
         Map<String, String> members = new LinkedHashMap<>();
-        try (JsonParser parser = MAPPER.createParser(json)) {
+        try (JsonParser parser = SPLITTER.createParser(json)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 return Map.of();
             }
@@ -109,13 +113,32 @@ final class StateJson {
 
     /** The names in a JSON array kept by the store. */
     static Set<String> names(String json) {
-        return names(read(json));
+        Set<String> names = new LinkedHashSet<>();
+        read(json).forEach(name -> names.add(name.asString()));
+        return names;
     }
 
-    /** The names in an array; none if it is not one. */
-    static Set<String> names(JsonNode array) {
+    /**
+     * What a {@code reported} says it does not know.
+     *
+     * @param reported a state's {@code reported}
+     * @return the names, none if it has no {@code unknown}; null if that is not an array of names
+     */
+    static Set<String> unknown(ObjectNode reported) {
+        JsonNode member = reported.get(UNKNOWN);
+        if (member == null) {
+            return new LinkedHashSet<>();
+        }
+        if (!member.isArray()) {
+            return null;
+        }
         Set<String> names = new LinkedHashSet<>();
-        array.forEach(name -> names.add(name.asString()));
+        for (JsonNode name : member) {
+            if (!name.isString()) {
+                return null;
+            }
+            names.add(name.stringValue());
+        }
         return names;
     }
 

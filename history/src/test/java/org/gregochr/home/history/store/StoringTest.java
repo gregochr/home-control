@@ -180,14 +180,19 @@ class StoringTest {
     }
 
     @Test
-    void theRunningSettingsAskTheDiskAndCountAFolderThatCannotBeAskedAsFull() {
+    void theRunningSettingsAskTheDiskAndCannotAskAFolderThatIsNotThere() {
         Fixture fixture = new Fixture(folder);
         StoreSettings settings = StoreSettings.of(fixture.file, fixture.clock, fixture.clock.ticker(),
             fixture.scheduler);
         assertThat(settings.minFreeBytes()).isEqualTo(5_368_709_120L);
         assertThat(settings.freeBytes().getAsLong()).isPositive();
         assertThat(StoreSettings.of(folder.resolve("missing/history.db"), fixture.clock, fixture.clock.ticker(),
-            fixture.scheduler).freeBytes().getAsLong()).isZero();
+            fixture.scheduler).freeBytes().getAsLong()).isNegative();
+        try (HistoryStore store = new HistoryStore(StoreSettings.of(folder.resolve("missing/history.db"),
+                fixture.clock, fixture.clock.ticker(), fixture.scheduler))) {
+            assertThatThrownBy(store::open).isInstanceOfSatisfying(StoreException.class,
+                failure -> assertThat(failure.trouble()).isEqualTo(Trouble.CANNOT_WRITE));
+        }
     }
 
     @Test

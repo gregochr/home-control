@@ -49,7 +49,11 @@ final class Database {
     /** Runs work in one transaction: all of it is kept, or none. */
     <T> T write(Work<T> work) throws StoreException {
         refuseFatal();
-        if (settings.freeBytes().getAsLong() < settings.minFreeBytes()) {
+        long free = settings.freeBytes().getAsLong();
+        if (free < 0) {
+            throw new StoreException(Trouble.CANNOT_WRITE, "the folder cannot be asked for its free space");
+        }
+        if (free < settings.minFreeBytes()) {
             throw new StoreException(Trouble.DISK_LOW, "under the free-space floor");
         }
         boolean committed = false;

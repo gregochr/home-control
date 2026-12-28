@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -266,6 +267,37 @@ class TroubleTest {
         store.close();
 
         assertThat(lines()).containsExactly("close failed: 0");
+    }
+
+    @Test
+    void anyOtherFailureInsideAWriteIsAFaultLoggedOnceAndNothingIsKept() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        AtomicBoolean broken = new AtomicBoolean();
+        fixture.opener = (url, properties) -> {
+            Connection real = DriverManager.getConnection(url, properties);
+            return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[] {Connection.class}, (proxy, method, arguments) -> {
+                    if (broken.get() && "prepareStatement".equals(method.getName())
+                            && arguments[0].toString().contains("INSERT INTO stream")) {
+                        throw new IllegalStateException("Invented Room");
+                    }
+                    return method.invoke(real, arguments);
+                });
+        };
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
+            broken.set(true);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, 2, LOUNGE, Fixture.room(1, "a")))
+                    .isInstanceOfSatisfying(StoreException.class,
+                        failure -> assertThat(failure.trouble()).isEqualTo(Trouble.FAULT));
+            }
+            broken.set(false);
+
+            assertThat(fixture.query("SELECT count(*) FROM event")).isEqualTo("0");
+            assertThat(lines()).hasSize(1).first().asString().contains("fault", "IllegalStateException")
+                .doesNotContain("Invented");
+        }
     }
 
     @Test

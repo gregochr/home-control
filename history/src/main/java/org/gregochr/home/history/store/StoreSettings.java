@@ -16,7 +16,7 @@ import org.gregochr.home.platform.core.time.Scheduler;
  *
  * @param file the database file
  * @param minFreeBytes below this many free bytes nothing is written
- * @param freeBytes the free bytes of the file's disk
+ * @param freeBytes the free bytes of the file's disk, or less than 0 if they cannot be asked
  * @param clock the time, for {@code received} and when a stream was last heard
  * @param ticker the monotonic ticker, for the once-a-minute and once-an-hour limits
  * @param scheduler interrupts a read that runs past its limit
@@ -55,12 +55,12 @@ public record StoreSettings(Path file, long minFreeBytes, LongSupplier freeBytes
             DriverManager::getConnection);
     }
 
-    /** A folder that cannot be asked counts as full. */
+    /** A folder that is missing or cannot be asked is not a full disk. */
     private static long usableSpace(Path file) {
         try {
             return Files.getFileStore(file.toAbsolutePath().getParent()).getUsableSpace();
         } catch (IOException e) {
-            return 0;
+            return -1;
         }
     }
 }

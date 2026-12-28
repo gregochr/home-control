@@ -83,8 +83,9 @@ public final class HistoryStore implements AutoCloseable {
         try {
             Instant now = settings.clock().instant();
             String service = header.service();
+            String last = heard.get(service);
             boolean stored = write(storing(service), service,
-                connection -> new Recorder(new Writer(connection), now).event(header, data));
+                connection -> new Recorder(new Writer(connection), now).event(header, data, last));
             if (stored) {
                 saved(service, header.ts());
             }
@@ -316,7 +317,7 @@ public final class HistoryStore implements AutoCloseable {
         lock.lock();
         try {
             refuseClosed();
-            T result = database.write(work);
+            T result = safely(work);
             breaks.worked();
             log.worked(name);
             // what opening or probing could not do, any write that works has done
@@ -329,6 +330,17 @@ public final class HistoryStore implements AutoCloseable {
             throw e;
         } finally {
             lock.unlock();
+        }
+    }
+
+    /** Whatever else is thrown inside a write is a fault: it must be said, and the transaction is rolled back. */
+    private <T> T safely(Database.Work<T> work) throws StoreException {
+        try {
+            return database.write(work);
+        } catch (Recorder.OutOfOrder e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new StoreException(Trouble.FAULT, e.getClass().getSimpleName());
         }
     }
 

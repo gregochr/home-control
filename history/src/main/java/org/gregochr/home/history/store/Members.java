@@ -9,65 +9,74 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * What is known of a resource's {@code reported}, member by member. A service names in {@code reported.unknown} the
- * members it does not know yet: they say nothing, whatever they show, and keep their last known value. Every other
- * member is said, a null or missing one included, from the first {@code reported} of the epoch that is not null. The
- * first saying of a member in an epoch is <b>found</b>, compared with the last known value and never live; after that
- * a difference is a change as it happens, except in a snapshot, where none was seen happening.
+ * What is known of a resource's {@code reported}, member by member, and one rule: a member's difference is seen
+ * happening (<b>live</b>) only if the report of this resource directly before it, in the same unbroken stream, said
+ * that member. In every other case it is <b>found</b>.
  *
- * <p>When a member was last surely as it is kept is told by order, never by a clock: the number of the newest gap of
- * the service at that moment.
+ * <p>A report says every member of a {@code reported} that is there, null and missing included, but those it names
+ * in {@code reported.unknown}. It says nothing of any member if it has no {@code reported} or its {@code unknown}
+ * cannot be read. The chain also breaks, for every member, at a gap and at a snapshot without a readable state of
+ * the resource. What is kept of a broken member is the last moment its value was known to hold: when the stream was
+ * last heard before whatever broke the chain first. No later break, restart or clock moves it.
  */
 final class Members {
 
     /**
-     * What one report finds late: the members, and for those whose last sure moment is known, the newest gap there
-     * was at it.
+     * What one report finds late: the members, and of those whose old value was ever known, when it last surely
+     * held.
      */
-    record Changes(List<String> found, List<Long> since) {
+    record Changes(List<String> found, List<String> since) {
     }
 
     /** Left out of every comparison: its id changes at every restart. */
     private static final String ART = "art";
-    /** The names of the members the service does not know yet: never a change itself. */
-    private static final String UNKNOWN = "unknown";
 
     private final ObjectNode values;
-    /** Named unknown and not yet said in this epoch; null while nothing has been said in it. */
-    private Set<String> pending;
-    /** For each member that the last report did not say: the newest gap when it was last sure. */
-    private final ObjectNode unseen;
-    /** The newest gap at the last report that said something, or null if none has. */
-    private Long mark;
+    /** The names the report before did not say; null if it said nothing, or the chain has broken since. */
+    private Set<String> silent;
+    /** For each member not said since: when its value last surely held, or null if it was never known. */
+    private final ObjectNode unsure;
+    /** While {@link #silent} is null: when everything not in {@link #unsure} last held; null if nothing ever did. */
+    private String broke;
 
-    private Members(ObjectNode values, Set<String> pending, ObjectNode unseen, Long mark) {
+    private Members(ObjectNode values, Set<String> silent, ObjectNode unsure, String broke) {
         this.values = values;
-        this.pending = pending;
-        this.unseen = unseen;
-        this.mark = mark;
+        this.silent = silent;
+        this.unsure = unsure;
+        this.broke = broke;
     }
 
     /**
-     * What is kept of a resource, as it stands for a report of this epoch. In a new epoch nothing has been said yet,
-     * and each member is remembered as last sure when it was.
+     * What is kept of a resource.
      *
      * @param latest what is kept, or null for a resource never seen
-     * @param epoch the run of the report
      */
-    static Members of(Writer.Latest latest, String epoch) {
+    static Members of(Writer.Latest latest) {
         if (latest == null) {
             return new Members(StateJson.object(null), null, StateJson.object(null), null);
         }
-        ObjectNode values = StateJson.object(latest.reported());
-        ObjectNode unseen = StateJson.object(latest.unseen());
-        Set<String> pending = latest.pending() == null ? null : StateJson.names(latest.pending());
-        if (!latest.epoch().equals(epoch)) {
-            pending = null;
-            for (String name : values.propertyNames()) {
-                remember(unseen, name, latest.mark());
+        return new Members(StateJson.object(latest.reported()),
+            latest.silent() == null ? null : StateJson.names(latest.silent()), StateJson.object(latest.unsure()),
+            latest.broke());
+    }
+
+    /**
+     * The chain breaks for every member.
+     *
+     * @param lastHeard when the stream was last heard before what broke it
+     */
+    void broken(String lastHeard) {
+        if (silent == null) {
+            return;
+        }
+        for (String name : silent) {
+            if (!unsure.has(name)) {
+                unsure.putNull(name);
             }
         }
-        return new Members(values, pending, unseen, latest.mark());
+        // whatever else was said held until now
+        broke = lastHeard;
+        silent = null;
     }
 
     /**
@@ -75,45 +84,58 @@ final class Members {
      *
      * @param reported the report's {@code reported} without its null members, or null if it has none
      * @param snapshot whether it is a snapshot, in which every difference was found and none seen happening
-     * @param newestGap the number of the service's newest gap now, or 0
+     * @param lastHeard when the stream was last heard before this report
      */
-    Changes take(ObjectNode reported, boolean snapshot, long newestGap) {
+    Changes take(ObjectNode reported, boolean snapshot, String lastHeard) {
         Changes changes = new Changes(new ArrayList<>(), new ArrayList<>());
-        if (reported == null) {
+        Set<String> unknown = reported == null ? null : StateJson.unknown(reported);
+        if (unknown == null) {
+            broken(lastHeard);
             return changes;
         }
-        Set<String> unknown = StateJson.names(reported.path(UNKNOWN));
-        for (String name : unknown) {
-            remember(unseen, name, mark);
-        }
-        Set<String> names = new LinkedHashSet<>(reported.propertyNames());
-        names.addAll(values.propertyNames());
-        if (pending != null) {
-            names.addAll(pending);
-        }
-        names.removeAll(unknown);
-        names.remove(UNKNOWN);
-        for (String name : names) {
-            if (snapshot || pending == null || pending.contains(name)) {
-                judge(name, reported.get(name), changes);
-            } else {
-                keep(name, reported.get(name));
+        unknown.forEach(name -> notKnown(name, lastHeard));
+        Set<String> said = said(reported, unknown);
+        for (String name : said) {
+            if (snapshot || silent == null || silent.contains(name)) {
+                judge(name, reported.get(name), lastHeard, changes);
             }
+            keep(name, reported.get(name));
         }
-        if (pending == null) {
-            pending = new LinkedHashSet<>(unknown);
-        } else {
-            pending.removeAll(names);
-        }
-        mark = newestGap;
+        silent = unknown;
+        broke = null;
         return changes;
     }
 
-    /** Whether a stored state shows every member that this report said as it is now kept. */
+    /** A member the report only names as unknown: what is held of it last held before the chain first broke. */
+    private void notKnown(String name, String lastHeard) {
+        if (unsure.has(name)) {
+            return;
+        }
+        String held = silent == null ? broke : silent.contains(name) ? null : lastHeard;
+        if (held != null) {
+            unsure.put(name, held);
+        }
+    }
+
+    /** The members this report says, those it leaves out as empty among them. */
+    private Set<String> said(ObjectNode reported, Set<String> unknown) {
+        Set<String> said = new LinkedHashSet<>(reported.propertyNames());
+        said.addAll(values.propertyNames());
+        // one never known and now said empty is known from here on
+        said.addAll(unsure.propertyNames());
+        if (silent != null) {
+            said.addAll(silent);
+        }
+        said.removeAll(unknown);
+        said.remove(StateJson.UNKNOWN);
+        return said;
+    }
+
+    /** Whether a stored state shows what this report did not know, and every member it said as it is now kept. */
     boolean shownBy(ObjectNode stored, ObjectNode reported) {
-        Set<String> unsaid = StateJson.names(reported.path(UNKNOWN));
-        return StateJson.names(stored.path(UNKNOWN)).equals(unsaid) && values.propertyNames().stream()
-            .filter(name -> !ART.equals(name) && !unsaid.contains(name))
+        Set<String> unknown = StateJson.unknown(reported);
+        return stored != null && unknown.equals(StateJson.unknown(stored)) && values.propertyNames().stream()
+            .filter(name -> !ART.equals(name) && !unknown.contains(name))
             .allMatch(name -> StateJson.same(stored.get(name), last(name)));
     }
 
@@ -121,35 +143,34 @@ final class Members {
         return StateJson.text(values);
     }
 
-    String pending() {
-        return pending == null ? null : StateJson.text(pending);
+    String silent() {
+        return silent == null ? null : StateJson.text(silent);
     }
 
-    String unseen() {
-        return StateJson.text(unseen);
+    String unsure() {
+        return StateJson.text(unsure);
     }
 
-    Long mark() {
-        return mark;
+    String broke() {
+        return broke;
     }
 
     /** A value that was not seen happening: found if it differs from the last known one. */
-    private void judge(String name, JsonNode value, Changes changes) {
-        if (!ART.equals(name) && !StateJson.same(last(name), value)) {
-            changes.found().add(name);
-            JsonNode sure = unseen.get(name);
-            Long since = sure == null ? mark : Long.valueOf(sure.asLong());
-            if (since != null) {
-                changes.since().add(since);
-            }
+    private void judge(String name, JsonNode value, String lastHeard, Changes changes) {
+        if (ART.equals(name) || StateJson.same(last(name), value)) {
+            return;
         }
-        keep(name, value);
-    }
-
-    /** Notes when a member was last sure, unless that is noted already or nothing was ever said. */
-    private static void remember(ObjectNode unseen, String name, Long mark) {
-        if (mark != null && !unseen.has(name)) {
-            unseen.put(name, mark.longValue());
+        changes.found().add(name);
+        String held;
+        if (unsure.has(name)) {
+            held = unsure.get(name).isNull() ? null : unsure.get(name).asString();
+        } else if (silent == null) {
+            held = broke;
+        } else {
+            held = silent.contains(name) ? null : lastHeard;
+        }
+        if (held != null) {
+            changes.since().add(held);
         }
     }
 
@@ -164,6 +185,6 @@ final class Members {
         } else {
             values.set(name, value);
         }
-        unseen.remove(name);
+        unsure.remove(name);
     }
 }

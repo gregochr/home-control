@@ -27,9 +27,10 @@ the writer is one process, and the queries are a person's.
 - **A change is judged by member of `reported`, and the service says what it does not know.** A restarted service has
   not read everything yet, and null also means empty, so no timer can tell the two apart. `reported.unknown` names the
   members not known yet: they say nothing and keep their last value. Every other member is said, null and missing
-  included, from the first non-null `reported` of the epoch; the first saying is a change found late (`event.found`, the
-  members' names), never a live one. A service that sends no `unknown` is taken at its word. The rules are in
-  `docs/STEP-13.md` section 4.
+  included. A difference is live only if the report of the resource directly before it, in the same unbroken stream,
+  said the member; every other is a change found late (`event.found`, the members' names), dated not before the stream
+  was last heard before the chain first broke. That moment is kept per member, so no gap number or clock is needed. A
+  service that sends no `unknown` is taken at its word. The rules are in `docs/STEP-13.md` section 4.
 - **Errors are called by what they are.** Only the free-space floor and SQLite's "full" are `disk-low`; the other
   errors that trying again can cure are `cannot-write`; corrupt and foreign files are `bad-file`; everything else is
   `fault`.
@@ -50,7 +51,7 @@ the writer is one process, and the queries are a person's.
 - Good: plain SQL answers any question; a roll-back cannot damage what a newer release wrote.
 - Bad: a release that must change a table's meaning cannot, without a new ADR: steps only add.
 - Additions to the table first planned: `held` (so a kill does not lose the count of what was thinned),
-  `schema_meta`, `event.found`, and what `latest` keeps to judge each member (`pending`, `unseen`, `mark`, `epoch`,
+  `schema_meta`, `event.found`, and what `latest` keeps to judge each member (`silent`, `unsure`, `broke`, `epoch`,
   `ramping`).
 - Bad: until a service sends `unknown`, what it has not read after a restart is taken as cleared, and then as changed
   live when it is read.

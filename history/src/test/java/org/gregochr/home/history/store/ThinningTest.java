@@ -270,6 +270,34 @@ class ThinningTest {
     }
 
     @Test
+    void theFirstStateOfAResourceInARunIsStoredThoughOnlyALevelMoved() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = started(fixture)) {
+            hue(fixture, store, 1, LOUNGE, light(1));
+            fixture.snapshot(store, Fixture.HUE, "epoch-two", 1, ZONE, light(9, null, null, 0));
+            fixture.advance(Duration.ofSeconds(1));
+            store.event(fixture.header(Fixture.HUE, "state", "epoch-two", 2, ZONE), light(8));
+            // the same as last stored, so nothing is found to force it in
+            store.event(fixture.header(Fixture.HUE, "state", "epoch-two", 3, LOUNGE), light(1));
+
+            assertThat(Fixture.lines(store)).contains(LOUNGE + " live 3 0");
+        }
+    }
+
+    @Test
+    void theRampOfAResourceThatASnapshotNoLongerHasIsNotRunning() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = started(fixture)) {
+            hue(fixture, store, 1, ZONE, light(1));
+            hue(fixture, store, 2, LOUNGE, light(1, null, null, 0));
+            fixture.snapshot(store, Fixture.HUE, Fixture.EPOCH, 2, LOUNGE, light(1, null, null, 0));
+            hue(fixture, store, 3, LOUNGE, light(2, null, null, 0));
+
+            assertThat(Fixture.lines(store)).contains(LOUNGE + " live 3 0");
+        }
+    }
+
+    @Test
     void aLevelFoundChangedIsNeverHeldBack() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = started(fixture)) {

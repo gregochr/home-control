@@ -13,8 +13,6 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -127,7 +125,10 @@ class RecoveryTest {
             failure -> assertThat(failure.trouble()).isEqualTo(Trouble.CANNOT_WRITE));
     }
 
-    /** The folder as the box has it: 2750, the file 0640. */
+    /**
+     * The folder as the box has it: 2750, the file 0640. It is read here by the owner; a reader without write
+     * permission to the folder can read only while the app runs, or last night's copy.
+     */
     @Test
     void aFileClosedCleanlyHasNoLogAndOpensForReadingAlone() throws Exception {
         Path home = Files.createTempDirectory(folder, "home");
@@ -183,32 +184,6 @@ class RecoveryTest {
         assertThat(first.get()).isNull();
         assertThat(late.get()).isInstanceOf(IllegalStateException.class).hasMessage("The history's store is closed");
         assertThat(opened).hasSize(1);
-    }
-
-    @Test
-    void theGapAfterAnotherAndTheNewestOneAreFoundByTheirIndex() throws Exception {
-        Fixture fixture = new Fixture(folder);
-        fixture.opened().close();
-
-        assertThat(plan(fixture, Writer.GAP_AFTER)).contains("gap_order");
-        assertThat(plan(fixture, Writer.NEWEST_GAP)).contains("gap_order");
-    }
-
-    private static String plan(Fixture fixture, String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + fixture.file);
-                PreparedStatement explain = connection.prepareStatement("EXPLAIN QUERY PLAN " + sql)) {
-            explain.setString(1, Fixture.SONOS);
-            if (sql.indexOf('?') != sql.lastIndexOf('?')) {
-                explain.setLong(2, 1);
-            }
-            StringBuilder detail = new StringBuilder();
-            try (ResultSet rows = explain.executeQuery()) {
-                while (rows.next()) {
-                    detail.append(rows.getString("detail")).append('\n');
-                }
-            }
-            return detail.toString();
-        }
     }
 
     /** What a thread of the last test does. */

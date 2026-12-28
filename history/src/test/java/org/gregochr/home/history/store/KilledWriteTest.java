@@ -95,7 +95,7 @@ class KilledWriteTest {
                 + "ORDER BY id"),
             fixture.query("SELECT seq FROM held"),
             fixture.query("SELECT resource || ' ' || event_id || ' ' || reported || ' ' "
-                + "|| coalesce(pending, '-') || ' ' || unseen FROM latest ORDER BY resource"),
+                + "|| coalesce(silent, '-') || ' ' || unsure FROM latest ORDER BY resource"),
             fixture.query("SELECT from_ts || ' ' || to_ts || ' ' || reason FROM gap ORDER BY id"),
             fixture.query("SELECT epoch || ' ' || seq || ' ' || last_heard FROM stream"));
     }

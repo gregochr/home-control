@@ -12,11 +12,11 @@ import java.util.List;
 final class Writer {
 
     /** What is kept of a resource: see {@link Members}; and the last stored state of it. */
-    record Latest(long eventId, String reported, String pending, String unseen, Long mark, String epoch,
+    record Latest(long eventId, String reported, String silent, String unsure, String broke, String epoch,
             boolean ramping) {
 
         Latest pointingAt(long id) {
-            return new Latest(id, reported, pending, unseen, mark, epoch, ramping);
+            return new Latest(id, reported, silent, unsure, broke, epoch, ramping);
         }
 
         @Override
@@ -46,12 +46,6 @@ final class Writer {
     /** What is stored of one event beyond its header and data. */
     record Row(String received, String origin, String notBefore, String found, long skipped, long thinned) {
     }
-
-    /** The first gap of a service after the one with this number; the index {@code gap_order} serves it. */
-    static final String GAP_AFTER = "SELECT from_ts FROM gap WHERE service = ? AND id > ? ORDER BY id LIMIT 1";
-
-    /** The number of a service's newest gap. */
-    static final String NEWEST_GAP = "SELECT coalesce(max(id), 0) FROM gap WHERE service = ?";
 
     private final Connection connection;
 
@@ -86,21 +80,30 @@ final class Writer {
 
     Latest latest(String service, String resource) throws SQLException {
         try (PreparedStatement select = connection.prepareStatement("""
-                SELECT event_id, reported, pending, unseen, mark, epoch, ramping FROM latest
+                SELECT event_id, reported, silent, unsure, broke, epoch, ramping FROM latest
                     WHERE service = ? AND resource = ?""")) {
             select.setString(1, service);
             select.setString(2, resource);
             try (ResultSet row = select.executeQuery()) {
-                if (!row.next()) {
-                    return null;
-                }
-                // wasNull speaks of the column read last, so it is asked at once
-                long read = row.getLong(5);
-                Long mark = row.wasNull() ? null : read;
-                return new Latest(row.getLong(1), row.getString(2), row.getString(3), row.getString(4), mark,
-                    row.getString(6), row.getBoolean(7));
+                return row.next() ? new Latest(row.getLong(1), row.getString(2), row.getString(3), row.getString(4),
+                    row.getString(5), row.getString(6), row.getBoolean(7)) : null;
             }
         }
+    }
+
+    /** Every resource of a service of which something is kept. */
+    List<String> resources(String service) throws SQLException {
+        List<String> resources = new ArrayList<>();
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT resource FROM latest WHERE service = ?")) {
+            select.setString(1, service);
+            try (ResultSet rows = select.executeQuery()) {
+                while (rows.next()) {
+                    resources.add(rows.getString(1));
+                }
+            }
+        }
+        return resources;
     }
 
     /** Saves what is kept of a resource; never without a stored state to point at. */
@@ -109,18 +112,18 @@ final class Writer {
             return;
         }
         try (PreparedStatement upsert = connection.prepareStatement("""
-                INSERT INTO latest (service, resource, event_id, reported, pending, unseen, mark, epoch, ramping)
+                INSERT INTO latest (service, resource, event_id, reported, silent, unsure, broke, epoch, ramping)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (service, resource) DO UPDATE SET event_id = excluded.event_id,
-                    reported = excluded.reported, pending = excluded.pending, unseen = excluded.unseen,
-                    mark = excluded.mark, epoch = excluded.epoch, ramping = excluded.ramping""")) {
+                    reported = excluded.reported, silent = excluded.silent, unsure = excluded.unsure,
+                    broke = excluded.broke, epoch = excluded.epoch, ramping = excluded.ramping""")) {
             upsert.setString(1, service);
             upsert.setString(2, resource);
             upsert.setLong(3, latest.eventId());
             upsert.setString(4, latest.reported());
-            upsert.setString(5, latest.pending());
-            upsert.setString(6, latest.unseen());
-            upsert.setObject(7, latest.mark());
+            upsert.setString(5, latest.silent());
+            upsert.setString(6, latest.unsure());
+            upsert.setString(7, latest.broke());
             upsert.setString(8, latest.epoch());
             upsert.setInt(9, latest.ramping() ? 1 : 0);
             upsert.executeUpdate();
@@ -275,27 +278,6 @@ final class Writer {
             insert.setString(3, gap.to());
             insert.setString(4, gap.reason());
             insert.executeUpdate();
-        }
-    }
-
-    /** The start of the first gap after a numbered one, or null: a value known until then was surely true. */
-    String firstGapAfter(String service, long gap) throws SQLException {
-        try (PreparedStatement select = connection.prepareStatement(GAP_AFTER)) {
-            select.setString(1, service);
-            select.setLong(2, gap);
-            try (ResultSet row = select.executeQuery()) {
-                return row.next() ? row.getString(1) : null;
-            }
-        }
-    }
-
-    long newestGap(String service) throws SQLException {
-        try (PreparedStatement select = connection.prepareStatement(NEWEST_GAP)) {
-            select.setString(1, service);
-            try (ResultSet row = select.executeQuery()) {
-                row.next();
-                return row.getLong(1);
-            }
         }
     }
 

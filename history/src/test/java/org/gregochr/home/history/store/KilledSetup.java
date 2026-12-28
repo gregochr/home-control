@@ -1,8 +1,13 @@
 package org.gregochr.home.history.store;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -16,48 +21,65 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 
 /**
- * The program of a child JVM: opens the store on a file and ends the process outright, with no close and no hooks,
- * at one boundary of the set-up. There is a boundary before every step of every connection, which is also after the
- * step before it, and one after the last: numbered from 1 in the order they come. It ends with {@link #HALTED} at the
- * boundary, or {@link #OPENED} if there were fewer.
+ * The program of a child JVM: opens the store on a file, with a boundary before every step of every connection,
+ * which is also after the step before it, and one after the last, numbered from 1 in the order they come. Told a
+ * number, it ends outright at that boundary, with no close and no hooks. Told {@link #WAIT}, it stops at each
+ * boundary, says so, and goes on when it is told to: what is on the disk meanwhile is what a kill there would leave.
  */
 public final class KilledSetup {
 
     static final int HALTED = 75;
-    static final int OPENED = 0;
+    static final String WAIT = "wait";
+    static final String AT = "at boundary ";
+    static final String DONE = "set up";
     private static final Set<String> STEPS = Set.of("prepareStatement", "execute", "executeQuery", "executeUpdate",
         "commit", "setAutoCommit", "close");
 
-    private final int at;
+    private final int dieAt;
+    private final BufferedReader told;
     private int boundary;
 
-    private KilledSetup(int at) {
-        this.at = at;
+    private KilledSetup(int dieAt, BufferedReader told) {
+        this.dieAt = dieAt;
+        this.told = told;
     }
 
     /**
      * Runs the set-up.
      *
-     * @param arguments the database file, and the boundary to die at
+     * @param arguments the database file, and the boundary to die at or {@link #WAIT}
      * @throws StoreException if the store does not open
      */
     public static void main(String[] arguments) throws StoreException {
-        KilledSetup killer = new KilledSetup(Integer.parseInt(arguments[1]));
+        boolean waiting = WAIT.equals(arguments[1]);
+        KilledSetup setup = new KilledSetup(waiting ? 0 : Integer.parseInt(arguments[1]),
+            waiting ? new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)) : null);
         ManualClock clock = new ManualClock(Instant.parse("2027-01-10T08:00:00Z"));
         StoreSettings settings = new StoreSettings(Path.of(arguments[0]), 0, () -> 1, clock, clock.ticker(),
             new ManualScheduler(clock), (url, properties) -> {
-                killer.boundary();
-                return killer.wrap(Connection.class, DriverManager.getConnection(url, properties));
+                setup.boundary();
+                return setup.wrap(Connection.class, DriverManager.getConnection(url, properties));
             });
         try (HistoryStore store = new HistoryStore(settings)) {
             store.open();
-            killer.boundary();
+            setup.boundary();
+            System.out.println(DONE);
         }
     }
 
     private void boundary() {
-        if (++boundary == at) {
+        boundary++;
+        if (boundary == dieAt) {
             Runtime.getRuntime().halt(HALTED);
+        }
+        if (told != null) {
+            System.out.println(AT + boundary);
+            System.out.flush();
+            try {
+                told.readLine();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
     }
 
