@@ -5,26 +5,18 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
-import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
-import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.QueueSteps;
 import org.gregochr.home.platform.core.command.RampWindow;
-import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
-import org.gregochr.home.platform.core.liveness.LivenessRegistry;
-import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.sonos.command.CommandCounts;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.RampIntake;
 import org.gregochr.home.sonos.command.RelayPlays;
 import org.gregochr.home.sonos.command.RelaySupervisor;
-import org.gregochr.home.sonos.command.ReloadSpec;
 import org.gregochr.home.sonos.command.ReloadWindows;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
@@ -36,7 +28,6 @@ import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
-import org.gregochr.home.sonos.room.SonosFamilyProjection;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.TestSettings;
@@ -77,7 +68,7 @@ final class Service {
         SonosExecutor executor = new SonosExecutor(transport, states, locks, () -> { },
             new AdvancingWaiter(world.clock), new SonosExecutor.Timing(Duration.ofSeconds(5), Duration.ofSeconds(2)),
             SonosRampSettings.DEFAULT, plays, counts);
-        this.queues = new CommandQueues(dependencies(marking(transport, executor)));
+        this.queues = new CommandQueues(Queues.dependencies(world, Queues.marking(transport, executor)));
         this.commands = new SonosCommands(rooms, transport, queues, TestSettings.defaults(), () -> { },
             new RampIntake(new RampWindow(world.clock, Duration.ofHours(1), Duration.ofHours(4))), counts);
         this.supervisor = new RelaySupervisor(new RelaySupervisor.Parts(directory, plays, counts,
@@ -96,27 +87,6 @@ final class Service {
 
     private CommandQueues queues() {
         return queues;
-    }
-
-    private QueueDependencies dependencies(CommandExecutor executor) {
-        AtomicLong ids = new AtomicLong();
-        return new QueueDependencies(
-            new StateStore(SonosKinds.SERVICE, world.clock, world.ticker, world.scheduler, new UUID(1, 1)),
-            world.clock, world.scheduler, executor, new SonosFamilyProjection(), new ReportedOnlineAvailability(),
-            new LivenessRegistry(), Thread.ofVirtual().factory(), () -> new UUID(2, ids.incrementAndGet()),
-            world.ticker);
-    }
-
-    private static CommandExecutor marking(ModelTransport transport, SonosExecutor executor) {
-        return (command, context) -> {
-            transport.reloading = ReloadSpec.CLIENT.equals(command.clientId());
-            transport.running = command.id();
-            try {
-                return executor.execute(command, context);
-            } finally {
-                transport.reloading = false;
-            }
-        };
     }
 
     /** The relay's own threads: a read or a wait, a little later, unless the service is gone by then. */

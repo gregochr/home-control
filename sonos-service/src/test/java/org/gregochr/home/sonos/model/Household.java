@@ -162,20 +162,22 @@ final class Household {
             world.log("app play on speaker " + speaker.number + " finds nothing at the address");
             return;
         }
-        later(speaker, generation, 300, () -> {
-            if (station != null) {
-                station.connect(speaker.address);
-                speaker.station = station;
-                world.truth.connected(groups.of(number));
-            }
-            if (world.truth.room(speaker.number).silences == silences) {
-                world.truth.appPlayed(groups.of(speaker.number), world.now());
-            }
-            if (!speaker.reachable) {
-                world.truth.ambiguous("started-while-unreachable");
-            }
-            playing(speaker);
-        });
+        later(speaker, generation, 300, () -> appStarted(speaker, station, silences));
+    }
+
+    private void appStarted(Speaker speaker, ModelStation station, int silences) {
+        if (station != null) {
+            station.connect(speaker.address);
+            speaker.station = station;
+            world.truth.connected(groups.of(speaker.number));
+        }
+        if (world.truth.room(speaker.number).silences == silences) {
+            world.truth.appPlayed(groups.of(speaker.number), world.now());
+        }
+        if (!speaker.reachable) {
+            world.truth.ambiguous("started-while-unreachable");
+        }
+        playing(speaker);
     }
 
     /** A person presses stop, or pause, in the Sonos app. */

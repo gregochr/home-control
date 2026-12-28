@@ -36,7 +36,8 @@ class RelayModelTest {
             }
         }
         long took = (System.nanoTime() - started) / 1_000_000;
-        System.out.println("relay model: " + seeds + " seeds in " + took + " ms, " + ambiguousRuns + " ambiguous " + ambiguous);
+        System.out.println("relay model: " + seeds + " seeds in " + took + " ms, " + ambiguousRuns + " ambiguous "
+            + ambiguous);
         List<String> report = Shrinker.report(broken);
         report.forEach(System.out::println);
         assertThat(report).isEmpty();

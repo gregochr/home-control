@@ -286,30 +286,8 @@ final class Truth {
 
     private void judgeStopped(int number, Room room, long now, List<String> broken) {
         switch (room.why) {
-            case OURS -> {
-                if (!inWindow(room, now)) {
-                    broken.add("R4: room " + number + " is started more than 10 minutes after the play or press");
-                } else if (room.move > 0) {
-                    if (room.givenBack == room.move) {
-                        ambiguous("given-back-twice-check");
-                        broken.add("REPEAT R5: room " + number + " is given back a second time for one move");
-                    }
-                    room.givenBack = room.move;
-                }
-            }
-            case PERSON_STOPPED -> {
-                if (!room.pressedHere) {
-                    broken.add("R3: room " + number + " a person's stop after a play not pressed here is undone");
-                } else if (room.seen) {
-                    broken.add("R3: room " + number + " was stopped by a person after its music was seen");
-                } else if (now - room.playAt > UNDO.toNanos()) {
-                    broken.add("R3: room " + number + " a person's stop is undone more than 30 s after the play");
-                } else if (room.undone == room.play) {
-                    broken.add("REPEAT R3: room " + number + " a second undo of one play");
-                } else {
-                    room.undone = room.play;
-                }
-            }
+            case OURS -> judgeOwed(number, room, now, broken);
+            case PERSON_STOPPED -> judgeUndo(number, room, now, broken);
             case EITHER -> {
                 if (inWindow(room, now)) {
                     ambiguous(room.either);
@@ -323,6 +301,32 @@ final class Truth {
                 }
             }
             case NEVER -> broken.add("R2/R4: room " + number + " is started with nothing to owe it");
+        }
+    }
+
+    private void judgeOwed(int number, Room room, long now, List<String> broken) {
+        if (!inWindow(room, now)) {
+            broken.add("R4: room " + number + " is started more than 10 minutes after the play or press");
+        } else if (room.move > 0) {
+            if (room.givenBack == room.move) {
+                broken.add("REPEAT R5: room " + number + " is given back a second time for one move");
+            }
+            room.givenBack = room.move;
+        }
+    }
+
+    /** R3: a person's stop may be undone only once, soon, for a play pressed here and never seen. */
+    private void judgeUndo(int number, Room room, long now, List<String> broken) {
+        if (!room.pressedHere) {
+            broken.add("R3: room " + number + " a person's stop after a play not pressed here is undone");
+        } else if (room.seen) {
+            broken.add("R3: room " + number + " was stopped by a person after its music was seen");
+        } else if (now - room.playAt > UNDO.toNanos()) {
+            broken.add("R3: room " + number + " a person's stop is undone more than 30 s after the play");
+        } else if (room.undone == room.play) {
+            broken.add("REPEAT R3: room " + number + " a second undo of one play");
+        } else {
+            room.undone = room.play;
         }
     }
 
