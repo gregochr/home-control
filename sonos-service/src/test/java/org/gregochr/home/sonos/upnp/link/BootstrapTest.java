@@ -109,6 +109,16 @@ class BootstrapTest {
     }
 
     @Test
+    void aRoundThatHasEndedIsSaidWhetherItFoundAnythingOrNot() {
+        assertThat(state.status(0, false, false).searched()).isFalse();
+
+        bootstrap("", TestTimings.normal(), Runnable::run).kick();
+
+        assertThat(state.status(0, false, false).discovery()).isEqualTo(Discovery.NONE);
+        assertThat(state.status(0, false, false).searched()).isTrue();
+    }
+
+    @Test
     void aHouseholdOnlyMdnsFoundIsChosenAndReportedAsMdns() {
         Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
         HouseholdFinder finder = FinderBuilder.over(rig.calls).mdns(() -> List.of(new SsdpReplies.Found(

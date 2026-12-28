@@ -96,6 +96,12 @@ public final class FakeSonos extends FakeRelayCalls {
         models.put(FakeIds.player(player), model);
     }
 
+    /** Sets the whole status of a player and says it changed. */
+    public void status(int player, PlayerStatus status) {
+        statuses.put(FakeIds.player(player), status);
+        statusChanged(player);
+    }
+
     /** Sets whether a fake player is online and whether it refuses the service. */
     public void statusOf(int player, boolean online, boolean apiDisabled) {
         statuses.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));

@@ -10,6 +10,84 @@
       "contents": {
         "content": {
           "data": {
+            "reported": {
+              "online": false,
+              "unknown": [
+                "online"
+              ]
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "bridge/home",
+          "seq": 8,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a bridge the service has not yet tried",
+      "key": "89fe00bf",
+      "matchingRules": {
+        "body": {
+          "$.data.reported.unknown": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type",
+                "min": 1
+              }
+            ]
+          },
+          "$.data.reported.unknown[*]": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "nothing has been heard from the bridge yet"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.HueEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
             "desired": {
               "lighting": {
                 "brightness": 60.0

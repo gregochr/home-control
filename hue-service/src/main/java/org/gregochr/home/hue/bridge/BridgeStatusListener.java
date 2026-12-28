@@ -16,6 +16,12 @@ public interface BridgeStatusListener {
     void online(boolean online);
 
     /**
+     * The first attempt to connect has ended, however it ended. Told once.
+     */
+    default void attempted() {
+    }
+
+    /**
      * The bridge's TLS identity failed or recovered: the certificate did not verify, the pin did not match, or
      * the bridge's ID was not the configured one.
      *

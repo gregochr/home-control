@@ -17,6 +17,7 @@ final class HouseholdState {
     private String chosen;
     private HouseholdChoice choice = HouseholdChoice.NONE_FOUND;
     private Discovery discovery = Discovery.NONE;
+    private boolean searched;
 
     synchronized Set<String> confirmed() {
         return new TreeSet<>(confirmed);
@@ -36,6 +37,11 @@ final class HouseholdState {
         discovery = method;
     }
 
+    /** A round of discovery has ended, however it ended. */
+    synchronized void searched() {
+        searched = true;
+    }
+
     synchronized void none() {
         discovery = Discovery.NONE;
     }
@@ -53,6 +59,7 @@ final class HouseholdState {
     synchronized HouseholdStatus status(int playersFound, boolean eventsSilent, boolean eventingOff) {
         List<String> hashed = confirmed.stream().map(HouseholdIds::hashed).sorted().toList();
         String chosenId = chosen == null ? null : HouseholdIds.hashed(chosen);
-        return new HouseholdStatus(discovery, choice, hashed, chosenId, playersFound, eventsSilent, eventingOff);
+        return new HouseholdStatus(discovery, choice, hashed, chosenId, playersFound, eventsSilent, eventingOff,
+            searched);
     }
 }

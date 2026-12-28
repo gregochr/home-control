@@ -2,7 +2,9 @@ package org.gregochr.home.sonos.room;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.gregochr.home.platform.core.state.ReportsOnline;
+import org.gregochr.home.platform.core.state.Unknown;
 
 /**
  * The state of {@code household/home}: what discovery and eventing know, where "found 0 players" and an unresolved
@@ -19,9 +21,11 @@ import org.gregochr.home.platform.core.state.ReportsOnline;
  *     {@code advertise-ip})
  * @param unresolved what matched nothing or collided, as {@code kind/key} labels, sorted
  * @param relay the radio relay: {@code on}, {@code off} or {@code unreachable} (no speaker can connect to it)
+ * @param unknown the members the service does not know yet (ADR-0045): they say nothing, whatever they show
  */
 public record HomeState(String id, boolean online, int playersFound, String discovery, boolean apiDisabled,
-                        boolean eventsSilent, List<String> unresolved, String relay) implements ReportsOnline {
+                        boolean eventsSilent, List<String> unresolved, String relay,
+                        @JsonInclude(JsonInclude.Include.NON_EMPTY) Unknown unknown) implements ReportsOnline {
 
     /**
      * Copies the unresolved list.
@@ -35,7 +39,7 @@ public record HomeState(String id, boolean online, int playersFound, String disc
     /** The state with the relay off. */
     public HomeState(String id, boolean online, int playersFound, String discovery, boolean apiDisabled,
                      boolean eventsSilent, List<String> unresolved) {
-        this(id, online, playersFound, discovery, apiDisabled, eventsSilent, unresolved, "off");
+        this(id, online, playersFound, discovery, apiDisabled, eventsSilent, unresolved, "off", Unknown.NONE);
     }
 
     /**
@@ -44,6 +48,7 @@ public record HomeState(String id, boolean online, int playersFound, String disc
      * @return the state
      */
     public static HomeState initial() {
-        return new HomeState(null, false, 0, "none", false, false, List.of());
+        return new HomeState(null, false, 0, "none", false, false, List.of(), "off", Unknown.of(HomeState.class,
+            List.of("id", "online", "playersFound", "discovery", "apiDisabled", "unresolved")));
     }
 }

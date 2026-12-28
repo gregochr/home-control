@@ -50,6 +50,7 @@ public final class BridgeHealth {
     private boolean identityMismatch;
     private boolean tlsReported;
     private boolean keyRejected;
+    private boolean attempted;
     private int resets;
     private int timeouts;
     private long generation;
@@ -155,8 +156,24 @@ public final class BridgeHealth {
             reportTls();
             setKeyRejected(false, 0);
             setOnline(true);
+            noteAttempted();
         }
         finish(false);
+    }
+
+    /** A connection of the event stream has ended: if none had caught up before, the first attempt is over. */
+    void attemptEnded() {
+        synchronized (this) {
+            noteAttempted();
+        }
+        finish(false);
+    }
+
+    private void noteAttempted() {
+        if (!attempted) {
+            attempted = true;
+            pending.add(BridgeStatusListener::attempted);
+        }
     }
 
     /** A full read named a different bridge from the configured one: a TLS identity failure. */

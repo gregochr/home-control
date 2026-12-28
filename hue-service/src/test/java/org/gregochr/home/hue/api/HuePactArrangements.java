@@ -6,7 +6,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.Map;
 
 import com.jayway.jsonpath.JsonPath;
+import org.gregochr.home.hue.catalogue.HomeState;
+import org.gregochr.home.hue.catalogue.HueKinds;
 import org.gregochr.home.platform.core.codec.EventCodec;
+import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -18,6 +21,18 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 final class HuePactArrangements {
 
     private HuePactArrangements() {
+    }
+
+    /** The bridge's status as the service registers it at startup, when nothing of it is known. */
+    static String bridgeNotYetTried(EventCodec codec, StateStore store) throws InterruptedException {
+        ResourceState before = store.get(HueKinds.HOME);
+        try {
+            return codec.encode(EventProbe.firstMatching(store,
+                () -> store.update(HueKinds.HOME, state -> state.withReported(HomeState.initial())),
+                EventProbe.state("bridge/home", state -> HomeState.initial().equals(state.reported()))));
+        } finally {
+            store.update(HueKinds.HOME, state -> before);
+        }
     }
 
     /** The message of a snapshot of the service's whole state. */

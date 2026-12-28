@@ -244,6 +244,7 @@ final class PlayerHealth {
                     + "(docs/SETUP.md) player={}", player.hashed());
             }
             state.apiDisabled = true;
+            state.contacted = true;
         });
         answered(player, mark);
     }
@@ -255,6 +256,7 @@ final class PlayerHealth {
                 outdated[0] = true;
             } else {
                 state.heard();
+                state.contacted = true;
                 rule.accept(state);
             }
         });
@@ -282,6 +284,7 @@ final class PlayerHealth {
                 voided[0] = true;
             } else {
                 state.online = false;
+                state.contacted = true;
                 state.silent = false;
                 state.doubt(mark.started());
                 counted[0] = true;
@@ -347,6 +350,7 @@ final class PlayerHealth {
         if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
             state.silent = false;
             state.online = false;
+            state.contacted = true;
             return Silence.OFFLINE;
         }
         if (!state.silent) {
@@ -387,7 +391,8 @@ final class PlayerHealth {
     PlayerStatus status(PlayerId player) {
         synchronized (this) {
             PlayerState state = players.get(player);
-            return state == null ? new PlayerStatus(false, false) : new PlayerStatus(state.online, state.apiDisabled);
+            return state == null ? new PlayerStatus(false, false, false)
+                : new PlayerStatus(state.online, state.apiDisabled, state.contacted);
         }
     }
 
@@ -430,9 +435,10 @@ final class PlayerHealth {
             }
             boolean wasOnline = state.online;
             boolean wasDisabled = state.apiDisabled;
+            boolean wasContacted = state.contacted;
             rule.accept(state);
             turned = wasOnline != state.online;
-            notify = turned || wasDisabled != state.apiDisabled;
+            notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
             line = logLine(state, wasOnline);
         }
         if (line != null) {

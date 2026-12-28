@@ -440,6 +440,10 @@ not new conventions.
   (decided 2026-12-10, since reserving it would rename a real "Home" room): a room named "Home" is `rooms/home`
   beside the status resource, so a client identifies the status resource by its kind as well as its key. A state
   record that reports `online` implements `ReportsOnline`. ADR-0004, amended 2026-12-10.
+- **A service says what it does not know; null means empty** ([ADR-0045](adr/0045-a-service-says-what-it-does-not-know.md)).
+  A third member of `reported` with one meaning everywhere: **`unknown`**, the sorted names of the members the service
+  does not know yet, left out when there are none. A named member says nothing, whatever it shows; every other member
+  is said, null and missing included. A new device service follows it, with `platform-core`'s `Unknown`.
 - **Settling.** A device reports a change after the command succeeds (Hue about 1 s later, spike B6). So a
   succeeded command's result stays in `desired` until the service says the report matches it (allowing for
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while

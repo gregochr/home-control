@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -24,6 +26,25 @@ final class RecordingListener implements BridgeStatusListener {
     private final List<String> log = new ArrayList<>();
     private final List<CacheView> views = new ArrayList<>();
     private final AtomicReference<CountDownLatch[]> blockNext = new AtomicReference<>();
+
+    private final AtomicInteger attempts = new AtomicInteger();
+    private final CountDownLatch attempted = new CountDownLatch(1);
+
+    /** Counted apart from the log, which is about what changed. */
+    @Override
+    public void attempted() {
+        attempts.incrementAndGet();
+        attempted.countDown();
+    }
+
+    /** Waits for the first attempt to be said to have ended. */
+    boolean awaitAttempt() throws InterruptedException {
+        return attempted.await(PATIENCE.toNanos(), TimeUnit.NANOSECONDS);
+    }
+
+    int attempts() {
+        return attempts.get();
+    }
 
     @Override
     public void online(boolean online) {

@@ -109,7 +109,8 @@ class RoomOnlineTest {
         HouseholdStatus household = new HouseholdStatus(Discovery.SEED, HouseholdChoice.CHOSEN, List.of(chosen),
             chosen, 2, false, false);
 
-        HomeState home = StateProjector.home(Catalogue.EMPTY, household, anyUsable, anyRefuses, "off");
+        HomeState home = StateProjector.home(Catalogue.EMPTY, household, anyUsable, anyRefuses, true,
+            "off", true);
 
         assertThat(home.online()).isEqualTo(anyUsable);
         assertThat(home.apiDisabled()).isEqualTo(anyRefuses);

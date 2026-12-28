@@ -152,6 +152,11 @@ class HuePactVerificationTest extends HueApiTestBase {
         service.cacheChanged(Fx.changed(named()));
     }
 
+    @State("nothing has been heard from the bridge yet")
+    void nothingHeard() {
+        // the state itself is made with the message, and put back after it
+    }
+
     @State("this address already holds 8 event streams")
     void fullAddress() {
         for (int i = 0; i < SubscriberSlots.PER_ADDRESS; i++) {
@@ -201,6 +206,11 @@ class HuePactVerificationTest extends HueApiTestBase {
      * No ramp can be created yet (step 9b1), so the state carries a real {@code RampState} that the test puts in the
      * store, and the service's own codec writes it. The ramp is taken out again before the interaction ends.
      */
+    @PactVerifyProvider("a state event for a bridge the service has not yet tried")
+    String bridgeNotYetTried() throws InterruptedException {
+        return HuePactArrangements.bridgeNotYetTried(codec, store);
+    }
+
     @PactVerifyProvider("a state event for a room with a ramp")
     String ramping() throws InterruptedException {
         try {

@@ -34,6 +34,20 @@ class CatalogueServiceTest {
     }
 
     @Test
+    void nothingIsSaidOfTheBridgeUntilAFirstAttemptHasEndedAndAFailedOneSaysOffline() {
+        service.start();
+        service.tlsFailed(false);
+        assertThat(((HomeState) sink.lastReport(HueKinds.HOME)).unknown().names()).containsExactly("id",
+            "keyRejected", "on", "online", "tlsFailed", "unresolved");
+
+        service.attempted();
+
+        HomeState said = (HomeState) sink.lastReport(HueKinds.HOME);
+        assertThat(said.unknown().names()).isEmpty();
+        assertThat(said.online()).isFalse();
+    }
+
+    @Test
     void beforeTheFirstReadTheCatalogueIsA503() {
         assertThatThrownBy(service::catalogueBody).isInstanceOf(CommandRejectedException.class)
             .extracting(error -> ((CommandRejectedException) error).problem().type())

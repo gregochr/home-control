@@ -139,6 +139,7 @@ final class Bootstrap {
         try {
             found = search();
         } finally {
+            state.searched();
             if (found) {
                 backoff = timings.rediscoveryMin();
                 active.set(false);

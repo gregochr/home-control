@@ -7,6 +7,7 @@ import static org.gregochr.home.platform.web.openapi.FieldSpec.number;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.object;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.string;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.strings;
+import static org.gregochr.home.platform.web.openapi.FieldSpec.unknownMembers;
 
 import java.util.List;
 import java.util.Map;
@@ -166,7 +167,8 @@ final class HueApiSchemas {
             bool("tlsFailed").required().describe("The bridge's certificate, pin or identity did not verify"),
             bool("keyRejected").required().describe("The bridge refused the app key"),
             bool("on").nullable().describe("Whether the whole home is on, or null if unknown"),
-            strings(UNRESOLVED).required().describe("What has no usable key, and pins that matched nothing"))
+            strings(UNRESOLVED).required().describe("What has no usable key, and pins that matched nothing"),
+            unknownMembers())
             .describe("The service's status");
     }
 

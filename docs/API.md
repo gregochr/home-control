@@ -113,7 +113,7 @@ and is `null` where it does not apply:
 After a ramp is rebased, `from`, `startAt` and `durationMs` describe the rebased curve, so posting the member as it
 stands resumes it exactly.
 
-Two members of `reported` mean the same in every service, so a client needs no per-service rule for them:
+Three members of `reported` mean the same in every service, so a client needs no per-service rule for them:
 
 - **`online`**: `true` when commands to this resource's own device can work. Each service folds every reason a
   command would be refused into it (Sonos: the speaker answers and does not refuse the service; Hue: the event
@@ -125,6 +125,11 @@ Two members of `reported` mean the same in every service, so a client needs no p
   deleted). The state is then exactly `{"id":"…","online":false,"gone":true}`, commands to it get 404, and it stays in
   state until the service restarts. It returns to a normal state if the device comes back. A live state has no
   `gone` member.
+- **`unknown`** (`household/home`, `bridge/home` and Sonos rooms): the names of the members the service **does not
+  know yet**, sorted, and left out when it knows them all. A member named there says nothing, whatever value it shows,
+  `online` included. **Every other member is the service's word: null or missing means there is none.** A client that
+  shows what is so now may ignore it; one that records or compares must not take a named member as a change. See
+  [ADR-0045](adr/0045-a-service-says-what-it-does-not-know.md).
 
 The status resource is always `<kind>/home`, with kind `household` (Sonos), `bridge` (Hue) or `library` (music). `home` is not a
 reserved key: a room called "Home" is `rooms/home`, beside the status resource. Identify the status resource by its
@@ -453,6 +458,18 @@ settling).
 | `eventsSilent` | `true` if a speaker subscription delivered no event: the firewall, or the advertised address, is wrong. |
 | `relay` | The radio relay: `on`, `off` (switched off, or it could not start) or `unreachable` (no speaker could connect to its port; radio plays directly for an hour). |
 | `unresolved` | What matched nothing or collided, as `kind/key` labels, sorted: a pin, the default coordinator, a per-room cap, the household, or two rooms whose names make the same key. They answer 404 until fixed. |
+| `unknown` | Names of the members not yet known. Until a first round of discovery has ended: `id`, `online`, `playersFound`, `discovery`, `apiDisabled` and `unresolved`. After it, `online` and `apiDisabled` while no player says yes and some have not been reached, and `unresolved` until the favourites have been read. |
+
+`reported.unknown` for `rooms/{room}` names:
+
+- `playback`, `source`, `track`, `volume`, `muted` and `fixedVolume` until the speaker has said them, by an event or a
+  read. A group member takes the coordinator's members, so they are unknown while the coordinator's are.
+- `favourite`, `item` and `streamTitle` until what is loaded is known (a queue also needs to be told where it was
+  filled from), and `art` until what it comes from has been said.
+- `streamTitle`, and `favourite` when two favourites share the address, for a station or stream that was already
+  loaded when the service started: whether this service started it, and as which favourite, is not known.
+- `online` and `apiDisabled` until a first contact with the speaker has succeeded or failed.
+- Everything a sleeping portable speaker holds and plays, if the service has not seen it awake.
 
 ### Radio through the relay
 
@@ -1117,7 +1134,9 @@ in state, but commands on different groups have no order between them other than
 
 ### bridge/home: reported state
 
-`reported` for `bridge/home`, the service's status:
+`reported` for `bridge/home`, the service's status. Until a first attempt to connect has ended, `unknown` names
+`id`, `online`, `tlsFailed`, `keyRejected`, `on` and `unresolved`; a failed attempt says offline, and then they are all
+said. Rooms and zones appear only once read, so they never carry `unknown`.
 
 | Field | Meaning |
 |---|---|

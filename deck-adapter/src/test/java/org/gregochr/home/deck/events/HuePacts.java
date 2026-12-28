@@ -1,6 +1,7 @@
 package org.gregochr.home.deck.events;
 
 import au.com.dius.pact.consumer.dsl.PactBuilder;
+import au.com.dius.pact.consumer.dsl.PactDslJsonRootValue;
 import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
@@ -28,6 +29,7 @@ final class HuePacts {
     static final String SUCCEEDED = "a succeeded command event from the deck";
     static final String BRIDGE_OFFLINE = "a state event for the bridge going offline";
     static final String OCCURRENCE = "an occurrence for a catalogue change";
+    static final String UNTRIED = "a state event for a bridge the service has not yet tried";
     static final String REFUSED = "a request to follow the events from an address that holds eight streams";
 
     private static final String LIT = "room lounge is on, zone guest_room shows scene guest_room_relax and the "
@@ -42,6 +44,7 @@ final class HuePacts {
         + "a command runs";
     private static final String BRIDGE_ANSWERS = "room lounge is on the bridge and the bridge answers commands";
     private static final String BRIDGE_UP = "the bridge is reachable";
+    private static final String NOT_TRIED = "nothing has been heard from the bridge yet";
     private static final String CATALOGUE_KNOWN = "the bridge's catalogue is known";
     private static final String FULL_ADDRESS = "this address already holds 8 event streams";
 
@@ -110,8 +113,18 @@ final class HuePacts {
         PactBodies.message(builder, BRIDGE_OFFLINE, BRIDGE_UP,
             PactBodies.stateReporting(6, "bridge/home", "online", false));
         PactBodies.message(builder, OCCURRENCE, CATALOGUE_KNOWN, PactBodies.occurrence(7));
+        untried(builder);
         PactBodies.refusal(builder, REFUSED, FULL_ADDRESS);
         return builder.toPact();
+    }
+
+    /** ADR-0045: the adapter reads no "unknown"; it is here so that the service's real one is verified against it. */
+    private static void untried(PactBuilder builder) {
+        PactBodies.message(builder, UNTRIED, NOT_TRIED, PactBodies.state(8, "bridge/home",
+            data -> data.object("reported", reported -> {
+                reported.booleanValue("online", false);
+                reported.minArrayLike("unknown", 1, PactDslJsonRootValue.stringType("online"), 1);
+            })));
     }
 
     /** The two states that carry the {@code ramp} member of step 9b1: one with a ramp and one with {@code null}. */

@@ -46,7 +46,7 @@ class PlayerHealthTest {
     void aTrackedPlayerStartsOfflineAndTrackingTwiceIsNotNew() {
         assertThat(health.track(ONE)).isTrue();
         assertThat(health.track(ONE)).isFalse();
-        assertThat(health.status(ONE)).isEqualTo(new PlayerStatus(false, false));
+        assertThat(health.status(ONE)).isEqualTo(new PlayerStatus(false, false, false));
         assertThat(changes).isEmpty();
     }
 
@@ -54,7 +54,7 @@ class PlayerHealthTest {
     void anUnknownPlayerIsOfflineAndIgnored() {
         health.record(TWO, health.mark(TWO), ok());
         health.reachable(TWO, health.mark(TWO));
-        assertThat(health.status(TWO)).isEqualTo(new PlayerStatus(false, false));
+        assertThat(health.status(TWO)).isEqualTo(new PlayerStatus(false, false, false));
         assertThat(changes).isEmpty();
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(0, 0, 0));
     }

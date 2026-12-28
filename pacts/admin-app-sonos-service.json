@@ -844,7 +844,10 @@
                   "members": [
 
                   ],
-                  "online": false
+                  "online": false,
+                  "unknown": [
+                    "volume"
+                  ]
                 }
               },
               "rooms/kitchen": {
@@ -905,6 +908,23 @@
         },
         "matchingRules": {
           "body": {
+            "$.resources['rooms/guest_room'].reported.unknown": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.resources['rooms/guest_room'].reported.unknown[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
             "$.resources['rooms/kitchen'].reported.coordinator": {
               "combine": "AND",
               "matchers": [

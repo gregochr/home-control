@@ -11,6 +11,7 @@ import java.util.Map;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.state.Unknown;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
@@ -182,7 +183,8 @@ class RoomStatesTest {
 
         assertThat(coordinator).isEqualTo(new RoomState(FakeIds.player(1).hashed(), true, false, "room_1",
             List.of("room_1", "room_2"), "PLAYING", 25, false, false, new Track("Title", "Artist", "Album"), "radio",
-            null, null, null, null, MediaUris.key("x-sonosapi-stream:1")));
+            null, null, null, null, Unknown.of(RoomState.class, List.of("art", "streamTitle")),
+            MediaUris.key("x-sonosapi-stream:1")));
         assertThat(member.coordinator()).isEqualTo("room_1");
         assertThat(member.members()).containsExactly("room_1", "room_2");
         assertThat(member.playback()).isEqualTo("PLAYING");
@@ -253,6 +255,7 @@ class RoomStatesTest {
         sonos.household(new HouseholdStatus(Discovery.SEED, HouseholdChoice.CHOSEN, List.of(chosen), chosen, 2, true,
             false));
         sonos.statusOf(2, false, true);
+        states.favouritesLoaded(List.of());
 
         sonos.publish(Topologies.of(1, 1, 2));
 

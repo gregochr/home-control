@@ -48,6 +48,7 @@ public final class CatalogueService implements BridgeStatusListener {
     private volatile boolean keyRejected;
     private volatile Catalogue catalogue;
     private volatile boolean online;
+    private boolean attempted;
 
     /**
      * Creates the service. It does nothing until {@link #start()}.
@@ -73,6 +74,12 @@ public final class CatalogueService implements BridgeStatusListener {
     @Override
     public synchronized void online(boolean nowOnline) {
         this.online = nowOnline;
+        publish();
+    }
+
+    @Override
+    public synchronized void attempted() {
+        this.attempted = true;
         publish();
     }
 
@@ -220,7 +227,8 @@ public final class CatalogueService implements BridgeStatusListener {
                 reports.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        reports.report(HueKinds.HOME, StateProjector.home(current, view, ready(), tlsFailed, keyRejected));
+        HomeState home = StateProjector.home(current, view, ready(), tlsFailed, keyRejected);
+        reports.report(HueKinds.HOME, attempted ? home : home.beforeAnyAttempt());
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

@@ -23,16 +23,32 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param avTransportArt where the art of what the player is loaded with is (a radio station's), or null; never shown
  * @param enqueuedUri what the queue was filled from, as the last event said (blank when an event cleared it);
  *     never shown
+ * @param heard what has been said at all, which a null member above cannot tell
  */
 record PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
-                   Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt, String enqueuedUri) {
+                   Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt, String enqueuedUri,
+                   Heard heard) {
+
+    /**
+     * What this run has heard of a player beyond the values themselves.
+     *
+     * @param track whether a report has said what the track is, or that there is none
+     * @param metadata whether a report has carried the metadata of what is loaded
+     * @param firstMedia the first media the player was known to play from, or null: what was there before this run
+     * @param moved whether it has played from anything else since, or was first known to play from nothing
+     */
+    record Heard(boolean track, boolean metadata, String firstMedia, boolean moved) {
+
+        static final Heard NOTHING = new Heard(false, false, null, false);
+    }
 
     private static final String QUEUE_PREFIX = "x-rincon-queue:";
 
-    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null);
+    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null,
+        Heard.NOTHING);
 
     PlayerParts merge(PlayerReport report) {
-        return new PlayerParts(
+        PlayerParts next = new PlayerParts(
             report.transport() != null ? report.transport() : transport,
             report.avTransportUri() != null ? report.avTransportUri() : avTransportUri,
             report.source() != null ? report.source() : source,
@@ -42,7 +58,37 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             report.fixedVolume() != null ? report.fixedVolume() : fixedVolume,
             mergedTrackArt(report),
             mergedAvTransportArt(report),
-            report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri);
+            report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri,
+            heard);
+        return next.hearing(report);
+    }
+
+    private PlayerParts hearing(PlayerReport report) {
+        boolean trackSaid = heard.track() || !(report.track() instanceof TrackState.Absent);
+        boolean metadata = heard.metadata() || report.avTransportMetadata() != null;
+        String first = heard.firstMedia();
+        boolean moved = heard.moved();
+        if (mediaSaid()) {
+            String media = mediaUri();
+            if (first == null) {
+                first = media;
+                moved |= media == null || media.isEmpty();
+            } else {
+                moved |= !first.equals(media);
+            }
+        }
+        return new PlayerParts(transport, avTransportUri, source, track, volume, muted, fixedVolume, trackArt,
+            avTransportArt, enqueuedUri, new Heard(trackSaid, metadata, first, moved));
+    }
+
+    /** Whether it is known what the player plays from, nothing included. */
+    boolean mediaSaid() {
+        return avTransportUri != null && (!avTransportUri.startsWith(QUEUE_PREFIX) || enqueuedUri != null);
+    }
+
+    /** Whether what it plays from was already there when this run first knew, and has not changed since. */
+    boolean sinceBeforeThisRun() {
+        return !heard.moved() && heard.firstMedia() != null && heard.firstMedia().equals(mediaUri());
     }
 
     private Track mergedTrack(PlayerReport report) {

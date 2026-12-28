@@ -102,6 +102,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0041](0041-a-service-that-owns-a-source.md) | A service that owns a source, not a device, keeping its list in a file | Accepted | 2026-12-27 |
 | [0042](0042-apples-public-search.md) | music-service uses Apple's public search and lookup, within its limit, with no account | Accepted | 2026-12-27 |
 | [0043](0043-only-a-check-counts-silence.md) | Only a check counts silence against a speaker | Accepted | 2026-12-27 |
+| [0045](0045-a-service-says-what-it-does-not-know.md) | A service says what it does not know; null means empty | Accepted | 2026-12-28 |
 
 ## Adding an ADR
 

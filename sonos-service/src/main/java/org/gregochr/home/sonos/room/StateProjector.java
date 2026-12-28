@@ -1,10 +1,13 @@
 package org.gregochr.home.sonos.room;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import org.gregochr.home.platform.core.state.Unknown;
 import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.Group;
@@ -61,14 +64,81 @@ final class StateProjector {
         Played mark = played.get(coordinator);
         String mediaUri = RelayUris.unmapped(shared.mediaUri(), catalogue, lookups.relayHeld());
         boolean playedNow = mark != null && MediaUris.same(mark.uri(), mediaUri);
+        String art = idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds());
         return new RoomState(room.id(), status.usable(), status.apiDisabled(), grouping.coordinator(),
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
             favourite(catalogue, mediaUri, playedNow ? mark : null),
             SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null),
-            playedNow ? mark.streamTitle() : null, idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds()),
+            playedNow ? mark.streamTitle() : null, art,
+            Unknown.of(RoomState.class, unknown(own, shared, status, topology, new Media(art, playedNow,
+                playedNow && mark.favourite() != null, catalogue.favouritesWithUri(mediaUri).size()))),
             MediaUris.key(mediaUri));
+    }
+
+    /** What is loaded, as far as it bears on what is unknown. */
+    private record Media(String art, boolean playedNow, boolean favouriteNamed, int candidates) {
+    }
+
+    /**
+     * The members not said yet: by the speaker, or, where the answer depends on what was played on it, by this run.
+     */
+    private static List<String> unknown(PlayerParts own, PlayerParts shared, PlayerStatus status, Topology topology,
+                                        Media media) {
+        List<String> names = new ArrayList<>();
+        if (!status.contacted()) {
+            Collections.addAll(names, "online", "apiDisabled");
+        }
+        if (topology == null) {
+            Collections.addAll(names, "coordinator", "members");
+        }
+        ownUnknown(own, names);
+        sharedUnknown(shared, media, names);
+        return names;
+    }
+
+    private static void ownUnknown(PlayerParts own, List<String> names) {
+        if (own.volume() == null) {
+            names.add("volume");
+        }
+        if (own.muted() == null) {
+            names.add("muted");
+        }
+        if (own.fixedVolume() == null) {
+            names.add("fixedVolume");
+        }
+    }
+
+    private static void sharedUnknown(PlayerParts shared, Media media, List<String> names) {
+        if (shared.transport() == null) {
+            names.add("playback");
+        }
+        if (shared.source() == null) {
+            names.add("source");
+        }
+        if (!shared.heard().track()) {
+            names.add("track");
+        }
+        if (media.art() == null && (!shared.heard().track()
+            || shared.trackArt() == null && !shared.heard().metadata())) {
+            names.add("art");
+        }
+        if (!shared.mediaSaid()) {
+            Collections.addAll(names, "favourite", "item", "streamTitle");
+        } else if (!media.playedNow() && shared.sinceBeforeThisRun()) {
+            inherited(shared, media, names);
+        }
+    }
+
+    /** What was there before this run: whether this service started it, and as which favourite, is not known. */
+    private static void inherited(PlayerParts shared, Media media, List<String> names) {
+        if (shared.source() == SourceKind.STREAM || shared.source() == SourceKind.RADIO) {
+            names.add("streamTitle");
+        }
+        if (!media.favouriteNamed() && media.candidates() > 1) {
+            names.add("favourite");
+        }
     }
 
     /**
@@ -132,16 +202,36 @@ final class StateProjector {
      * @param anyUsable whether any player is usable (online and not refusing the service): the reported
      *     {@code online}, as the commands' household check refuses only when every player refuses
      * @param apiDisabled whether any player refuses the service, kept as a diagnostic
+     * @param allContacted whether every player has been reached, or found not to be
      * @param relay the radio relay's state
+     * @param favouritesKnown whether the favourites have been read, without which an unresolved pin cannot be told
      * @return the state
      */
     static HomeState home(Catalogue catalogue, HouseholdStatus household, boolean anyUsable, boolean apiDisabled,
-                          String relay) {
+                          boolean allContacted, String relay, boolean favouritesKnown) {
         List<String> unresolved = catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct().sorted()
             .toList();
+        List<String> unknown = unknownHome(household, favouritesKnown);
+        if (household.searched() && !allContacted && !anyUsable) {
+            unknown.add("online");
+        }
+        if (household.searched() && !allContacted && !apiDisabled) {
+            unknown.add("apiDisabled");
+        }
         return new HomeState(household.chosen(), anyUsable, household.playersFound(),
             household.discovery().name().toLowerCase(Locale.ROOT), apiDisabled, household.eventsSilent(),
-            unresolved, relay);
+            unresolved, relay, Unknown.of(HomeState.class, unknown));
+    }
+
+    /** What of the household is unknown, whatever its players say. */
+    private static List<String> unknownHome(HouseholdStatus household, boolean favouritesKnown) {
+        List<String> names = new ArrayList<>();
+        if (!household.searched()) {
+            Collections.addAll(names, "id", "online", "playersFound", "discovery", "apiDisabled", "unresolved");
+        } else if (household.playersFound() > 0 && !favouritesKnown) {
+            names.add("unresolved");
+        }
+        return names;
     }
 
     private static String source(SourceKind kind) {
