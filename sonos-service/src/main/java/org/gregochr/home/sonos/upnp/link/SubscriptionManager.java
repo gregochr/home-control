@@ -41,57 +41,20 @@ final class SubscriptionManager {
     record Want(InetSocketAddress address, long bootSeq) {
     }
 
-    /** What the manager needs from the rest of the link. */
-    interface Owner {
-
-        /**
-         * The start of the callback URL.
-         *
-         * @return {@code http://<advertise>:<event-port>}, or empty while eventing is off
-         */
-        Optional<String> callbackBase();
-
-        /**
-         * Where the events of a subscription go.
-         *
-         * @param key the player and service
-         * @return the lane's sink
-         */
-        Lane.Sink sinkFor(LinkKey key);
-
-        /**
-         * Asks for a full read of a service.
-         *
-         * @param key the player and service
-         */
-        void fullRead(LinkKey key);
-
-        /**
-         * A change on this subscription may have been missed: it ended, or a new one took its place.
-         *
-         * @param key the player and service
-         */
-        default void lost(LinkKey key) {
-        }
-
-        /** A subscription became silent, or stopped being so. */
-        void silenceChanged();
-    }
-
     private final GenaClient gena;
     private final LinkClocks clocks;
     private final Scheduler scheduler;
     private final Executor executor;
     private final LinkTimings timings;
     private final PlayerHealth health;
-    private final Owner owner;
+    private final SubscriptionOwner owner;
     private final SubscriptionBook book = new SubscriptionBook();
     private final Unsubscriber unsubscriber;
     private final CallRunner calls;
     private final Renewals renewals;
 
     SubscriptionManager(GenaClient gena, LinkClocks clocks, Scheduler scheduler, Executor executor,
-                        LinkTimings timings, PlayerHealth health, Owner owner) {
+                        LinkTimings timings, PlayerHealth health, SubscriptionOwner owner) {
         this.gena = gena;
         this.clocks = clocks;
         this.scheduler = scheduler;

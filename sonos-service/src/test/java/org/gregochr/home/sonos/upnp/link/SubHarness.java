@@ -89,8 +89,8 @@ final class SubHarness implements AutoCloseable {
             timings, health, owner());
     }
 
-    private SubscriptionManager.Owner owner() {
-        return new SubscriptionManager.Owner() {
+    private SubscriptionOwner owner() {
+        return new SubscriptionOwner() {
             @Override
             public Optional<String> callbackBase() {
                 beforeCallbackBase.run();

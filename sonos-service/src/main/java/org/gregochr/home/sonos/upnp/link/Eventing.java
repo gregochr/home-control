@@ -152,7 +152,7 @@ final class Eventing {
     }
 
     /** What the subscription manager needs from the link. */
-    private final class Owner implements SubscriptionManager.Owner {
+    private final class Owner implements SubscriptionOwner {
 
         private final EventProcessor processor;
         private final ListenerHub hub;

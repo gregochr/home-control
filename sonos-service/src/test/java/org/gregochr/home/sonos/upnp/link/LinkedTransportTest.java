@@ -185,7 +185,7 @@ class LinkedTransportTest {
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
              GenaClient gena = new GenaClient(TestPatience.SOCKET, 1000)) {
             SubscriptionManager manager = new SubscriptionManager(gena, rig.clocks, scheduler, pool,
-                TestTimings.normal(), rig.health, new SubscriptionManager.Owner() {
+                TestTimings.normal(), rig.health, new SubscriptionOwner() {
                     @Override
                     public Optional<String> callbackBase() {
                         return Optional.of(SubHarness.BASE);

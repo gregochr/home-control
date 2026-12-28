@@ -146,8 +146,8 @@ class SubscriptionOrderTest {
         }
     }
 
-    private static SubscriptionManager.Owner owner(AtomicInteger silences) {
-        return new SubscriptionManager.Owner() {
+    private static SubscriptionOwner owner(AtomicInteger silences) {
+        return new SubscriptionOwner() {
             @Override
             public Optional<String> callbackBase() {
                 return Optional.of(SubHarness.BASE);

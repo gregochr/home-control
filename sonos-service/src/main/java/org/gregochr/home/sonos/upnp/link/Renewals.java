@@ -71,14 +71,14 @@ final class Renewals {
     private final LinkClocks clocks;
     private final LinkTimings timings;
     private final PlayerHealth health;
-    private final SubscriptionManager.Owner owner;
+    private final SubscriptionOwner owner;
     private final SubscriptionBook book;
     private final Unsubscriber unsubscriber;
     private final CallRunner calls;
     private final Steps steps;
 
     Renewals(GenaClient gena, LinkClocks clocks, LinkTimings timings, PlayerHealth health,
-             SubscriptionManager.Owner owner, SubscriptionBook book, Unsubscriber unsubscriber, CallRunner calls,
+             SubscriptionOwner owner, SubscriptionBook book, Unsubscriber unsubscriber, CallRunner calls,
              Steps steps) {
         this.gena = gena;
         this.clocks = clocks;

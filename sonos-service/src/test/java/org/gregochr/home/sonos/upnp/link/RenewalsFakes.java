@@ -15,8 +15,8 @@ final class RenewalsFakes {
     }
 
     /** Counts the changes of silence it is told of. */
-    static SubscriptionManager.Owner owner(AtomicInteger silences) {
-        return new SubscriptionManager.Owner() {
+    static SubscriptionOwner owner(AtomicInteger silences) {
+        return new SubscriptionOwner() {
             @Override
             public Optional<String> callbackBase() {
                 return Optional.of(SubHarness.BASE);

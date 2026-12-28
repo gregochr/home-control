@@ -1,0 +1,198 @@
+package org.gregochr.home.sonos.room;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.RecordingReports;
+import org.gregochr.home.sonos.testing.TestSettings;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The rule for values (ADR-0045): every member shows what it showed before {@code unknown} existed. The literals were
+ * taken by running these sequences on the service as it was then; beside each is what is now named unknown.
+ */
+class ValuesAsOnMainTest {
+
+    private static final String STATION = "x-rincon-mp3radio://radio.invalid/one";
+    private static final String QUEUE = "x-rincon-queue:" + FakeIds.PLAYER_1 + "#0";
+
+    private static final String[] WHAT_PLAYS = {"art", "favourite", "item", "playback", "source", "streamTitle",
+        "track"};
+    private static final String[] EVERYTHING_HEARD = {"art", "favourite", "fixedVolume", "item", "muted",
+        "playback", "source", "streamTitle", "track", "volume"};
+
+    private final FakeSonos sonos = new FakeSonos();
+    private final RecordingReports sink = new RecordingReports();
+    private RoomStates states;
+
+    @BeforeEach
+    void start() {
+        states = new RoomStates(sonos, sink, TestSettings.defaults(), StateLock.plain());
+        sonos.addListener(states);
+        states.start();
+        states.favouritesLoaded(List.of());
+    }
+
+    private RoomState room(int number) {
+        return (RoomState) sink.latest().get(SonosKinds.room(ResourceKey.of("room_" + number)));
+    }
+
+    /** A room's members as a client that does not read {@code unknown} has them. */
+    private String shown(int number) {
+        RoomState state = room(number);
+        return String.join(" ", state.online() ? "online" : "offline", String.valueOf(state.apiDisabled()),
+            state.coordinator(), state.members().toString(), state.playback(), String.valueOf(state.volume()),
+            String.valueOf(state.muted()), String.valueOf(state.fixedVolume()),
+            state.track() == null ? "null" : state.track().title(), state.source(), state.favourite(),
+            state.item() == null ? "null" : "item", state.streamTitle(), state.art() == null ? "null" : "art");
+    }
+
+    private static PlayerReport playing(String uri, SourceKind source, String enqueued) {
+        return new PlayerReport(TransportState.PLAYING, uri, source, "", null, null,
+            new TrackState.Present(new Track("Invented Song", null, null)), null, null, null, null, enqueued);
+    }
+
+    private static PlayerReport following(int leader) {
+        return new PlayerReport(TransportState.PLAYING, "x-rincon:" + FakeIds.player(leader).uuid(),
+            SourceKind.MEMBER, "", null, null, TrackState.CLEARED, null, null, null, null, "");
+    }
+
+    private static PlayerReport sound(int volume) {
+        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, volume, false, false);
+    }
+
+    private void twoRooms() {
+        sonos.publish(Topologies.of(1, 1, 2));
+        sonos.report(1, sound(20));
+        sonos.report(2, sound(30));
+        sonos.report(1, playing(STATION, SourceKind.RADIO, ""));
+        sonos.report(2, playing("", SourceKind.NONE, ""));
+    }
+
+    private void joined() {
+        twoRooms();
+        sonos.publish(Topologies.grouped(2, 1, 2));
+        sonos.report(2, following(1));
+    }
+
+    private void offline(int number) {
+        sonos.statusOf(number, false, false);
+        sonos.statusChanged(number);
+    }
+
+    @Test
+    void aPlayingRoomAtTwentyGoesOffline() {
+        twoRooms();
+
+        offline(1);
+
+        assertThat(shown(1)).isEqualTo("offline false room_1 [room_1] PLAYING 20 "
+            + "false false Invented Song radio null null null null");
+        assertThat(room(1).unknown().names()).containsExactly(EVERYTHING_HEARD);
+    }
+
+    @Test
+    void aRoomStartsRefusing() {
+        twoRooms();
+
+        sonos.statusOf(1, true, true);
+        sonos.statusChanged(1);
+
+        assertThat(shown(1)).isEqualTo("offline true room_1 [room_1] PLAYING 20 false "
+            + "false Invented Song radio null null null null");
+        assertThat(room(1).unknown().names()).containsExactly(EVERYTHING_HEARD);
+    }
+
+    @Test
+    void theCoordinatorOfAGroupGoesOffline() {
+        joined();
+
+        offline(1);
+
+        assertThat(shown(2)).isEqualTo("online false room_1 [room_1, room_2] PLAYING "
+            + "30 false false Invented Song radio null null null null");
+        assertThat(room(2).unknown().names()).containsExactly(WHAT_PLAYS);
+    }
+
+    @Test
+    void aRoomJoinsAPlayingGroupTopologyFirst() {
+        twoRooms();
+
+        sonos.publish(Topologies.grouped(2, 1, 2));
+
+        assertThat(shown(2)).isEqualTo("online false room_1 [room_1, room_2] PLAYING "
+            + "30 false false Invented Song radio null null null null");
+        assertThat(room(2).unknown().names()).containsExactly(WHAT_PLAYS);
+    }
+
+    @Test
+    void aRoomJoinsAPlayingGroupTransportFirst() {
+        twoRooms();
+
+        sonos.report(2, following(1));
+
+        assertThat(shown(2)).isEqualTo("online false room_2 [room_2] PLAYING 30 false "
+            + "false null other null null null null");
+        assertThat(room(2).unknown().names()).containsExactly(WHAT_PLAYS);
+    }
+
+    @Test
+    void aRoomLeavesAGroupTopologyFirst() {
+        joined();
+
+        sonos.publish(Topologies.of(3, 1, 2));
+
+        assertThat(shown(2)).isEqualTo("online false room_2 [room_2] PLAYING 30 false "
+            + "false null other null null null null");
+        assertThat(room(2).unknown().names()).containsExactly(WHAT_PLAYS);
+    }
+
+    @Test
+    void theCoordinatorJoinsElsewhereTransportFirst() {
+        joined();
+
+        sonos.report(1, following(3));
+
+        assertThat(shown(2)).isEqualTo("online false room_1 [room_1, room_2] PLAYING "
+            + "30 false false null other null null null null");
+        assertThat(room(2).unknown().names()).containsExactly(WHAT_PLAYS);
+    }
+
+    @Test
+    void anEventIsLostWhileAQueuePlays() {
+        sonos.publish(Topologies.of(1, 1));
+        sonos.report(1, sound(20));
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, STATION));
+
+        sonos.lost(1, EventService.AV_TRANSPORT);
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, null));
+
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false "
+            + "false Invented Song queue null null null null");
+        assertThat(room(1).unknown().names()).containsExactly(WHAT_PLAYS);
+    }
+
+    @Test
+    void aRoomThatLeftTheHouseholdComesBack() {
+        twoRooms();
+
+        sonos.publish(Topologies.of(2, 1));
+        sonos.publish(Topologies.of(3, 1, 2));
+
+        assertThat(shown(2)).isEqualTo("online false room_2 [room_2] PLAYING 30 false "
+            + "false Invented Song none null null null null");
+        assertThat(room(2).unknown().names()).containsExactly(EVERYTHING_HEARD);
+    }
+}
