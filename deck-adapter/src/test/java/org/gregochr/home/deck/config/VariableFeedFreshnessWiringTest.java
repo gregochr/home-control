@@ -9,10 +9,10 @@ import java.util.Map;
 
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.VariableFeed;
-import org.gregochr.home.deck.events.FreshnessKit;
 import org.gregochr.home.deck.events.ServiceName;
-import org.gregochr.home.deck.events.StreamEnvironment;
-import org.gregochr.home.deck.events.StreamSettings;
+import org.gregochr.home.deck.follow.FreshnessKit;
+import org.gregochr.home.deck.follow.StreamEnvironment;
+import org.gregochr.home.deck.follow.StreamSettings;
 import org.gregochr.home.deck.testing.Layouts;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;

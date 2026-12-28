@@ -1,0 +1,319 @@
+package org.gregochr.home.deck.follow;
+
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Follows one service's event stream for as long as the process runs (STEP-5, "The stream loop"). One platform
+ * thread, with the name given to it, runs one {@link StreamSession} after another, and holds <strong>at most one
+ * connection</strong> to the service at any time: it cancels the old connection and waits for it to go quiet, up to
+ * the join timeout, before it opens the next. If the join times out it opens nothing: it logs once, cancels and waits
+ * again, and records no progress meanwhile, so a connection that never ends fails liveness and the watchdog halts the
+ * process instead of letting connections pile up.
+ *
+ * <p>After a connection ends the loop waits a jittered backoff from 1 s doubling to 30 s, reset only once a
+ * connection has stayed caught up for 60 s. A 503 waits the larger of the backoff and its {@code Retry-After}, held
+ * to 30 s; a 403 (the Host check refused the URL, a configuration error) waits the longest backoff. A protocol error
+ * never resets the backoff. When a stream that was logged as down gets its snapshot again, the loop logs one INFO
+ * "back" line for that outage (the first connect logs nothing). Logs name the service and the kind of failure,
+ * never a body or a payload.
+ *
+ * <p>{@link #pause()} ends the connection and opens no other until {@link #resume()}, which connects at once from the
+ * last position. A loop parked in a pause counts as alive.
+ */
+public final class StreamLoop implements AutoCloseable {
+
+    private static final Logger LOG = LoggerFactory.getLogger(StreamLoop.class);
+
+    private final FollowedStream stream;
+    private final StreamSettings settings;
+    private final StreamEnvironment environment;
+    private final Freshness freshness;
+    private final StreamOrder order;
+    private final Reconnects reconnects;
+    private final LoopHttp http;
+    private final StreamSession.Parts parts;
+    private final AtomicInteger openConnections = new AtomicInteger();
+    private final Parking parking;
+    private volatile boolean stopped;
+    private volatile boolean started;
+    private volatile boolean paused;
+    /** True while the loop's thread waits out a pause. */
+    private volatile boolean parked;
+    private final AtomicInteger pauses = new AtomicInteger();
+    private final LoopProgress progress;
+    private volatile StreamSession current;
+    private Thread thread;
+
+    /**
+     * Creates the loop and registers its liveness check. It does not run until {@link #start()}.
+     *
+     * @param stream the stream followed, and the names to use
+     * @param settings sizes and durations
+     * @param environment the clock, scheduler, waiter, jitter source and liveness registry
+     * @param freshness the freshness state it feeds
+     * @param handler what takes the events
+     */
+    public StreamLoop(FollowedStream stream, StreamSettings settings, StreamEnvironment environment,
+            Freshness freshness, StreamHandler handler) {
+        this(stream, settings, environment, freshness, handler, null, () -> { });
+    }
+
+    /**
+     * As the other constructor, starting from where an earlier run got to.
+     *
+     * @param stream the stream followed, and the names to use
+     * @param settings sizes and durations
+     * @param environment the clock, scheduler, waiter, jitter source and liveness registry
+     * @param freshness the freshness state it feeds
+     * @param handler what takes the events
+     * @param start the last event already taken
+     */
+    public StreamLoop(FollowedStream stream, StreamSettings settings, StreamEnvironment environment,
+            Freshness freshness, StreamHandler handler, StreamPosition start) {
+        this(stream, settings, environment, freshness, handler, start, () -> { });
+    }
+
+    /**
+     * The general form, with a seam for tests: {@code beforeTail} runs in whichever thread ends a connection, after
+     * the connection is marked ended and before it is closed, so a test can hold that thread.
+     */
+    StreamLoop(FollowedStream stream, StreamSettings settings, StreamEnvironment environment, Freshness freshness,
+            StreamHandler handler, StreamPosition start, Runnable beforeTail) {
+        this.stream = stream;
+        this.settings = settings;
+        this.environment = environment;
+        this.freshness = freshness;
+        this.parking = new Parking(stream.service(), settings, environment, () -> stopped);
+        this.order = new StreamOrder(handler, start);
+        this.reconnects = new Reconnects(stream.service(), settings, environment);
+        this.http = new LoopHttp(stream.httpThreadPrefix(), settings);
+        this.progress = new LoopProgress(environment, settings.livenessLimit(), stream.service());
+        this.parts = new StreamSession.Parts(http.client(), stream.eventsUri(), settings, environment, order,
+            new EventReader(stream.service()), freshness, progress::touch, openConnections, stream, beforeTail,
+            reconnects::caughtUp);
+        environment.liveness().register(stream.livenessName(),
+            () -> progress.check(started && !stopped && !parked));
+    }
+
+    /** Starts the loop's thread. */
+    public synchronized void start() {
+        if (thread != null) {
+            throw new IllegalStateException("The " + stream.service() + " stream loop was already started");
+        }
+        progress.touch();
+        started = true;
+        thread = new Thread(this::run, stream.threadName());
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** Stops the loop: ends the connection, wakes the thread and waits for it, up to the join timeout. */
+    @Override
+    public void close() {
+        requestStop();
+        Thread joining;
+        synchronized (this) {
+            joining = thread;
+        }
+        if (joining != null) {
+            try {
+                joining.join(settings.joinTimeout());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (joining.isAlive()) {
+                LOG.warn("The {} stream thread did not stop within {}", stream.service(), settings.joinTimeout());
+            }
+        }
+        http.shutdown();
+    }
+
+    /**
+     * Asks the loop to stop without waiting for it: ends the connection, wakes the thread and interrupts it. A
+     * caller with several loops asks them all before it waits for any, so they stop together.
+     */
+    public void requestStop() {
+        markStopped();
+        Thread stopping;
+        synchronized (this) {
+            stopping = thread;
+        }
+        if (stopping != null) {
+            stopping.interrupt();
+        }
+    }
+
+    /**
+     * Ends the connection and opens no other until {@link #resume()}. It does not wait: an event being handled when
+     * it is called is finished, and its position moves if the handler returns. It may be called from the handler,
+     * and before {@link #start()}.
+     */
+    public void pause() {
+        paused = true;
+        pauses.incrementAndGet();
+        StreamSession running = current;
+        if (running != null) {
+            running.finish(StreamSession.End.PAUSED, "paused");
+        }
+        parking.signal();
+    }
+
+    /** Ends a pause: the loop connects at once, from the last position. Without a pause it does nothing. */
+    public void resume() {
+        paused = false;
+        parking.signal();
+    }
+
+    /**
+     * How many connections to the service are open now: at most one.
+     *
+     * @return the count
+     */
+    public int openConnections() {
+        return openConnections.get();
+    }
+
+    /** True while the loop's thread waits out a pause, with no connection. */
+    boolean parked() {
+        return parked;
+    }
+
+    /** The ordering this loop's connections go through, for a test to hold. */
+    StreamOrder order() {
+        return order;
+    }
+
+    /**
+     * Counts how often a snapshot has named a new epoch, which means the service restarted.
+     *
+     * @return the count
+     */
+    public int epochChanges() {
+        return order.epochChanges();
+    }
+
+    /**
+     * Counts the payloads that broke the stream's sequence.
+     *
+     * @return the count
+     */
+    public int protocolErrors() {
+        return order.protocolErrors();
+    }
+
+    /** The stop without the interrupt: the flag every wait and join checks, and the end of the current connection. */
+    void markStopped() {
+        stopped = true;
+        StreamSession running = current;
+        if (running != null) {
+            running.finish(StreamSession.End.STOPPED, "stopped");
+        }
+        parking.signal();
+    }
+
+    private void run() {
+        try {
+            while (!stopped) {
+                awaitResume();
+                if (stopped) {
+                    return;
+                }
+                int seen = pauses.get();
+                StreamSession.Result result = connect();
+                if (stopped) {
+                    return;
+                }
+                if (result.end() == StreamSession.End.PAUSED) {
+                    reconnects.paused(result);
+                } else {
+                    // Any pause since the connection began ends the backoff, one already resumed too.
+                    parking.waitOut(reconnects.after(result), () -> paused || pauses.get() != seen,
+                        progress::touch);
+                }
+            }
+        } catch (InterruptedException e) {
+            // An interrupt in connect() has already ended the connection as stopped (StreamSession.run), and the
+            // loop is ending, so there is no next connection to protect and no join to do.
+            Thread.currentThread().interrupt();
+            if (!stopped) {
+                LOG.warn("The {} stream loop was interrupted by something other than a close; it ends",
+                    stream.service());
+            }
+        }
+    }
+
+    private void awaitResume() throws InterruptedException {
+        while (paused && !stopped) {
+            parked = true;
+            parking.waitOut(settings.progressSlice(), () -> !paused, progress::touch);
+        }
+        if (parked) {
+            // Progress first: the check must never see a loop that is no longer parked with a stale reading.
+            progress.touch();
+            parked = false;
+        }
+    }
+
+    private StreamSession.Result connect() throws InterruptedException {
+        StreamOrder.Opening opening = order.begin();
+        StreamSession session = new StreamSession(parts, opening.generation(), opening.resumeFrom());
+        current = session;
+        // A pause that came before the line above found the previous session.
+        if (paused) {
+            session.finish(StreamSession.End.PAUSED, "paused");
+        }
+        try {
+            StreamSession.Result result;
+            try {
+                result = session.run();
+            } catch (RuntimeException e) {
+                String kind = StreamSession.kind(e);
+                session.finish(StreamSession.End.OPEN_FAILED, kind);
+                result = new StreamSession.Result(StreamSession.End.OPEN_FAILED, kind, Duration.ZERO, null);
+            }
+            join(session);
+            return result;
+        } finally {
+            // Also when a close interrupts the connection, so a handler always hears that one it had is over.
+            if (session.opened()) {
+                disconnected();
+            }
+        }
+    }
+
+    private void disconnected() {
+        try {
+            order.disconnected();
+        } catch (RuntimeException e) {
+            LOG.warn("The {} stream's handler threw {} on a disconnect", stream.service(),
+                e.getClass().getSimpleName());
+        }
+    }
+
+    private void join(StreamSession session) throws InterruptedException {
+        boolean warned = false;
+        while (!stopped && !session.awaitQuiescent(settings.joinTimeout())) {
+            if (!warned) {
+                LOG.warn("The old {} connection did not stop within {}; no new one is opened until it does",
+                    stream.service(), settings.joinTimeout());
+                warned = true;
+            } else {
+                LOG.debug("The old {} connection has still not stopped", stream.service());
+            }
+            session.cancel();
+        }
+    }
+
+    /**
+     * Returns the freshness state the loop feeds.
+     *
+     * @return the state
+     */
+    public Freshness freshness() {
+        return freshness;
+    }
+}

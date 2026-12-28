@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 
+import org.gregochr.home.deck.follow.LinkState;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.FakeEventServer;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;

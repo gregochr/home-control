@@ -7,8 +7,8 @@ import java.util.List;
 
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.UnresolvedKeys;
-import org.gregochr.home.deck.events.StreamEnvironment;
-import org.gregochr.home.deck.events.StreamSettings;
+import org.gregochr.home.deck.follow.StreamEnvironment;
+import org.gregochr.home.deck.follow.StreamSettings;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;

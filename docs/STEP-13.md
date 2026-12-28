@@ -30,7 +30,8 @@ deck-adapter's `events` package can't be moved as it is: it can't start from a s
   half of `StreamApplier` (generation, epoch, `seq`, last id) under a lock of its own;
 - **the deck's half**: `ServiceName`, `Mirror`, `MirrorListener`, `ViewReader`, the views, `CommandOutcome`, and the half of the applier that fills the mirror.
 
-They meet at one interface. The follower hands over the header (type, epoch, `seq`, `ts`, resource, the event's id) and the raw `data`, for **every** type, unknown ones too. The service's name, the client id and
+They meet at one interface. The follower hands over the header (type, epoch, `seq`, `ts`, resource, the event's id) and the raw `data` (compact JSON text, every member and number as the service wrote it), for **every** type, unknown ones too. It also says when the stream gave a sign of life,
+when an open connection ended and when a payload could not be read; the deck ignores all three. The service's name, the client id and
 the thread and liveness names are given to it. Three things are new, and the deck uses none of them:
 - **a starting position.** A replay with no snapshot is then accepted if its epoch matches;
 - **the position moves only when the handler returns normally.** If it throws, the connection ends and the next resumes from the last position the handler gave back;

@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import org.gregochr.home.deck.events.LinkState;
+import org.gregochr.home.deck.follow.LinkState;
 
 /**
  * What the informational {@code devices} health component says about one service's stream (STEP-5, "Health and

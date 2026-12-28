@@ -57,7 +57,7 @@ platform-core/                  Spring-free: identity, problems, command queue a
 platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, events and commands endpoints, client-id filter, health
 sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.link/ (Spring-free UPnP client) room/ command/ api/ config/ (STEP-4)
 hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
-deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
+deck-adapter/                   follow/ events/ deck/ companion/ api/ config/ (STEP-5; follow/ is STEP-13 13a.1)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
 music-service/                  library/ apple/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
 pacts/                          committed Pact files (written by consumers, verified by providers)

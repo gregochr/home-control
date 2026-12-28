@@ -5,9 +5,9 @@ import java.util.Map;
 
 import org.gregochr.home.deck.deck.DeviceReport;
 import org.gregochr.home.deck.deck.UnresolvedKeys;
-import org.gregochr.home.deck.events.Freshness;
 import org.gregochr.home.deck.events.ServiceName;
-import org.gregochr.home.deck.events.StreamLoop;
+import org.gregochr.home.deck.follow.Freshness;
+import org.gregochr.home.deck.follow.StreamLoop;
 import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 
 /** The informational {@code devices} health component: per service, its stream's link, age and counters. */

@@ -11,9 +11,9 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.deck.events.CommandOutcome;
-import org.gregochr.home.deck.events.LinkState;
 import org.gregochr.home.deck.events.Mirror;
 import org.gregochr.home.deck.events.ServiceName;
+import org.gregochr.home.deck.follow.LinkState;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;

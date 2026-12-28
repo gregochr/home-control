@@ -12,6 +12,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.deck.follow.LinkState;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.http.BaseUrl;
 import org.gregochr.home.platform.core.media.MusicItem;
@@ -34,15 +35,22 @@ class DeckArchitectureTest {
         ServiceRules.starterWebOnlyIn(BASE, "api", "config");
 
     @ArchTest
-    static final ArchRule EVENTS_USE_ONLY_THE_JDK_JACKSON_SLF4J_AND_SIX_PARTS_OF_PLATFORM_CORE = classes()
-        .that().resideInAPackage("org.gregochr.home.deck.events..")
-        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.events..", "java..",
-            "tools.jackson..", "org.slf4j..", "org.gregochr.home.platform.core.time..",
-            "org.gregochr.home.platform.core.sse..", "org.gregochr.home.platform.core.liveness..",
-            "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.json..",
-            "org.gregochr.home.platform.core.media..")
-            .or(equivalentTo(ResourceKey.class)))
-        .because("the stream client is a plain reader of the wire; the module table lists exactly these");
+    static final ArchRule THE_FOLLOWER_USES_ONLY_THE_JDK_JACKSON_SLF4J_AND_PLATFORM_CORE = classes()
+        .that().resideInAPackage("org.gregochr.home.deck.follow..")
+        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.follow..", "java..",
+            "tools.jackson..", "org.slf4j..", "org.gregochr.home.platform.core.."))
+        .because("the follower is to become a library of its own, so it names nothing of the deck (STEP-13, 3)");
+
+    @ArchTest
+    static final ArchRule EVENTS_USE_ONLY_THE_FOLLOWER_THE_JDK_JACKSON_SLF4J_AND_FOUR_PARTS_OF_PLATFORM_CORE =
+        classes()
+            .that().resideInAPackage("org.gregochr.home.deck.events..")
+            .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.events..",
+                "org.gregochr.home.deck.follow..", "java..", "tools.jackson..", "org.slf4j..",
+                "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.json..",
+                "org.gregochr.home.platform.core.media..")
+                .or(equivalentTo(ResourceKey.class)))
+            .because("the deck's half reads the wire and fills the mirror; the module table lists exactly these");
 
     @ArchTest
     static final ArchRule COMPANION_USES_ONLY_THE_JDK_SLF4J_AND_TWO_PARTS_OF_PLATFORM_CORE = classes()
@@ -51,12 +59,12 @@ class DeckArchitectureTest {
             "org.slf4j..", "org.gregochr.home.platform.core.time..", "org.gregochr.home.platform.core.liveness.."))
         .because("the pusher is plain Java behind a port; the module table lists exactly these");
 
-    /** The only classes of {@code events} the projection may read: the mirror, its views and three small types. */
+    /** The only classes of {@code events} the projection may read: the mirror, its views and two small types. */
     private static final Set<String> EVENTS_READ_BY_DECK = Set.of("View", "HueGroupView", "HueHomeView",
-        "SonosRoomView", "SonosHomeView", "Mirror", "Mirror$Contents", "CommandOutcome", "LinkState", "ServiceName");
+        "SonosRoomView", "SonosHomeView", "Mirror", "Mirror$Contents", "CommandOutcome", "ServiceName");
 
     private static final DescribedPredicate<JavaClass> READ_ONLY_PARTS_OF_EVENTS = new DescribedPredicate<>(
-        "the mirror, its read-only views, CommandOutcome, LinkState and ServiceName") {
+        "the mirror, its read-only views, CommandOutcome and ServiceName") {
         @Override
         public boolean test(JavaClass type) {
             String prefix = "org.gregochr.home.deck.events.";
@@ -70,7 +78,8 @@ class DeckArchitectureTest {
         .that().resideInAPackage("org.gregochr.home.deck.deck..")
         .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.deck..", "java..",
             "org.slf4j..", "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.time..")
-            .or(READ_ONLY_PARTS_OF_EVENTS).or(equivalentTo(ResourceKey.class)).or(equivalentTo(BaseUrl.class))
+            .or(READ_ONLY_PARTS_OF_EVENTS).or(equivalentTo(LinkState.class)).or(equivalentTo(ResourceKey.class))
+            .or(equivalentTo(BaseUrl.class))
             .or(equivalentTo(MusicItem.class)))
         .because("the projection is pure Java over the mirror's read-only views; the module table lists these");
 

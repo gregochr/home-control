@@ -8,6 +8,11 @@ import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
+import org.gregochr.home.deck.follow.Freshness;
+import org.gregochr.home.deck.follow.LinkState;
+import org.gregochr.home.deck.follow.StreamEnvironment;
+import org.gregochr.home.deck.follow.StreamLoop;
+import org.gregochr.home.deck.follow.StreamSettings;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;
@@ -80,12 +85,13 @@ class StreamCompatibilityTest {
         queues.updateReported(CompatBeans.HOME, Map.of("online", true));
         queues.updateReported(CompatBeans.LOUNGE, room(10.0));
         Mirror mirror = new Mirror(ServiceName.HUE, 1_000, service -> announcements.release());
-        StreamSettings settings = StreamRig.settings(Duration.ofSeconds(5), 1_048_576L, 1_000);
+        StreamSettings settings = StreamRig.settings(Duration.ofSeconds(5), 1_048_576L);
         Freshness freshness = new Freshness(settings.freshWindow(), scheduler.clock().ticker());
         ParkingWaiter waiter = new ParkingWaiter(scheduler.clock());
-        loop = new StreamLoop(ServiceName.HUE, URI.create("http://127.0.0.1:" + port + "/v1/events"), settings,
+        loop = new StreamLoop(MirrorFeed.stream(ServiceName.HUE, URI.create("http://127.0.0.1:" + port + "/v1/events")),
+            settings,
             new StreamEnvironment(scheduler.clock().ticker(), scheduler, waiter,
-                new FixedRandom(0.5), new LivenessRegistry()), mirror, freshness, "deck");
+                new FixedRandom(0.5), new LivenessRegistry()), freshness, new MirrorFeed(mirror, "deck"));
         loop.start();
 
         awaitAnnouncement();
