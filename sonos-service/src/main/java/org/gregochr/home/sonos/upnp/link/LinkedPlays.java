@@ -4,6 +4,7 @@ import java.util.function.Supplier;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -33,6 +34,12 @@ abstract class LinkedPlays implements SonosTransport {
     public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
                                                    Deadlines deadlines) {
         return tracked(coordinator, () -> calls.playFavourite(coordinator, favouriteId, relay, deadlines));
+    }
+
+    @Override
+    public CallResult<FavouritePlay> playStation(PlayerId coordinator, Favourite station, RelaySource relay,
+                                                 Deadlines deadlines) {
+        return tracked(coordinator, () -> calls.playStation(coordinator, station, relay, deadlines));
     }
 
     @Override

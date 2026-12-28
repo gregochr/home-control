@@ -15,8 +15,8 @@ import org.gregochr.home.platform.core.media.MusicItem;
 public record SpeakerItem(String uri, String itemId, String upnpClass, String descriptor) {
 
     /**
-     * Whether a speaker can be told to queue this provider's items. Global Player's stations are played another way,
-     * which comes with step 12.3a.
+     * Whether a speaker can play this provider's items: Apple Music's are queued, and Global Player's stations are
+     * loaded and played.
      *
      * @param provider the music service
      * @return true if it can
@@ -24,22 +24,21 @@ public record SpeakerItem(String uri, String itemId, String upnpClass, String de
     public static boolean plays(MusicItem.Provider provider) {
         return switch (provider) {
             case APPLE_MUSIC -> true;
-            case GLOBAL_PLAYER -> false;
+            case GLOBAL_PLAYER -> true;
         };
     }
 
     /**
-     * How a speaker is told to queue an item: each provider has a table of its own, and a new one does not compile
+     * How a speaker is told what an item is: each provider has a table of its own, and a new one does not compile
      * until it has been given here.
      *
      * @param item the item
      * @return what is sent for it
-     * @throws IllegalArgumentException if a speaker cannot queue this provider's items
      */
     public static SpeakerItem of(MusicItem item) {
         return switch (item.provider()) {
             case APPLE_MUSIC -> AppleMusic.entry(item);
-            case GLOBAL_PLAYER -> throw new IllegalArgumentException("A station is not queued");
+            case GLOBAL_PLAYER -> GlobalPlayer.entry(item.id());
         };
     }
 
@@ -50,7 +49,8 @@ public record SpeakerItem(String uri, String itemId, String upnpClass, String de
      * @return the item, or empty if no provider's table has the address
      */
     public static Optional<MusicItem> read(String uri) {
-        return Optional.ofNullable(uri).flatMap(AppleMusic::read);
+        return Optional.ofNullable(uri)
+            .flatMap(address -> AppleMusic.read(address).or(() -> GlobalPlayer.read(address)));
     }
 
     @Override

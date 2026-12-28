@@ -51,6 +51,18 @@ public final class DidlWriter {
      * @return the DIDL-Lite document, not yet escaped for a SOAP argument
      */
     static String item(SpeakerItem entry, String title) {
+        return item(entry, title, null);
+    }
+
+    /**
+     * As {@link #item(SpeakerItem, String)}, with a picture if there is one.
+     *
+     * @param entry how the item is told
+     * @param title the title, possibly empty
+     * @param artUri the picture, or null
+     * @return the DIDL-Lite document, not yet escaped for a SOAP argument
+     */
+    static String item(SpeakerItem entry, String title, String artUri) {
         StringWriter out = new StringWriter();
         document(out, writer -> {
             writer.writeStartElement("item");
@@ -59,6 +71,9 @@ public final class DidlWriter {
             writer.writeAttribute("restricted", "true");
             element(writer, "dc", DC_NS, "title", DeviceText.sanitize(title, DidlParser.TEXT_LENGTH));
             element(writer, "upnp", UPNP_NS, "class", entry.upnpClass());
+            if (artUri != null) {
+                element(writer, "upnp", UPNP_NS, "albumArtURI", artUri);
+            }
             descriptor(writer, entry.descriptor());
             writer.writeEndElement();
         });

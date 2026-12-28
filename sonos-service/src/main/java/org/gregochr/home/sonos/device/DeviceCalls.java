@@ -192,6 +192,19 @@ public interface DeviceCalls {
                                             Deadlines deadlines);
 
     /**
+     * Plays a station by its number: loads it, with no browse, and plays it, through the relay if one is given. A play
+     * through the relay that fails is made directly once, as a favourite's is.
+     *
+     * @param coordinator the group's coordinator
+     * @param station the station ({@link GlobalPlayer#station})
+     * @param relay where the relay is, or null to play directly
+     * @param deadlines gives each device call of the sequence its own deadline
+     * @return what came of it, or why a call failed
+     */
+    CallResult<FavouritePlay> playStation(PlayerId coordinator, Favourite station, RelaySource relay,
+                                          Deadlines deadlines);
+
+    /**
      * Loads a favourite that has just been browsed, as itself or through the relay, and plays it if asked.
      *
      * @param coordinator the group's coordinator

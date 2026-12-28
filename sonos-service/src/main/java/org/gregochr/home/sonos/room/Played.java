@@ -9,8 +9,14 @@ package org.gregochr.home.sonos.room;
  * @param favourite the favourite's key, or null for a stream
  * @param streamTitle the stream's title, or null for a favourite
  * @param uri the media URI that was played
+ * @param station whether a station was played by its number, which names no favourite however equal the address
  */
-record Played(String favourite, String streamTitle, String uri) {
+record Played(String favourite, String streamTitle, String uri, boolean station) {
+
+    /** A favourite or a stream. */
+    Played(String favourite, String streamTitle, String uri) {
+        this(favourite, streamTitle, uri, false);
+    }
 
     @Override
     public String toString() {

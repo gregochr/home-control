@@ -9,6 +9,7 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.FavouriteRouting;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.StreamTarget;
@@ -42,9 +43,15 @@ final class FavouritePlays {
         if (found.isEmpty()) {
             return new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.GONE, null));
         }
-        return switch (FavouriteRouting.of(found.get())) {
+        return play(coordinator, found.get(), relay, deadlines);
+    }
+
+    /** Plays a favourite already in hand, or a station, by its route. */
+    CallResult<FavouritePlay> play(PlayerId coordinator, Favourite favourite, RelaySource relay, Deadlines deadlines) {
+        return switch (FavouriteRouting.of(favourite)) {
             case FavouriteRouting.Route.Direct direct -> relay != null && relay.favouriteUri().equals(direct.uri())
-                ? relayed(coordinator, found.get(), direct, relay, deadlines) : direct(coordinator, direct, deadlines);
+                ? relayed(coordinator, favourite, direct, relay, deadlines)
+                : direct(coordinator, favourite, direct, deadlines);
             case FavouriteRouting.Route.Queued queued -> queued(coordinator, queued, deadlines);
             case FavouriteRouting.Route.None _ ->
                 new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.NO_PLAYABLE_URI, null));
@@ -57,7 +64,7 @@ final class FavouritePlays {
             throw new IllegalArgumentException("Only a favourite that is played directly is loaded");
         }
         String uri = relayUri == null ? direct.uri() : relayUri;
-        String metadata = relayUri == null ? metadataOf(direct.metadata())
+        String metadata = relayUri == null ? metadataOf(favourite, direct.metadata())
             : DidlWriter.relay(favourite.title(), favourite.artUri(), relayUri);
         CallResult<Void> loaded = calls.setUri(coordinator, uri, metadata, deadlines.next());
         return play ? loaded.flatMap(done -> calls.play(coordinator, deadlines.next())) : loaded;
@@ -70,8 +77,8 @@ final class FavouritePlays {
         CallResult<Void> started = load(coordinator, favourite, relay.relayUri(), true, deadlines);
         return started instanceof CallResult.Ok<Void>
             ? new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), favourite, false))
-            : direct(coordinator, direct, deadlines).map(played -> new FavouritePlay(played.kind(), played.uri(), null,
-                true));
+            : direct(coordinator, favourite, direct, deadlines)
+                .map(played -> new FavouritePlay(played.kind(), played.uri(), null, true));
     }
 
     CallResult<Void> stream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
@@ -79,9 +86,9 @@ final class FavouritePlays {
             .flatMap(loaded -> calls.play(coordinator, deadlines.next()));
     }
 
-    private CallResult<FavouritePlay> direct(PlayerId coordinator, FavouriteRouting.Route.Direct route,
-                                             Deadlines deadlines) {
-        return calls.setUri(coordinator, route.uri(), metadataOf(route.metadata()), deadlines.next())
+    private CallResult<FavouritePlay> direct(PlayerId coordinator, Favourite favourite,
+                                             FavouriteRouting.Route.Direct route, Deadlines deadlines) {
+        return calls.setUri(coordinator, route.uri(), metadataOf(favourite, route.metadata()), deadlines.next())
             .flatMap(loaded -> calls.play(coordinator, deadlines.next()))
             .map(started -> FavouritePlay.played(route.uri()));
     }
@@ -94,6 +101,13 @@ final class FavouritePlays {
                 .flatMap(loaded -> calls.seek(coordinator, track, deadlines.next())))
             .flatMap(sought -> calls.play(coordinator, deadlines.next()))
             .map(started -> FavouritePlay.played(route.uri()));
+    }
+
+    /** A station has no metadata of its own: it is written here, with the title and picture it was given. */
+    private static String metadataOf(Favourite favourite, String metadata) {
+        return GlobalPlayer.isStation(favourite)
+            ? DidlWriter.item(GlobalPlayer.entry(favourite), favourite.title(), favourite.artUri())
+            : metadataOf(metadata);
     }
 
     private static String metadataOf(String metadata) {

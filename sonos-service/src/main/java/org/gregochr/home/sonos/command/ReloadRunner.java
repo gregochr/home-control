@@ -12,6 +12,7 @@ import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
@@ -77,6 +78,11 @@ final class ReloadRunner {
 
     private Attempt attempt(Run run, ReloadSpec spec, ReloadOnce done) {
         PlayerId coordinator = spec.coordinator();
+        Favourite copy = spec.favourite().copy();
+        // A station is in no household's list, so there is nothing to browse for.
+        if (copy != null && GlobalPlayer.isStation(copy)) {
+            return onSpeaker(run, spec, Optional.of(copy), done);
+        }
         CallResult<List<Favourite>> browse = transport.favourites(coordinator, run.callDeadline());
         if (browse instanceof CallResult.Ok<List<Favourite>> ok) {
             Optional<Favourite> listed = ok.value().stream()
@@ -194,7 +200,11 @@ final class ReloadRunner {
         }
         // Nothing is loaded by a clear, which has no favourite.
         if (sent.loaded()) {
-            states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
+            if (GlobalPlayer.isNumber(spec.favourite().id())) {
+                states.playedStation(spec.coordinator(), spec.favourite().uri());
+            } else {
+                states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
+            }
         }
         done.accept(sent.result());
         Outcome.Executed outcome = sent.failure() == null ? new Outcome.Succeeded(false, null)

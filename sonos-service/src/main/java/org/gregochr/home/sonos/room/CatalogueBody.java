@@ -2,9 +2,12 @@ package org.gregochr.home.sonos.room;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.device.Topology;
 
 /**
@@ -15,9 +18,19 @@ import org.gregochr.home.sonos.device.Topology;
  * @param favourites the favourites
  * @param households the households found
  * @param unresolved what matched nothing or collided
+ * @param items the music items the service can be asked to play
  */
 public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites, List<HouseholdBody> households,
-                            List<UnresolvedBody> unresolved) {
+                            List<UnresolvedBody> unresolved, List<PlayableBody> items) {
+
+    /**
+     * A music service whose items can be played.
+     *
+     * @param provider its API name
+     * @param types the API names of the types of item that can be played
+     */
+    public record PlayableBody(String provider, List<String> types) {
+    }
 
     /**
      * A room.
@@ -44,9 +57,10 @@ public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites
      * @param playable whether the service can play it
      * @param pinned true if its key came from a pin
      * @param art the keyed id of its art, or null when it has none or none that can be fetched
+     * @param item the music item its address names, as {@code POST /v1/rooms/{room}/item} takes it, or null
      */
     public record FavouriteBody(String key, String id, String name, String type, boolean playable,
-                                boolean pinned, String art) {
+                                boolean pinned, String art, ItemValue item) {
     }
 
     /**
@@ -84,11 +98,19 @@ public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites
                 room.model(), coordinator(room, catalogue, topology), room.volumeCap(), room.pinned())).toList(),
             catalogue.favourites().stream().map(favourite -> new FavouriteBody(favourite.key().value(),
                 favourite.id(), favourite.name(), favourite.type(), favourite.playable(), favourite.pinned(),
-                favourite.art())).toList(),
+                favourite.art(), SpeakerItem.read(favourite.uri()).map(ItemValue::of).orElse(null))).toList(),
             catalogue.households().stream().map(household -> new HouseholdBody(household.id(),
                 household.players(), household.chosen())).toList(),
             catalogue.unresolved().stream().map(entry -> new UnresolvedBody(entry.kind(), entry.id(),
-                entry.reason(), entry.key())).toList());
+                entry.reason(), entry.key())).toList(),
+            playable());
+    }
+
+    private static List<PlayableBody> playable() {
+        return Stream.of(MusicItem.Provider.values()).filter(SpeakerItem::plays)
+            .map(provider -> new PlayableBody(provider.label(), Stream.of(MusicItem.Type.values())
+                .filter(provider::has).map(MusicItem.Type::label).toList()))
+            .toList();
     }
 
     private static String coordinator(Catalogue.RoomEntry room, Catalogue catalogue, Topology topology) {

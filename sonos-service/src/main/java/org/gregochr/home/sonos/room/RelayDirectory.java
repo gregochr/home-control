@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
@@ -219,7 +220,7 @@ public final class RelayDirectory {
                 return Optional.empty();
             }
             // A shared station is offered under the favourite that asks; another only at the version it was learned.
-            String uri = station.shared() ? listed.get(favouriteId) : entry.favouriteUri;
+            String uri = station.shared() ? currentUri(favouriteId) : entry.favouriteUri;
             RelayKey key = station.shared() ? RelayKey.of(favouriteId, uri) : entry.key;
             Optional<Known> known = RelayUris.of(host.get(), port, key)
                 .map(relay -> new Known(entry.station, uri, relay));
@@ -408,6 +409,11 @@ public final class RelayDirectory {
     /** The station a favourite plays, as listed; a favourite not listed is its own. */
     private StationId stationOfFavourite(String favouriteId) {
         return StationIds.of(favouriteId, listed.get(favouriteId));
+    }
+
+    /** The URI a shared station is offered at: a number's own, else the favourite's as listed. */
+    private String currentUri(String favouriteId) {
+        return GlobalPlayer.isNumber(favouriteId) ? GlobalPlayer.uri(favouriteId) : listed.get(favouriteId);
     }
 
     private void note(String favouriteId, String favouriteUri) {

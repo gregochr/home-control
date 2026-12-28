@@ -113,6 +113,9 @@ final class CoordinatorHold {
 
         void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
 
+        /** The station this play loads, for a play of a station by its number; null otherwise. */
+        Favourite station();
+
         /** The relay address to play instead of the favourite's own, or null. */
         RelaySource relay();
 
@@ -386,10 +389,25 @@ final class CoordinatorHold {
             case StreamSpec stream -> noted(mark, coordinator, spec,
                 transport.playStream(coordinator, stream.stream(), run::callDeadline)
                     .map(started -> FavouritePlay.played(stream.stream().uri())));
-            case ItemSpec item -> noted(mark, coordinator, spec,
-                transport.playItem(coordinator, item.target(), run::addDeadline, run::callDeadline)
-                    .map(started -> FavouritePlay.played(item.uri())));
+            case ItemSpec item -> item.isStation() ? sendStation(run, spec, coordinator, mark)
+                : noted(mark, coordinator, spec,
+                    transport.playItem(coordinator, item.target(), run::addDeadline, run::callDeadline)
+                        .map(started -> FavouritePlay.played(item.uri())));
         };
+    }
+
+    /** As a favourite's play, but of a station, which needs no browse. */
+    private CallResult<FavouritePlay> sendStation(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
+        Favourite station = mark.station();
+        if (mark.relay() == null) {
+            return noted(mark, coordinator, spec,
+                transport.playStation(coordinator, station, null, run::callDeadline));
+        }
+        return mark.gated(coordinator,
+            () -> noted(mark, coordinator, spec,
+                transport.playStation(coordinator, station, mark.relay(), run::callDeadline)),
+            () -> noted(mark, coordinator, spec,
+                transport.playStation(coordinator, station, null, run::callDeadline)));
     }
 
     private static CallResult<FavouritePlay> noted(PlayMark mark, PlayerId coordinator, PlaySpec spec,

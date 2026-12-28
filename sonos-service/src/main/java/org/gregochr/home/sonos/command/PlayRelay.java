@@ -1,7 +1,11 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Optional;
 import java.util.function.Supplier;
+
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -23,11 +27,17 @@ final class PlayRelay {
 
     /** Opens the favourite's station if it can be relayed, which waits: call it before any lock is taken. */
     CoordinatorHold.PlayMark open(Run run, PlaySpec spec) {
+        Favourite station = station(spec);
         RelayHook.Offer offer = offer(run, spec);
         if (offer != null) {
-            note(coordinator(run), (FavouriteSpec) spec, offer.source().favouriteUri());
+            note(coordinator(run), spec, offer.source().favouriteUri());
         }
         return new CoordinatorHold.PlayMark() {
+            @Override
+            public Favourite station() {
+                return station;
+            }
+
             @Override
             public RelaySource relay() {
                 return offer == null ? null : offer.source();
@@ -35,8 +45,8 @@ final class PlayRelay {
 
             @Override
             public <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct) {
-                // Only a favourite is offered the relay.
-                RelayKey key = RelayKey.of(((FavouriteSpec) spec).favouriteId(), offer.source().favouriteUri());
+                // Only a favourite or a station is offered the relay.
+                RelayKey key = RelayKey.of(spec.relayId(), offer.source().favouriteUri());
                 return relay.send(coordinator, key, relayed, direct);
             }
 
@@ -47,8 +57,12 @@ final class PlayRelay {
                         states.playedFavourite(coordinator, favourite.alias(), result.uri());
                     case StreamSpec stream ->
                         states.playedStream(coordinator, stream.stream().title(), result.uri());
-                    case ItemSpec _ -> {
-                        // State reads the item from the speaker's address; the relay below still lets go of the room.
+                    case ItemSpec item -> {
+                        // State reads the item from the speaker's address; only a station's mark is kept, so that it
+                        // names no favourite. The relay below lets go of the room, or takes note of it.
+                        if (item.isStation()) {
+                            states.playedStation(coordinator, result.uri());
+                        }
                     }
                 }
                 relay.played(coordinator, played, result, offer);
@@ -56,11 +70,23 @@ final class PlayRelay {
         };
     }
 
-    private RelayHook.Offer offer(Run run, PlaySpec spec) {
-        if (!(spec instanceof FavouriteSpec favourite)) {
+    /**
+     * The station a play of a station by its number loads: called what a favourite of it is called, else what the
+     * caller calls it, and with that favourite's picture.
+     */
+    private Favourite station(PlaySpec spec) {
+        if (!(spec instanceof ItemSpec item) || !item.isStation()) {
             return null;
         }
-        return relay.offer(favourite.favouriteId(), coordinator(run)).orElse(null);
+        String number = item.target().item().id();
+        Optional<Favourite> favourite = states.favouriteOfStation(number);
+        return GlobalPlayer.station(number, favourite.map(Favourite::title).orElse(item.target().title()),
+            favourite.map(Favourite::artUri).orElse(null));
+    }
+
+    private RelayHook.Offer offer(Run run, PlaySpec spec) {
+        String id = spec.relayId();
+        return id == null ? null : relay.offer(id, coordinator(run)).orElse(null);
     }
 
     private PlayerId coordinator(Run run) {
@@ -73,10 +99,10 @@ final class PlayRelay {
      * times out may still set the address. As in a reload, they come before the play's final checks (they may block),
      * and are not taken back if nothing is sent (docs/STEP-11.md 3.5).
      */
-    private void note(PlayerId coordinator, FavouriteSpec favourite, String uri) {
-        String id = favourite.favouriteId();
+    private void note(PlayerId coordinator, PlaySpec spec, String uri) {
+        String id = spec.relayId();
         relay.send(coordinator, RelayKey.of(id, uri), () -> {
-            states.listed(id, uri).ifPresent(copy -> relay.took(id, favourite.alias(), copy));
+            states.listed(id, uri).ifPresent(copy -> relay.took(id, spec.alias(), copy));
             states.relayHolds(id, uri);
             return null;
         }, () -> null);

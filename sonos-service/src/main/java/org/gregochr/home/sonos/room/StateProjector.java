@@ -65,10 +65,19 @@ final class StateProjector {
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
-            favourite(catalogue, mediaUri, playedNow ? mark : null),
+            byNumber(shared.mediaUri(), playedNow ? mark : null) ? null
+                : favourite(catalogue, mediaUri, playedNow ? mark : null),
             SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null),
             playedNow ? mark.streamTitle() : null, idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds()),
             MediaUris.key(mediaUri));
+    }
+
+    /**
+     * Whether the room plays a station by its number: its relay name says so, or this service's own mark does. Such a
+     * play names no favourite, though the address is one a favourite of the station has too.
+     */
+    private static boolean byNumber(String reported, Played current) {
+        return RelayUris.isStationName(reported) || current != null && current.station();
     }
 
     /**

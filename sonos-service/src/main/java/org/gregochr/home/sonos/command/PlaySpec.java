@@ -33,6 +33,25 @@ public sealed interface PlaySpec extends SonosSpec permits FavouriteSpec, Stream
     Integer volume();
 
     /**
+     * What the relay knows the play by: a favourite's hashed id, a station's number, or null for a play that is never
+     * relayed.
+     *
+     * @return it, or null
+     */
+    default String relayId() {
+        return null;
+    }
+
+    /**
+     * The key of the favourite played, or null.
+     *
+     * @return it, or null
+     */
+    default String alias() {
+        return null;
+    }
+
+    /**
      * Tells whether the command writes anything before it plays: a regroup or a volume.
      *
      * @return true if it needs the topology write lock
