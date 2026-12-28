@@ -294,4 +294,67 @@ class ValuesAsOnMainTest {
         assertThat(household()).isEqualTo("null offline 0 ssdp true false [] off");
         assertThat(homeUnknown()).containsExactly("id", "relay");
     }
+
+    @Test
+    void aTransportReportBeforeTheFavouritesListIsRead() {
+        states = new RoomStates(sonos, sink, TestSettings.defaults(), StateLock.plain());
+        sonos.addListener(states);
+        states.start();
+        sonos.publish(Topologies.of(1, 1));
+        sonos.report(1, sound(20));
+
+        sonos.report(1, playing(STATION, SourceKind.RADIO, ""));
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false false "
+            + "Invented Song radio null null null null");
+        assertThat(room(1).unknown().names()).containsExactly("favourite", "streamTitle");
+
+        states.favouritesLoaded(List.of(RADIO));
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false false "
+            + "Invented Song radio invented_radio null null null");
+        assertThat(room(1).unknown().names())
+            .as("a station that was on before this run").containsExactly("streamTitle");
+    }
+
+    @Test
+    void twoFavouritesAtOneAddress() {
+        states.favouritesLoaded(List.of(RADIO, new Favourite("FV:2/2", "Invented Again", FavouriteType.INSTANT_PLAY,
+            STATION, "", "", "", null)));
+        sonos.publish(Topologies.of(1, 1));
+        sonos.report(1, sound(20));
+
+        sonos.report(1, playing(STATION, SourceKind.RADIO, ""));
+
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false false "
+            + "Invented Song radio null null null null");
+        assertThat(room(1).unknown().names()).containsExactly("favourite", "streamTitle");
+    }
+
+    @Test
+    void aStreamFromBeforeARestartHandedToAnotherCoordinator() {
+        joined();
+
+        sonos.publish(Topologies.grouped(3, 2, 1));
+        sonos.report(2, playing(STATION, SourceKind.RADIO, ""));
+        sonos.report(1, following(2));
+
+        assertThat(shown(1)).isEqualTo("online false room_2 [room_1, room_2] PLAYING 20 false false "
+            + "Invented Song radio null null null null");
+        assertThat(shown(2)).isEqualTo("online false room_2 [room_1, room_2] PLAYING 30 false false "
+            + "Invented Song radio null null null null");
+        assertThat(room(2).unknown().names()).containsExactly("streamTitle");
+    }
+
+    @Test
+    void anEventIsLostWhileAQueueFilledFromAFavouritePlays() {
+        states.favouritesLoaded(List.of(RADIO));
+        sonos.publish(Topologies.of(1, 1));
+        sonos.report(1, sound(20));
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, STATION));
+
+        sonos.lost(1, EventService.AV_TRANSPORT);
+
+        assertThat(shown(1)).isEqualTo("online false room_1 [room_1] PLAYING 20 false false "
+            + "Invented Song queue invented_radio null null null");
+        assertThat(room(1).unknown().names()).containsExactly(WHAT_PLAYS);
+    }
 }
