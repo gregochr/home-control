@@ -21,6 +21,19 @@
 {{/entries}}</tbody>
 </table></div>
 {{/listRead}}{{/listEmpty}}</section>
+<section aria-labelledby="stations-heading">
+<h2 id="stations-heading">Stations sonos-service can play</h2>
+<p class="detail">The radio stations among the Sonos favourites that play by their number. Once in <code>music.yaml</code> a station plays even if the favourite is deleted.</p>
+{{#noStations}}<p class="empty">No favourite is such a station.</p>
+{{/noStations}}<ul class="cards results">
+{{#stations}}<li class="card">
+<div class="card-body">
+<h3>{{resultName}}</h3>
+<pre class="yaml">{{resultYaml}}</pre>
+</div>
+</li>
+{{/stations}}</ul>
+</section>
 {{#panel}}<section id="search" aria-labelledby="search-heading">
 <h2 id="search-heading">Search Apple Music</h2>
 <p class="detail">Albums and tracks can be searched. Playlists can't: paste a playlist's share link into the box instead. The answer to a link has no name, so give it one in the copied lines.</p>

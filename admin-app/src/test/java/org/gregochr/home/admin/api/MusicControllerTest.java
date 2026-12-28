@@ -189,7 +189,7 @@ class MusicControllerTest {
         source.setMusic(query -> new MusicPageReads(query, Reads.sonosState(Bodies.SONOS_STATE),
             Reads.hueState(Bodies.HUE_STATE), false, Reads.missing("not configured"), MusicHealth.NONE,
             new MusicData(Reads.missing("not configured"), Reads.missing("not configured"),
-                Reads.missing("not read"))));
+                Reads.missing("not read"), Reads.missing("x"))));
 
         Document document = page(get("/music").param("q", "x"));
 
@@ -246,7 +246,7 @@ class MusicControllerTest {
             Reads.hueState(Bodies.HUE_STATE), false, Reads.missing("not configured"),
             new MusicHealth(true, Reads.missing("unreachable")),
             new MusicData(Reads.missing("unreachable"), Reads.missing("unreachable"),
-                Reads.missing("unreachable"))));
+                Reads.missing("unreachable"), Reads.missing("x"))));
 
         Document document = page(get("/music").param("q", "x"));
 

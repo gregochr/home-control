@@ -182,7 +182,7 @@ public final class Reads {
         return new MusicPageReads(query, sonosState(Bodies.SONOS_STATE), hueState(Bodies.HUE_STATE), true,
             new Read.Got<>(new Health("UP")), new MusicHealth(true, new Read.Got<>(new Health("UP"))),
             new MusicData(MusicReader.library(Bodies.tree(state)), MusicReader.catalogue(Bodies.tree(catalogue)),
-                search));
+                search, new Read.Got<>(List.of())));
     }
 
     /**
