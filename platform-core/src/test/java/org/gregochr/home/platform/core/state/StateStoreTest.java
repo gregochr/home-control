@@ -7,7 +7,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -17,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -406,5 +411,54 @@ class StateStoreTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+    /** A heartbeat that kept the lock would stop every change and every read from any other thread. */
+    @Test
+    void aHeartbeatLeavesTheStoreFreeForOtherThreads() throws Exception {
+        store.subscribe(null, new RecordingSubscriber());
+        scheduler.advance(Duration.ofSeconds(15));
+
+        Thread updating = Thread.ofPlatform().daemon().start(
+            () -> store.update(lounge, before -> before.withReported("on")));
+
+        assertThat(updating.join(PATIENCE)).isTrue();
+    }
+
+    @Test
+    void aHeartbeatThatFailsLeavesTheStoreFreeToo() throws Exception {
+        AtomicBoolean stopped = new AtomicBoolean();
+        Clock failing = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                if (stopped.get()) {
+                    throw new IllegalStateException("no time");
+                }
+                return scheduler.clock().instant();
+            }
+        };
+        StateStore own = new StateStore(TestData.HUE, failing, scheduler, TestData.EPOCH);
+        own.subscribe(null, new RecordingSubscriber());
+        stopped.set(true);
+        try {
+            scheduler.advance(Duration.ofSeconds(15));
+        } catch (IllegalStateException e) {
+            assertThat(e).hasMessage("no time");
+        }
+        stopped.set(false);
+
+        Thread updating = Thread.ofPlatform().daemon().start(
+            () -> own.update(lounge, before -> before.withReported("on")));
+
+        assertThat(updating.join(PATIENCE)).isTrue();
     }
 }
