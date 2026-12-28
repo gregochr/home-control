@@ -20,7 +20,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>An event given up as unusable and a payload that broke the sequence follow one rule: the delay they grew goes
  * back only when the stream is past the event and has then stayed caught up for {@code backoffResetAfter}, with
- * neither in between.
+ * neither in between. That is judged only by signs of life, so a connection's end decides nothing about it: silence
+ * until an idle timeout is not staying caught up.
  */
 final class Reconnects {
 
@@ -112,9 +113,8 @@ final class Reconnects {
             || result.end() == StreamSession.End.SKIPPED;
         if (breaks) {
             broken = true;
-        } else if (healthyLongEnough) {
+        } else if (!broken && healthyLongEnough) {
             attempt = 0;
-            broken = false;
         }
     }
 

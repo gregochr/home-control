@@ -64,7 +64,7 @@ class StreamCloseTest {
 
     @Test
     void aCloseThatWaitsTheLoopOutSaysItHasEndedAfterTheDisconnect() throws Exception {
-        rig = FollowerRig.hue();
+        rig = FollowerRig.of(LoopBench.patientSettings());
         rig.loop.start();
         rig.server.awaitConnection(1).send(SNAPSHOT);
         rig.awaitAnnouncements(1);

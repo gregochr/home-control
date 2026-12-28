@@ -197,11 +197,79 @@ class StreamSkipTest {
         behind.send(snapshot(2));
         rig.awaitAnnouncements(4);
         rig.keepAliveFor(behind, 60);
-        refuse("state");
-        behind.send(state(3));
+
+        behind.end();
 
         rig.reconnect(seconds(8));
         assertThat(rig.server.awaitRequest(5)).isNotNull();
+    }
+
+    @Test
+    void silenceUntilTheIdleTimeoutIsNotStayingCaughtUp() throws Exception {
+        rig = FollowerRig.hue();
+        try (LogCapture log = new LogCapture()) {
+            skipsInARow(3);
+            rig.onEvent = event -> { };
+            Connection good = rig.server.awaitConnection(4);
+            good.send(snapshot(4));
+            rig.awaitAnnouncements(4);
+            rig.keepAliveFor(good, 50);
+
+            rig.scheduler.advance(seconds(46));
+            rig.reconnect(seconds(8));
+            refuse("state");
+            rig.server.awaitConnection(5).send(snapshot(5) + state(6));
+            rig.reconnect(seconds(16));
+
+            assertThat(rig.server.awaitRequest(6)).isNotNull();
+            assertThat(log.messages()).filteredOn(message -> message.contains("skipped an event")).hasSize(1);
+            assertThat(log.messages()).noneMatch(message -> message.contains("recovered"));
+        }
+    }
+
+    @Test
+    void aConnectionThatEndsAfterSixtyGoodSecondsHasRecovered() throws Exception {
+        rig = FollowerRig.hue();
+        try (LogCapture log = new LogCapture()) {
+            skipsInARow(3);
+            rig.onEvent = event -> { };
+            Connection good = rig.server.awaitConnection(4);
+            good.send(snapshot(4));
+            rig.awaitAnnouncements(4);
+            rig.keepAliveFor(good, 60);
+            LoopBench.until("the recovery to be said",
+                () -> log.messages().contains("The hue stream recovered after skipping 3 events"));
+
+            good.end();
+            rig.reconnect(seconds(1));
+            refuse("state");
+            rig.server.awaitConnection(5).send(snapshot(5) + state(6));
+            rig.reconnect(seconds(2));
+
+            assertThat(rig.server.awaitRequest(6)).isNotNull();
+            assertThat(log.messages()).filteredOn(message -> message.contains("skipped an event")).hasSize(2);
+        }
+    }
+
+    @Test
+    void withNothingBrokenSixtyHealthySecondsAndAnOrdinaryEndStartFromASecond() throws Exception {
+        rig = FollowerRig.hue();
+        rig.loop.start();
+        rig.server.awaitConnection(1).end();
+        rig.reconnect(seconds(1));
+        rig.server.awaitConnection(2).end();
+        rig.reconnect(seconds(2));
+        Connection good = rig.server.awaitConnection(3);
+        good.send(snapshot(3));
+        rig.awaitAnnouncements(1);
+        LoopBench.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
+        rig.clock.advance(seconds(30));
+        rig.clock.advance(seconds(30));
+
+        good.end();
+
+        rig.reconnect(seconds(1));
+        assertThat(rig.server.awaitRequest(4)).isNotNull();
     }
 
     @Test

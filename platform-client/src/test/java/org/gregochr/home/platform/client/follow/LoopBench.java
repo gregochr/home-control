@@ -90,6 +90,11 @@ public abstract class LoopBench implements AutoCloseable {
     }
 
     /** The usual settings: a short join, the default event size. */
+    /** Settings whose join outlasts anything a test does, for the tests that need the loop's thread to have ended. */
+    public static StreamSettings patientSettings() {
+        return settings(TestPatience.SOCKET, 1_048_576L);
+    }
+
     public static StreamSettings hueSettings() {
         return settings(Duration.ofMillis(300), 1_048_576L);
     }
