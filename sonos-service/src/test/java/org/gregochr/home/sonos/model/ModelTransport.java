@@ -105,10 +105,8 @@ final class ModelTransport implements SonosTransport {
             speaker.loadSeen = false;
             speaker.playAnsweredAt = Long.MIN_VALUE;
             speaker.track = Household.isRelayAddress(uri) ? uri : Household.TRACK;
-            if (moving && reloading) {
+            if (moving) {
                 household.reportOwnStop(speaker);
-            } else if (moving) {
-                household.report(speaker);
             }
             return new CallResult.Ok<>(null);
         });
