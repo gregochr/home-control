@@ -6,4 +6,5 @@ what it did before. The follower can also start from a saved position, moves tha
 returns, can pause and resume, and tells the handler of heartbeats, disconnects and unreadable payloads. The deck uses
 none of these. A handler can also give an
 event up as unusable: it is skipped, counted (`skippedEvents` in the adapter's `devices` health component) and fetched
-past at a growing delay. The deck gives none up.
+past at a growing delay, which starts again only once the stream has been past it and caught up for 60 s. The log
+has the first skip and then counts. Closing the follower says whether it has ended. The deck gives none up.
