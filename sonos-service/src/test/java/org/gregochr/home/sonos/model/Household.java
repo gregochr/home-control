@@ -137,6 +137,8 @@ final class Household {
                 later(speaker, speaker.generation, 2_000 + world.random.nextInt(4_000), () -> {
                     // A person's stop just then would look the same: 3.5, stops made before a restart.
                     world.truth.either(groups.of(speaker.number), "relay-died-with-the-service");
+                    // Our own failure, so its ten minutes run from now.
+                    world.truth.failedNow(groups.of(speaker.number), world.now());
                     stop(speaker, TransportState.STOPPED);
                     report(speaker);
                 });

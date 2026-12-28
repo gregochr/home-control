@@ -345,6 +345,10 @@ final class Truth {
                 + room(number).silencedBy).toList();
     }
 
+    void failedNow(List<Integer> group, long now) {
+        group.forEach(number -> room(number).debtAt = now);
+    }
+
     /** A crash loses what was owed: a room found stopped by the next run stays stopped (3.5, start-up). */
     void debtLost(int number) {
         Room room = room(number);
