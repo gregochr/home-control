@@ -1,9 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -12,7 +10,6 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
 
 /**
@@ -108,18 +105,6 @@ final class CoordinatorHold {
         }
     }
 
-    /** What marks a played favourite or stream in the state (an item needs no mark), with C held, once started. */
-    interface PlayMark {
-
-        void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
-
-        /** The relay address to play instead of the favourite's own, or null. */
-        RelaySource relay();
-
-        /** Sends to the relay, unless shutdown has closed it: then the direct send. */
-        <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct);
-    }
-
     /** What runs on the coordinator, with its lock held and the room confirmed in its group. */
     @FunctionalInterface
     private interface OnCoordinator<R> {
@@ -143,12 +128,27 @@ final class CoordinatorHold {
         }
     }
 
+    /** Told the coordinator of something as it goes to the speaker. */
+    @FunctionalInterface
+    interface Noting {
+
+        void accept(PlayerId coordinator);
+    }
+
     private final HouseholdLocks locks;
     private final SonosTransport transport;
 
+    private final Noting acting;
+
+    /** Holds for what sends no play, pause or stop of anyone's asking: a reload. */
     CoordinatorHold(HouseholdLocks locks, SonosTransport transport) {
+        this(locks, transport, coordinator -> { });
+    }
+
+    CoordinatorHold(HouseholdLocks locks, SonosTransport transport, Noting acting) {
         this.locks = locks;
         this.transport = transport;
+        this.acting = acting;
     }
 
     /**
@@ -159,16 +159,16 @@ final class CoordinatorHold {
      * @param source where the group is read from once the lock is held
      * @param deadline when to stop waiting for each lock
      * @param action what to do
-     * @param paused set when a play-or-pause chose to pause
+     * @param pausing told when a play-or-pause chooses to pause
      * @return the speaker's answer, or why nothing was sent
      * @throws InterruptedException if interrupted while waiting
      * @throws HouseholdLocks.LockWaitException if a lock is not free in time
      */
     Result<CallResult<Void>> transport(Run run, PlayerId first, Source source, Deadline deadline,
-                                       TransportSpec.Action action, AtomicBoolean paused)
+                                       TransportSpec.Action action, Noting pausing)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         return hold(run, first, source, deadline,
-            group -> sendTransport(run, action, source, group, paused));
+            group -> sendTransport(run, action, source, group, pausing));
     }
 
     /**
@@ -268,7 +268,7 @@ final class CoordinatorHold {
             if (overridden.getAsBoolean()) {
                 return new Result<>(new Paused(Skipped.OVERRIDDEN, null), null);
             }
-            return new Result<>(new Paused(Skipped.NONE, transport.pause(coordinator, run.callDeadline())), null);
+            return new Result<>(new Paused(Skipped.NONE, pause(run, coordinator)), null);
         });
     }
 
@@ -332,14 +332,14 @@ final class CoordinatorHold {
     }
 
     private Step<CallResult<Void>> sendTransport(Run run, TransportSpec.Action action, Source source,
-                                                 Group group, AtomicBoolean paused) {
+                                                 Group group, Noting pausing) {
         PlayerId coordinator = group.coordinator();
         return switch (action) {
-            case PLAY -> Step.sent(transport.play(coordinator, run.callDeadline()));
+            case PLAY -> Step.sent(play(run, coordinator));
             case PAUSE -> pauseUnlessOvertaken(run, group);
-            case NEXT -> Step.sent(transport.next(coordinator, run.callDeadline()));
-            case PREVIOUS -> Step.sent(transport.previous(coordinator, run.callDeadline()));
-            case PLAYPAUSE -> playOrPause(run, source, coordinator, paused);
+            case NEXT -> Step.sent(acting(coordinator).next(coordinator, run.callDeadline()));
+            case PREVIOUS -> Step.sent(acting(coordinator).previous(coordinator, run.callDeadline()));
+            case PLAYPAUSE -> playOrPause(run, source, coordinator, pausing);
         };
     }
 
@@ -347,7 +347,7 @@ final class CoordinatorHold {
     private Step<CallResult<Void>> pauseUnlessOvertaken(Run run, Group group) {
         Optional<Outcome.Executed> instead = run.givesWay().apply(group);
         return instead.isPresent() ? Step.failed(instead.get())
-            : Step.sent(transport.pause(group.coordinator(), run.callDeadline()));
+            : Step.sent(pause(run, group.coordinator()));
     }
 
     /**
@@ -356,20 +356,37 @@ final class CoordinatorHold {
      * direct run that read is a device read, and so a blocking step too; it is the last one, after the state read and
      * right before the send, so nothing waits between it and the send.
      */
-    private Step<CallResult<Void>> playOrPause(Run run, Source source, PlayerId coordinator, AtomicBoolean paused) {
+    private Step<CallResult<Void>> playOrPause(Run run, Source source, PlayerId coordinator, Noting pausing) {
         var state = transport.transportInfo(coordinator, run.callDeadline());
         if (!(state instanceof CallResult.Ok<?> ok)) {
             return Step.sent(state.flatMap(read -> new CallResult.Ok<>(null)));
         }
         return judge(run, source, coordinator, current -> {
             PlayerId held = current.coordinator();
-            paused.set(DeviceOutcomes.isPlaying(ok.value()));
-            return Step.sent(paused.get() ? transport.pause(held, run.callDeadline())
-                : transport.play(held, run.callDeadline()));
+            if (DeviceOutcomes.isPlaying(ok.value())) {
+                pausing.accept(held);
+                return Step.sent(pause(run, held));
+            }
+            return Step.sent(play(run, held));
         });
     }
 
+    /** The speakers, as one is about to be told to play, pause or stop: noted before the call goes out. */
+    private SonosTransport acting(PlayerId coordinator) {
+        acting.accept(coordinator);
+        return transport;
+    }
+
+    private CallResult<Void> play(Run run, PlayerId coordinator) {
+        return acting(coordinator).play(coordinator, run.callDeadline());
+    }
+
+    private CallResult<Void> pause(Run run, PlayerId coordinator) {
+        return acting(coordinator).pause(coordinator, run.callDeadline());
+    }
+
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
+        acting.accept(coordinator);
         return switch (spec) {
             case FavouriteSpec favourite -> {
                 if (mark.relay() == null) {

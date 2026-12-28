@@ -151,7 +151,7 @@ class RejectedCommandCountTest {
             relay.listed();
             relay.shows(1, TransportState.STOPPED, RelayRig.URI);
             RelayRoom room = relay.plays.rooms().of(RelayScript.player(1));
-            room.owe(RelayKeys.listed(), relay.counts.unchanged(RelayScript.player(1)));
+            Debts.owe(relay, RelayScript.player(1), RelayKeys.listed());
             Filled full = fill(relay, "favourite");
             assertThatThrownBy(() -> post(relay, "favourite")).isInstanceOf(CommandRejectedException.class);
             full.parked().release();

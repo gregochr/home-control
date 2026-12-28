@@ -12,6 +12,9 @@ import org.gregochr.home.sonos.room.RelayKey;
 /** The relay's record of each coordinator. */
 final class RelayRooms {
 
+    /** Closed by shutdown before any more relay addresses are sent. */
+    final SendGate gate = new SendGate();
+
     private final LongSupplier ticker;
     private final Map<PlayerId, RelayRoom> rooms = new ConcurrentHashMap<>();
 

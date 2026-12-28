@@ -25,7 +25,8 @@ final class RampRunners {
         this.ramps = new SonosRamps(states);
         this.transports = new TransportRunner(transport, locks, ramps, counts);
         this.starter = new SonosRampStarter(transport, states, settings.maxActive());
-        this.points = new VolumeRampRunner(transport, states, locks, settings);
+        this.points = new VolumeRampRunner(transport, states, locks, settings,
+            new CoordinatorHold(locks, transport, counts::acting));
     }
 
     SonosRamps ramps() {

@@ -52,7 +52,8 @@ class RelayPaceTest {
             relay.tick();
             assertThat(reloadsSince(relay, before)).isEqualTo(1);
 
-            relay.commands.transport("room_1", TransportSpec.Action.NEXT, "test");
+            // Counted against a claim, as a ramp or a grouping press is, and says nothing of what is to play.
+            relay.counts.accepted(java.util.Set.of(RelayScript.player(1)));
             relay.tick();
 
             assertThat(reloadsSince(relay, before)).isEqualTo(2);

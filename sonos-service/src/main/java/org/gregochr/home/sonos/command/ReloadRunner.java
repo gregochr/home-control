@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RoomStates;
 
@@ -137,9 +138,20 @@ final class ReloadRunner {
         if (held.isPresent()) {
             return Attempt.skipped(held.get());
         }
+        // Asked last: what a recovery may do is decided here and nowhere earlier.
+        Recovery.Answer may = spec.recovery() == null ? Recovery.Answer.START : spec.recovery().ask();
+        if (may == Recovery.Answer.WAIT || may == Recovery.Answer.NO) {
+            return Attempt.skipped(may == Recovery.Answer.WAIT ? ReloadSpec.Result.WAIT : ReloadSpec.Result.SKIPPED);
+        }
+        boolean stopped = now.transport() == TransportState.STOPPED;
+        boolean play = spec.move().playIn().contains(now.transport())
+            && !(may == Recovery.Answer.QUIET && stopped);
+        if (play && stopped && spec.recovery() != null) {
+            spec.recovery().starting();
+        }
         List<String> rooms = group.orElseThrow().members().stream()
             .flatMap(player -> catalogue.roomOf(player).stream()).map(Catalogue.RoomEntry::id).toList();
-        return send(run, spec, favourite.orElse(null), rooms, now, done);
+        return send(run, spec, favourite.orElse(null), rooms, play, done);
     }
 
     /** The final checks, none of which waits for anything: why nothing is sent, or empty to send. */
@@ -182,13 +194,13 @@ final class ReloadRunner {
             .collect(Collectors.toMap(Function.identity(), run.context().ledger()::reads));
     }
 
-    private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, Playing now,
+    private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, boolean play,
                          ReloadOnce done) {
         ReloadSend.Sent sent;
         spec.windows().begin(rooms);
         try {
             sent = favourite == null ? sends.clear(run, spec.coordinator())
-                : sends.load(run, spec, favourite, spec.move().playIn().contains(now.transport()));
+                : sends.load(run, spec, favourite, play);
         } finally {
             spec.windows().sent(rooms);
         }

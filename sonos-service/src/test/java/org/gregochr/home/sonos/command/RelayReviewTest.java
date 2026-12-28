@@ -155,7 +155,7 @@ class RelayReviewTest {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
             relay.shows(1, TransportState.PLAYING, relay.relayUri());
-            relay.plays.rooms().of(ONE).owe(RelayKeys.listed(), () -> true);
+            Debts.owe(relay, ONE, RelayKeys.listed());
             relay.rig.sonos.clearCalls();
 
             relay.supervisor.giveBack(Duration.ZERO);

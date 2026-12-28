@@ -124,13 +124,13 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   address. After 3 such misses with no speaker ever having connected (a missing firewall rule), the relay
   is `unreachable`: one warning is logged, and it is tried again after an hour. The check stays until the speaker connects,
   the room is found to hold something else, or the reload to the station has been sent; a failed reload, or a command to the
-  group, does not drop it. Once the room has been told what to play, the reload still moves the room off the relay but no
-  longer starts a stopped room; nor does it for a room first reported stopped more than 30 s after the load.
+  group, does not drop it. Whether that reload may also start a stopped room is the gate's to say (below).
 - **Connected and not playing:** a speaker may connect and still play nothing. The check then lasts until the room has
-  reported `PLAYING` or `PAUSED`. The check's clock starts when the load has been **sent**: only a `PLAYING` report after
-  that counts as heard. A room that reads `STOPPED`, or has not reported `PLAYING` within 10 s, is given its station's own
-  address and played, unless it has since been told what to play. The station is not blamed. A speaker that a direct read
-  finds `PLAYING` counts as heard, and nothing is sent to it.
+  reported `PLAYING` or `PAUSED`. The load's stamp is taken just before it is sent, so a `PLAYING` report made while the
+  call is still out (or one read after it failed) counts as heard; a report from before does not. A room that reads
+  `STOPPED`, or has not reported `PLAYING` within 10 s, is given its station's own address, and played if the gate
+  allows. The station is not blamed. A speaker that a direct read finds `PLAYING` counts as heard, and nothing is sent to
+  it.
 - **When a stopped room may be started (owner decision, 28 Dec 2026).** A silent speaker gets its music back, within two
   limits. A stop pressed in the Sonos app before the music was ever seen playing cannot be told from a speaker that never
   played, so:
@@ -156,22 +156,39 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   favourite's own address without playing. Not while a connection check or a debt is open for it, asked again just before
   sending: either would then find the address gone and give the room up.
 - **A room left stopped is owed its music** until it is heard again, or found playing by a direct read, or told what to
-  play: play, pause, next, previous, a favourite, a stream, an item, or a ramp that ends in a pause (from its acceptance).
-  A volume, mute, grouping command or any other ramp says nothing of that. It does stop whatever reload was under way, and
-  the room is paid after it, on the ordinary back-off, if it is still stopped holding what was set.
-- **Told is noted for the group as it is at the press:** every player of the pressed room's group, and those the command
-  names. A debt then asks only about the player that holds it, so a room that has left decides nothing for the others, and
-  one told something before it joined blocks nothing.
-- **A debt ends 10 minutes after it was made** (above), so a room that was offline for hours never starts by itself.
+  play. A volume, mute or grouping command, or a fade that has not ended, says nothing of that. Any of them stops
+  whatever reload was under way, and the room is paid after it, on the ordinary back-off, if it is still stopped holding
+  what was set.
+- **The gate.** Whether a recovery may load and start a room is answered in one place, by the reload itself, with the
+  coordinator's lock held and after every wait, right before the load is sent, and again before a second `Play`. Every
+  recovery goes through it: the way back, a send back, a debt, a room that takes a debt over, the hand-back of a room
+  left by an earlier run, and shutdown's start of a room left stopped. Earlier checks only save work. Each recovery
+  carries the stamp of what it recovers: the load not yet heard, or for a station that failed under a playing room, the
+  moment it went silent.
+  - **Refused** if the room's group has been told to stop, pause or play since that stamp; if a room owed or unheard has
+    been seen `PLAYING` or `PAUSED` since (it is paid); if a first `STOPPED` came more than 30 s after the load, or this
+    play has already had one stop undone; or if a debt is more than 10 minutes old.
+  - **Told** is recorded when a command **runs**, for the group it acts on at that moment, before its call goes out: a
+    play, pause, next, previous, favourite, stream or item; a stop or pause made in the Sonos app and seen in events. A
+    fade with `thenOff` is told only when it completes and its own pause goes out; one that waits, runs, or is cancelled
+    or replaced blocks nothing. A room brings no old stop with it into a new group.
+  - **Wait.** While a play or pause is accepted but has not run, in the queue of any room of the group, the recovery
+    sends nothing and ends that try: it holds no lock and no place in a queue, queues no command, counts neither as a
+    failed try nor against the 3 reloads in 15 minutes, and asks everything again later. Once the command has run, been
+    refused, merged, dropped or expired, the gate answers. The 10 minutes and the 30 s still run.
+  - A stop reported before the room was opening (`TRANSITIONING`) again is not counted as the user's first: our own load
+    stops a room. The 30 s applies only to a reported stop; a room that reports none is tried until the 10 minutes end.
+- **A debt ends 10 minutes after it was made** (above), so a room that was offline for hours never starts by itself. A
+  try may keep a debt, but never makes one afresh after it expired or was paid.
 - **After a group change** (or once the address is seen to have left the room, or a direct read finds it gone) reports are
   waited for **10 s** before a debt is given up, so that they count in whatever order they come. The room's own retry
-  finding something else in those 10 s does not end it. An heir is sought only when the owner no longer holds the address
-  or no longer leads a group: a player that was in the group, leads one, holds the address, is `STOPPED` and has been told
-  nothing is then owed in its place, for what is left of the 10 minutes. An owner that joined another group and did not
-  come back within the 10 s is owed nothing.
+  finding something else in those 10 s does not end it. When the owner no longer holds the address or no longer leads a
+  group, the heir is looked for first: a player that was in the group, leads one, holds the address, is `STOPPED` and has
+  been told nothing is then owed in its place, for what is left of the 10 minutes. An owner that joined another group and
+  did not come back within the 10 s is owed nothing.
 - **A check whose room stops leading, or loses the address with a group change, before `PLAYING` was seen** becomes such a
-  debt, and goes the same way. At shutdown, an open check on a `STOPPED` room that has been told nothing is treated as a
-  debt: its station is loaded and played.
+  debt, and goes the same way. At shutdown, an open check on a `STOPPED` room is treated as a
+  debt: its station is loaded, and played if the gate allows.
 - **Shutdown:** before the queues stop, a room still owed its music (below) is queued to be started, and every room playing
   the relay is queued for a reload to the station (both for a room that is owed and on the relay: the `Play` that seemed
   to fail may have worked). So is every room this run has sent a relay address to: a play or a move notes the coordinator
@@ -211,11 +228,11 @@ move to the relay that still fails, the station is loaded in the same hold.
 The load and its first `Play` are one unit, with no check between them: a command accepted meanwhile waits for the
 coordinator's lock, so it runs after both and wins, and skipping that `Play` would leave a waiting play-or-pause to find
 the room `STOPPED` and start it. Every further send (the second `Play`, the station) is made only if, looked at after the
-read and right before the send, the player still leads its group and no room of it has been commanded since; if not,
-nothing more is sent and nothing is owed. During a shutdown the relay address is not played a second time, but the station
+read and right before the send, the player still leads its group, no room of it has been commanded since and the gate
+allows; if not, nothing more is sent, and the room is left owed for the gate to decide. During a shutdown the relay address is not played a second time, but the station
 is still loaded. A room still not playing is **owed its music**,
 and so is one that does not show the new address after a failure that may yet have been delivered (a timeout, a reset). The
-debt is paid from the tick, only while no command has been accepted for the group and only if a direct read finds the room
+debt is paid from the tick, as the gate allows and only if a direct read finds the room
 `STOPPED` on what was set (or still heard on a station that has failed): at most 5 tries, then one warning. A try the queue
 refuses (an offline speaker, a full queue) is not counted. The debt ends as soon as the room reports `PLAYING` or is read so, so
 a room stopped later is never restarted. A favourite **play** that fails through the relay is played directly once, in the same

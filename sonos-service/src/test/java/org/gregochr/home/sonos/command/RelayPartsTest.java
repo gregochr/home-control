@@ -86,7 +86,7 @@ class RelayPartsTest {
     void sinceThePlayMeansAPauseAcceptedDuringItCounts() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
             CommandCounts counts = new CommandCounts(rig.sonos);
-            counts.acceptedPlay(FakeIds.player(1), Set.of(FakeIds.player(1)));
+            counts.acceptedPlay(Set.of(FakeIds.player(1)));
             var unchanged = counts.unchangedSincePlay(FakeIds.player(1));
             assertThat(unchanged.getAsBoolean()).isTrue();
 

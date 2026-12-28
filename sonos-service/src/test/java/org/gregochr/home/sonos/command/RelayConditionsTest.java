@@ -365,8 +365,8 @@ class RelayConditionsTest {
     void noQuietLoadIsDecidedWhileACheckIsOpen() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = quietOnAStaleStation(script, TransportState.STOPPED);
-            room.check = new RelayRoom.Check(RelayKey.of(FavouriteIds.of("any"), "any"), null, 0, 0, null, () -> true,
-                false, false);
+            room.check = new RelayRoom.Check(RelayKey.of(FavouriteIds.of("any"), "any"), null, 0, new Mark(0, 0),
+                null, Set.of(), false);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -381,17 +381,16 @@ class RelayConditionsTest {
             RelayRoom room = quietOnAStaleStation(script, TransportState.STOPPED);
             script.fallbacks.watch(RelayScript.player(1));
             assertThat(script.sent).hasSize(1);
-            assertThat(script.sent.getFirst().unchanged().getAsBoolean()).isTrue();
+            assertThat(script.sent.getFirst().recovery().ask()).isEqualTo(Recovery.Answer.QUIET);
             RelayKey key = RelayKey.of(FavouriteIds.of("any"), "any");
 
             if ("a check".equals(what)) {
-                room.check = new RelayRoom.Check(key, null, 0, 0, null, () -> true, false, false);
+                room.check = new RelayRoom.Check(key, null, 0, new Mark(0, 0), null, Set.of(), false);
             } else {
-                room.owed = new RelayRoom.Owed(key, () -> true, 0,
-                    new RelayRoom.Standing(null, Set.of(), Set.of(), null, false, false, null, 0));
+                room.owed = Debts.debt(script.relay, key, 0);
             }
 
-            assertThat(script.sent.getFirst().unchanged().getAsBoolean()).isFalse();
+            assertThat(script.sent.getFirst().recovery().ask()).isEqualTo(Recovery.Answer.WAIT);
         }
     }
 

@@ -2,8 +2,6 @@ package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -36,9 +34,6 @@ public final class RelayPlays implements RelayHook {
     private final CommandCounts counts;
     private final LongSupplier ticker;
     private final RelayRooms rooms;
-    /** Read while a relay address is sent; written once, by shutdown, to wait for the sends under way. */
-    private final ReentrantReadWriteLock gate = new ReentrantReadWriteLock();
-    private volatile boolean closed;
 
     /**
      * Creates the notes.
@@ -57,7 +52,7 @@ public final class RelayPlays implements RelayHook {
     @Override
     public Optional<Offer> offer(String favouriteId, PlayerId coordinator) {
         RelayRoom room = rooms.of(coordinator);
-        if (closed || !room.mayMove()) {
+        if (rooms.gate.closed() || !room.mayMove()) {
             return Optional.empty();
         }
         Optional<RelayDirectory.Known> known = directory.offer(favouriteId, room::offer);
@@ -93,7 +88,7 @@ public final class RelayPlays implements RelayHook {
             RelayKey key = RelayKey.of(favourite.favouriteId(), result.relayedFrom().uri());
             room.give(key, offer.station());
             took(favourite.favouriteId(), favourite.alias(), result.relayedFrom());
-            check(coordinator, key, offer.station(), offer.since(), counts.unchangedSincePlay(coordinator));
+            check(coordinator, key, offer.station(), offer.since());
         }
     }
 
@@ -106,10 +101,37 @@ public final class RelayPlays implements RelayHook {
     }
 
     /** Notes a check that the coordinator connects to the station it was just given. */
-    void check(PlayerId coordinator, RelayKey key, RelayStation station, long since,
-               Claim unchanged) {
-        rooms.of(coordinator).check = new RelayRoom.Check(key, station, since, ticker.getAsLong(),
-            Deadline.after(ticker, CONNECT_WITHIN), unchanged, false, false);
+    void check(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
+        RelayRoom room = rooms.of(coordinator);
+        room.check = new RelayRoom.Check(key, station, since, room.loaded(),
+            Deadline.after(ticker, CONNECT_WITHIN), counts.groupOf(coordinator), false);
+    }
+
+    @Override
+    public Mark loading(PlayerId coordinator, boolean relayed) {
+        Mark now = counts.mark();
+        rooms.of(coordinator).loading(now, relayed);
+        return now;
+    }
+
+    @Override
+    public void found(PlayerId coordinator) {
+        rooms.of(coordinator).reportedSeen(counts.mark());
+    }
+
+    @Override
+    public boolean seenSince(PlayerId coordinator, Mark since) {
+        return rooms.of(coordinator).seenSince(since);
+    }
+
+    /** What the relay owes its rooms. */
+    RelayDebts debts() {
+        return new RelayDebts(rooms, counts, ticker);
+    }
+
+    /** The next moment in the one order. */
+    Mark mark() {
+        return counts.mark();
     }
 
     /** A reload gave the coordinator a relay address of a station. */
@@ -135,7 +157,7 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public boolean closed() {
-        return closed;
+        return rooms.gate.closed();
     }
 
     /**
@@ -145,21 +167,13 @@ public final class RelayPlays implements RelayHook {
      * @throws InterruptedException if interrupted while waiting
      */
     void close(Duration patience) throws InterruptedException {
-        closed = true;
-        if (gate.writeLock().tryLock(patience.toNanos(), TimeUnit.NANOSECONDS)) {
-            gate.writeLock().unlock();
-        }
+        rooms.gate.close(patience);
     }
 
     @Override
     public <T> T send(PlayerId coordinator, RelayKey key, Supplier<T> open, Supplier<T> otherwise) {
         // Noted before "closed" is read: either this sees the gate closed, or the hand-back sees the note.
         rooms.of(coordinator).sending(key);
-        gate.readLock().lock();
-        try {
-            return closed ? otherwise.get() : open.get();
-        } finally {
-            gate.readLock().unlock();
-        }
+        return rooms.gate.send(open, otherwise);
     }
 }

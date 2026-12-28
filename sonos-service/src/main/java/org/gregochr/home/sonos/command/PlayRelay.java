@@ -22,12 +22,12 @@ final class PlayRelay {
     }
 
     /** Opens the favourite's station if it can be relayed, which waits: call it before any lock is taken. */
-    CoordinatorHold.PlayMark open(Run run, PlaySpec spec) {
+    PlayMark open(Run run, PlaySpec spec) {
         RelayHook.Offer offer = offer(run, spec);
         if (offer != null) {
             note(coordinator(run), (FavouriteSpec) spec, offer.source().favouriteUri());
         }
-        return new CoordinatorHold.PlayMark() {
+        return new PlayMark() {
             @Override
             public RelaySource relay() {
                 return offer == null ? null : offer.source();
@@ -37,7 +37,11 @@ final class PlayRelay {
             public <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct) {
                 // Only a favourite is offered the relay.
                 RelayKey key = RelayKey.of(((FavouriteSpec) spec).favouriteId(), offer.source().favouriteUri());
-                return relay.send(coordinator, key, relayed, direct);
+                return relay.send(coordinator, key, () -> {
+                    // The load's stamp, taken before its Play can go out.
+                    relay.loading(coordinator, true);
+                    return relayed.get();
+                }, direct);
             }
 
             @Override

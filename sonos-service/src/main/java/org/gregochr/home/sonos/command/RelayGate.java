@@ -42,4 +42,25 @@ public interface RelayGate {
      * @param favourite the favourite as the browse lists it
      */
     void took(String favouriteId, String alias, Favourite favourite);
+
+    /**
+     * A load of this coordinator is about to be sent: the next moment in the one order, which is the load's stamp.
+     *
+     * @param coordinator the player
+     * @param relayed whether the relay's address is being loaded
+     * @return the stamp
+     */
+    default Mark loading(PlayerId coordinator, boolean relayed) {
+        return new Mark(0, 0);
+    }
+
+    /** The coordinator was found, read directly, playing. */
+    default void found(PlayerId coordinator) {
+        // Only the relay keeps what it saw.
+    }
+
+    /** Whether the coordinator has been seen playing or paused since. */
+    default boolean seenSince(PlayerId coordinator, Mark since) {
+        return false;
+    }
 }

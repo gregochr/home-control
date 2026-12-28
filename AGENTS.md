@@ -513,14 +513,17 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is true at each tick, but never within 10 s of a command for its group, every move that may have stopped the music
   counts towards the reload limit, and one play is moved to the relay at most twice, however long it lasts
   (STEP-11 3.2). A station that gives no audio in time is marked stale, never forgotten.
-  A room left stopped is owed its music until it is told what to play (a ramp that ends in a pause counts): a volume,
-  grouping or other ramp command ends the reload under way and not the debt. Told is noted for the pressed room's group as
-  it is at the press. A debt ends 10 minutes after it was made, is waited on for 10 s after a group change, and passes to
-  another player only when its owner no longer holds the address or leads. A connection check lasts until the room
-  reports `PLAYING` or `PAUSED`. **Owner decision, 28 Dec 2026** (do not raise it again): a silent speaker gets its music
-  back, so a stop pressed in the Sonos app before the music was ever seen playing may be undone once, only if that stop is
-  first reported within 30 s of the play; music owed after our own failed move is owed for 10 minutes. After `PLAYING` or
-  `PAUSED` was seen a stop is never undone, and a pause or other play instruction through our API never is (STEP-11 3.5).
+  A room left stopped is owed its music until it is told what to play; a volume, grouping or ramp command ends the
+  reload under way and not the debt. Whether a recovery may load a room is answered in one place (`RecoveryGate`), under
+  the coordinator's lock right before the send; do not add checks elsewhere that decide it. Told is recorded when a
+  command runs, for the group it then acts on; a fade with `thenOff` counts only when its own pause goes out; a play or
+  pause accepted and not yet run makes a recovery wait without holding anything or queueing. A debt ends 10 minutes after
+  it was made, is waited on for 10 s after a group change, and passes to another player only when its owner no longer
+  holds the address or leads. A connection check lasts until the room reports `PLAYING` or `PAUSED`. **Owner decision,
+  28 Dec 2026** (do not raise it again): a silent speaker gets its music back, so a stop pressed in the Sonos app before
+  the music was ever seen playing may be undone once, only if that stop is first reported within 30 s of the play; music
+  owed after our own failed move is owed for 10 minutes. After `PLAYING` or `PAUSED` was seen a stop is never undone,
+  and a pause or other play instruction through our API never is (STEP-11 3.5).
   [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md) (amended 2026-12-27)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.

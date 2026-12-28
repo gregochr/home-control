@@ -143,9 +143,13 @@ class RelayDebtRulesTest {
     }
 
     @Test
-    void aRampThatEndsInAPauseEndsADebt() throws Exception {
+    void aFadeThatEndsInAPauseEndsADebtOnceItsPauseHasGoneOut() throws Exception {
         try (RelayRig relay = owed(false)) {
             ramp(relay, 1, true);
+            relay.settle();
+            relay.advance(Duration.ofSeconds(2));
+            relay.settle();
+            relay.rig.sonos.clearCalls();
 
             payments(relay);
 
@@ -285,15 +289,13 @@ class RelayDebtRulesTest {
     }
 
     @Test
-    void theClockOfACheckStartsWhenTheLoadHasBeenSent() throws Exception {
+    void whatIsReportedWhileTheLoadIsOutCountsAsHeard() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.playsDirectly(1);
             AtomicBoolean done = new AtomicBoolean();
             relay.rig.sonos.onCall(call -> {
                 if (call.startsWith("load(1,relay") && done.compareAndSet(false, true)) {
-                    // Heard while the call was still under way: what it says is of before the load was made.
                     report(relay, 1, TransportState.PLAYING, relay.relayUri());
-                    relay.advance(Duration.ofSeconds(1));
                 }
             });
             relay.tick();
@@ -302,7 +304,7 @@ class RelayDebtRulesTest {
 
             after(relay, 5);
 
-            assertThat(relay.loads()).contains(BACK);
+            assertThat(relay.loads()).isEmpty();
         }
     }
 
@@ -387,21 +389,10 @@ class RelayDebtRulesTest {
     void aRampDoesNotGiveADebtItsTriesBack() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.relay.plays.rooms().of(RelayScript.player(1));
-            Claim ramped = new Claim() {
-                @Override
-                public boolean getAsBoolean() {
-                    return false;
-                }
-
-                @Override
-                public boolean unsaid() {
-                    return true;
-                }
-            };
-            room.owe(RelayKeys.listed(), ramped);
+            Debts.owe(script.relay, RelayScript.player(1), RelayKeys.listed());
             room.swapOwed(room.owed, room.owed.tried());
 
-            room.owe(RelayKeys.listed(), ramped);
+            Debts.owe(script.relay, RelayScript.player(1), RelayKeys.listed());
 
             assertThat(room.owed.tries()).isEqualTo(1);
         }
@@ -421,7 +412,7 @@ class RelayDebtRulesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"seen playing", "stopped too late", "paused from the deck", "a restamped check",
+    @ValueSource(strings = {"seen playing", "stopped too late", "paused from the deck",
         "not stopped", "a debt too old", "a debt told what to play"})
     void shutdownStartsNothingThatMayNoLongerBeStarted(String why) throws Exception {
         try (RelayRig relay = why.startsWith("a debt") ? owed(false) : moved(true, false)) {
@@ -434,10 +425,6 @@ class RelayDebtRulesTest {
             } else if (why.endsWith("deck") || why.endsWith("to play")) {
                 relay.commands.transport(key(relay, 1), TransportSpec.Action.PAUSE, "test");
                 relay.settle();
-                reports(relay, TransportState.STOPPED);
-            } else if ("a restamped check".equals(why)) {
-                RelayRoom.Check check = room(relay, 1).check;
-                room(relay, 1).swapCheck(check, check.restamp(relay.counts.unchanged(RelayScript.player(1))));
                 reports(relay, TransportState.STOPPED);
             } else if ("a debt too old".equals(why)) {
                 relay.advance(Duration.ofMinutes(10));

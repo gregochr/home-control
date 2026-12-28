@@ -38,9 +38,11 @@ final class RelayScript implements ReloadQueue, AutoCloseable {
         relay = new RelayRig(SonosRig.of(players));
         reloads = new RelayReloads(this, relay.rig.states, relay.directory, relay.plays,
             relay.rig.relayHook.windows);
-        fallbacks = new RelayFallbacks(relay.directory, relay.plays, reloads, relay.counts, relay.rig.sonos,
+        RecoveryGate gate = new RecoveryGate(relay.counts, relay.plays, reloads::unfinished,
             relay.rig.time.ticker());
-        handBack = new RelayHandBack(reloads, relay.plays, relay.counts, relay.rig.sonos);
+        fallbacks = new RelayFallbacks(relay.directory, relay.plays, reloads, gate, relay.rig.sonos,
+            relay.rig.time.ticker());
+        handBack = new RelayHandBack(reloads, relay.plays, gate, relay.counts, relay.rig.sonos);
         learning = new RelayLearning(relay.directory, relay.plays, reloads, relay.counts, relay.rig.states,
             relay.rig.sonos, Runnable::run, relay.rig.time.ticker());
     }

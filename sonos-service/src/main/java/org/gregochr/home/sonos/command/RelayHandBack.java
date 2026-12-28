@@ -32,10 +32,13 @@ final class RelayHandBack {
 
     private final RelayReloads reloads;
     private final RelayPlays plays;
+    private final RecoveryGate gate;
     private final CommandCounts counts;
     private final SonosTransport transport;
 
-    RelayHandBack(RelayReloads reloads, RelayPlays plays, CommandCounts counts, SonosTransport transport) {
+    RelayHandBack(RelayReloads reloads, RelayPlays plays, RecoveryGate gate, CommandCounts counts,
+                  SonosTransport transport) {
+        this.gate = gate;
         this.reloads = reloads;
         this.plays = plays;
         this.counts = counts;
@@ -63,11 +66,13 @@ final class RelayHandBack {
         boolean untouched = counts.uncommanded(player);
         Set<TransportState> playIn = untouched && room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
         Optional<CommandId> queued = reloads.send(player, reloads.stationTarget(key),
-            ReloadSpec.Move.toStation(ANY, playIn), counts.unchanged(player), result -> {
+            ReloadSpec.Move.toStation(ANY, playIn), gate.leftOver(player).orQuietly(), result -> {
                 // A room left stopped is from now on owed its music, which has tries of its own.
                 if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON
                         || result == ReloadSpec.Result.OWED) {
                     room.leftOver = false;
+                } else if (result == ReloadSpec.Result.WAIT) {
+                    room.recoveries--;
                 }
             });
         // A reload the queue refused was no try.
@@ -103,26 +108,22 @@ final class RelayHandBack {
             ReloadSpec.Move.toStation(ANY, HEARD), () -> true, result -> { }));
     }
 
-    /** A room owed its music, or stopped on a station it has not been heard on and told nothing, is started. */
+    /** A room owed its music, or stopped on a station it has not been heard on, is started if it may be. */
     private void startLeftStopped(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Owed owed = room.owed;
         RelayRoom.Check check = room.check;
-        if (owed != null && owed.unchanged().unsaid() && !owed.standing().expired()) {
-            start(coordinator, owed.key(), owed.unchanged());
-        } else if (check != null && stoppedUnheard(room, check)) {
-            start(coordinator, check.key(), check.unchanged());
+        if (owed != null) {
+            start(coordinator, owed.key(), owed.cause());
+        } else if (check != null && !room.heardSince(check) && room.transport == TransportState.STOPPED) {
+            start(coordinator, check.key(), RecoveryGate.Cause.load(check.load()));
         }
     }
 
-    private static boolean stoppedUnheard(RelayRoom room, RelayRoom.Check check) {
-        boolean untold = !check.restamped() && check.unchanged().unsaid();
-        long stopped = room.firstStop(check.since()).orElse(check.sent());
-        return untold && !room.heardSince(check) && room.transport == TransportState.STOPPED
-            && stopped - check.sent() <= RelayRoom.START_WITHIN.toNanos();
-    }
-
-    private void start(PlayerId coordinator, RelayKey key, Claim claim) {
-        reloads.send(coordinator, reloads.stationTarget(key), new ReloadSpec.Move(null, STOPPED, STOPPED, true),
-            claim.heldBy(coordinator), result -> { });
+    private void start(PlayerId coordinator, RelayKey key, RecoveryGate.Cause cause) {
+        Recovery may = gate.recovery(coordinator, cause);
+        if (may.ask() == Recovery.Answer.START) {
+            reloads.send(coordinator, reloads.stationTarget(key), new ReloadSpec.Move(null, STOPPED, STOPPED, true),
+                may, result -> { });
+        }
     }
 }

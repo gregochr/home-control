@@ -33,14 +33,14 @@ final class PlayRunner {
     private final PlayRelay relay;
 
     PlayRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, TopologyWork work,
-               Runnable refreshFavourites, SonosRamps ramps, PlayRelay relay) {
+               Runnable refreshFavourites, SonosRamps ramps, PlayRelay relay, CoordinatorHold.Noting acting) {
         this.relay = relay;
         this.transport = transport;
         this.states = states;
         this.locks = locks;
         this.writes = new PlayWrites(transport, states, work, locks, ramps);
         this.outcomes = new PlayOutcomes(refreshFavourites);
-        this.hold = new CoordinatorHold(locks, transport);
+        this.hold = new CoordinatorHold(locks, transport, acting);
     }
 
     /**
@@ -50,7 +50,7 @@ final class PlayRunner {
     Outcome.Executed run(Run run, PlaySpec spec) throws InterruptedException {
         Outcome.Executed outcome;
         // Opening the station waits, so it happens before any lock.
-        CoordinatorHold.PlayMark mark = relay.open(run, spec);
+        PlayMark mark = relay.open(run, spec);
         try {
             outcome = spec.writesFirst() ? afterWrites(run, spec, mark) : readOnly(run, spec, mark);
         } catch (HouseholdLocks.LockWaitException e) {
@@ -59,7 +59,7 @@ final class PlayRunner {
         return DeviceOutcomes.withContext(outcome, PlayOutcomes.context(spec, run));
     }
 
-    private Outcome.Executed readOnly(Run run, PlaySpec spec, CoordinatorHold.PlayMark mark)
+    private Outcome.Executed readOnly(Run run, PlaySpec spec, PlayMark mark)
         throws InterruptedException,
         HouseholdLocks.LockWaitException {
         return locks.underTopologyRead(run.lockDeadline(), () -> {
@@ -82,7 +82,7 @@ final class PlayRunner {
      * while T is still held for writing, so no reader can reach the coordinator between the regroup and the play. A
      * refusal is followed by one more read and, if the coordinator changed, one more play, under T read again.
      */
-    private Outcome.Executed afterWrites(Run run, PlaySpec spec, CoordinatorHold.PlayMark mark)
+    private Outcome.Executed afterWrites(Run run, PlaySpec spec, PlayMark mark)
         throws InterruptedException,
         HouseholdLocks.LockWaitException {
         // No lock is held while waiting for older volume commands; see PlayWrites.awaitOlderVolumes.
@@ -115,7 +115,7 @@ final class PlayRunner {
      * After the first play: a refusal is followed by a fresh read and, if the coordinator moved, one more play, which
      * re-reads the group directly once the new coordinator's lock is held ({@link CoordinatorHold}).
      */
-    private Outcome.Executed afterFirst(Run run, PlaySpec spec, CoordinatorHold.PlayMark mark, PlayerId coordinator,
+    private Outcome.Executed afterFirst(Run run, PlaySpec spec, PlayMark mark, PlayerId coordinator,
                                         CallResult<FavouritePlay> first) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         if (!(first instanceof CallResult.Refused<FavouritePlay>)) {

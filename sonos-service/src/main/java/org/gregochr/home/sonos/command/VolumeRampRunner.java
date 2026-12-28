@@ -54,13 +54,13 @@ final class VolumeRampRunner {
     private final RampStops stops;
 
     VolumeRampRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                     SonosRampSettings settings) {
+                     SonosRampSettings settings, CoordinatorHold hold) {
         this.markLifeNanos = settings.markLifeNanos();
         this.stops = settings.stops();
         this.transport = transport;
         this.states = states;
         this.locks = locks;
-        this.hold = new CoordinatorHold(locks, transport);
+        this.hold = hold;
         this.writes = new MemberWrite(locks, transport);
     }
 

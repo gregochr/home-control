@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.gregochr.home.platform.core.command.CommandId;
@@ -77,12 +78,32 @@ final class RelayReloads {
     }
 
     /**
+     * Queues a recovery, which {@code may} decides about when it runs. None is queued while it must wait.
+     *
+     * @return the command's id, or empty if nothing was queued
+     */
+    Optional<CommandId> send(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move, Recovery may,
+                             Consumer<ReloadSpec.Result> done) {
+        if (may.ask() == Recovery.Answer.WAIT) {
+            return Optional.empty();
+        }
+        return send(coordinator, favourite, move, () -> true, may, plays.debts().unchanged(coordinator), done);
+    }
+
+    /**
      * Queues a reload on the coordinator's queue.
      *
      * @return the command's id, or empty if the coordinator has no room or the queue refused it
      */
     Optional<CommandId> send(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,
-                             Claim unchanged, Consumer<ReloadSpec.Result> done) {
+                             BooleanSupplier unchanged, Consumer<ReloadSpec.Result> done) {
+        return send(coordinator, favourite, move, unchanged, null, unchanged, done);
+    }
+
+    /** {@code guard} holds a move back, {@code may} a recovery; {@code unchanged} says when to stop waiting. */
+    private Optional<CommandId> send(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,
+                                     BooleanSupplier guard, Recovery may, BooleanSupplier unchanged,
+                                     Consumer<ReloadSpec.Result> done) {
         Optional<Catalogue.RoomEntry> entry = states.catalogue().roomOf(coordinator);
         RelayRoom room = plays.rooms().of(coordinator);
         if (entry.isEmpty()) {
@@ -100,7 +121,7 @@ final class RelayReloads {
             public void accept(ReloadSpec.Result result) {
                 // Let go only once all of it is noted: a tick in between would decide on half of it.
                 try {
-                    note(room, favourite, move, unchanged, result);
+                    note(coordinator, favourite, move, unchanged, result);
                     // Only a move goes to the relay: a resume and a way back go to the station.
                     if (move.relayed() && INTERRUPTING.contains(result) && room.movedOut()) {
                         LOG.info("A room is left off the relay until it is played again room={}",
@@ -112,7 +133,7 @@ final class RelayReloads {
                 }
             }
         };
-        ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, unchanged, windows, plays, noted);
+        ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, guard, windows, plays, noted, may);
         Optional<CommandId> queued = queue.enqueue(entry.get().resource(), spec);
         if (queued.isEmpty()) {
             room.release();
@@ -121,8 +142,9 @@ final class RelayReloads {
         return queued;
     }
 
-    private static void note(RelayRoom room, ReloadSpec.Target favourite, ReloadSpec.Move move,
-                             Claim unchanged, ReloadSpec.Result result) {
+    private void note(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,
+                             BooleanSupplier unchanged, ReloadSpec.Result result) {
+        RelayRoom room = plays.rooms().of(coordinator);
         switch (result) {
             case SENT -> {
                 // What was just set, until the speaker's event says so: the next tick must not act on the old address.
@@ -136,14 +158,21 @@ final class RelayReloads {
             case HEARD -> {
                 // As good as reported: nothing is owed it, and a later stop is someone's own. It waits as after any
                 // reload that sent nothing, or a report that never comes would have it asked at every tick.
-                room.heard(favourite.key());
+                room.heard(favourite.key(), plays.mark());
                 room.paid();
                 room.failed(unchanged);
             }
             case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
             case OWED -> {
                 room.failed(unchanged);
-                room.owe(favourite.key(), unchanged);
+                // A try of a debt keeps the debt it has, and never makes one afresh.
+                if (!move.resume()) {
+                    RelayDebts debts = plays.debts();
+                    debts.owe(coordinator, favourite.key(), room.loaded(), false, debts.groupOf(coordinator));
+                }
+            }
+            case WAIT -> {
+                // Neither a failure nor a try: asked again once what is to run has run.
             }
             case RAMP -> {
                 // Tried again when the ramp has ended.

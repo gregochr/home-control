@@ -283,7 +283,7 @@ class ExecutorItemTest {
     @Test
     void anItemIsCountedAsAStreamsPlayIs() {
         try (SonosRig rig = SonosRig.planning(1)) {
-            rig.counts.acceptedPlay(FakeIds.player(1), List.of(FakeIds.player(1)));
+            rig.counts.acceptedPlay(List.of(FakeIds.player(1)));
             assertThat(rig.counts.unchangedSincePlay(FakeIds.player(1)).getAsBoolean()).isTrue();
 
             rig.commands.item(key(rig, 1), Bodies.json("{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\","

@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Waiter;
+import org.gregochr.home.sonos.command.Mark;
 import org.gregochr.home.sonos.command.PlaySpec;
 import org.gregochr.home.sonos.command.RelayHook;
 import org.gregochr.home.sonos.command.ReloadWindows;
@@ -57,6 +58,21 @@ public final class SwitchedRelayHook implements RelayHook {
     @Override
     public void took(String favouriteId, String alias, Favourite favourite) {
         hook.took(favouriteId, alias, favourite);
+    }
+
+    @Override
+    public Mark loading(PlayerId coordinator, boolean relayed) {
+        return hook.loading(coordinator, relayed);
+    }
+
+    @Override
+    public void found(PlayerId coordinator) {
+        hook.found(coordinator);
+    }
+
+    @Override
+    public boolean seenSince(PlayerId coordinator, Mark since) {
+        return hook.seenSince(coordinator, since);
     }
 
     /** The executor of a rig, which asks this relay. */

@@ -50,6 +50,10 @@ class RelayPauseRulesTest {
                 pause.run();
             } else if ("a fade that ends in a pause".equals(stage)) {
                 ramp(relay, 1, true);
+                relay.settle();
+                // It counts once it has ended and its own pause has gone out.
+                relay.advance(Duration.ofSeconds(2));
+                relay.settle();
                 reports(relay, TransportState.STOPPED);
             } else {
                 pause.run();
@@ -58,7 +62,12 @@ class RelayPauseRulesTest {
             relay.settle();
             relay.rig.sonos.clearCalls();
 
-            reportsAndTicks(relay, 1);
+            // Stopped reports only: a PAUSED one would close everything by itself.
+            for (int report = 0; report < 3; report++) {
+                reports(relay, TransportState.STOPPED);
+                after(relay, 60);
+            }
+            after(relay, 600);
 
             assertThat(relay.loads()).noneMatch(load -> load.endsWith(",play)"));
         }

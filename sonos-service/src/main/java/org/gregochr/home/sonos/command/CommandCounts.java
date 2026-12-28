@@ -10,11 +10,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
-import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -38,19 +39,21 @@ public final class CommandCounts {
     static final Duration SETTLE = Duration.ofSeconds(10);
     /** The newest commands of a room that are still asked about; older ones are long since run. */
     private static final int ASKED = 32;
+    /** More than a room's queue can hold unrun. */
+    private static final int TRANSPORTS = 64;
 
     private final SonosTransport transport;
     private final AtomicLong sequence = new AtomicLong();
     private final Map<PlayerId, Long> last = new ConcurrentHashMap<>();
     private final Map<PlayerId, Long> lastPlay = new ConcurrentHashMap<>();
-    /** The number of the last command that said what each room is to play. */
-    private final Map<PlayerId, Long> lastTold = new ConcurrentHashMap<>();
-    /** The last command that said so, to be asked whether it has run. */
-    private final Map<PlayerId, CommandId> toldBy = new ConcurrentHashMap<>();
 
     private final Map<PlayerId, Wish> wishes = new ConcurrentHashMap<>();
     private final Map<PlayerId, Press> presses = new ConcurrentHashMap<>();
     private final LongSupplier ticker;
+    /** When a play, pause or stop last ran for each player. */
+    private final Map<PlayerId, Mark> acted = new ConcurrentHashMap<>();
+    /** The plays, pauses and stops accepted for each player, to be asked whether they have run. */
+    private final Map<PlayerId, ConcurrentLinkedDeque<CommandId>> toRun = new ConcurrentHashMap<>();
 
     /** What was last asked of a room: until when it is left alone, and the commands that may not have run yet. */
     private record Press(Deadline until, List<CommandId> commands) {
@@ -127,57 +130,63 @@ public final class CommandCounts {
         players.forEach(player -> last.merge(player, number, Math::max));
     }
 
-    /**
-     * Numbers a command that says what the rooms are to play: transport, a stream or an item. It is noted for the
-     * rooms it names and for every player of the pressed room's group as it is now, so that a claim need ask only of
-     * the player that holds it.
-     */
-    void told(PlayerId pressed, Collection<PlayerId> players) {
-        long number = sequence.incrementAndGet();
-        players.forEach(player -> last.merge(player, number, Math::max));
-        noteTold(pressed, players, number);
-    }
-
     /** Numbers a favourite's play, which is remembered as the rooms' last. */
-    void acceptedPlay(PlayerId pressed, Collection<PlayerId> players) {
+    void acceptedPlay(Collection<PlayerId> players) {
         long number = sequence.incrementAndGet();
         players.forEach(player -> {
             last.merge(player, number, Math::max);
             lastPlay.merge(player, number, Math::max);
         });
-        noteTold(pressed, players, number);
     }
 
-    private void noteTold(PlayerId pressed, Collection<PlayerId> players, long number) {
-        toldOf(pressed, players).forEach(player -> lastTold.merge(player, number, Math::max));
-    }
-
-    private Stream<PlayerId> toldOf(PlayerId pressed, Collection<PlayerId> players) {
-        return Stream.concat(players.stream(), members(pressed).orElse(Set.of()).stream());
-    }
-
-    /** Remembers which command last told the rooms what to play. */
-    void toldBy(PlayerId pressed, Collection<PlayerId> players, CommandId command) {
-        toldOf(pressed, players).forEach(player -> toldBy.put(player, command));
+    /** The next moment in the one order. */
+    Mark mark() {
+        return new Mark(sequence.incrementAndGet(), ticker.getAsLong());
     }
 
     /**
-     * As {@link #unchanged}, but no claim at all while a command that says what a room of the group is to play has not
-     * run: what the speaker is seen to do is then from before it, and a claim made now would outlast it.
+     * A play, pause or stop is about to be sent: it is noted for every player of the group as it is now, so that a
+     * recovery need ask only of the player it would load.
      */
-    Claim unchanged(PlayerId player, Predicate<CommandId> unfinished) {
-        boolean telling = members(player).orElse(Set.of()).stream().map(toldBy::get).filter(Objects::nonNull)
-            .anyMatch(unfinished);
-        return telling ? () -> false : unchanged(player);
+    void acting(PlayerId coordinator) {
+        Mark now = mark();
+        group(coordinator).forEach(player -> acted.merge(player, now,
+            (held, offered) -> offered.seq() > held.seq() ? offered : held));
     }
 
-    /** What accepting a command that says what to play, besides ending claims, does: a ramp that ends in a pause. */
-    Consumer<QueuedCommand> telling(PlayerId pressed, Collection<PlayerId> players) {
-        return command -> {
-            told(pressed, players);
-            toldBy(pressed, players, command.id());
-            pressed(players, command.id());
-        };
+    /** When a play, pause or stop last ran for the player. */
+    Optional<Mark> acted(PlayerId player) {
+        return Optional.ofNullable(acted.get(player));
+    }
+
+    /**
+     * A play, pause or stop was accepted for the players. It is kept before it can be seen as finished, and every one
+     * is kept: an older one may still be to run when a newer one has ended.
+     */
+    void asked(Collection<PlayerId> players, CommandId command) {
+        players.forEach(player -> {
+            ConcurrentLinkedDeque<CommandId> commands = toRun.computeIfAbsent(player,
+                key -> new ConcurrentLinkedDeque<>());
+            commands.add(command);
+            if (commands.size() > TRANSPORTS) {
+                commands.pollFirst();
+            }
+        });
+    }
+
+    /** Whether a play, pause or stop accepted for any player of the group has still to run. */
+    boolean pending(PlayerId coordinator, Predicate<CommandId> unfinished) {
+        return group(coordinator).stream().map(toRun::get).filter(Objects::nonNull)
+            .anyMatch(commands -> commands.stream().anyMatch(unfinished));
+    }
+
+    /** The players of the player's group now, or none if it is in no known group. */
+    Set<PlayerId> groupOf(PlayerId player) {
+        return members(player).orElse(Set.of());
+    }
+
+    private Set<PlayerId> group(PlayerId player) {
+        return members(player).orElse(Set.of(player));
     }
 
     /** Remembers an accepted command that wished for music in the rooms it names. */
@@ -206,7 +215,7 @@ public final class CommandCounts {
      * @return true for as long as the group has the same players and none of them is commanded again; false at once
      *     if the player is in no known group
      */
-    Claim unchanged(PlayerId player) {
+    BooleanSupplier unchanged(PlayerId player) {
         return unchangedSince(player, sequence.get());
     }
 
@@ -214,58 +223,19 @@ public final class CommandCounts {
      * As {@link #unchanged}, counting from the last favourite play accepted for a room of the group, so that a command
      * accepted while that play was still running is seen.
      */
-    Claim unchangedSincePlay(PlayerId player) {
+    BooleanSupplier unchangedSincePlay(PlayerId player) {
         long played = members(player).orElse(Set.of()).stream().mapToLong(room -> lastPlay.getOrDefault(room, 0L))
             .max().orElse(0L);
         return unchangedSince(player, played == 0 ? sequence.get() : played);
     }
 
-    private Claim unchangedSince(PlayerId player, long since) {
-        return members(player)
-            .<Claim>map(group -> new Stamp(player, group, since, since))
-            .orElse(() -> false);
-    }
-
-    /**
-     * The group of {@code player} as it was: {@code members} commanded no later than {@code since}, and the player
-     * itself told nothing to play after {@code toldSince}.
-     */
-    private final class Stamp implements Claim {
-
-        private final PlayerId player;
-        private final Set<PlayerId> members;
-        private final long since;
-        private final long toldSince;
-
-        private Stamp(PlayerId player, Set<PlayerId> members, long since, long toldSince) {
-            this.player = player;
-            this.members = members;
-            this.since = since;
-            this.toldSince = toldSince;
+    private BooleanSupplier unchangedSince(PlayerId player, long since) {
+        Optional<Set<PlayerId>> members = members(player);
+        if (members.isEmpty()) {
+            return () -> false;
         }
-
-        @Override
-        public boolean getAsBoolean() {
-            return members(player).filter(members::equals).isPresent()
-                && members.stream().allMatch(room -> last.getOrDefault(room, 0L) <= since)
-                && unsaid();
-        }
-
-        @Override
-        public boolean unsaid() {
-            return lastTold.getOrDefault(player, 0L) <= toldSince;
-        }
-
-        @Override
-        public Set<PlayerId> group() {
-            return members;
-        }
-
-        @Override
-        public Claim heldBy(PlayerId holder) {
-            long now = sequence.get();
-            return members(holder).<Claim>map(group -> new Stamp(holder, group, now, toldSince)).orElse(() -> false);
-        }
+        return () -> members(player).equals(members)
+            && members.get().stream().allMatch(room -> last.getOrDefault(room, 0L) <= since);
     }
 
     private Optional<Set<PlayerId>> members(PlayerId player) {

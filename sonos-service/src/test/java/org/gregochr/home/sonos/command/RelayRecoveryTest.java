@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.util.Set;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -140,7 +139,8 @@ class RelayRecoveryTest {
     void shutdownHandsBackARoomWhoseOwedMusicSomeoneHasSinceCommanded() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
-            relay.plays.rooms().of(ONE).owe(RelayKeys.listed(), () -> false);
+            Debts.owe(relay, ONE, RelayKeys.listed());
+            relay.counts.acting(ONE);
             relay.rig.sonos.clearCalls();
 
             relay.supervisor.giveBack(Duration.ZERO);
@@ -209,16 +209,16 @@ class RelayRecoveryTest {
             room.swapCheck(null, null);
             assertThat(room.check).isSameAs(check);
 
-            room.owe(named("one"), () -> true);
+            Debts.owe(relay, ONE, named("one"));
             room.owed = room.owed.tried();
-            room.owe(named("one"), () -> true);
+            Debts.owe(relay, ONE, named("one"));
             assertThat(room.owed.tries()).isEqualTo(1);
-            room.owe(named("two"), () -> true);
+            Debts.owe(relay, ONE, named("two"));
             assertThat(room.owed.tries()).isZero();
             // One that a command has since voided is replaced, so the new debt has its own stamp and tries.
-            room.owed = new RelayRoom.Owed(named("two"), () -> false, 3,
-                new RelayRoom.Standing(null, Set.of(), Set.of(), null, false, false, null, 0));
-            room.owe(named("two"), () -> true);
+            room.owed = Debts.debt(relay, named("two"), 3);
+            relay.counts.acting(ONE);
+            Debts.owe(relay, ONE, named("two"));
             assertThat(room.owed.tries()).isZero();
 
             room.claim();
@@ -283,6 +283,11 @@ class RelayRecoveryTest {
         assertThat(RelayHook.NONE.offer("id", ONE)).isEmpty();
         assertThat(RelayHook.NONE.<String>send(ONE, named("id"), () -> "open", () -> "closed")).isEqualTo("open");
         RelayHook.NONE.took("id", "alias", null);
+        // With no relay nothing is stamped or seen: every load is as old as any other.
+        Mark stamp = RelayHook.NONE.loading(ONE, true);
+        RelayHook.NONE.found(ONE);
+        assertThat(stamp).isEqualTo(new Mark(0, 0));
+        assertThat(RelayHook.NONE.seenSince(ONE, stamp)).isFalse();
         assertThat(new RelayDirectory.Held("alias", RelayRig.radio("FV:2/1", "One", "u")))
             .hasToString("Held[alias=alias]");
     }

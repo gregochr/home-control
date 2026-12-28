@@ -246,7 +246,7 @@ final class RelayLearning {
             ReloadSpec.Move.toRelay(known.relayUri(), PLAYING), move.unchanged(), result -> {
                 if (result == ReloadSpec.Result.SENT) {
                     plays.movedToRelay(coordinator, favourite.key(), known.station());
-                    plays.check(coordinator, favourite.key(), known.station(), since, move.unchanged());
+                    plays.check(coordinator, favourite.key(), known.station(), since);
                 } else if (result == ReloadSpec.Result.FELL_BACK || result == ReloadSpec.Result.OWED) {
                     // The speaker would not take it: not tried again with this station.
                     plays.rooms().of(coordinator).leftOff(known.station());

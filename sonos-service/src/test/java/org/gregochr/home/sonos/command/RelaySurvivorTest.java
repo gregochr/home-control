@@ -145,7 +145,7 @@ class RelaySurvivorTest {
             relay.moved(1);
             RelayRoom room = relay.plays.rooms().of(RelayScript.player(1));
             relay.shows(1, TransportState.STOPPED, relay.rig.sonos.mediaNow(1));
-            room.owe(RelayKeys.listed(), relay.counts.unchanged(RelayScript.player(1)));
+            Debts.owe(relay, RelayScript.player(1), RelayKeys.listed());
             relay.rig.sonos.loadedOf(1, "x-rincon-queue:1", null);
 
             relay.tick();
