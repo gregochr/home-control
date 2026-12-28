@@ -75,6 +75,11 @@ public interface RelayGate {
         // Only the relay keeps what it saw.
     }
 
+    /** As {@link #ended}, saying whether the load asked for a Play: one that did not stops nothing that was playing. */
+    default void ended(PlayerId coordinator, boolean took, boolean played) {
+        ended(coordinator, took);
+    }
+
     /** The coordinator was read directly, and held {@code uri} in this state. */
     default void found(PlayerId coordinator, TransportState state, String uri) {
         // Only the relay keeps what it saw.
@@ -82,6 +87,16 @@ public interface RelayGate {
 
     /** Whether the coordinator has been seen playing or paused since. */
     default boolean seenSince(PlayerId coordinator, Mark since) {
+        return false;
+    }
+
+    /**
+     * Whether the last intent for the coordinator's room is silence: a move then loads without playing.
+     *
+     * @param coordinator the coordinator
+     * @return true if it is
+     */
+    default boolean silent(PlayerId coordinator) {
         return false;
     }
 }

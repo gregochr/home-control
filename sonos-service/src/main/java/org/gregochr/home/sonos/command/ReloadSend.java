@@ -57,7 +57,7 @@ final class ReloadSend {
             took = sent.loaded();
             return sent;
         } finally {
-            spec.gate().ended(coordinator, took);
+            spec.gate().ended(coordinator, took, play);
         }
     }
 
@@ -172,8 +172,8 @@ final class ReloadSend {
 
     /** Whether a further Play may follow the load: nothing has been asked of the room since. */
     private boolean mayPlay(ReloadSpec spec) {
-        return !ReloadGuard.overtaken(spec, transport)
-            && (spec.recovery() == null || spec.recovery().ask() == Recovery.Answer.START);
+        return !ReloadGuard.overtaken(spec, transport) && (spec.recovery() == null
+            ? !spec.gate().silent(spec.coordinator()) : spec.recovery().ask() == Recovery.Answer.START);
     }
 
     /** The room is owed its music. Whether it may still have it is asked of {@link RecoveryGate} at each try. */

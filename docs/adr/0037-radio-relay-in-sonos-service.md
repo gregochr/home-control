@@ -51,12 +51,13 @@ off until it is played again or the station is learned again; nothing is moved u
 group; and, whatever the cause, one play is moved at most twice, however long it lasts. A play
 that gets no audio marks a station stale and never forgets it, so no room's failure can leave another's address unserved.
 Nor is a room left silent by us forgotten for a command that says nothing of what to play: a ramp or a grouping command
-ends the reload under way, and the room is started again after it. A speaker that connects and plays nothing is given its
-station. Starting a room by itself is bounded (owner decisions, 28 Dec 2026): a stop seen made in the Sonos app may be
-undone only within 30 s of the play and once per play; music owed after a failure is owed for 10 minutes, and a speaker
-the service could not reach, back stopped, gets it within them even if someone stopped it unseen ("Gets music back"); and
-a pause or stop through the API is never undone. Only silence refuses a recovery; asking for music never does (STEP-11
-3.5). Whether a recovery may load a room is decided in one place, by the reload under the coordinator's lock, because a
+ends no debt and stops no recovery under way (only a move to the relay gives way to it). A speaker that connects and plays nothing is given its
+station. Starting a room by itself is bounded (owner decisions, 28 Dec 2026). One record of intents per room decides
+it: silence or music, written when the command arrives, whatever then becomes of it, and by the report for a stop or a
+start made in the Sonos app; the last one decides. A stop in the app may be undone only within 30 s of a play whose music
+has not been seen playing, and once per play; music owed after our own failed move is owed for 10 minutes; a speaker the
+service could not reach, back stopped, gets it within them even if someone stopped it unseen ("Gets music back"). A
+speaker that gives up by itself cannot be told from a person's stop and stays silent (STEP-11 3.5). Whether a recovery may load a room is decided in one place, by the reload under the coordinator's lock, because a
 check made when it was queued is stale by the time it runs; a command accepted and not yet run makes it wait without
 holding anything.
 

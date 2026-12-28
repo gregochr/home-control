@@ -93,6 +93,11 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
+    public void ended(PlayerId coordinator, boolean took, boolean played) {
+        hook.ended(coordinator, took, played);
+    }
+
+    @Override
     public void found(PlayerId coordinator, TransportState state, String uri) {
         hook.found(coordinator, state, uri);
     }

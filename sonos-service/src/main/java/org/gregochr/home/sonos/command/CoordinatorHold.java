@@ -128,30 +128,30 @@ final class CoordinatorHold {
         }
     }
 
-    /** Told the coordinator of something as it goes to the speaker. */
+    /** Told of each command's call as it goes to the speaker: what is really sent. */
     @FunctionalInterface
-    interface Noting {
+    interface Sending {
 
-        /** A call that asks for silence: a pause. */
-        void accept(PlayerId coordinator);
+        /** For a hold that sends no play or pause of anyone's asking: a reload is no one's press. */
+        Sending NONE = (run, coordinator, music) -> { };
 
-        /** A call that asks for music: a play, a move on, or something new to play. */
-        default void music(PlayerId coordinator) {
-            accept(coordinator);
-        }
+        /**
+         * A call is about to go out: a play, a move on or something new to play asks for music, a pause for silence.
+         */
+        void note(Run run, PlayerId coordinator, boolean music);
     }
 
     private final HouseholdLocks locks;
     private final SonosTransport transport;
 
-    private final Noting acting;
+    private final Sending acting;
 
     /** Holds for what sends no play, pause or stop of anyone's asking: a reload. */
     CoordinatorHold(HouseholdLocks locks, SonosTransport transport) {
-        this(locks, transport, coordinator -> { });
+        this(locks, transport, Sending.NONE);
     }
 
-    CoordinatorHold(HouseholdLocks locks, SonosTransport transport, Noting acting) {
+    CoordinatorHold(HouseholdLocks locks, SonosTransport transport, Sending acting) {
         this.locks = locks;
         this.transport = transport;
         this.acting = acting;
@@ -171,7 +171,7 @@ final class CoordinatorHold {
      * @throws HouseholdLocks.LockWaitException if a lock is not free in time
      */
     Result<CallResult<Void>> transport(Run run, PlayerId first, Source source, Deadline deadline,
-                                       TransportSpec.Action action, Noting pausing)
+                                       TransportSpec.Action action, Sending pausing)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         return hold(run, first, source, deadline,
             group -> sendTransport(run, action, source, group, pausing));
@@ -338,13 +338,13 @@ final class CoordinatorHold {
     }
 
     private Step<CallResult<Void>> sendTransport(Run run, TransportSpec.Action action, Source source,
-                                                 Group group, Noting pausing) {
+                                                 Group group, Sending pausing) {
         PlayerId coordinator = group.coordinator();
         return switch (action) {
             case PLAY -> Step.sent(play(run, coordinator));
             case PAUSE -> pauseUnlessOvertaken(run, group);
-            case NEXT -> Step.sent(asking(coordinator).next(coordinator, run.callDeadline()));
-            case PREVIOUS -> Step.sent(asking(coordinator).previous(coordinator, run.callDeadline()));
+            case NEXT -> Step.sent(asking(run, coordinator).next(coordinator, run.callDeadline()));
+            case PREVIOUS -> Step.sent(asking(run, coordinator).previous(coordinator, run.callDeadline()));
             case PLAYPAUSE -> playOrPause(run, source, coordinator, pausing);
         };
     }
@@ -362,7 +362,7 @@ final class CoordinatorHold {
      * direct run that read is a device read, and so a blocking step too; it is the last one, after the state read and
      * right before the send, so nothing waits between it and the send.
      */
-    private Step<CallResult<Void>> playOrPause(Run run, Source source, PlayerId coordinator, Noting pausing) {
+    private Step<CallResult<Void>> playOrPause(Run run, Source source, PlayerId coordinator, Sending pausing) {
         var state = transport.transportInfo(coordinator, run.callDeadline());
         if (!(state instanceof CallResult.Ok<?> ok)) {
             return Step.sent(state.flatMap(read -> new CallResult.Ok<>(null)));
@@ -370,7 +370,7 @@ final class CoordinatorHold {
         return judge(run, source, coordinator, current -> {
             PlayerId held = current.coordinator();
             if (DeviceOutcomes.isPlaying(ok.value())) {
-                pausing.accept(held);
+                pausing.note(run, held, false);
                 return Step.sent(pause(run, held));
             }
             return Step.sent(play(run, held));
@@ -378,22 +378,22 @@ final class CoordinatorHold {
     }
 
     /** The speakers, as one is about to be asked for music: noted before the call goes out. */
-    private SonosTransport asking(PlayerId coordinator) {
-        acting.music(coordinator);
+    private SonosTransport asking(Run run, PlayerId coordinator) {
+        acting.note(run, coordinator, true);
         return transport;
     }
 
     private CallResult<Void> play(Run run, PlayerId coordinator) {
-        return asking(coordinator).play(coordinator, run.callDeadline());
+        return asking(run, coordinator).play(coordinator, run.callDeadline());
     }
 
     private CallResult<Void> pause(Run run, PlayerId coordinator) {
-        acting.accept(coordinator);
+        acting.note(run, coordinator, false);
         return transport.pause(coordinator, run.callDeadline());
     }
 
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
-        acting.music(coordinator);
+        acting.note(run, coordinator, true);
         mark.begin(coordinator);
         CallResult<FavouritePlay> played = null;
         try {

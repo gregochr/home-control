@@ -44,7 +44,7 @@ public final class RelayPlays implements RelayHook {
         this.directory = directory;
         this.counts = counts;
         this.ticker = ticker;
-        this.rooms = new RelayRooms(ticker);
+        this.rooms = new RelayRooms(ticker, counts, directory);
     }
 
     @Override
@@ -124,7 +124,12 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public void ended(PlayerId coordinator, boolean took) {
-        rooms.of(coordinator).speaker.end(took);
+        ended(coordinator, took, true);
+    }
+
+    @Override
+    public void ended(PlayerId coordinator, boolean took, boolean played) {
+        rooms.of(coordinator).speaker.end(took, played);
     }
 
     @Override
@@ -139,7 +144,13 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public void found(PlayerId coordinator, TransportState state, String uri) {
-        rooms.of(coordinator).speaker.found(state, counts.mark(), uri);
+        var at = counts.mark();
+        rooms.notes.heard(coordinator, state, rooms.of(coordinator).speaker.found(state, at, uri), at);
+    }
+
+    @Override
+    public boolean silent(PlayerId coordinator) {
+        return counts.silent(coordinator);
     }
 
     @Override

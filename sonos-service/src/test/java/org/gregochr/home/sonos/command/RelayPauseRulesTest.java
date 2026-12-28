@@ -30,7 +30,7 @@ class RelayPauseRulesTest {
     void aPauseFromTheDeckIsNeverUndone(String stage) throws Exception {
         boolean debt = stage.startsWith("between");
         boolean grouped = stage.startsWith("on another");
-        try (RelayRig relay = debt ? owed(false) : moved(true, grouped)) {
+        try (RelayRig relay = debt ? owed(false) : moved(!"while the way back is sent".equals(stage), grouped)) {
             int pressed = grouped ? 2 : 1;
             Runnable pause = () -> relay.commands.transport(key(relay, pressed), TransportSpec.Action.PAUSE, "test");
             AtomicBoolean done = new AtomicBoolean();

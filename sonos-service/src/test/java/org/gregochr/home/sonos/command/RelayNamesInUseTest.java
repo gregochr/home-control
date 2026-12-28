@@ -27,7 +27,7 @@ class RelayNamesInUseTest {
         room.give(name(3), null);
         room.check = new RelayRoom.Check(name(4), null, 0, new Mark(0, 0), Deadline.after(nanos::get, RelayRoom.WINDOW),
             Set.of(), false, false);
-        room.owe(new RelayRoom.Owed(name(5), new RecoveryGate.Cause(new Mark(0, 0), true, null, 0), 0,
+        room.owe(new RelayRoom.Owed(name(5), new RecoveryGate.Cause(new Mark(0, 0), true, 0), 0,
             new RelayRoom.Standing(Set.of(), Set.of(), null, false, false)), 0);
 
         assertThat(room.namesInUse()).containsExactlyInAnyOrder(name(1), name(2), name(3), name(4), name(5));

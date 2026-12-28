@@ -10,9 +10,9 @@ import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.PlayerId;
 
 /**
- * The one place that answers "may this recovery load this room now?" (docs/STEP-11.md 3.5). Every recovery carries the
- * stamp of what it recovers, and a play, pause or stop that has run since refuses it; one that is still to run makes it
- * wait.
+ * The one place that answers "may this recovery load this room now?" (docs/STEP-11.md 3.5). The room's last intent
+ * decides: after silence nothing starts it, but that a stop seen in the app may be undone once, soon after a play not
+ * yet seen playing. A play, pause or stop still to run makes it wait.
  */
 final class RecoveryGate {
 
@@ -26,14 +26,13 @@ final class RecoveryGate {
      *
      * @param since the load not yet heard, or the moment the station went silent
      * @param unheard whether it is a load not yet heard, or a debt: seeing the room play pays it, and it expires
-     * @param play the play it is all of, or null for the last music asked of the player
      * @param made when the debt was made, or the load sent
      */
-    record Cause(Mark since, boolean unheard, Mark play, long made) {
+    record Cause(Mark since, boolean unheard, long made) {
 
         /** A load that has not been heard. */
         static Cause load(Mark sent) {
-            return new Cause(sent, true, null, sent.at());
+            return new Cause(sent, true, sent.at());
         }
     }
 
@@ -62,39 +61,34 @@ final class RecoveryGate {
 
             @Override
             public void starting() {
-                Cause now = from(holder, cause);
-                Mark play = playOf(holder, now);
-                plays.rooms().of(holder).speaker.stoppedByAnother(play.seq())
-                    .ifPresent(stop -> plays.rooms().undone(play.seq(), stop.seq()));
+                counts.intent(holder).filter(held -> mayUndo(held)).ifPresent(held -> {
+                    plays.rooms().undone(held.play().at().seq(), held.last().at().seq());
+                    counts.undoStop(holder);
+                });
             }
         };
     }
 
-    /** For a room an earlier run left on the relay: any play, pause or stop since the start stops it being started. */
+    /** For a room an earlier run left on the relay: any silence since the start stops it being started. */
     Recovery leftOver(PlayerId holder) {
-        return () -> {
-            if (waiting(holder)) {
-                return Recovery.Answer.WAIT;
-            }
-            counts.settle(unfinished);
-            return counts.silenced(holder).filter(last -> last.seq() > asked(holder)).isPresent()
-                ? Recovery.Answer.HUSH : Recovery.Answer.START;
-        };
+        return () -> waiting(holder) ? Recovery.Answer.WAIT : quiet(holder);
     }
 
-    /** Whether a play, pause or stop of the player's group is still to run. */
+    /** Whether a load for a room that was playing may play it. */
+    Recovery.Answer quiet(PlayerId holder) {
+        return counts.silent(holder) ? Recovery.Answer.HUSH : Recovery.Answer.START;
+    }
+
+    /** Whether a play, pause or stop of the player's group is still to run, or one seen still to be judged. */
     boolean waiting(PlayerId holder) {
-        return counts.pending(holder, unfinished);
+        return counts.pending(holder, unfinished) || plays.rooms().of(holder).speaker.doubt().isPresent();
     }
 
     Recovery.Answer ask(PlayerId holder, Cause cause) {
         if (waiting(holder) || justPressed(holder, cause.since().seq())) {
             return Recovery.Answer.WAIT;
         }
-        if (told(holder, cause)) {
-            return Recovery.Answer.SILENCED;
-        }
-        if (stopRefuses(holder, cause)) {
+        if (told(holder)) {
             return Recovery.Answer.SILENCED;
         }
         return cause.unheard() && over(holder, cause) ? Recovery.Answer.NO : Recovery.Answer.START;
@@ -103,6 +97,13 @@ final class RecoveryGate {
     /** The last time music was asked of the player after the mark numbered {@code after}. */
     Optional<Mark> press(PlayerId holder, long after) {
         return counts.sounded(holder, after);
+    }
+
+    /** The last press of play here, if after the mark numbered {@code after}: a start seen in the app is none. */
+    Optional<Intents.Intent> pressed(PlayerId holder, long after) {
+        return counts.intent(holder).map(Intents.Held::play)
+            .filter(play -> play != null && !play.app() && play.at().seq() > after
+                && play.leader().equals(holder));
     }
 
     /** How much of its ten seconds a press of play has left. */
@@ -119,55 +120,39 @@ final class RecoveryGate {
 
     /**
      * What a recovery recovers, as things stand: music asked for after it, with nothing new loaded (a new load has a
-     * recovery of its own), asks for that music anew: it is owed from then, its age and its rules for a stop with it.
+     * recovery of its own), asks for that music anew: it is owed from then, its age with it.
      */
     private Cause from(PlayerId holder, Cause cause) {
         return press(holder, cause.since().seq())
-            .map(press -> new Cause(press, cause.unheard(), press, press.at()))
+            .map(press -> new Cause(press, cause.unheard(), press.at()))
             .orElse(cause);
     }
 
-    /** The number of the last time music was asked of the player, or zero. */
-    private long asked(PlayerId holder) {
-        return press(holder, 0).map(Mark::seq).orElse(0L);
+    /** Whether the last intent for the player is silence, and not one a recovery may undo. */
+    boolean told(PlayerId holder) {
+        return counts.intent(holder)
+            .filter(held -> held.last().wants() == Intents.Wants.SILENCE && !mayUndo(held)).isPresent();
     }
 
-    /** Whether silence has been asked of the player since, and no music after it. */
-    boolean told(PlayerId holder, Cause cause) {
-        counts.settle(unfinished);
-        Cause now = from(holder, cause);
-        long asked = asked(holder);
-        return counts.silenced(holder).filter(last -> last.seq() > asked)
-            .filter(last -> last.seq() > now.since().seq()
-                || !now.unheard() && last.at() - now.since().at() > 0).isPresent();
+    /**
+     * Whether the last intent is a stop seen in the app that may be undone: within 30 s of a play pressed here whose
+     * music was never seen playing, and the play has had no other stop undone.
+     */
+    private boolean mayUndo(Intents.Held held) {
+        Intents.Intent stop = held.last();
+        return stop.wants() == Intents.Wants.SILENCE && stop.app() && !held.seen() && held.play() != null
+            && stop.at().at() - held.play().at().at() <= Ticker.nanos(START_WITHIN)
+            && plays.rooms().mayUndo(held.play().at().seq(), stop.at().seq());
     }
 
-    /** Whether nothing is left of a load not yet heard: paid, too old, or stopped as only a person would. */
+    /** Whether nothing is left of a load not yet heard: paid, too old, or told to be silent. */
     boolean over(PlayerId holder, Cause cause) {
         Cause now = from(holder, cause);
-        return plays.rooms().of(holder).speaker.seenSince(now.since()) || expired(holder, cause)
-            || stopRefuses(holder, cause);
+        return plays.rooms().of(holder).speaker.seenSince(now.since()) || expired(holder, cause) || told(holder);
     }
 
     /** Whether a load or a debt is too old to start anything. */
     boolean expired(PlayerId holder, Cause cause) {
         return ticker.getAsLong() - from(holder, cause).made() >= Ticker.nanos(OWED_FOR);
-    }
-
-    /** The play a recovery is all of. */
-    private Mark playOf(PlayerId holder, Cause cause) {
-        return cause.play() != null ? cause.play() : press(holder, 0).orElse(cause.since());
-    }
-
-    /**
-     * Whether someone else's stop of the room since the play rules out starting it: more than 30 s after the play, or
-     * the play has had one stop undone already. The one undone may be tried again.
-     */
-    private boolean stopRefuses(PlayerId holder, Cause cause) {
-        Mark play = playOf(holder, from(holder, cause));
-        return plays.rooms().of(holder).speaker.stoppedByAnother(play.seq())
-            .filter(stop -> stop.at() - play.at() > Ticker.nanos(START_WITHIN)
-                || !plays.rooms().mayUndo(play.seq(), stop.seq()))
-            .isPresent();
     }
 }

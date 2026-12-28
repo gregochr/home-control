@@ -43,17 +43,17 @@ class RelayFallbackDecisionTest {
     }
 
     @Test
-    void aDebtSomeoneHasOvertakenIsDroppedAndTheRoomIsStillWatched() {
+    void aDebtSomeoneHasOvertakenIsDroppedAndNothingStartsTheRoom() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.PLAYING);
             room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
-            script.relay.counts.silencing(RelayScript.player(1));
+            Debts.silencing(script.relay.counts, RelayScript.player(1));
 
             script.fallbacks.passOnDebts();
             script.fallbacks.watch(RelayScript.player(1));
 
             assertThat(room.owed).isNull();
-            assertThat(script.sent).singleElement().satisfies(spec -> assertThat(spec.move().resume()).isFalse());
+            assertThat(script.sent).isEmpty();
         }
     }
 

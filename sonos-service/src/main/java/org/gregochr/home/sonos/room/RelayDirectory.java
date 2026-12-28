@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.Favourite;
@@ -493,5 +494,19 @@ public final class RelayDirectory {
     @Override
     public synchronized String toString() {
         return "RelayDirectory[stations=" + entries.size() + "]";
+    }
+
+    /**
+     * Whether any of these speakers has connected since a move, to the station it was given or to the one served now.
+     *
+     * @param given the station the room was given
+     * @param key the key it is served under
+     * @param speakers the speakers asked about
+     * @param since the moment of the move, on the service's ticker
+     * @return true if one has
+     */
+    public boolean anyConnected(RelayStation given, RelayKey key, Set<InetAddress> speakers, long since) {
+        return Stream.concat(Stream.of(given), served(key).stream())
+            .anyMatch(station -> speakers.stream().anyMatch(speaker -> station.connectedSince(speaker, since)));
     }
 }

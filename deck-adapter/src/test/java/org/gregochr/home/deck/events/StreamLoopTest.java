@@ -9,6 +9,8 @@ import org.gregochr.home.deck.testing.FakeEventServer;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 
 /** The stream loop against the fake service: the request, the snapshot, changes, resume and the idle timeout. */
 class StreamLoopTest {
@@ -116,6 +118,28 @@ class StreamLoopTest {
         second.send(": heartbeat\n\n");
         StreamRig.until("the heartbeat to count", () -> rig.link() == LinkState.OK);
         assertThat(lounge().reportedBrightness()).isEqualTo(35.0);
+    }
+
+    /**
+     * The heartbeat is followed by a comment saying the service's time. Comments are nothing but signs of life here,
+     * so with the time, without it or with one nobody can read, the stream is caught up and counts as fresh.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {":heartbeat\n:ts 2027-01-10T08:00:15.000Z\n\n", ":heartbeat\n\n",
+        ":heartbeat\n:ts not a time\n\n", ":ts 2027-01-10T08:00:15.000Z\n\n"})
+    void aHeartbeatCountsWithAServiceTimeWithoutOneAndWithRubbish(String lines) throws Exception {
+        Connection first = online();
+        first.end();
+        rig.reconnect(StreamRig.SECOND);
+        Connection second = rig.server.awaitConnection(2);
+        second.send(dim(2, 35.0));
+        rig.awaitAnnouncements(1);
+
+        second.send(lines);
+
+        StreamRig.until("the heartbeat to count", () -> rig.link() == LinkState.OK);
+        assertThat(rig.freshness.activityAge()).isZero();
+        assertThat(rig.loop.protocolErrors()).isZero();
     }
 
     @Test

@@ -50,6 +50,7 @@ class RelayHeardTest {
     @Test
     void aRoomThatStopsOnAStationItNeverPlayedIsGivenItsOwnAddressAndPlayed() throws Exception {
         try (RelayRig relay = moved()) {
+            relay.stations.getFirst().connected = false;
             reports(relay, TransportState.STOPPED);
 
             after(relay, 5);
@@ -137,6 +138,7 @@ class RelayHeardTest {
     @Test
     void aVolumePressDoesNotKeepARoomSilent() throws Exception {
         try (RelayRig relay = moved()) {
+            relay.stations.getFirst().connected = false;
             relay.commands.volumeStep(relay.rig.room(1).path().substring("rooms/".length()),
                 VolumeStepSpec.Direction.UP, "test");
             relay.settle();
@@ -153,6 +155,7 @@ class RelayHeardTest {
         try (RelayRig relay = new RelayRig(SonosRig.ramping(1))) {
             relay.playsDirectly(1);
             relay.tick();
+            relay.stations.getFirst().connected = false;
             relay.commands.ramp(relay.rig.room(1).path().substring("rooms/".length()), Bodies.json("""
                 {"rampKey":"r1","curve":"linear","from":20,"to":10,"durationMs":1000}"""), "test");
             relay.settle();

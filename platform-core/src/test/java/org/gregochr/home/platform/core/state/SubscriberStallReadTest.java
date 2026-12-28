@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
+import java.time.Instant;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -62,7 +63,7 @@ class SubscriberStallReadTest {
         }
 
         @Override
-        public void sendHeartbeat() {
+        public void sendHeartbeat(Instant at) {
             // not used
         }
 
@@ -85,7 +86,8 @@ class SubscriberStallReadTest {
     }
 
     private Subscriber stalledSubscriber() throws InterruptedException {
-        Subscriber subscriber = new Subscriber(sink, this::read, scheduler, released::add, List.of());
+        Subscriber subscriber = new Subscriber(sink, this::read, scheduler, released::add, one -> { },
+            new Subscriber.Opening(List.of(), scheduler.clock().instant()));
         subscriber.start();
         subscriber.offer(TestData.stateEvent(1, "a"));
         assertThat(sink.entered.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();

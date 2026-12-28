@@ -67,6 +67,16 @@ public final class EventCodec {
     }
 
     /**
+     * Writes a time as an event's {@code ts} is written: UTC with exactly three decimals.
+     *
+     * @param instant the time
+     * @return the text
+     */
+    public static String timestamp(Instant instant) {
+        return TIMESTAMP.format(instant);
+    }
+
+    /**
      * Writes an event as one line of JSON, the envelope with its data.
      *
      * @param event the event

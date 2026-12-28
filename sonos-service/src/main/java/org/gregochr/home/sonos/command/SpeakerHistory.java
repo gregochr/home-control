@@ -16,6 +16,20 @@ final class SpeakerHistory {
         Set.of(TransportState.PLAYING, TransportState.TRANSITIONING);
     private static final Set<TransportState> SEEN = Set.of(TransportState.PLAYING, TransportState.PAUSED);
 
+    /** What a report says, beyond the state itself. */
+    enum Change {
+        /** Of what our load replaced: it says nothing of what was loaded. */
+        STALE,
+        /** Nothing of anyone's doing. */
+        NONE,
+        /** Someone else stopped the room. */
+        STOPPED,
+        /** A stop that may be our own load's, arriving late: the speaker is to be read. */
+        DOUBTED,
+        /** The room went from stopped or paused to playing by someone else's doing. */
+        STARTED
+    }
+
     /** When the room was last reported or found playing or paused. */
     private Mark seen;
     private Mark loaded = new Mark(0, 0);
@@ -23,43 +37,133 @@ final class SpeakerHistory {
     private Mark before = loaded;
     /** What the speaker was last known to do, by a report or a read; null when nobody knows. */
     private TransportState known;
-    /** The last change into stopped that was not our own doing. */
-    private Mark appStop;
     /** Whether a load of our own is under way, and what a read at its end found. */
     private boolean underLoad;
     private TransportState endsIn;
+    /** The address the load under way asks for. */
+    private String asked;
     /** The address the last load replaces, while the speaker may still show it. */
     private String replaced;
     /** Whether what was last known was of that address. */
     private boolean knownOld;
+    /** Whether the load was seen to start, and whether its own stop was seen. */
+    private boolean started;
+    private boolean ownStop;
+    /** After a load that took: the next stop is judged as after it, until the room is seen moving. */
+    private boolean armed;
+    /** The address of a load that failed, which may yet arrive and stop the room. */
+    private String awaited;
+    /** Whether this service has loaded anything here since it started. */
+    private boolean begun;
+    /** The last report of stopped or paused that no play has followed. */
+    private Mark quiet;
+    /** A stop not yet judged. */
+    private Mark doubt;
 
     /**
-     * A speaker reported its state, holding {@code uri}. A change into stopped, from playing or opening, that is not
-     * our own load's, is someone's silence: it is kept with its stamp. Stopped after a state nobody knows, and stopped
-     * again, is not.
-     *
-     * @return whether the report is of what our load replaced, so it says nothing of what was loaded
+     * A speaker reported its state, holding {@code uri}. A change into stopped, from playing or opening, is someone's
+     * silence, unless it is our own load's: between the load and the answer to its Play it is ours until the load is
+     * seen to start. The first stop after a load that took, with the load's own never seen, may be that one arriving
+     * late, and is doubted.
      */
-    synchronized boolean observed(TransportState state, Mark at, String uri) {
+    synchronized Change observed(TransportState state, Mark at, String uri) {
         boolean old = stale(uri);
-        if (underLoad && state == TransportState.STOPPED) {
-            return old;
+        if (underLoad && state == TransportState.STOPPED && !started) {
+            ownStop = true;
+            return old ? Change.STALE : Change.NONE;
         }
-        if (state == TransportState.STOPPED && known != null && MOVING.contains(known)) {
-            appStop = at;
-        }
+        // A stop is someone's whatever address it shows; nothing else of a replaced address says anything.
+        Change change = judge(state, at, uri, old);
         note(state, at, old);
-        return old;
+        return old && change != Change.STOPPED ? Change.STALE : change;
     }
 
-    /** A direct read found the room so, holding {@code uri}. During our own load it is only what the load ends with. */
-    synchronized void found(TransportState state, Mark at, String uri) {
+    private Change judge(TransportState state, Mark at, String uri, boolean old) {
+        if (state == TransportState.STOPPED) {
+            return stopped(at, uri, old);
+        }
+        if (MOVING.contains(state) && !old) {
+            started |= underLoad;
+            armed = false;
+            doubt = null;
+        }
+        if (state == TransportState.PAUSED) {
+            quiet = at;
+        }
+        return state == TransportState.PLAYING && !underLoad && quiet != null ? Change.STARTED : Change.NONE;
+    }
+
+    private Change stopped(Mark at, String uri, boolean old) {
+        if (awaited != null && shows(uri, awaited)) {
+            awaited = null;
+            return Change.NONE;
+        }
+        boolean after = armed;
+        armed = false;
+        // A stop that shows neither the address last loaded nor the one it replaced is a change of source, as when the
+        // room is regrouped, not a stop of that music.
+        if (!old && elsewhere(uri)) {
+            return Change.NONE;
+        }
+        if (after && !ownStop) {
+            quiet = at;
+            doubt = at;
+            return Change.DOUBTED;
+        }
+        if (after || known != null && MOVING.contains(known)) {
+            quiet = at;
+            return Change.STOPPED;
+        }
+        return Change.NONE;
+    }
+
+    /** Whether the report shows an address, and it is not the one last loaded. */
+    private boolean elsewhere(String uri) {
+        return asked != null && uri != null && !shows(uri, asked);
+    }
+
+    private static boolean shows(String uri, String address) {
+        return uri != null && RelayUris.sameMedia(address, uri);
+    }
+
+    /** The quiet a start followed; told once. */
+    synchronized Optional<Mark> follows() {
+        Optional<Mark> was = Optional.ofNullable(quiet);
+        quiet = null;
+        return was;
+    }
+
+    /** The stop still to be judged, if any. */
+    synchronized Optional<Mark> doubt() {
+        return Optional.ofNullable(doubt);
+    }
+
+    /** The stop has been judged. */
+    synchronized boolean judged(Mark stop) {
+        boolean waiting = stop.equals(doubt);
+        if (waiting) {
+            doubt = null;
+        }
+        return waiting;
+    }
+
+    /**
+     * A direct read found the room so, holding {@code uri}. During our own load it is only what the load ends with;
+     * at any other time it is as good as a report.
+     */
+    synchronized Change found(TransportState state, Mark at, String uri) {
+        if (!underLoad && (armed || !begun) && state == TransportState.STOPPED) {
+            // A read says nobody stopped it: only a report is judged against a load, and a room an earlier run left
+            // on the relay stopped when that run's relay went.
+            note(state, at, stale(uri));
+            return Change.NONE;
+        }
         if (!underLoad) {
-            observed(state, at, uri);
-            return;
+            return observed(state, at, uri);
         }
         endsIn = state;
         note(state, at, stale(uri));
+        return Change.NONE;
     }
 
     private void note(TransportState state, Mark at, boolean old) {
@@ -81,13 +185,21 @@ final class SpeakerHistory {
      */
     synchronized void begin(String target, String media) {
         underLoad = true;
+        begun = true;
         known = null;
         endsIn = null;
+        asked = target;
+        started = false;
+        ownStop = false;
+        armed = false;
+        awaited = null;
+        quiet = null;
+        doubt = null;
         replaced = target == null || media == null || RelayUris.sameMedia(media, target) ? null : media;
     }
 
-    /** The load has ended. */
-    synchronized void end(boolean took) {
+    /** The load has ended; {@code took} says whether its calls were all accepted. */
+    synchronized void end(boolean took, boolean played) {
         underLoad = false;
         if (took && knownOld) {
             // What was last heard is of before a load the speaker holds: its own stop may still be on the way.
@@ -96,6 +208,9 @@ final class SpeakerHistory {
         if (endsIn == TransportState.STOPPED) {
             known = endsIn;
         }
+        // A load without a Play stops nothing that was playing, so no late stop of it is anyone's to judge.
+        armed = took && played && !started && endsIn == null;
+        awaited = took ? null : asked;
     }
 
     /** Whether this address is the one our load replaced. A report of any other ends that. */
@@ -124,11 +239,6 @@ final class SpeakerHistory {
     /** The stamp of the last load. */
     synchronized Mark loaded() {
         return loaded;
-    }
-
-    /** The last time someone else was seen to stop the room, after the mark numbered {@code after}. */
-    synchronized Optional<Mark> stoppedByAnother(long after) {
-        return Optional.ofNullable(appStop).filter(at -> at.seq() > after);
     }
 
     /** Whether the room has been seen playing or paused since. */

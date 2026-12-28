@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.room;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.PlayerId;
 
 /** The one-room lookup behind every room endpoint: a key to the catalogue's entry, or 404. */
 public final class RoomLookup {
@@ -44,6 +45,16 @@ public final class RoomLookup {
             return Optional.empty();
         }
         return states.catalogue().room(ResourceKey.of(key));
+    }
+
+    /**
+     * Whether a player's group is shown playing: its coordinator last reported playing, or on the way to it.
+     *
+     * @param player any player of the group
+     * @return true if it is
+     */
+    public boolean showsPlaying(PlayerId player) {
+        return states.showsPlaying(player);
     }
 
     /**

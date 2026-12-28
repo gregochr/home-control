@@ -105,8 +105,9 @@ final class RelayHandBack {
         // No gate for a room that plays: the read and the start are under the coordinator's lock, so a pause accepted
         // before shutdown has run (the read finds it paused), runs after the start and wins, or is dropped with its
         // queue.
-        addresses.forEach(key -> reloads.send(coordinator, reloads.stationTarget(key),
-            ReloadSpec.Move.toStation(ANY, HEARD), () -> true, result -> { }));
+        // One whose last intent is silence is handed back without being played.
+        addresses.forEach(key -> reloads.sendLast(coordinator, reloads.stationTarget(key),
+            ReloadSpec.Move.toStation(ANY, HEARD), () -> gate.quiet(coordinator), result -> { }));
     }
 
     /** A room owed its music, or stopped on a station it has not been heard on, is started if it may be. */

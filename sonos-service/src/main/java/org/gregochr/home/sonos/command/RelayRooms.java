@@ -8,6 +8,7 @@ import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,8 +29,12 @@ final class RelayRooms {
     private final LongSupplier ticker;
     private final Map<PlayerId, RelayRoom> rooms = new ConcurrentHashMap<>();
 
-    RelayRooms(LongSupplier ticker) {
+    /** What speakers are seen to do, on its way into the record of intents. */
+    final RelayNotes notes;
+
+    RelayRooms(LongSupplier ticker, CommandCounts counts, RelayDirectory directory) {
         this.ticker = ticker;
+        this.notes = new RelayNotes(this, counts, directory);
     }
 
     RelayRoom of(PlayerId coordinator) {
