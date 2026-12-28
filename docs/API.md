@@ -464,13 +464,14 @@ no-op) if anything has been done to the room's group since it was decided on, an
 towards the relay waits for a ramp over the group to end, and a ramp carries on through a reload back to the station.
 A station started in the Sonos app is left as it is.
 
-If a room falls silent because of such a move, the service starts it again by itself, within limits: never once it has
-been told to pause or to play something else through this API; never after it has been seen playing or paused and then
-stopped; a room never seen playing only if it is first reported stopped within 30 s of the play (so a stop pressed in the
-Sonos app in those seconds may be undone once); and music owed after a failed move for 10 minutes. A room still opening
-10 s after its load is given its station's own address and started again. A ramp with `thenOff` counts as a pause only
-once it completes and pauses the room: one still waiting or running, or cancelled or replaced, does not stop the music
-being put back.
+If a room falls silent because of such a move, the service starts it again by itself, within limits. It never does so
+after a pause or stop through this API (one pressed while the speaker was unreachable included) until music is asked for
+again; `play`, `next`, `previous` or a new favourite, item or stream never stop it. A stop made in the Sonos app is left
+alone too, except that one made within 30 s of the play may be undone once. Music owed after a failed move is owed for 10
+minutes. A speaker the service could not reach, which comes back stopped, is given the music it is owed within those 10
+minutes, even if someone stopped it in the Sonos app meanwhile, unseen by the service. A room still opening 10 s after its
+load is given its station's own address and started again. A ramp with `thenOff` counts as a pause only once it completes
+and pauses the room: one still waiting or running, or cancelled or replaced, does not stop the music being put back.
 
 The relay keeps what it has learned of a Global Player station by the station (service 279 and its number), so favourites
 of one station share it, two under different accounts included: one learned address, one verdict on whether the station

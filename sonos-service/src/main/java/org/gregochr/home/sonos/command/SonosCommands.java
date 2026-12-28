@@ -11,7 +11,6 @@ import java.util.TreeSet;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.RampCommands;
-import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
@@ -112,16 +111,17 @@ public final class SonosCommands {
      * was asked for all the same: silence is noted, so that nothing starts the room by itself (docs/STEP-11.md 3.5).
      */
     private Catalogue.RoomEntry transportRoom(String room, TransportSpec.Action action) {
+        boolean taken = false;
         try {
             Topology topology = household();
             Catalogue.RoomEntry entry = rooms.find(room);
             available(entry, topology, true);
+            taken = true;
             return entry;
-        } catch (CommandRejectedException refused) {
-            if (action == TransportSpec.Action.PAUSE) {
+        } finally {
+            if (!taken && action == TransportSpec.Action.PAUSE) {
                 rooms.findOptional(room).ifPresent(entry -> counts.silencing(entry.player()));
             }
-            throw refused;
         }
     }
 

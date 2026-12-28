@@ -50,7 +50,7 @@ final class SpeakerHistory {
         return old;
     }
 
-    /** A direct read found the room so, holding {@code uri}. During our own load it is only what that load ends with. */
+    /** A direct read found the room so, holding {@code uri}. During our own load it is only what the load ends with. */
     synchronized void found(TransportState state, Mark at, String uri) {
         if (!underLoad) {
             observed(state, at, uri);

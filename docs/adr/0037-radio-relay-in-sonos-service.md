@@ -45,11 +45,13 @@ group; and, whatever the cause, one play is moved at most twice, however long it
 that gets no audio marks a station stale and never forgets it, so no room's failure can leave another's address unserved.
 Nor is a room left silent by us forgotten for a command that says nothing of what to play: a ramp or a grouping command
 ends the reload under way, and the room is started again after it. A speaker that connects and plays nothing is given its
-station. Starting a room by itself is bounded (owner decision, 28 Dec 2026): a room never seen playing only if first
-reported stopped within 30 s of the load, music owed after a failure for 10 minutes, and never once it has played or paused
-or been told what to play (STEP-11 3.5). Whether a recovery may load a room is decided in one place, by
-the reload under the coordinator's lock, because a check made when it was queued is stale by the time it runs; a command
-accepted and not yet run makes it wait without holding anything.
+station. Starting a room by itself is bounded (owner decisions, 28 Dec 2026): a stop seen made in the Sonos app may be
+undone only within 30 s of the play and once per play; music owed after a failure is owed for 10 minutes, and a speaker
+the service could not reach, back stopped, gets it within them even if someone stopped it unseen ("Gets music back"); and
+a pause or stop through the API is never undone. Only silence refuses a recovery; asking for music never does (STEP-11
+3.5). Whether a recovery may load a room is decided in one place, by the reload under the coordinator's lock, because a
+check made when it was queued is stale by the time it runs; a command accepted and not yet run makes it wait without
+holding anything.
 
 ## Options considered
 
