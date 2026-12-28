@@ -63,11 +63,12 @@ class MusicProjectionTest {
             "music_calm_name", "Calm",
             "music_calm_item", "global-player:station:global_svc_374",
             "music_calm_play",
-            "\"item\":{\"provider\":\"global-player\",\"type\":\"station\",\"id\":\"global_svc_374\"}",
+            "\"item\":{\"provider\":\"global-player\",\"type\":\"station\",\"id\":\"global_svc_374\"},"
+                + "\"title\":\"Calm\"",
             "music_dinner_name", "Dinner",
             "music_dinner_item", "apple-music:playlist:" + PLAYLIST,
             "music_dinner_play", "\"item\":{\"provider\":\"apple-music\",\"type\":\"playlist\",\"id\":\""
-                + PLAYLIST + "\"},\"shuffle\":true"));
+                + PLAYLIST + "\"},\"title\":\"Dinner\",\"shuffle\":true"));
     }
 
     @Test
@@ -78,8 +79,41 @@ class MusicProjectionTest {
         assertThat(values).containsExactlyEntriesOf(Map.of("music_online", "1"));
     }
 
+    private String play(String name, Boolean shuffle) {
+        return projector.music(views("ok", Map.of("entries/calm", entry(name, CALM, shuffle)))).get("music_calm_play");
+    }
+
+    private static final String ITEM_PART =
+        "\"item\":{\"provider\":\"global-player\",\"type\":\"station\",\"id\":\"global_svc_374\"}";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Calm", "Café Ωmega 2", "東京 ٤٢", "Rock 'n' Roll", "Drum-n-Bass", "R&B", "Mr. Chill",
+        "Sun, Sea", "Go!", "A+B", "Hits (UK)", "Calm: Evenings", "AC/DC"})
+    void aNameOfLettersDigitsSpacesAndPlainPunctuationIsTheTitle(String name) {
+        assertThat(play(name, null)).isEqualTo(ITEM_PART + ",\"title\":\"" + name + "\"");
+    }
+
     @Test
-    void shuffleOffIsSaidAndTheNameIsNeverInThePlayPart() {
+    void theTitleIsTrimmedAndComesBeforeShuffle() {
+        assertThat(play("  Calm  ", false)).isEqualTo(ITEM_PART + ",\"title\":\"Calm\",\"shuffle\":false");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"$(custom:x)", "Say \"hi\"", "back\\slash", "Party \uD83C\uDF89", "\uD835\uDC00 bold",
+        "lone \uD800", "Fifty $", "[Live]", "{Live}", "Tab\there", "Line\nbreak", "bidi \u202E over",
+        "mark \u200E here", "no\u00A0break", "Under_score", "Why?", "100%", "Cafe\u0301", "", "   "})
+    void aNameWithAnythingElseGivesNoTitleAtAll(String name) {
+        assertThat(play(name, true)).isEqualTo(ITEM_PART + ",\"shuffle\":true");
+    }
+
+    @Test
+    void aNameLongerThanTheServicesTitleLimitGivesNoTitle() {
+        assertThat(play("a".repeat(200), null)).isEqualTo(ITEM_PART + ",\"title\":\"" + "a".repeat(200) + "\"");
+        assertThat(play("a".repeat(201), null)).isEqualTo(ITEM_PART);
+    }
+
+    @Test
+    void shuffleOffIsSaidAndAHostileNameIsNeverInThePlayPart() {
         Map<String, String> values = projector.music(views("ok", Map.of(
             "entries/dinner", entry("Say \"hi\" $(custom:x) and a very long name that goes on and on", DINNER,
                 false))));

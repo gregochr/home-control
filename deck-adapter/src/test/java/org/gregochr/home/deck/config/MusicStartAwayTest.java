@@ -42,12 +42,12 @@ class MusicStartAwayTest {
     private static final List<String> ENTRIES = List.of("calm", "dinner");
     private static final Map<String, String> SAVED = Map.of(
         "music_calm_name", "Calm", "music_calm_item", "global-player:station:global_svc_374",
-        "music_calm_play", body("global-player", "station", "global_svc_374"),
+        "music_calm_play", body("global-player", "station", "global_svc_374", "Calm"),
         "music_dinner_name", "Dinner", "music_dinner_item", "apple-music:album:1234567890",
-        "music_dinner_play", body("apple-music", "album", "1234567890"));
+        "music_dinner_play", body("apple-music", "album", "1234567890", "Dinner"));
     private static final Map<String, String> CHANGED_CALM = Map.of(
         "music_calm_name", "Quiet", "music_calm_item", "apple-music:album:42",
-        "music_calm_play", body("apple-music", "album", "42"));
+        "music_calm_play", body("apple-music", "album", "42", "Quiet"));
 
     private final Map<String, String> kept = new ConcurrentHashMap<>(SAVED);
     private final List<String> mismatches = new CopyOnWriteArrayList<>();
@@ -59,8 +59,9 @@ class MusicStartAwayTest {
     private FakeCompanionServer companion;
     private ConfigurableApplicationContext context;
 
-    private static String body(String provider, String type, String id) {
-        return "\"item\":{\"provider\":\"" + provider + "\",\"type\":\"" + type + "\",\"id\":\"" + id + "\"}";
+    private static String body(String provider, String type, String id, String name) {
+        return "\"item\":{\"provider\":\"" + provider + "\",\"type\":\"" + type + "\",\"id\":\"" + id + "\"},"
+            + "\"title\":\"" + name + "\"";
     }
 
     private static String entry(String name, String provider, String type, String id) {

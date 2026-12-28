@@ -996,7 +996,7 @@ unofficial local interface, so a speaker update can break it. Body (required):
 |---|---|---|
 | `item` | object | `{"provider", "type", "id"}`. Give this or `link`, not both. |
 | `link` | string, at most 2,048 characters | A share link instead of `item`. |
-| `title` | string, optional | What the speaker is given as the title. Cleaned as a stream's is and cut to 200 characters; it must not be blank after that. It is not in state. |
+| `title` | string, optional | What the speaker is given as the title, for an item and a station alike. Control characters, unpaired surrogates, bidirectional marks, `$(` and characters XML cannot hold are removed (nothing else is, and nothing is refused for them), it is cut to 200 characters without splitting a surrogate pair, and trimmed; 400 `invalid-request` if it is not a string or nothing is left. It is not in state. |
 | `shuffle` | boolean, optional | Shuffle on or off. Left out, the play mode is neither read nor set. |
 | `members` | array of room keys, optional | As for favourites. |
 | `volume` | integer 0 to 100, optional | As for favourites. |

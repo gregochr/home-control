@@ -2,7 +2,8 @@
 # on the server. The service picks a change up without a restart. A wrong file changes nothing while the service runs.
 #
 # Each entry needs a name and exactly one of `item` and `link`. A link is an Apple Music share link to a playlist, an
-# album or a song. `shuffle` (true or false) is optional and is an error on a station. At most 200 entries.
+# album or a song. The deck sends the name as the title the Sonos app shows only if it holds nothing but letters,
+# digits, spaces and ' - & . , ! + ( ) : / (no quotes, $, brackets or emoji); otherwise it sends no title. `shuffle` (true or false) is optional and is an error on a station. At most 200 entries.
 # An empty list is written `entries: {}`. The playlist and album ids below are made up.
 entries:
   calm:

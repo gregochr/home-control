@@ -49,7 +49,10 @@ the adapter writes them.
 
 With `deck.music-url` set, each entry in `deck.variables.music-entries` has three variables:
 `music_<key>_name` (the label), `music_<key>_item` (`<provider>:<type>:<id>`) and `music_<key>_play` (the part of a
-play request's body). **Tick "Persist value" on these three** (the template does): without it a Companion restart
+play request's body: the item, the entry's name as `title`, and `shuffle` when the entry says so). The name is the
+title only when it is made of letters and digits of any language, spaces and `' - & . , ! + ( ) : /`, and is at most
+200 characters; any other name, an emoji or a quote in it included, gives a body with no title (the Sonos app then
+shows the name of a favourite of a station, else its id). **Tick "Persist value" on these three** (the template does): without it a Companion restart
 empties them, and they stay empty until the music service answers again. Nothing else needs the tick.
 
 The adapter never empties them because the music service is away, restarted or reading a wrong file. It empties all

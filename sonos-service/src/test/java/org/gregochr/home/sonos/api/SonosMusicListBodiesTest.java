@@ -54,6 +54,8 @@ class SonosMusicListBodiesTest extends SonosApiTestBase {
             Object shuffle = list.get(entry + ".shuffle");
             String body = "{\"item\":{\"provider\":\"" + item.provider().label() + "\",\"type\":\""
                 + item.type().label() + "\",\"id\":\"" + item.id() + "\"}"
+                // As the deck writes it: every name of the example list is one it passes on.
+                + ",\"title\":\"" + list.getProperty(entry + ".name") + "\""
                 + (shuffle == null ? "" : ",\"shuffle\":" + shuffle) + ",\"volume\":15}";
             mvc.perform(json(post("/v1/rooms/room_1/item"), body)).andExpect(status().isAccepted());
         }

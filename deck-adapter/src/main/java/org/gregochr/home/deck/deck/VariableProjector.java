@@ -118,7 +118,7 @@ public final class VariableProjector {
                 if (entry.name() != null && entry.item() != null) {
                     values.put(VariableNames.musicName(key), Formats.text(entry.name()));
                     values.put(VariableNames.musicItem(key), entry.item().key());
-                    values.put(VariableNames.musicPlay(key), PlayBody.of(entry.item(), entry.shuffle()));
+                    values.put(VariableNames.musicPlay(key), PlayBody.of(entry.item(), entry.name(), entry.shuffle()));
                 }
             } else if (LIST_OK.equals(home.list())) {
                 values.put(VariableNames.musicName(key), EMPTY);

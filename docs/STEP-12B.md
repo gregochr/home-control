@@ -150,8 +150,12 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
 - `music_<key>_item`: `<provider>:<type>:<id>`, the form of `sonos_room_<room>_item`: the button lights when the two are equal, not empty, and the room plays:
   `$(custom:sonos_room_<room>_item) == $(custom:music_<key>_item) && $(custom:sonos_room_<room>_playing) == 1 && $(custom:music_<key>_item) != ''`
   (without the last part a blank key lights up while the radio plays, as `"" == ""`);
-- `music_<key>_play`: a body part, `"item":{…}` plus `,"shuffle":true` or `false` when the entry says so. Written by the JSON mapper from checked
-  values, never cut, and with no name in it, so nothing needs escaping.
+- `music_<key>_play`: a body part, `"item":{…}`, then `,"title":"<name>"` when the name is harmless, then
+  `,"shuffle":true` or `false` when the entry says so. The name is the title only if, trimmed, every character is a
+  letter or digit of any language, a space or one of `' - & . , ! + ( ) : /` (no surrogate pairs) and it is at most
+  200 long; otherwise there is no title, never a cleaned-up one. So nothing in it needs escaping inside Companion and
+  none of it can name a Companion variable. Written by the JSON mapper from checked
+  values, never cut.
 
 **The label and the play body never disagree.** The three are one ordered set in the adapter's push book. `_play` is emptied first, then `_name` and
 `_item` are sent, and the new `_play` only after both were taken, when that is needed: the name or item really changes, a request's result is unknown
