@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.Optional;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +46,24 @@ class RunnerWakesTest {
         }
 
         assertThat(rig.pacer.declined).isNotEmpty().allSatisfy(ramp -> assertThat(ramp.resource()).isEqualTo(lounge));
+    }
+
+    @Test
+    void aStepThatFellDueWhileTheOneBeforeWasStillInFlightIsNotSettledUntilItTooHasLanded() {
+        rig.pacer.next = ramp -> Optional.of(ramp.startTick());
+        assertThat(RunnerWakes.stepsSettled(rig.runner, rig.h.queues)).as("the pass issues a step").isFalse();
+        assertThat(RunnerWakes.stepInFlight(rig.h.queues)).as("the worker has not run it").isTrue();
+        assertThat(RunnerWakes.passIsComplete(rig.runner)).as("a pass alone says nothing is left undone").isTrue();
+        assertThat(RunnerWakes.stepsSettled(rig.runner, rig.h.queues)).isFalse();
+
+        rig.h.runNext("lounge");
+
+        assertThat(RunnerWakes.stepInFlight(rig.h.queues)).isFalse();
+        assertThat(RunnerWakes.stepsSettled(rig.runner, rig.h.queues)).as("the step still due is issued").isFalse();
+        rig.pacer.next = ramp -> Optional.empty();
+        rig.h.runNext("lounge");
+        assertThat(rig.points).hasSize(2);
+        assertThat(RunnerWakes.stepsSettled(rig.runner, rig.h.queues)).isTrue();
     }
 
     @Test

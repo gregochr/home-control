@@ -76,71 +76,125 @@
       "persistCurrentValue": false,
       "sortOrder": 7
     },
-    "sonos_link": {
+    "music_calm_item": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
-      "persistCurrentValue": false,
+      "persistCurrentValue": true,
       "sortOrder": 8
     },
-    "sonos_online": {
+    "music_calm_name": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
-      "persistCurrentValue": false,
+      "persistCurrentValue": true,
       "sortOrder": 9
     },
-    "sonos_room_lounge_favourite": {
+    "music_calm_play": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
-      "persistCurrentValue": false,
+      "persistCurrentValue": true,
       "sortOrder": 10
     },
-    "sonos_room_lounge_grouped": {
+    "music_dinner_item": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
-      "persistCurrentValue": false,
+      "persistCurrentValue": true,
       "sortOrder": 11
     },
-    "sonos_room_lounge_item": {
+    "music_dinner_name": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
-      "persistCurrentValue": false,
+      "persistCurrentValue": true,
       "sortOrder": 12
     },
-    "sonos_room_lounge_muted": {
+    "music_dinner_play": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
-      "persistCurrentValue": false,
+      "persistCurrentValue": true,
       "sortOrder": 13
     },
-    "sonos_room_lounge_online": {
+    "music_link": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 14
     },
-    "sonos_room_lounge_playing": {
+    "music_online": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 15
     },
-    "sonos_room_lounge_track": {
+    "music_sync_ts": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 16
     },
-    "sonos_room_lounge_volume": {
+    "sonos_link": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 17
     },
-    "sonos_sync_ts": {
+    "sonos_online": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 18
+    },
+    "sonos_room_lounge_favourite": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 19
+    },
+    "sonos_room_lounge_grouped": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 20
+    },
+    "sonos_room_lounge_item": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 21
+    },
+    "sonos_room_lounge_muted": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 22
+    },
+    "sonos_room_lounge_online": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 23
+    },
+    "sonos_room_lounge_playing": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 24
+    },
+    "sonos_room_lounge_track": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 25
+    },
+    "sonos_room_lounge_volume": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 26
+    },
+    "sonos_sync_ts": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 27
     }
   }
 }

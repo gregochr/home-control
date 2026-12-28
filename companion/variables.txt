@@ -6,6 +6,15 @@ hue_scene_lounge_relax_active
 hue_sync_ts
 hue_zone_lounge_brightness
 hue_zone_lounge_on
+music_calm_item
+music_calm_name
+music_calm_play
+music_dinner_item
+music_dinner_name
+music_dinner_play
+music_link
+music_online
+music_sync_ts
 sonos_link
 sonos_online
 sonos_room_lounge_favourite

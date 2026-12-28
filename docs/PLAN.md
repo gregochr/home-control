@@ -60,6 +60,7 @@ hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ 
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
 music-service/                  library/ apple/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
+history/                        store/ (STEP-13, ADR-0044): the event history's SQLite store; no app yet
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
@@ -1297,6 +1298,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 | `hue_link`, `sonos_link` | `ok`, `syncing`, `stale` or `offline`: the adapter's own stream to that service |
 | `sonos_sync_ts`, `hue_sync_ts` | Unix seconds, advanced only while that service's stream is fresh |
 | `deck_sync_ts`, `deck_last_error` | Unix seconds (adapter heartbeat); short text or empty |
+| `music_<entry>_name`, `_item`, `_play` | Only with `deck.music-url`: the label (40 characters), `<provider>:<type>:<id>`, and the `"item":{…}` part of a play body. Persisted in Companion; emptied only when the entry leaves a list that is `ok`, except that `_play` is emptied first and filled last around a change (STEP-12B section 5). `music_online`, `music_link` and `music_sync_ts` are as for the other services |
 
 - Companion layout for the Mini: a home page (Sonos play/pause, Hue room toggle, a scene recall, all-off, page keys)
   and one page per service. Step 6 (STEP-6 6b) ships only a placeholder template with the two Generic HTTP connections

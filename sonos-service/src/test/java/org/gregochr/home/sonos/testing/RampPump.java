@@ -6,18 +6,15 @@ import org.gregochr.home.platform.core.command.RunnerWakes;
 import org.gregochr.home.platform.core.testing.Eventually;
 
 /**
- * Moves a ramping {@link SonosRig}'s manual clock a second at a time without relying on how quickly the threads run.
- * A plain step of the clock is unreliable for two reasons, and the pump answers each without moving time past what
- * the test asked for:
- * <ul>
- *   <li>the runner arms its next wake only after a point's result has been taken, so a step made at that moment can
- *       find no wake yet, or a point not yet queued, and "no point in flight" is then true before the point began;
- *   <li>a pass that finds a queue's lock busy (a worker still finishing the command before) hands the ramp nothing and
- *       arms a retry a quarter of a second ahead, on a clock the test is not moving. So after each step the pump
- *       repeats one pass at the current time until a pass leaves nothing undone: that is the retry taken early, and
- *       it ends whatever the schedule.
- * </ul>
- * Only then does it wait for the point that pass queued to finish.
+ * Moves a {@link SonosRig}'s scheduler while a volume ramp runs, without relying on how quickly the threads run. A
+ * second of the clock is only moved once every step due before it has settled: a point has finished on its worker, and
+ * a pass of the runner made after that found nothing more to issue. Without that pass a slow worker lets the clock
+ * pass over a step, which the product then rightly never writes (a late call takes the curve's level at the time it is
+ * made, docs/STEP-9.md 2.4). Waiting only for the point is not enough, because the runner arms its next wake when the
+ * worker pokes it, which is after the point can be seen to have finished. A pass that finds a queue lock busy is
+ * repeated, as the retry it arms is on a clock the test is not moving.
+ *
+ * <p>A test that means a step to be overtaken moves the clock itself, with {@code rig.scheduler.advance}.
  */
 public final class RampPump {
 
@@ -25,14 +22,15 @@ public final class RampPump {
     }
 
     /**
-     * Moves time on a second at a time, letting every point that falls due finish before the next second.
+     * Moves the rig's scheduler {@code seconds} one second at a time, with every step due settled before each move and
+     * after the last.
      *
-     * @param rig a rig made by {@link SonosRig#ramping}
-     * @param room the number of the room whose ramp is watched for its point in flight
+     * @param rig the rig
+     * @param room the number of the room the ramp is on
      * @param seconds how many seconds to move
      */
     public static void advance(SonosRig rig, int room, int seconds) {
-        awaitTracked(rig, room);
+        settle(rig, room);
         for (int second = 0; second < seconds; second++) {
             rig.scheduler.advance(Duration.ofSeconds(1));
             settle(rig, room);
@@ -40,16 +38,15 @@ public final class RampPump {
     }
 
     /**
-     * Repeats the runner's pass at the current time until it leaves nothing undone, then waits for the point.
+     * Waits for every step due now, of any ramp, to have settled, and leaves the runner's next wake armed.
      *
-     * @param rig a rig made by {@link SonosRig#ramping}
-     * @param room the number of the room whose ramp is watched for its point in flight
+     * @param rig the rig
+     * @param room the number of the room the ramp is on
      */
     public static void settle(SonosRig rig, int room) {
         awaitTracked(rig, room);
-        Eventually.await("the runner's pass to leave nothing undone", () -> RunnerWakes.passIsComplete(rig.ramps));
-        Eventually.await("the point to finish", () -> rig.queues.ledger().ramp(rig.room(room))
-            .map(view -> !view.pointInFlight()).orElse(true));
+        Eventually.await("every step due to have settled",
+            () -> RunnerWakes.stepsSettled(rig.ramps, rig.queues));
     }
 
     /**
