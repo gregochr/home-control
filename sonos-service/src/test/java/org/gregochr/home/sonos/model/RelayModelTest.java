@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +25,10 @@ class RelayModelTest {
         long seeds = Long.getLong("relay.model.seeds", FIXED);
         if (System.getProperty("relay.model.show") != null) {
             show(System.getProperty("relay.model.show"));
+            return;
+        }
+        if (System.getProperty("relay.model.minimal") != null) {
+            minimal(System.getProperty("relay.model.minimal"));
             return;
         }
         Map<String, List<Long>> broken = new TreeMap<>();
@@ -56,6 +61,19 @@ class RelayModelTest {
         for (String seed : seeds.split(",")) {
             System.out.println("=== seed " + seed);
             Sim.run(Scenario.of(Long.parseLong(seed))).timeline().forEach(System.out::println);
+        }
+    }
+
+    /** Prints each seed's run cut down to the fewest events that still break its first rule. */
+    private static void minimal(String seeds) {
+        for (String seed : seeds.split(",")) {
+            Scenario whole = Scenario.of(Long.parseLong(seed));
+            Sim.run(whole).broken.stream().findFirst().ifPresent(what -> {
+                Scenario small = Shrinker.shrink(whole, Shrinker.signature(what));
+                System.out.println("minimal " + seed + " | " + Shrinker.signature(what) + " | " + small.events().stream()
+                    .map(event -> event.kind() + ":" + event.room() + "@" + event.gap() + "/" + event.value())
+                    .collect(Collectors.joining(" ")));
+            });
         }
     }
 }

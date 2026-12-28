@@ -106,7 +106,9 @@ final class Motifs {
 
     private void stopBeforeTheSend() {
         add(moved(), STALL, 1);
-        add(soon(), any(DECK_FAVOURITE, DECK_PLAY, DECK_TOGGLE), 1);
+        if (random.nextBoolean()) {
+            add(soon(), any(DECK_FAVOURITE, DECK_PLAY, DECK_TOGGLE), 1);
+        }
         add(soon(), any(APP_STOP, APP_PAUSE), 1);
         add(moved(), SETTLE, 1);
     }

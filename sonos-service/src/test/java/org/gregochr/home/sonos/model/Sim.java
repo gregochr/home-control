@@ -97,10 +97,20 @@ final class Sim {
                 world.violated("R1: after quiet, room " + number + " plays by our doing, though silenced by "
                     + room.silencedBy);
             }
+            judgeUnmoved(speaker, room);
             // Owed at the moment the world went quiet and still owed now: by sound, whatever the speaker says.
             if (world.truth.owed(number, world.now()) && !speaker.audible()) {
                 judgeOwed(speaker, room);
             }
+        }
+    }
+
+    /** Music wanted on a station that can be relayed, long quiet: it has had its usual move (3.5). */
+    private void judgeUnmoved(Speaker speaker, Truth.Room room) {
+        boolean wanted = !room.silenced && room.pressedHere && room.failedMoves == 0;
+        if (wanted && speaker.audible() && !speaker.onRelay() && relayable(speaker.uri)
+                && speaker.usStartedAt != Long.MIN_VALUE) {
+            world.violated("MOVE: room " + speaker.number + " plays on its direct address and is never moved");
         }
     }
 
