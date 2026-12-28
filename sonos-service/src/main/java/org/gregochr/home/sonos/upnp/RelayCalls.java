@@ -23,6 +23,12 @@ interface RelayCalls extends ItemCalls {
     }
 
     @Override
+    default CallResult<FavouritePlay> playStation(PlayerId coordinator, Favourite station, RelaySource relay,
+                                                  Deadlines deadlines) {
+        return new FavouritePlays(speaker()).play(coordinator, station, relay, deadlines);
+    }
+
+    @Override
     default CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
                                   Deadlines deadlines) {
         return new FavouritePlays(speaker()).load(coordinator, favourite, relayUri, play, deadlines);

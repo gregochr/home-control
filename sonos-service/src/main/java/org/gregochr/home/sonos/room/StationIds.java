@@ -18,12 +18,13 @@ public final class StationIds {
     /**
      * The identity of the station a favourite plays.
      *
-     * @param favouriteId the favourite's hashed id
+     * @param favouriteId the favourite's hashed id, or the number of a station played with no favourite
      * @param favouriteUri the favourite's own URI, or null if not known
      * @return the station's identity
      */
     public static StationId of(String favouriteId, String favouriteUri) {
-        Optional<String> station = GlobalPlayer.read(favouriteUri).map(MusicItem::id);
+        Optional<String> station = GlobalPlayer.isNumber(favouriteId) ? Optional.of(favouriteId)
+            : GlobalPlayer.read(favouriteUri).map(MusicItem::id);
         return new StationId(station.orElse(favouriteId), station.isPresent());
     }
 

@@ -17,6 +17,7 @@ import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -205,6 +206,31 @@ public final class RoomStates implements DeviceListener {
     public Optional<Favourite> listed(String favouriteId, String uri) {
         return favourites.stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId)
             && uri.equals(found.uri())).findFirst();
+    }
+
+    /**
+     * The first listed favourite of a station, for the title and picture a play of the station by its number borrows.
+     *
+     * @param number the station's number
+     * @return the favourite, or empty if the household has none of it
+     */
+    public Optional<Favourite> favouriteOfStation(String number) {
+        return favourites.stream().filter(found -> GlobalPlayer.read(found.uri())
+            .filter(item -> item.id().equals(number)).isPresent()).findFirst();
+    }
+
+    /**
+     * Records that a station was played by its number on a coordinator, so that its rooms name no favourite while the
+     * coordinator stays loaded with it.
+     *
+     * @param coordinator the coordinator
+     * @param uri the address that was played
+     */
+    public void playedStation(PlayerId coordinator, String uri) {
+        lock.run(() -> {
+            played.put(coordinator, new Played(null, null, uri, true));
+            publish();
+        });
     }
 
     /**

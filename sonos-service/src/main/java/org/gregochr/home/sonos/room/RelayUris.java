@@ -7,15 +7,17 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.gregochr.home.sonos.device.GlobalPlayer;
+
 /**
  * The relay address a speaker is given in place of a favourite's own URI (docs/STEP-11.md 3.6):
- * {@code x-rincon-mp3radio://<ip>:<port>/radio/<favourite id>-<version>} (see {@link RelayKey}). The two are all it
- * takes to find the favourite again, so an address from an earlier run, whatever the host's address was then, is still
- * recognised.
+ * {@code x-rincon-mp3radio://<ip>:<port>/radio/<favourite id>-<version>}, or {@code /radio/global_svc_<n>} for a
+ * station played by its number (see {@link RelayKey}). The name is all it takes to find what was played again, so an
+ * address from an earlier run, whatever the host's address was then, is still recognised.
  */
 public final class RelayUris {
 
-    private static final String NAMED = "([0-9a-f]{16})-([0-9a-f]{16})";
+    private static final String NAMED = "(?:([0-9a-f]{16})-([0-9a-f]{16})|(global_svc_[0-9]{1,6}))";
 
     private static final Pattern RELAY =
         Pattern.compile("x-rincon-mp3radio://[0-9.]{7,15}:[0-9]{1,5}/radio/" + NAMED);
@@ -38,7 +40,8 @@ public final class RelayUris {
      */
     public static Optional<String> of(InetAddress host, int port, RelayKey key) {
         return host instanceof Inet4Address ? Optional.of("x-rincon-mp3radio://" + host.getHostAddress() + ":" + port
-            + "/radio/" + key.favouriteId() + "-" + key.version()) : Optional.empty();
+            + "/radio/" + key.favouriteId() + (key.version().isEmpty() ? "" : "-" + key.version()))
+            : Optional.empty();
     }
 
     /**
@@ -72,7 +75,12 @@ public final class RelayUris {
     }
 
     private static Optional<RelayKey> named(Matcher matcher) {
-        return matcher.matches() ? Optional.of(new RelayKey(matcher.group(1), matcher.group(2))) : Optional.empty();
+        if (!matcher.matches()) {
+            return Optional.empty();
+        }
+        String station = matcher.group(3);
+        return Optional.of(station == null ? new RelayKey(matcher.group(1), matcher.group(2))
+            : new RelayKey(station, ""));
     }
 
     /**
@@ -101,9 +109,25 @@ public final class RelayUris {
      * the relay took the room, else from the catalogue.
      */
     static String unmapped(String uri, Catalogue catalogue, KeptVersions<String> held) {
-        return key(uri).flatMap(key -> held.get(key).or(() -> catalogue.favourites()
+        return key(uri).flatMap(key -> stationAddress(key).or(() -> held.get(key)).or(() -> catalogue.favourites()
                 .stream().filter(favourite -> favourite.id().equals(key.favouriteId()) && favourite.uri() != null)
                 .map(Catalogue.FavouriteEntry::uri).findFirst()))
             .orElse(uri);
+    }
+
+    /** The address of the station a name is the number of, which needs nothing kept. */
+    private static Optional<String> stationAddress(RelayKey key) {
+        return GlobalPlayer.isNumber(key.favouriteId())
+            ? Optional.of(GlobalPlayer.uri(key.favouriteId())) : Optional.empty();
+    }
+
+    /**
+     * Tells whether a media URI is a relay address of a station played by its number.
+     *
+     * @param uri any media URI, or null
+     * @return true if it is
+     */
+    public static boolean isStationName(String uri) {
+        return favouriteId(uri).filter(GlobalPlayer::isNumber).isPresent();
     }
 }

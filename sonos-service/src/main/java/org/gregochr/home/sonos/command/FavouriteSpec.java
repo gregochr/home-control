@@ -22,6 +22,11 @@ public record FavouriteSpec(String alias, String favouriteId, List<String> membe
     }
 
     @Override
+    public String relayId() {
+        return favouriteId;
+    }
+
+    @Override
     public String name() {
         return "favourite";
     }

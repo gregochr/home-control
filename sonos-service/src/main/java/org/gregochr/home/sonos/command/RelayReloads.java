@@ -7,6 +7,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RelayDirectory;
@@ -39,8 +41,17 @@ final class RelayReloads {
         this.windows = windows;
     }
 
-    /** A favourite to move to the relay: as the catalogue lists it now, if it does with a URI. */
+    /**
+     * A favourite to move to the relay: as the catalogue lists it now, if it does with a URI. A station played by its
+     * number needs no favourite: its number says all there is to say.
+     */
     Optional<ReloadSpec.Target> target(String favouriteId) {
+        if (GlobalPlayer.isNumber(favouriteId)) {
+            Optional<Favourite> favourite = states.favouriteOfStation(favouriteId);
+            Favourite station = GlobalPlayer.station(favouriteId,
+                favourite.map(Favourite::title).orElse(""), favourite.map(Favourite::artUri).orElse(null));
+            return Optional.of(new ReloadSpec.Target(favouriteId, null, station.uri(), station));
+        }
         return states.catalogue().favourites().stream()
             .filter(favourite -> favourite.id().equals(favouriteId) && favourite.uri() != null)
             .map(favourite -> new ReloadSpec.Target(favouriteId, favourite.key().value(), favourite.uri(), null))
@@ -55,7 +66,7 @@ final class RelayReloads {
         return directory.copyHeld(key)
             .map(held -> new ReloadSpec.Target(key, held.alias(), held.favourite().uri(), held.favourite()))
             .or(() -> target(key.favouriteId())
-                .map(listed -> new ReloadSpec.Target(key, listed.alias(), listed.uri(), null)))
+                .map(listed -> new ReloadSpec.Target(key, listed.alias(), listed.uri(), listed.copy())))
             .orElseGet(() -> new ReloadSpec.Target(key, null, null, null));
     }
 

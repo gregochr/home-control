@@ -36,6 +36,7 @@ abstract class FakeRelayCalls implements SonosTransport {
 
     private final List<String> loaded = new CopyOnWriteArrayList<>();
     private final List<ItemPlay> items = new CopyOnWriteArrayList<>();
+    private final List<Favourite> stationPlays = new CopyOnWriteArrayList<>();
 
     /** The favourites this household lists. */
     abstract CallResult<List<Favourite>> favouritesRead();
@@ -114,6 +115,28 @@ abstract class FakeRelayCalls implements SonosTransport {
         return setAndPlay(coordinator, "playFavourite(" + FakeSonos.number(coordinator) + ",direct)",
             relay.favouriteUri(), true, deadlines)
             .map(done -> new FavouritePlay(ok.value().kind(), ok.value().uri(), null, true));
+    }
+
+    /** As the real client does a station: no browse; through the relay, and directly if that fails. */
+    @Override
+    public CallResult<FavouritePlay> playStation(PlayerId coordinator, Favourite station, RelaySource relay,
+                                                 Deadlines deadlines) {
+        String player = "playStation(" + FakeSonos.number(coordinator) + ",";
+        stationPlays.add(station);
+        if (relay != null) {
+            CallResult<Void> started = setAndPlay(coordinator, player + "relay)", relay.relayUri(), true, deadlines);
+            if (started instanceof CallResult.Ok<Void>) {
+                return new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), station,
+                    false));
+            }
+        }
+        return setAndPlay(coordinator, player + "direct)", station.uri(), true, deadlines)
+            .map(done -> new FavouritePlay(FavouritePlay.Kind.PLAYED, station.uri(), null, relay != null));
+    }
+
+    /** The stations played so far, as they were given. */
+    public List<Favourite> stationPlays() {
+        return List.copyOf(stationPlays);
     }
 
     @Override

@@ -72,19 +72,20 @@ public final class RelayPlays implements RelayHook {
     @Override
     public void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result, Offer offer) {
         RelayRoom room = rooms.of(coordinator);
-        if (!(spec instanceof FavouriteSpec favourite)) {
+        String id = spec.relayId();
+        if (id == null) {
             room.played(null);
             return;
         }
-        room.played(new RelayRoom.Intent(favourite.favouriteId(), result.uri(), result.relayed(), false));
+        room.played(new RelayRoom.Intent(id, result.uri(), result.relayed(), false));
         if (result.missedRelay()) {
             room.leftOff(offer.station());
             miss();
         }
         if (result.relayed()) {
-            RelayKey key = RelayKey.of(favourite.favouriteId(), result.relayedFrom().uri());
+            RelayKey key = RelayKey.of(id, result.relayedFrom().uri());
             room.give(key, offer.station());
-            took(favourite.favouriteId(), favourite.alias(), result.relayedFrom());
+            took(id, spec.alias(), result.relayedFrom());
             check(coordinator, key, offer.station(), offer.since());
         }
     }
