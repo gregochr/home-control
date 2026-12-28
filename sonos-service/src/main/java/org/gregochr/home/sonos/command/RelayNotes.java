@@ -1,8 +1,10 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.sonos.device.Group;
@@ -37,11 +39,11 @@ final class RelayNotes {
         if (change == SpeakerHistory.Change.STALE || !counts.leads(player)) {
             return;
         }
-        if (change == SpeakerHistory.Change.DOUBTED && neverGotIt(player)) {
-            // Ours either way, so there is nothing to read the speaker for.
+        if (change == SpeakerHistory.Change.DOUBTED && (neverGotIt(player) || counts.absent(player))) {
+            // Ours either way, or of a speaker that is out of reach: there is nothing to read it for.
             rooms.of(player).speaker.judged(at);
         } else if (change == SpeakerHistory.Change.STOPPED) {
-            if (!neverGotIt(player)) {
+            if (!neverGotIt(player) && !counts.absent(player)) {
                 counts.appStopped(player, at);
             }
         } else if (change == SpeakerHistory.Change.PLAYING) {
@@ -61,6 +63,11 @@ final class RelayNotes {
      * playing when it came to lead ends a stop seen in the app, which was the grouping's and not the room's.
      */
     void regrouped(Topology topology) {
+        // One in no group any more is out of reach, as one that says it is offline.
+        Set<PlayerId> seen = topology.groups().stream().flatMap(group -> group.members().stream())
+            .collect(Collectors.toSet());
+        led.keySet().stream().filter(player -> !seen.contains(player))
+            .forEach(player -> rooms.of(player).speaker.unknown());
         for (Group group : topology.groups()) {
             PlayerId coordinator = group.coordinator();
             for (PlayerId member : group.members()) {
@@ -70,7 +77,7 @@ final class RelayNotes {
                 }
             }
             rooms.of(coordinator).speaker.stillPlaying().ifPresent(at -> counts.playing(coordinator,
-                new Intents.Playing(at, false, 0, 0, false)));
+                new Intents.Playing(at, false, 0, 0, false, 0)));
         }
     }
 

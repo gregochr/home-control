@@ -221,6 +221,11 @@ public final class CommandCounts implements CoordinatorHold.Sending {
         intents.appStop(group(coordinator), coordinator, at);
     }
 
+    /** Whether the player is in none of the groups last read: it has vanished. */
+    boolean absent(PlayerId player) {
+        return transport.topology().filter(topology -> topology.groupOf(player).isEmpty()).isPresent();
+    }
+
     /** Whether the music last asked of the player has been seen playing. */
     boolean seen(PlayerId player) {
         return intents.of(player).filter(Intents.Held::seen).isPresent();
