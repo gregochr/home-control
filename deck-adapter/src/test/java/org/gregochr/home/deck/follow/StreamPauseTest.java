@@ -261,6 +261,23 @@ class StreamPauseTest {
     }
 
     @Test
+    void aWaiterThatFailsInAPauseIsLoggedAndTheLoopStillResumes() throws Exception {
+        rig = FollowerRig.hue();
+        rig.loop.pause();
+        rig.waiter.failNextWait(new IllegalStateException("waiter"));
+
+        try (LogCapture log = new LogCapture()) {
+            rig.loop.start();
+            LoopBench.until("the failure to be logged", () -> log.messages()
+                .contains("The hue stream loop's wait failed with IllegalStateException; it goes on"));
+            awaitParked();
+            rig.loop.resume();
+
+            assertThat(rig.server.awaitRequest(1)).isNotNull();
+        }
+    }
+
+    @Test
     void aResumeWithoutAPauseDoesNothing() throws Exception {
         rig = FollowerRig.hue();
         online();

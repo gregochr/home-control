@@ -248,6 +248,19 @@ class StreamOrderTest {
     }
 
     @Test
+    void aHandlerThatOnlyTakesEventsIgnoresEverythingElseItIsTold() {
+        StreamOrder plain = new StreamOrder(event -> StreamHandler.NOTHING, null);
+        long generation = plain.begin().generation();
+        plain.apply(generation, snapshot(RUN, 1));
+
+        plain.heartbeat(generation);
+        plain.disconnected();
+        plain.sequenceBroken(generation);
+
+        assertThat(plain.protocolErrors()).isEqualTo(1);
+    }
+
+    @Test
     void eachConnectionGetsAGenerationLaterThanTheLast() {
         long first = order.begin().generation();
         long second = order.begin().generation();
