@@ -78,6 +78,12 @@ gap(id, service, from_ts, to_ts, reason)
 - **Order** is `ts`, then `id`. Within one service and epoch `seq` is the true order. Indexes on `(ts, id)`, `(service, resource, ts)`, the command's id, and `gap(service, from_ts)`.
 - **A day is a day at home**: `history.zone` (required), so two days a year have 23 or 25 hours.
 
+**As built in 13b.1a** (ADR-0044). Added to the table above: `held` (the state a ramp's thinning is holding back, in
+the file so a kill loses nothing), `schema_meta` (the oldest app that may write, and the probe's write), and
+`latest.epoch` and `latest.reported_at` (whether a resource has been seen in this run, and `not_before`). The `command`
+view exists; `what_happened` needs the causes and comes with 13b.2. The gap reason `file-replaced` is not written yet:
+nothing tells the store a restored copy apart until 13b.2 makes the copies.
+
 ### Why it happened
 
 `what_happened` lists commands, and the states whose `reported` changed (without `art`). **A cause is judged for each kind of change in a state, never for the state as a whole**, since one state can carry a new track and a step of a
@@ -160,14 +166,15 @@ All of it is additive, with no address. The deck and admin-app don't change.
 | 13a.1 | The follower split from the deck's half, inside deck-adapter | 12.3d released |
 | 13a.2 | The move to `platform-client`, and the gates | 13a.1 |
 | 13b.0 | `BindCheck` shared | |
-| 13b.1 | The module and its store: schema, positions, gaps, snapshots, thinning, pacts | 13a.2, 13b.0 |
-| 13b.2 | Causes, the API, retention, limits, status, the nightly copy | 13b.1 |
+| 13b.1a | The module and its store alone: schema, positions, gaps, snapshots, thinning | nothing |
+| 13b.1b | The app: following the streams into the store, pacts | 13a.2, 13b.0, 13b.1a |
+| 13b.2 | Causes, the API, retention, limits, status, the nightly copy | 13b.1b |
 | 13b.3 | Image, compose, scripts, backup, watch, SETUP. No Java | 13b.2, 12.3b.2 |
 | 13c | The radio's cuts in sonos-service | 12.3a |
 | 13d | A History page in admin-app: day, room and client (GET forms, as in 12.3e), the timeline with its gaps, cuts a day | 13b.2, 12.3e |
 
-13a.1, 13b.1 and 13c get two review lenses each. The history writes its own pacts for each service it follows, and 13d adds admin-app's with the history. 13b.1 brings an ADR (SQLite, the first writable mount, the schema and
-roll-back rule) and updates CLAUDE.md, PLAN and `AGENTS.md`.
+13a.1, 13b.1a, 13b.1b and 13c get two review lenses each. The history writes its own pacts for each service it follows, and 13d adds admin-app's with the history. 13b.1a brings an ADR (SQLite, the schema and roll-back rule;
+ADR-0044) and updates CLAUDE.md, PLAN and `AGENTS.md`; the first writable mount comes with 13b.3.
 
 ## 9. Tests that matter
 
@@ -184,6 +191,7 @@ roll-back rule) and updates CLAUDE.md, PLAN and `AGENTS.md`.
 
 ## 10. For the owner
 
-1. How long to keep it: 2 years unless they say otherwise.
-2. Others live in the house, and it records which rooms were used and when, never who. Is that all right with them?
+1. How long to keep it. **Decided by the owner, 2026-12-27: 2 years.**
+2. Others live in the house, and it records which rooms were used and when, never who. **Decided by the owner,
+   2026-12-27: everyone at home is happy with it.**
 3. Before the release with 13b.3: make the folder, install `sqlite3`, and add the third healthchecks.io check.

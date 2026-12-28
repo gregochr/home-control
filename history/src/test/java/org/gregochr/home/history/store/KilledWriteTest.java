@@ -1,0 +1,119 @@
+package org.gregochr.home.history.store;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.time.Duration;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** Killed between any two steps of a write: each event once, and none lost. */
+class KilledWriteTest {
+
+    @TempDir
+    Path folder;
+
+    /** What the follower does with one delivery, given a store after a restart. */
+    @FunctionalInterface
+    private interface Delivery {
+        void to(HistoryStore store, Fixture fixture) throws StoreException;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anEventThatEndsARampIsStoredOnceWithTheHeldOneWhereverTheProcessDies(boolean after) throws Exception {
+        killedAtEveryStep(after, (store, fixture) -> fixture.state(store, Fixture.SONOS, 5, "rooms/lounge",
+            Fixture.room(9, "Invented Song")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aHeldBackStateIsHeldOnceWhereverTheProcessDies(boolean after) throws Exception {
+        killedAtEveryStep(after, (store, fixture) -> fixture.state(store, Fixture.SONOS, 5, "rooms/lounge",
+            Fixture.fading(9, "Invented Song", "ramp-1")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSnapshotAndItsGapAreStoredOnceWhereverTheProcessDies(boolean after) throws Exception {
+        killedAtEveryStep(after, (store, fixture) -> fixture.snapshot(store, Fixture.SONOS, "epoch-two", 3,
+            "rooms/lounge", Fixture.room(40, "Another Song"), "rooms/study", Fixture.room(1, "Quiet")));
+    }
+
+    @Test
+    void aKillWhileTheSchemaIsMadeLeavesAFileThatCanStillBeMade() throws Exception {
+        for (int at = 1;; at++) {
+            Fixture fixture = new Fixture(Files.createTempDirectory(folder, "schema"));
+            FailingConnections failing = new FailingConnections(at, false);
+            fixture.opener = failing;
+            try (HistoryStore store = fixture.store()) {
+                store.open();
+            } catch (StoreException e) {
+                assertThat(e.trouble()).isEqualTo(Trouble.DISK_LOW);
+            }
+            fixture.opener = DriverManager::getConnection;
+            try (HistoryStore store = fixture.opened()) {
+                assertThat(fixture.query("PRAGMA user_version")).isEqualTo("1");
+                assertThat(store.events(0, 10)).isEmpty();
+            }
+            if (!failing.fired()) {
+                assertThat(at).isGreaterThan(5);
+                return;
+            }
+        }
+    }
+
+    private void killedAtEveryStep(boolean after, Delivery delivery) throws Exception {
+        Outcome expected = run(new FailingConnections(0, false), delivery);
+        int steps = 0;
+        for (int at = 1;; at++) {
+            FailingConnections failing = new FailingConnections(at, after);
+            Outcome outcome = run(failing, delivery);
+            assertThat(outcome).as("killed %s step %s", after ? "after" : "before", at).isEqualTo(expected);
+            if (!failing.fired()) {
+                break;
+            }
+            steps++;
+        }
+        assertThat(steps).isGreaterThan(5);
+    }
+
+    /** What is in the file afterwards. */
+    private record Outcome(List<String> events, String held, List<Gap> gaps, List<Followed> streams) {
+    }
+
+    private Outcome run(FailingConnections failing, Delivery delivery) throws Exception {
+        Fixture fixture = new Fixture(Files.createTempDirectory(folder, "run"));
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, "rooms/lounge",
+                Fixture.room(40, "Invented Song"));
+            fixture.advance(Duration.ofSeconds(1));
+            fixture.state(store, Fixture.SONOS, 2, "rooms/lounge", Fixture.fading(12, "Invented Song", "ramp-1"));
+            fixture.advance(Duration.ofSeconds(1));
+            fixture.state(store, Fixture.SONOS, 3, "rooms/lounge", Fixture.fading(11, "Invented Song", "ramp-1"));
+        }
+        // the close above stored the held one: hold another, in a run that is not closed
+        HistoryStore dying = fixture.store();
+        fixture.advance(Duration.ofSeconds(1));
+        fixture.state(dying, Fixture.SONOS, 4, "rooms/lounge", Fixture.fading(10, "Invented Song", "ramp-1"));
+        fixture.advance(Duration.ofSeconds(1));
+        HistoryStore killed = new HistoryStore(new StoreSettings(fixture.file, 0, fixture.free::get, fixture.clock,
+            fixture.clock.ticker(), fixture.scheduler, failing));
+        try {
+            delivery.to(killed, fixture);
+        } catch (StoreException e) {
+            assertThat(e.trouble()).isEqualTo(Trouble.DISK_LOW);
+        }
+        // the restart: the follower gives the same delivery again
+        HistoryStore restarted = fixture.store();
+        delivery.to(restarted, fixture);
+        return new Outcome(Fixture.lines(restarted), fixture.query("SELECT seq FROM held"), restarted.gaps(),
+            restarted.streams());
+    }
+}

@@ -27,6 +27,7 @@
         <module>music-service</module>
         <module>hue-service</module>
         <module>sonos-service</module>
+        <module>history</module>
     </modules>
 
     <properties>
