@@ -60,6 +60,9 @@ final class RelayPresses {
             if (station.isPresent()) {
                 room.check = new RelayRoom.Check(key.get(), station.get(), at.at(), at,
                     Deadline.after(ticker, gate.remaining(at)), press.get().group(), true, true);
+            } else {
+                // Played at an address nothing serves, as before left-over recovery: the Play is owed too.
+                plays.debts().arm(coordinator, key.get(), at, false);
             }
         }
     }

@@ -205,6 +205,9 @@ final class ReloadRunner {
     private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, boolean play,
                          ReloadOnce done) {
         ReloadSend.Sent sent;
+        if (play && favourite != null) {
+            spec.gate().arm(spec.coordinator(), spec.favourite().key(), spec.move().resume());
+        }
         spec.windows().begin(rooms);
         try {
             sent = favourite == null ? sends.clear(run, spec.coordinator())

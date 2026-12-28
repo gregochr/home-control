@@ -155,6 +155,11 @@ final class SpeakerHistory {
         asked = uri;
     }
 
+    /** Whether the speaker has said it plays since the mark. */
+    synchronized boolean playedSince(Mark mark) {
+        return playedAt != null && playedAt.seq() > mark.seq();
+    }
+
     /** The last report of playing, while the speaker was last known to be. */
     synchronized Optional<Mark> stillPlaying() {
         return settled == TransportState.PLAYING ? Optional.ofNullable(playedAt) : Optional.empty();

@@ -116,6 +116,11 @@ public final class RelayPlays implements RelayHook {
         return counts.groupOf(coordinator);
     }
 
+    @Override
+    public void arm(PlayerId coordinator, RelayKey key, boolean collected) {
+        debts().arm(coordinator, key, counts.mark(), collected);
+    }
+
     /** Whether music was last asked of the player, as the one leading, and nothing is loaded for it yet. */
     boolean musicAsked(PlayerId player) {
         return rooms.of(player).speaker.loaded().seq() == 0 && counts.intent(player)

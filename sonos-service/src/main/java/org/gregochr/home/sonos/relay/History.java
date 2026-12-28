@@ -7,6 +7,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /** What a station remembers of its joins and listeners. Not thread safe: the station's lock guards it. */
 final class History {
@@ -18,6 +19,8 @@ final class History {
     private final Deque<Long> failedJoins = new ArrayDeque<>();
     private final Deque<Ending> endings = new ArrayDeque<>();
     private final Map<InetAddress, Long> connected = new HashMap<>();
+    /** When audio last went out to each address. */
+    private final Map<InetAddress, Long> took = new HashMap<>();
 
     void joinFailed(long now) {
         forgetOldJoins(now);
@@ -36,6 +39,15 @@ final class History {
     boolean connectedSince(InetAddress from, long since) {
         Long at = connected.get(from);
         return at != null && at - since >= 0;
+    }
+
+    void took(InetAddress from, long now) {
+        took.put(from, now);
+    }
+
+    boolean tookSince(Predicate<InetAddress> from, long since) {
+        return took.entrySet().stream()
+            .anyMatch(entry -> entry.getValue() - since >= 0 && from.test(entry.getKey()));
     }
 
     void ended(Ending ending) {

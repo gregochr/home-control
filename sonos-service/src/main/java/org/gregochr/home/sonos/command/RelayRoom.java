@@ -335,7 +335,12 @@ final class RelayRoom {
         }
     }
 
-    /** The room has been heard playing: nothing is owed it. */
+    /** A new load: what it is owed replaces what was. */
+    synchronized void arm(Owed debt) {
+        owed = debt;
+    }
+
+    /** Nothing is owed the room any more. */
     synchronized void paid() {
         owed = null;
     }

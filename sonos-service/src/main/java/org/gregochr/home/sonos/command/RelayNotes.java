@@ -55,7 +55,6 @@ final class RelayNotes {
     void readPlaying(PlayerId coordinator) {
         RelayRoom room = rooms.of(coordinator);
         RelayUris.key(room.media).ifPresent(key -> room.heard(key, counts.mark()));
-        room.paid();
     }
 
     /**

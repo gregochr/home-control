@@ -156,7 +156,6 @@ final class RelayReloads {
                 // What was just set, until the speaker's event says so: the next tick must not act on the old address.
                 room.media = address(favourite, move);
                 room.settled();
-                room.paid();
                 if (!move.relayed()) {
                     room.onRelay(false);
                 }
@@ -165,18 +164,10 @@ final class RelayReloads {
                 // As good as reported: nothing is owed it, and a later stop is someone's own. It waits as after any
                 // reload that sent nothing, or a report that never comes would have it asked at every tick.
                 room.heard(favourite.key(), plays.mark());
-                room.paid();
                 room.failed(unchanged);
             }
             case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
-            case OWED -> {
-                room.failed(unchanged);
-                // A try of a debt keeps the debt it has, and never makes one afresh.
-                if (!move.resume()) {
-                    RelayDebts debts = plays.debts();
-                    debts.owe(coordinator, favourite.key(), room.speaker.loaded(), debts.groupOf(coordinator));
-                }
-            }
+            case OWED -> room.failed(unchanged);
             case WAIT -> {
                 // Neither a failure nor a try: asked again once what is to run has run.
             }

@@ -70,6 +70,7 @@ final class PlayRelay {
                     // The load's stamp, taken before its Play can go out, and with it the check.
                     relay.checking(coordinator, key, offer.station(), offer.since());
                     relay.stamp(coordinator);
+                    relay.arm(coordinator, key, false);
                     return relayed.get();
                 }, direct);
             }

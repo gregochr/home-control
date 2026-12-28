@@ -114,6 +114,7 @@ final class RelayConnection {
                     }
                     byte[] audio = chunk.get().audio();
                     write(out, titles == null ? audio : titles.wrap(audio, chunk.get().title()));
+                    listener.took();
                 } else if (listener.ended()) {
                     ended.compareAndSet(null, EndReason.STATION_ENDED);
                 } else if (!started && first.hasPassed()) {

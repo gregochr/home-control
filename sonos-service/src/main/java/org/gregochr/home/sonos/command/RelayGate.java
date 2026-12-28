@@ -101,6 +101,10 @@ public interface RelayGate {
         return false;
     }
 
+    /** A load that should play is going out: the room is owed its music until audio is seen to reach it. */
+    default void arm(PlayerId coordinator, RelayKey key, boolean collected) {
+    }
+
     /** A relay address is about to be sent to the coordinator: its connection is to be checked. */
     default void checking(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
         // Only the relay checks.

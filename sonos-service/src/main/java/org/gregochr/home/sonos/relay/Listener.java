@@ -37,6 +37,11 @@ public final class Listener implements AutoCloseable {
         return station.next(this, deadline);
     }
 
+    /** The audio last read has been written out to the listener. */
+    void took() {
+        station.took(from);
+    }
+
     /** Whether the station has stopped, so that nothing more will come. */
     public boolean ended() {
         return ended;
