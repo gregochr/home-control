@@ -1,5 +1,8 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.stream.Stream;
+import java.util.Set;
+import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.function.LongSupplier;
@@ -132,7 +135,49 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public void found(PlayerId coordinator, TransportState state, String uri) {
-        rooms.of(coordinator).speaker.found(state, counts.mark(), uri);
+        Mark at = counts.mark();
+        noted(coordinator, state, rooms.of(coordinator).speaker.found(state, at, uri), at);
+    }
+
+    /**
+     * Writes into the record of intents what a speaker was seen to do. Only a coordinator's stop or start is anyone's
+     * doing: a member's is the grouping's.
+     */
+    void noted(PlayerId player, TransportState now, SpeakerHistory.Change change, Mark at) {
+        if (change == SpeakerHistory.Change.STALE || !counts.leads(player)) {
+            return;
+        }
+        if (change == SpeakerHistory.Change.STOPPED) {
+            if (!neverGotIt(player)) {
+                counts.appStopped(player, at);
+            }
+        } else if (change == SpeakerHistory.Change.STARTED) {
+            rooms.of(player).speaker.follows().ifPresent(quiet -> counts.appStarted(player, quiet, at));
+        }
+        if (now == TransportState.PLAYING) {
+            counts.seenPlaying(player);
+        }
+    }
+
+    /**
+     * Whether a move's connection check is open and no speaker has connected to its station since: a stop is then our
+     * failed move, not anyone's doing. A connection that may be another room's counts as this room's, to be quiet.
+     */
+    private boolean neverGotIt(PlayerId coordinator) {
+        RelayRoom room = rooms.of(coordinator);
+        RelayRoom.Check check = room.check;
+        if (check == null || check.pressed() || room.heardSince(check)) {
+            return false;
+        }
+        Set<InetAddress> speakers = counts.speakers();
+        return Stream.concat(Stream.of(check.station()), directory.served(check.key()).stream())
+            .noneMatch(station -> speakers.stream()
+                .anyMatch(speaker -> station.connectedSince(speaker, check.since())));
+    }
+
+    @Override
+    public boolean silent(PlayerId coordinator) {
+        return counts.silent(coordinator);
     }
 
     @Override

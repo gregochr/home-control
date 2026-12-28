@@ -10,6 +10,7 @@ import java.util.TreeSet;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -90,16 +91,16 @@ public final class SonosCommands {
      * @return the command's id
      */
     public CommandId transport(String room, TransportSpec.Action action, String clientId) {
-        Catalogue.RoomEntry entry = transportRoom(room, action);
+        Optional<Mark> pressed = rooms.findOptional(room)
+            .map(found -> counts.press(List.of(found.player()), () -> wants(found.player(), action)));
+        Catalogue.RoomEntry entry = transportRoom(room);
         boolean wish = action == TransportSpec.Action.PLAY || action == TransportSpec.Action.PLAYPAUSE;
         List<PlayerId> players = List.of(entry.player());
         return queues.enqueueTelling(SonosKinds.room(entry.key()), new TransportSpec(action), clientId, command -> {
             counts.accepted(players);
             counts.pressed(players, command.id());
             counts.asked(players, command.id());
-            if (action == TransportSpec.Action.PAUSE) {
-                counts.pausing(entry.player(), command.id());
-            }
+            pressed.ifPresent(press -> counts.queued(command.id(), press));
             if (wish) {
                 counts.wished(command, players);
             }
@@ -107,22 +108,29 @@ public final class SonosCommands {
     }
 
     /**
-     * The room a transport command is for, if it can take one. A pause refused because the speaker cannot be reached
-     * was asked for all the same: silence is noted, so that nothing starts the room by itself (docs/STEP-11.md 3.5).
+     * What a transport command is taken for until it has run. A play-or-pause goes by what was shown: what a command
+     * still to run asks, else what the speaker last reported.
      */
-    private Catalogue.RoomEntry transportRoom(String room, TransportSpec.Action action) {
-        boolean taken = false;
-        try {
-            Topology topology = household();
-            Catalogue.RoomEntry entry = rooms.find(room);
-            available(entry, topology, true);
-            taken = true;
-            return entry;
-        } finally {
-            if (!taken && action == TransportSpec.Action.PAUSE) {
-                rooms.findOptional(room).ifPresent(entry -> counts.silencing(entry.player()));
-            }
-        }
+    private Intents.Wants wants(PlayerId player, TransportSpec.Action action) {
+        return switch (action) {
+            case PAUSE -> Intents.Wants.SILENCE;
+            case PLAYPAUSE -> shownPlaying(player) ? Intents.Wants.SILENCE : Intents.Wants.MUSIC;
+            case PLAY, NEXT, PREVIOUS -> Intents.Wants.MUSIC;
+        };
+    }
+
+    private boolean shownPlaying(PlayerId player) {
+        boolean waiting = counts.pending(player, id -> queues.status(id)
+            .filter(status -> status.phase() != CommandStatus.Phase.FINAL).isPresent());
+        return waiting ? !counts.silent(player) : rooms.showsPlaying(player);
+    }
+
+    /** The room a transport command is for, if it can take one. */
+    private Catalogue.RoomEntry transportRoom(String room) {
+        Topology topology = household();
+        Catalogue.RoomEntry entry = rooms.find(room);
+        available(entry, topology, true);
+        return entry;
     }
 
     /**
@@ -308,15 +316,17 @@ public final class SonosCommands {
         List<String> members = members(entry, body);
         Integer volume = Validation.optionalVolume(body);
         Validation.noShuffle(body);
+        List<PlayerId> players = players(entry, members);
+        Mark pressed = counts.press(players, () -> Intents.Wants.MUSIC);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
-        List<PlayerId> players = players(entry, members);
         return queues.enqueueTelling(SonosKinds.room(entry.key()),
             new FavouriteSpec(favourite.key().value(), favourite.id(), members, volume), clientId, command -> {
                 counts.acceptedPlay(players);
                 counts.pressed(players, command.id());
                 counts.asked(players, command.id());
                 counts.wished(command, players);
+                counts.queued(command.id(), pressed);
             });
     }
 
@@ -335,15 +345,17 @@ public final class SonosCommands {
         List<String> members = members(entry, body);
         Integer volume = Validation.optionalVolume(body);
         Validation.noShuffle(body);
+        List<PlayerId> players = players(entry, members);
+        Mark pressed = counts.press(players, () -> Intents.Wants.MUSIC);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
-        List<PlayerId> players = players(entry, members);
         return queues.enqueueTelling(SonosKinds.room(entry.key()),
             new StreamSpec(Validation.stream(body), members, volume), clientId, command -> {
                 counts.accepted(players);
                 counts.pressed(players, command.id());
                 counts.asked(players, command.id());
                 counts.wished(command, players);
+                counts.queued(command.id(), pressed);
             });
     }
 
@@ -362,9 +374,10 @@ public final class SonosCommands {
         var target = Validation.item(body);
         List<String> members = members(entry, body);
         Integer volume = Validation.optionalVolume(body);
+        List<PlayerId> players = players(entry, members);
+        Mark pressed = counts.press(players, () -> Intents.Wants.MUSIC);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
-        List<PlayerId> players = players(entry, members);
         var spec = Validation.itemSpec(target, members, volume);
         return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId,
             command -> {
@@ -372,6 +385,7 @@ public final class SonosCommands {
                 counts.pressed(players, command.id());
                 counts.asked(players, command.id());
                 counts.wished(command, players);
+                counts.queued(command.id(), pressed);
             });
     }
 

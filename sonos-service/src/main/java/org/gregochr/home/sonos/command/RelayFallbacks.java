@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+
+import java.util.concurrent.Executor;
 import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 
@@ -12,6 +14,7 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -37,6 +40,7 @@ final class RelayFallbacks {
     static final int JOINS_MOST = 3;
     /** The most tries at starting a room again. */
     static final int OWED_TRIES = 5;
+    private static final Duration READ_WITHIN = Duration.ofSeconds(3);
 
     private static final Logger LOG = LoggerFactory.getLogger(RelayFallbacks.class);
     private static final Set<TransportState> HEARD = Set.of(TransportState.PLAYING, TransportState.TRANSITIONING);
@@ -61,9 +65,11 @@ final class RelayFallbacks {
     private final RecoveryGate gate;
     private final SonosTransport transport;
     private final LongSupplier ticker;
+    private final Executor judges;
 
     RelayFallbacks(RelayDirectory directory, RelayPlays plays, RelayReloads reloads, RecoveryGate gate,
-                   SonosTransport transport, LongSupplier ticker) {
+                   SonosTransport transport, Executor judges, LongSupplier ticker) {
+        this.judges = judges;
         this.directory = directory;
         this.plays = plays;
         this.reloads = reloads;
@@ -86,27 +92,25 @@ final class RelayFallbacks {
      * press by the gate.
      */
     private void pressed(PlayerId coordinator, RelayRoom room) {
-        // One that loaded something has a check of its own.
-        Optional<Mark> press = gate.press(coordinator, Math.max(room.pressSeen, room.speaker.loaded().seq()));
+        // One that loaded something has a check of its own. A press is checked only for the room that led it then:
+        // if it has left the group since, what takes its station on is found from there, never a room that left.
+        Optional<Intents.Intent> press = gate.pressed(coordinator,
+            Math.max(room.pressSeen, room.speaker.loaded().seq()));
         Optional<RelayKey> key = RelayUris.key(room.media);
-        if (press.isEmpty() || !coordinates(coordinator)) {
+        if (press.isEmpty()) {
             return;
         }
-        room.pressSeen = press.get().seq();
+        room.pressSeen = press.get().at().seq();
         if (key.isPresent() && room.owed == null && room.check == null) {
             Optional<RelayStation> station = room.stationGivenFor(key.get()).or(() -> directory.served(key.get()));
             if (station.isPresent()) {
-                room.check = new RelayRoom.Check(key.get(), station.get(), press.get().at(), press.get(),
-                    Deadline.after(ticker, gate.remaining(press.get())), members(coordinator), true, true);
+                Mark at = press.get().at();
+                room.check = new RelayRoom.Check(key.get(), station.get(), at.at(), at,
+                    Deadline.after(ticker, gate.remaining(at)), press.get().group(), true, true);
             }
         }
     }
 
-    /**
-     * A check stays until the room has reported PLAYING or paused, holds something else, or the station has been sent
-     * back to it. One whose room is no longer led by its coordinator, or left the address with a group change, before
-     * it was heard is from then a debt. Whether a stopped room is started is for {@link RecoveryGate} to say.
-     */
     private void checkConnection(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Check check = room.check;
         if (check == null) {
@@ -202,6 +206,28 @@ final class RelayFallbacks {
     }
 
     /** Looks at a coordinator: starts it again if owed, else moves it off the relay if its station has failed. */
+    /**
+     * Judges each stop that may have been our own load's, arriving late: the speaker is read once, away from the
+     * tick. One found playing or opening was that; one found stopped, or not read, is someone's stop, of when it was
+     * reported.
+     */
+    void judgeStops() {
+        plays.rooms().all().forEach((player, room) -> room.speaker.doubt()
+            .filter(stop -> room.judging != stop.seq())
+            .ifPresent(stop -> {
+                room.judging = stop.seq();
+                judges.execute(() -> judge(player, room, stop));
+            }));
+    }
+
+    private void judge(PlayerId player, RelayRoom room, Mark stop) {
+        boolean moving = transport.transportInfo(player, Deadline.after(ticker, READ_WITHIN))
+            instanceof CallResult.Ok<TransportState> ok && HEARD.contains(ok.value());
+        if (room.speaker.judged(stop) && !moving) {
+            plays.noted(player, TransportState.STOPPED, SpeakerHistory.Change.STOPPED, stop);
+        }
+    }
+
     void watch(PlayerId coordinator) {
         RelayRoom room = plays.rooms().of(coordinator);
         if (owed(coordinator, room)) {
@@ -262,7 +288,7 @@ final class RelayFallbacks {
         if (room.speaker.loaded().seq() > 0 && room.speaker.loaded().at() - since > 0) {
             since = room.speaker.loaded().at();
         }
-        RecoveryGate.Cause cause = new RecoveryGate.Cause(new Mark(plays.mark().seq(), since), false, null, now);
+        RecoveryGate.Cause cause = new RecoveryGate.Cause(new Mark(plays.mark().seq(), since), false, now);
         Recovery may = gate.recovery(coordinator, cause);
         if (!may.ask().refused()) {
             reloads.send(coordinator, reloads.stationTarget(key), ReloadSpec.Move.toStation(HEARD, HEARD), may,
@@ -301,7 +327,7 @@ final class RelayFallbacks {
         room.swapOwed(owed, kept);
         if (!holding) {
             handOn(owner, room, kept);
-        } else if (gate.told(owner, kept.cause()) || gate.over(owner, kept.cause())) {
+        } else if (gate.told(owner) || gate.over(owner, kept.cause())) {
             room.swapOwed(kept, null);
         }
     }
@@ -337,7 +363,7 @@ final class RelayFallbacks {
     private boolean takesOver(PlayerId player, RelayRoom.Owed owed) {
         RelayRoom room = plays.rooms().of(player);
         return coordinates(player) && holds(player, owed.key()) && room.transport == TransportState.STOPPED
-            && !gate.over(player, owed.cause()) && !gate.told(player, owed.cause());
+            && !gate.over(player, owed.cause()) && !gate.told(player);
     }
 
     private Set<PlayerId> members(PlayerId player) {
@@ -355,7 +381,7 @@ final class RelayFallbacks {
     /** Starts a room that was left stopped, if it may still be. */
     private boolean owed(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Owed owed = room.owed;
-        if (owed == null || gate.told(coordinator, owed.cause())) {
+        if (owed == null || gate.told(coordinator)) {
             return false;
         }
         if (leftForNow(coordinator, owed)) {

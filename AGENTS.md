@@ -514,20 +514,21 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is true at each tick, but never within 10 s of a command for its group, every move that may have stopped the music
   counts towards the reload limit, and one play is moved to the relay at most twice, however long it lasts
   (STEP-11 3.2). A station that gives no audio in time is marked stale, never forgotten.
-  A room left stopped is owed its music until silence is asked of it or seen on it; a volume, grouping or ramp command
-  ends the reload under way and not the debt. Whether a recovery may load a room is answered in one place
-  (`RecoveryGate`), under the coordinator's lock right before the send; do not add checks elsewhere that decide it. Only
-  silence refuses (pause, stop, a fade's own final pause, a stop seen made in the Sonos app); music (play, next,
-  previous, any favourite, item or stream) ends the silence before it and, if it loaded nothing, leaves the recovery
-  running from the press after 10 s. A play or pause not yet run makes a recovery wait without holding anything. A stop in
-  the Sonos app is only a change from `PLAYING` or `TRANSITIONING` that our own load did not cause; `STOPPED` after an
-  unknown state is none. A debt ends 10 minutes after it was made, is waited on for 10 s after a group change, and passes
-  to another player only when its owner no longer holds the address or leads. **Owner decisions, 28 Dec 2026** (do not
-  raise them again): a stop in the Sonos app may be undone only within 30 s of the play and once per play, also while
-  music is owed; music owed after our own failed move is owed for 10 minutes; a speaker the service could not reach,
-  back `STOPPED`, gets the music it is owed within those 10 minutes even if someone stopped it unseen ("Gets music
-  back"); a speaker that gives up by itself counts as a person's stop unless a certain error marks it (none is received);
-  a pause or stop through our API is never undone (STEP-11 3.5).
+  One record of intents per room decides whether it may be started (`Intents`): silence or music, written when the
+  command arrives (before 503, 429, expiry or a failure on the wire) and replaced by what was really sent, or by the
+  report of a stop or start in the Sonos app; compared only with each other, the last one decides. A play-or-pause that
+  cannot be delivered counts by what was shown (playing: silence). Recovery loads, moves and retries are no intents.
+  Whether a recovery may load a room is answered in one place (`RecoveryGate`), under the coordinator's lock right before
+  the send; do not add checks elsewhere that decide it. A volume, grouping or ramp command ends no debt and stops no
+  recovery under way; only a move to the relay gives way to it. A play or pause not yet run makes a recovery wait without holding anything. A debt ends 10 minutes after
+  it was made, is waited on for 10 s after a group change, and passes to another player only when its owner no longer
+  holds the address or leads. Only a coordinator's stop or start is anyone's doing, and our own load's `STOPPED` is told
+  apart by order (STEP-11 3.5). **Owner decisions, 28 Dec 2026** (do not raise them again): a stop in the Sonos app may
+  be undone only within 30 s of a play not yet seen playing, once per play, and never for music seen playing; music owed
+  after our own failed move is owed for 10 minutes; a speaker the service could not reach, back `STOPPED`, gets the music
+  it is owed within those 10 minutes even if someone stopped it unseen ("Gets music back"); a speaker that gives up by
+  itself counts as a person's stop unless a certain error marks it (none is received); a pause through our API is never
+  undone (STEP-11 3.5).
   [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md) (amended 2026-12-27)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.

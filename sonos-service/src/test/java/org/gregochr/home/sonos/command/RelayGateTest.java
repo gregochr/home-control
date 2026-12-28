@@ -33,10 +33,14 @@ class RelayGateTest {
 
     private static final CallResult.TimedOut<Void> LOST = new CallResult.TimedOut<>(Step.PLAY);
 
-    /** The speaker opens the station and is then stopped by someone else. */
-    private static void stoppedByAnother(RelayRig relay, RelayRoom room) {
-        room.speaker.observed(TransportState.TRANSITIONING, relay.counts.mark(), null);
-        room.speaker.observed(TransportState.STOPPED, relay.counts.mark(), null);
+    /** Someone presses play, and its music is not seen. */
+    private static void pressed(RelayRig relay, int player) {
+        relay.counts.press(List.of(RelayScript.player(player)), () -> Intents.Wants.MUSIC);
+    }
+
+    /** The room is stopped in the app. */
+    private static void stoppedByAnother(RelayRig relay, int player) {
+        relay.counts.appStopped(RelayScript.player(player), relay.counts.mark());
     }
 
     /** The loads that start the room. */
@@ -390,58 +394,39 @@ class RelayGateTest {
     @Test
     void aStopIsUndoneOnceForAPlayHoweverOftenTheRoomIsMoved() throws Exception {
         try (RelayRig relay = moved(true, false)) {
-            RelayRoom room = room(relay, 1);
             RecoveryGate gate = new RecoveryGate(relay.counts, relay.plays, command -> false,
                 relay.rig.time.ticker());
+            pressed(relay, 1);
             Mark first = relay.plays.loading(RelayScript.player(1), relay.relayUri());
             relay.plays.ended(RelayScript.player(1), true);
-            stoppedByAnother(relay, room);
+            stoppedByAnother(relay, 1);
             Recovery one = gate.recovery(RelayScript.player(1), RecoveryGate.Cause.load(first));
             assertThat(one.ask()).isEqualTo(Recovery.Answer.START);
             one.starting();
             assertThat(one.ask()).as("the same undoing, tried again").isEqualTo(Recovery.Answer.START);
 
-            stoppedByAnother(relay, room);
+            stoppedByAnother(relay, 1);
 
             assertThat(one.ask()).isEqualTo(Recovery.Answer.SILENCED);
         }
     }
 
     @Test
-    void aStopIsJudgedByThePlayItFollowedOnWhicheverRoomHasItNow() throws Exception {
+    void theOneStopUndoneIsThePlaysOnEveryRoomOfIt() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
+            relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
             RecoveryGate gate = new RecoveryGate(relay.counts, relay.plays, command -> false,
                 relay.rig.time.ticker());
-            Mark earlier = relay.counts.mark();
-            stoppedByAnother(relay, room(relay, 2));
-            gate.recovery(RelayScript.player(2), new RecoveryGate.Cause(earlier, true, earlier, earlier.at()))
-                .starting();
-            Mark play = relay.counts.mark();
-            stoppedByAnother(relay, room(relay, 1));
-            RecoveryGate.Cause cause = new RecoveryGate.Cause(play, true, play, play.at());
-            gate.recovery(RelayScript.player(1), cause).starting();
-
-            assertThat(gate.recovery(RelayScript.player(2), cause).ask())
-                .as("its own stop of an earlier play says nothing, nor the first room's undone one")
-                .isEqualTo(Recovery.Answer.START);
-            stoppedByAnother(relay, room(relay, 2));
-            assertThat(gate.recovery(RelayScript.player(2), cause).ask())
-                .as("a second stop of the play that had one undone").isEqualTo(Recovery.Answer.SILENCED);
-        }
-    }
-
-    @Test
-    void aDebtIsOfTheMusicLastAskedBeforeItAndElseOfItsLoad() throws Exception {
-        try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
-            relay.counts.sounding(RelayScript.player(1));
-            Mark asked = relay.counts.sounded(RelayScript.player(1), 0).orElseThrow();
             Mark load = relay.counts.mark();
-            relay.plays.debts().owe(RelayScript.player(1), RelayKeys.listed(), load, Set.of());
-            assertThat(room(relay, 1).owed.cause().play()).isEqualTo(asked);
+            pressed(relay, 1);
+            stoppedByAnother(relay, 1);
+            gate.recovery(RelayScript.player(1), RecoveryGate.Cause.load(load)).starting();
 
-            relay.counts.sounding(RelayScript.player(2));
-            relay.plays.debts().owe(RelayScript.player(2), RelayKeys.listed(), load, Set.of());
-            assertThat(room(relay, 2).owed.cause().play()).as("asked for since the load").isEqualTo(load);
+            stoppedByAnother(relay, 1);
+            relay.advance(Duration.ofSeconds(11));
+
+            assertThat(gate.recovery(RelayScript.player(2), RecoveryGate.Cause.load(load)).ask())
+                .isEqualTo(Recovery.Answer.SILENCED);
         }
     }
 

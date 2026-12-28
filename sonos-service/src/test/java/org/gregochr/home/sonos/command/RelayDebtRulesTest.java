@@ -82,6 +82,13 @@ class RelayDebtRulesTest {
         return relay;
     }
 
+    /** A person presses play on the room again; its music is not seen. */
+    private static void pressedAgain(RelayRig relay) throws Exception {
+        relay.commands.favourite(key(relay, 1), RelayRig.ALIAS, null, "test");
+        relay.settle();
+        relay.rig.sonos.clearCalls();
+    }
+
     /** The speaker reports this state of what it is loaded with. */
     static void reports(RelayRig relay, TransportState state) {
         relay.shows(1, state, relay.rig.sonos.mediaNow(1));
@@ -321,6 +328,7 @@ class RelayDebtRulesTest {
     @ValueSource(booleans = {true, false})
     void aStopReportedWithinHalfAMinuteIsStartedOnceEvenIfActedOnLater(boolean connected) throws Exception {
         try (RelayRig relay = moved(connected, false)) {
+            pressedAgain(relay);
             relay.advance(Duration.ofSeconds(29));
             reports(relay, TransportState.STOPPED);
             relay.advance(Duration.ofSeconds(3));
@@ -370,6 +378,7 @@ class RelayDebtRulesTest {
     @ValueSource(ints = {29, 31})
     void aCheckThatBecameADebtKeepsTheRuleForAFirstStop(int seconds) throws Exception {
         try (RelayRig relay = moved(true, true)) {
+            pressedAgain(relay);
             String held = relay.rig.sonos.mediaNow(1);
             relay.rig.sonos.publish(Topologies.groups(60, new int[] {2}, new int[] {1}));
             relay.rig.sonos.loadedOf(2, held, null);

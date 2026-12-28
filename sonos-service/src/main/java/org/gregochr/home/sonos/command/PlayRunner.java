@@ -33,7 +33,7 @@ final class PlayRunner {
     private final PlayRelay relay;
 
     PlayRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, TopologyWork work,
-               Runnable refreshFavourites, SonosRamps ramps, PlayRelay relay, CoordinatorHold.Noting acting) {
+               Runnable refreshFavourites, SonosRamps ramps, PlayRelay relay, CoordinatorHold.Sending acting) {
         this.relay = relay;
         this.transport = transport;
         this.states = states;

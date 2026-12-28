@@ -140,7 +140,7 @@ class RelayRecoveryTest {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
             Debts.owe(relay, ONE, RelayKeys.listed());
-            relay.counts.silencing(ONE);
+            Debts.silencing(relay.counts, ONE);
             relay.rig.sonos.clearCalls();
 
             relay.supervisor.giveBack(Duration.ZERO);
@@ -217,7 +217,7 @@ class RelayRecoveryTest {
             assertThat(room.owed.tries()).isZero();
             // One that a command has since voided is replaced, so the new debt has its own stamp and tries.
             room.owed = Debts.debt(relay, named("two"), 3);
-            relay.counts.silencing(ONE);
+            Debts.silencing(relay.counts, ONE);
             Debts.owe(relay, ONE, named("two"));
             assertThat(room.owed.tries()).isZero();
 

@@ -158,6 +158,8 @@ class RejectedCommandCountTest {
             relay.rig.await(full.last());
             relay.rig.sonos.clearCalls();
 
+            // The refused press was a press all the same: it has its ten seconds.
+            relay.advance(Duration.ofSeconds(10));
             relay.tick();
 
             assertThat(relay.loads()).containsExactly("load(1,own,play)");

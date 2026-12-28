@@ -7,4 +7,6 @@ failed load.
 
 Pressing next, previous or play on a silent station now still brings the music back. A stop you make in the Sonos app is
 left alone (within 30 seconds of starting the music it may be undone once), and a speaker that could not be reached gets
-its music back when it returns within 10 minutes.
+its music back when it returns within 10 minutes. What was last asked of a room
+decides, also when the command could not be delivered; starting the music again in the Sonos app ends an earlier stop or
+pause.

@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
@@ -134,24 +135,42 @@ final class CoordinatorHold {
 
         /** A call that asks for silence: a pause. */
         void accept(PlayerId coordinator);
+    }
 
-        /** A call that asks for music: a play, a move on, or something new to play. */
-        default void music(PlayerId coordinator) {
-            accept(coordinator);
-        }
+    /** Told of each command's call as it goes to the speaker: what is really sent. */
+    interface Sending {
+
+        /** For a hold that sends no play or pause of anyone's asking. */
+        Sending NONE = new Sending() {
+            @Override
+            public void silence(CommandId command, PlayerId coordinator) {
+                // A reload is no one's press.
+            }
+
+            @Override
+            public void music(CommandId command, PlayerId coordinator) {
+                // Nor is this.
+            }
+        };
+
+        /** A pause is about to go out. */
+        void silence(CommandId command, PlayerId coordinator);
+
+        /** A play, a move on or something new to play is about to go out. */
+        void music(CommandId command, PlayerId coordinator);
     }
 
     private final HouseholdLocks locks;
     private final SonosTransport transport;
 
-    private final Noting acting;
+    private final Sending acting;
 
     /** Holds for what sends no play, pause or stop of anyone's asking: a reload. */
     CoordinatorHold(HouseholdLocks locks, SonosTransport transport) {
-        this(locks, transport, coordinator -> { });
+        this(locks, transport, Sending.NONE);
     }
 
-    CoordinatorHold(HouseholdLocks locks, SonosTransport transport, Noting acting) {
+    CoordinatorHold(HouseholdLocks locks, SonosTransport transport, Sending acting) {
         this.locks = locks;
         this.transport = transport;
         this.acting = acting;
@@ -343,8 +362,8 @@ final class CoordinatorHold {
         return switch (action) {
             case PLAY -> Step.sent(play(run, coordinator));
             case PAUSE -> pauseUnlessOvertaken(run, group);
-            case NEXT -> Step.sent(asking(coordinator).next(coordinator, run.callDeadline()));
-            case PREVIOUS -> Step.sent(asking(coordinator).previous(coordinator, run.callDeadline()));
+            case NEXT -> Step.sent(asking(run, coordinator).next(coordinator, run.callDeadline()));
+            case PREVIOUS -> Step.sent(asking(run, coordinator).previous(coordinator, run.callDeadline()));
             case PLAYPAUSE -> playOrPause(run, source, coordinator, pausing);
         };
     }
@@ -378,22 +397,22 @@ final class CoordinatorHold {
     }
 
     /** The speakers, as one is about to be asked for music: noted before the call goes out. */
-    private SonosTransport asking(PlayerId coordinator) {
-        acting.music(coordinator);
+    private SonosTransport asking(Run run, PlayerId coordinator) {
+        acting.music(run.command().id(), coordinator);
         return transport;
     }
 
     private CallResult<Void> play(Run run, PlayerId coordinator) {
-        return asking(coordinator).play(coordinator, run.callDeadline());
+        return asking(run, coordinator).play(coordinator, run.callDeadline());
     }
 
     private CallResult<Void> pause(Run run, PlayerId coordinator) {
-        acting.accept(coordinator);
+        acting.silence(run.command().id(), coordinator);
         return transport.pause(coordinator, run.callDeadline());
     }
 
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
-        acting.music(coordinator);
+        acting.music(run.command().id(), coordinator);
         mark.begin(coordinator);
         CallResult<FavouritePlay> played = null;
         try {

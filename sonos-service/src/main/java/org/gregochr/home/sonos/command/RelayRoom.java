@@ -141,6 +141,8 @@ final class RelayRoom {
     volatile Pending pending;
     /** The last press of play, by number, that a check has been made for. */
     long pressSeen;
+    /** The number of the stop being judged, or last judged. */
+    long judging;
     /** The name a play or a move of the room's was last offered, or null. */
     volatile RelayKey offered;
     private Heard heard;

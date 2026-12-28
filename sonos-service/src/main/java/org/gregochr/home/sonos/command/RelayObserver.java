@@ -78,9 +78,12 @@ final class RelayObserver implements DeviceListener {
         TransportState before = room.transport;
         room.transport = now;
         // A report of what our load replaces says nothing of the load.
-        if (room.speaker.observed(now, plays.mark(), room.media)) {
+        Mark at = plays.mark();
+        SpeakerHistory.Change change = room.speaker.observed(now, at, room.media);
+        if (change == SpeakerHistory.Change.STALE) {
             return;
         }
+        plays.noted(player, now, change, at);
         boolean seen = now == TransportState.PLAYING || now == TransportState.PAUSED;
         RelayUris.key(room.media).ifPresent(key -> {
             if (seen) {

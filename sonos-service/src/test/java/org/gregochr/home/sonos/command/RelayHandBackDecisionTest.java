@@ -29,7 +29,7 @@ class RelayHandBackDecisionTest {
         try (RelayScript script = new RelayScript(1)) {
             leftOver(script).firstTransport = first;
             if (told) {
-                script.relay.counts.silencing(RelayScript.player(1));
+                Debts.silencing(script.relay.counts, RelayScript.player(1));
             }
 
             script.handBack.recover();
@@ -123,7 +123,7 @@ class RelayHandBackDecisionTest {
             RelayRoom room = script.room(1);
             room.media = RelayRig.URI;
             room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
-            script.relay.counts.silencing(RelayScript.player(1));
+            Debts.silencing(script.relay.counts, RelayScript.player(1));
 
             script.handBack.handBack();
 

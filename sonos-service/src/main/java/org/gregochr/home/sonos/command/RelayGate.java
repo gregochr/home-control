@@ -84,4 +84,14 @@ public interface RelayGate {
     default boolean seenSince(PlayerId coordinator, Mark since) {
         return false;
     }
+
+    /**
+     * Whether the last intent for the coordinator's room is silence: a move then loads without playing.
+     *
+     * @param coordinator the coordinator
+     * @return true if it is
+     */
+    default boolean silent(PlayerId coordinator) {
+        return false;
+    }
 }
