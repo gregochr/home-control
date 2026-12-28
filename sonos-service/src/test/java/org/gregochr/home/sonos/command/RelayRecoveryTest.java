@@ -286,6 +286,8 @@ class RelayRecoveryTest {
         Mark stamp = RelayHook.NONE.loading(ONE, "uri");
         RelayHook.NONE.found(ONE, TransportState.PLAYING, null);
         RelayHook.NONE.ended(ONE, true);
+        RelayHook.NONE.ended(ONE, true, false);
+        assertThat(RelayHook.NONE.silent(ONE)).isFalse();
         RelayHook.NONE.begin(ONE, null);
         RelayHook.NONE.stamp(ONE);
         RelayHook.NONE.unstamp(ONE);
