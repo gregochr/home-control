@@ -90,8 +90,9 @@ public final class SonosCommands {
      * @return the command's id
      */
     public CommandId transport(String room, TransportSpec.Action action, String clientId) {
-        var pressed = rooms.findOptional(room)
-            .map(found -> counts.press(action, found.player(), () -> shownPlaying(found.player())));
+        // Written down also for a room that has vanished: what was asked stands, whatever becomes of the command.
+        var pressed = rooms.lastPlayer(room)
+            .map(player -> counts.press(action, player, () -> shownPlaying(player)));
         Catalogue.RoomEntry entry = transportRoom(room);
         boolean wish = action == TransportSpec.Action.PLAY || action == TransportSpec.Action.PLAYPAUSE;
         List<PlayerId> players = List.of(entry.player());
@@ -104,6 +105,13 @@ public final class SonosCommands {
                 counts.wished(command, players);
             }
         });
+    }
+
+    /** A play for a room that has vanished is answered 404, and is a wish for music all the same. */
+    private void noteVanished(String room) {
+        if (rooms.findOptional(room).isEmpty()) {
+            rooms.lastPlayer(room).ifPresent(player -> counts.pressMusic(List.of(player)));
+        }
     }
 
     /** Whether the room is shown playing: what a command still to run asks, else what was last reported. */
@@ -295,6 +303,7 @@ public final class SonosCommands {
      * @return the command's id
      */
     public CommandId favourite(String room, String alias, JsonNode body, String clientId) {
+        noteVanished(room);
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         Catalogue.FavouriteEntry favourite = rooms.favourite(alias).orElseThrow(() -> {
@@ -327,6 +336,7 @@ public final class SonosCommands {
      * @return the command's id
      */
     public CommandId stream(String room, JsonNode body, String clientId) {
+        noteVanished(room);
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         Validation.stream(body);
@@ -357,6 +367,7 @@ public final class SonosCommands {
      * @return the command's id
      */
     public CommandId item(String room, JsonNode body, String clientId) {
+        noteVanished(room);
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         var target = Validation.item(body);

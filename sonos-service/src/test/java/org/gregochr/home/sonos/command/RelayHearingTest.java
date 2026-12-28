@@ -156,6 +156,20 @@ class RelayHearingTest {
     }
 
     @Test
+    void aPlayInTheAppAfterThePauseWasSeenToTakeEffectEndsItThoughAnEarlierPlayWasNeverSeen() throws Exception {
+        try (RelayRig relay = playing()) {
+            reports(relay, TransportState.STOPPED);
+            press(relay, TransportSpec.Action.PLAY);
+            press(relay, TransportSpec.Action.PAUSE);
+            reports(relay, TransportState.PAUSED);
+
+            reports(relay, TransportState.PLAYING);
+
+            assertThat(silent(relay, 1)).isFalse();
+        }
+    }
+
+    @Test
     void whatWasPlayingBeforeThePlaysOwnCallWentOutIsNotItsMusic() throws Exception {
         try (RelayRig relay = playing()) {
             Gate held = hold(relay);
@@ -415,6 +429,21 @@ class RelayHearingTest {
             vanishes(relay, 3, () -> relay.shows(2, TransportState.STOPPED, held));
 
             assertThat(started(relay)).containsExactly("load(2,own,play)");
+        }
+    }
+
+    @Test
+    void whatIsAskedOfAVanishedRoomIsWrittenDownThoughItIsAnswered404() throws Exception {
+        try (RelayRig relay = playing()) {
+            String key = key(relay, 1);
+            relay.rig.sonos.publish(Topologies.groups(80, new int[] {2}));
+
+            assertThatThrownBy(() -> relay.commands.transport(key, TransportSpec.Action.PAUSE, "test"))
+                .isInstanceOf(CommandRejectedException.class);
+            assertThat(silent(relay, 1)).isTrue();
+            assertThatThrownBy(() -> relay.commands.favourite(key, RelayRig.ALIAS, null, "test"))
+                .isInstanceOf(CommandRejectedException.class);
+            assertThat(silent(relay, 1)).isFalse();
         }
     }
 }

@@ -131,7 +131,10 @@ final class Intents {
         if (silence.app()) {
             return true;
         }
-        boolean earlierPlay = held.play() != null && !held.seen() && held.play().at().seq() < silence.at().seq();
+        // Once the speaker has said our pause took, what plays next is no longer an earlier play's.
+        boolean tookEffect = held.sent() != 0 && report.quietSeen() > held.sent();
+        boolean earlierPlay = !tookEffect && held.play() != null && !held.seen()
+            && held.play().at().seq() < silence.at().seq();
         // It was opening or playing when our pause went out, and has not said it paused: the report is of before.
         boolean late = held.sent() != 0 && report.quietSeen() < held.sent() && report.stirred() < held.sent();
         return report.changed() && !report.pending() && !earlierPlay && !late;
