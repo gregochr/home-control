@@ -2,6 +2,7 @@ package org.gregochr.home.deck.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -179,7 +180,7 @@ class StreamResumeQuietServiceTest {
             }
 
             @Override
-            public void sendHeartbeat() throws IOException {
+            public void sendHeartbeat(Instant at) throws IOException {
                 write(": heartbeat");
             }
 

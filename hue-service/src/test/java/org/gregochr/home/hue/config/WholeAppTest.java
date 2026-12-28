@@ -124,7 +124,7 @@ class WholeAppTest {
         }
 
         @Override
-        public void sendHeartbeat() {
+        public void sendHeartbeat(Instant at) {
             // Not interesting.
         }
 

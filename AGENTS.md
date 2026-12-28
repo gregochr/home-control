@@ -699,6 +699,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   pacts test something real. [ADR-0012](docs/adr/0012-companion-on-host-deck-adapter.md)
 - The deck shows intent: a field that belongs to a command family shows `desired` before `reported`, so a key
   changes on the press and flips back if the command fails.
+- A heartbeat (`:heartbeat`, unchanged) is followed by `:ts <time>`, the service's time, read and queued under the
+  state store's lock; a `state` event that replaces a queued one drops the heartbeats behind the replaced one. Both
+  lines are comments a client may ignore. [ADR-0008](docs/adr/0008-sse-events-snapshot-epoch-seq.md)
 - deck-adapter doesn't detect gaps in `seq`: each subscriber's queue keeps only the latest `state` event per
   resource, so gaps are normal. A resumed stream is caught up at its first heartbeat (queued behind the replay). A
   protocol error never resets the reconnect backoff, and a join timeout never opens a second connection.

@@ -63,7 +63,8 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
 
     private static final Map<String, String> SUMMARIES = Map.of(
         "/v1/state", "The state of every resource",
-        "/v1/events", "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
+        "/v1/events", "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID; "
+            + "each heartbeat comment is followed by a ts comment saying the service's time",
         "/v1/commands", "Recent command outcomes, newest first (administration and debugging)",
         "/v1/commands/{id}", "Where a command is, or its final outcome; Prefer: wait waits for it");
 
