@@ -340,4 +340,81 @@ class RelayHearingTest {
             judging.join();
         }
     }
+
+    @Test
+    void aReadThatThrowsLeavesTheDoubtedStopSomeones() throws Exception {
+        try (RelayRig relay = moved(true, false)) {
+            relay.advance(Duration.ofSeconds(31));
+            reports(relay, TransportState.STOPPED);
+            relay.rig.sonos.onCall(call -> {
+                if (call.startsWith("playing(1")) {
+                    throw new IllegalStateException("the read broke");
+                }
+            });
+
+            assertThatThrownBy(relay.supervisor::tick).isInstanceOf(IllegalStateException.class);
+
+            assertThat(silent(relay, 1)).isTrue();
+            assertThat(relay.plays.rooms().of(RelayScript.player(1)).speaker.doubt()).isEmpty();
+        }
+    }
+
+    @Test
+    void aStopReportedAfterAWayBackThatFailedIsStillOurFailedMove() throws Exception {
+        try (RelayRig relay = moved(false, false)) {
+            for (int play = 0; play < 3; play++) {
+                relay.rig.sonos.failNext(Step.PLAY, 1, RelayDebtRulesTest.LOST);
+            }
+            after(relay, 6);
+            relay.rig.sonos.clearCalls();
+            relay.advance(Duration.ofSeconds(1));
+            reports(relay, TransportState.TRANSITIONING);
+            reports(relay, TransportState.STOPPED);
+
+            after(relay, 11);
+            after(relay, 60);
+
+            assertThat(silent(relay, 1)).isFalse();
+            assertThat(started(relay)).containsExactly(BACK);
+        }
+    }
+
+    /** Room 1 drops out of the groups for so long, and is found again, stopped. */
+    private static void vanishes(RelayRig relay, int minutes, Runnable meanwhile) throws Exception {
+        reachable(relay, false);
+        relay.rig.sonos.publish(Topologies.groups(80, new int[] {2}));
+        meanwhile.run();
+        for (int minute = 0; minute < minutes; minute++) {
+            relay.advance(Duration.ofSeconds(60));
+            relay.supervisor.tick();
+        }
+        relay.rig.sonos.statusOf(1, true, false);
+        relay.rig.sonos.publish(Topologies.groups(90, new int[] {1}, new int[] {2}));
+        relay.rig.sonos.statusChanged(1);
+        reports(relay, TransportState.STOPPED);
+        after(relay, 11);
+        after(relay, 60);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {3, 12})
+    void aRoomThatVanishesKeepsItsDebtForTheTenMinutes(int minutes) throws Exception {
+        try (RelayRig relay = RelayDebtRulesTest.owed(false)) {
+            vanishes(relay, minutes, () -> { });
+
+            assertThat(started(relay)).hasSize(minutes < 10 ? 1 : 0);
+        }
+    }
+
+    @Test
+    void aRoomThatVanishesAfterItsGroupWasTakenOverIsOwedNothing() throws Exception {
+        try (RelayRig relay = RelayDebtRulesTest.owed(true)) {
+            String held = relay.rig.sonos.mediaNow(1);
+            relay.rig.sonos.loadedOf(2, held, null);
+            relay.rig.sonos.transportOf(2, TransportState.STOPPED);
+            vanishes(relay, 3, () -> relay.shows(2, TransportState.STOPPED, held));
+
+            assertThat(started(relay)).containsExactly("load(2,own,play)");
+        }
+    }
 }
