@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.client.follow;
 
+import java.time.Instant;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -172,6 +173,16 @@ final class StreamOrder {
             // A connection that resumes from nothing has heard nothing of the service's state until its snapshot.
             if (forGeneration == generation && !closed && (resumed || !first)) {
                 handler.heartbeat();
+            }
+            return null;
+        });
+    }
+
+    /** Passes on the time a service gave, gated as a heartbeat is. */
+    void heardUpTo(long forGeneration, Instant upTo) {
+        locked(() -> {
+            if (forGeneration == generation && !closed && (resumed || !first)) {
+                handler.heardUpTo(upTo);
             }
             return null;
         });

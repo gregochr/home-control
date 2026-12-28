@@ -97,4 +97,43 @@ class EventReaderTest {
     void whatCannotBeReadIsNothing(String payload) {
         assertThat(reader.read(payload, null)).isEmpty();
     }
+    private static final EventReader HEADERS = new EventReader("sonos", 100_000, EventReading.HEADER_ONLY);
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1e400", "{\"n\":NUMBER}", "{\"LONG\":1}", "DEEP"})
+    void whenOnlyTheHeaderIsReadDataOverTheUsualLimitsIsHandedOverAsItWasWritten(String shape) {
+        String absurd = shape.replace("NUMBER", "9".repeat(2_000)).replace("LONG", "n".repeat(60_000))
+            .replace("DEEP", "[".repeat(2_000) + "]".repeat(2_000));
+        String payload = envelope("occurrence", ",\"data\":" + absurd);
+
+        assertThat(HEADERS.read(payload, "run1-5").orElseThrow().data()).isEqualTo(absurd);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[1]", "{\"type\":\"state\",\"epoch\":\"e\",\"seq\":1}",
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1} {}", "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1",
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1,\"data\":NaN}",
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":99999999999999999999}",
+        "{\"type\":\"x\",\"epoch\":\"\",\"seq\":1}", "{\"epoch\":\"e\",\"seq\":1}",
+        "{\"type\":\"x\",\"epoch\":\"e\",\"seq\":1.5}"})
+    void whenOnlyTheHeaderIsReadAPayloadThatIsNotAnEnvelopeIsStillRefused(String payload) {
+        assertThat(HEADERS.read(payload, null)).isEmpty();
+    }
+
+    @Test
+    void theHeaderAloneReadsAsTheWholeEventDoes() {
+        String payload = envelope("state", ",\"ts\":\"2026-12-27T01:02:03.400Z\",\"resource\":\"rooms/a\","
+            + "\"data\": { \"a\": 1 }");
+
+        assertThat(HEADERS.read(payload, "run1-5")).isEqualTo(reader.read(payload, "run1-5")).isPresent();
+    }
+
+    @Test
+    void thePayloadsSizeLimitIsTheOneGiven() {
+        String payload = envelope("occurrence", ",\"data\":\"" + "x".repeat(200) + "\"");
+
+        assertThat(new EventReader("sonos", 100, EventReading.CHECKED).read(payload, null)).isEmpty();
+        assertThat(new EventReader("sonos", 100, EventReading.HEADER_ONLY).read(payload, null)).isEmpty();
+        assertThat(new EventReader("sonos", 1_000, EventReading.CHECKED).read(payload, null)).isPresent();
+    }
 }

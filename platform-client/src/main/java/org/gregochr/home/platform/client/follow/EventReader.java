@@ -6,8 +6,6 @@ import java.util.Optional;
 
 import org.gregochr.home.platform.core.json.Json;
 import tools.jackson.core.JacksonException;
-import tools.jackson.core.JsonParser;
-import tools.jackson.core.JsonToken;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -23,24 +21,35 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class EventReader {
 
-    /** The most characters one event may have: 1 MiB (STEP-5, "Parsing and decoding"). */
-    private static final long MAX_DOCUMENT_CHARS = 1_048_576L;
-
-    private static final int MAX_DEPTH = 32;
-
-    private static final JsonMapper MAPPER = Json.mapper(MAX_DOCUMENT_CHARS, MAX_DEPTH);
+    /** The most characters one event may have unless the caller says otherwise: 1 MiB (STEP-5). */
+    private static final long DEFAULT_MAX_CHARS = 1_048_576L;
 
     private static final String SNAPSHOT = "snapshot";
 
     private final String service;
+    private final boolean headerOnly;
+    private final JsonMapper mapper;
+
+    /**
+     * Creates a reader for one service that reads each event whole, to the usual limits.
+     *
+     * @param service the name put in each event
+     */
+    public EventReader(String service) {
+        this(service, DEFAULT_MAX_CHARS, EventReading.CHECKED);
+    }
 
     /**
      * Creates a reader for one service.
      *
      * @param service the name put in each event
+     * @param maxChars the most characters one payload may have
+     * @param reading how much of it is read
      */
-    public EventReader(String service) {
+    public EventReader(String service, long maxChars, EventReading reading) {
         this.service = service;
+        this.headerOnly = reading.headerOnly();
+        this.mapper = headerOnly ? Json.unjudging(maxChars) : Json.mapper(maxChars, reading.maxDepth());
     }
 
     /**
@@ -52,7 +61,7 @@ public final class EventReader {
      */
     public Optional<StreamEvent> read(String payload, String id) {
         try {
-            return read(MAPPER.readTree(payload), payload, id);
+            return headerOnly ? scanned(payload, id) : read(mapper.readTree(payload), payload, id);
         } catch (JacksonException e) {
             return Optional.empty();
         }
@@ -66,7 +75,25 @@ public final class EventReader {
         JsonNode resource = root.path("resource");
         boolean named = !SNAPSHOT.equals(kind) && resource.isString();
         return Optional.of(new StreamEvent(kind, service, root.path("epoch").stringValue(),
-            root.path("seq").longValue(), instant(root), named ? resource.stringValue() : null, id, data(payload)));
+            root.path("seq").longValue(), instant(root.path("ts").isString() ? root.path("ts").stringValue() : null),
+            named ? resource.stringValue() : null, id, data(payload)));
+    }
+
+    /** The header alone, read as it streams past; a snapshot's resources are for its handler to judge. */
+    private Optional<StreamEvent> scanned(String payload, String id) {
+        EnvelopeScan scan = EnvelopeScan.of(mapper, payload);
+        if (scan == null || scan.type() == null || scan.epoch() == null || scan.epoch().isEmpty() || scan.seq() < 0
+                || "state".equals(scan.type()) && scan.resource() == null) {
+            return Optional.empty();
+        }
+        String resource = SNAPSHOT.equals(scan.type()) ? null : scan.resource();
+        return Optional.of(new StreamEvent(scan.type(), service, scan.epoch(), scan.seq(), instant(scan.ts()),
+            resource, id, scan.from() < 0 ? "null" : compact(payload.substring(scan.from(), scan.to()))));
+    }
+
+    private String data(String payload) {
+        EnvelopeScan scan = EnvelopeScan.of(mapper, payload);
+        return scan == null || scan.from() < 0 ? "null" : compact(payload.substring(scan.from(), scan.to()));
     }
 
     private static boolean hasHeader(JsonNode root) {
@@ -85,43 +112,15 @@ public final class EventReader {
         };
     }
 
-    private static Instant instant(JsonNode root) {
-        JsonNode ts = root.path("ts");
-        if (!ts.isString()) {
+    private static Instant instant(String ts) {
+        if (ts == null) {
             return null;
         }
         try {
-            return Instant.parse(ts.stringValue());
+            return Instant.parse(ts);
         } catch (DateTimeParseException e) {
             return null;
         }
-    }
-
-    /**
-     * The characters of the top-level {@code data} member of a payload that is known to be a JSON object, taken from
-     * the payload itself so that no number is rounded or rewritten. As in the tree, the last of two members wins.
-     */
-    private static String data(String payload) {
-        int from = -1;
-        int to = -1;
-        try (JsonParser parser = MAPPER.createParser(payload)) {
-            parser.nextToken();
-            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
-                boolean wanted = "data".equals(parser.currentName());
-                JsonToken value = parser.nextToken();
-                int start = Math.toIntExact(parser.currentTokenLocation().getCharOffset());
-                if (value.isStructStart()) {
-                    parser.skipChildren();
-                } else {
-                    parser.finishToken();
-                }
-                if (wanted) {
-                    from = start;
-                    to = Math.toIntExact(parser.currentLocation().getCharOffset());
-                }
-            }
-        }
-        return from < 0 ? "null" : compact(payload.substring(from, to));
     }
 
     /** Takes out the white space between a JSON text's tokens. */

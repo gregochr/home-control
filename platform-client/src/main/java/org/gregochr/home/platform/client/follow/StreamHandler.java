@@ -1,5 +1,7 @@
 package org.gregochr.home.platform.client.follow;
 
+import java.time.Instant;
+
 /**
  * The caller's half of a followed stream. Its methods are never called concurrently (the follower holds its ordering
  * lock across each call), but they are not all called on one thread. A method that throws ends the connection, except
@@ -40,6 +42,18 @@ public interface StreamHandler {
      * has had its first event.
      */
     default void heartbeat() {
+    }
+
+    /**
+     * The service said that everything it made before {@code upTo} has been sent, in a {@code :ts} comment (the one
+     * behind each heartbeat). Every event before that line has been handed to {@link #handle}, one that was skipped
+     * apart. The time is the service's own wall clock: compare it only with times of the same service. Not every
+     * service says it, and a comment whose time cannot be read is not passed here. It is gated as
+     * {@link #heartbeat()} is, and that is called for the same comment too.
+     *
+     * @param upTo the time the service gave
+     */
+    default void heardUpTo(Instant upTo) {
     }
 
     /** A connection that had opened is over, by itself or by a pause or close. Called on the loop's thread. */
