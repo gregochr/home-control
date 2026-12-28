@@ -388,7 +388,7 @@ class RelayConditionsTest {
                 room.check = new RelayRoom.Check(key, null, 0, 0, null, () -> true, false, false);
             } else {
                 room.owed = new RelayRoom.Owed(key, () -> true, 0,
-                new RelayRoom.Standing(null, Set.of(), Set.of(), null, false, false, null, 0));
+                    new RelayRoom.Standing(null, Set.of(), Set.of(), null, false, false, null, 0));
             }
 
             assertThat(script.sent.getFirst().unchanged().getAsBoolean()).isFalse();

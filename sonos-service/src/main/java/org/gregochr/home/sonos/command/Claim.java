@@ -7,8 +7,8 @@ import org.gregochr.home.sonos.device.PlayerId;
 
 /**
  * A stamp of the commands a group had been given. As a {@link BooleanSupplier} it says whether the group is as it was:
- * the same players, none of them commanded since. It also says, more narrowly, whether its holder has since been told what
- * it is to play: a ramp or a grouping command says nothing of that.
+ * the same players, none of them commanded since. It also says, more narrowly, whether its holder has since been told
+ * what it is to play: a ramp or a grouping command says nothing of that.
  */
 public interface Claim extends BooleanSupplier {
 

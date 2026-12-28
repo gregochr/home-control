@@ -267,8 +267,7 @@ final class RelayFallbacks {
             return;
         }
         RelayRoom.Standing before = owed.standing();
-        if (before.expired() || before.away() && !before.waiting() || !owed.unchanged().unsaid()
-                || stoppedTooLate(room, before)) {
+        if (over(room, owed)) {
             room.swapOwed(owed, null);
             return;
         }
@@ -284,13 +283,27 @@ final class RelayFallbacks {
             .filter(player -> !player.equals(owner) && takesOver(player, kept)).findFirst();
         if (heir.isPresent()) {
             room.swapOwed(kept, null);
-            PlayerId player = heir.get();
-            plays.rooms().of(player).inherit(new RelayRoom.Owed(kept.key(), kept.unchanged().heldBy(player),
-                kept.tries(), new RelayRoom.Standing(now.expires(), members(player), members(player), null, false,
-                    false, now.load(), now.from())));
+            handOver(heir.get(), kept);
         } else if (!now.waiting()) {
             room.swapOwed(kept, null);
         }
+    }
+
+    /**
+     * Whether nothing is left of a debt: too old, its owner gone to another group and not back in time, its owner told
+     * what to play, or stopped too late after a load it never played.
+     */
+    private boolean over(RelayRoom room, RelayRoom.Owed owed) {
+        RelayRoom.Standing standing = owed.standing();
+        boolean gone = standing.away() && !standing.waiting();
+        return standing.expired() || gone || !owed.unchanged().unsaid() || stoppedTooLate(room, standing);
+    }
+
+    private void handOver(PlayerId heir, RelayRoom.Owed owed) {
+        RelayRoom.Standing was = owed.standing();
+        Set<PlayerId> group = members(heir);
+        plays.rooms().of(heir).inherit(new RelayRoom.Owed(owed.key(), owed.unchanged().heldBy(heir), owed.tries(),
+            new RelayRoom.Standing(was.expires(), group, group, null, false, false, was.load(), was.from())));
     }
 
     private RelayRoom.Standing standing(PlayerId owner, RelayRoom.Standing before, boolean leads, boolean holding) {
@@ -347,9 +360,7 @@ final class RelayFallbacks {
             room.swapOwed(owed, null);
             return false;
         }
-        RelayRoom.Standing standing = owed.standing();
-        boolean unsure = standing.waiting() && (standing.doubted() || !holds(coordinator, owed.key()));
-        if (standing.expired() || unsure || !reloads.ready(coordinator)) {
+        if (leftForNow(coordinator, owed)) {
             return true;
         }
         if (owed.tries() >= OWED_TRIES) {
@@ -371,6 +382,13 @@ final class RelayFallbacks {
             room.swapOwed(tried, owed);
         }
         return true;
+    }
+
+    /** Whether a debt is not tried at this tick: too old, its reports still awaited, or the room not ready. */
+    private boolean leftForNow(PlayerId coordinator, RelayRoom.Owed owed) {
+        RelayRoom.Standing standing = owed.standing();
+        boolean unsure = standing.waiting() && (standing.doubted() || !holds(coordinator, owed.key()));
+        return standing.expired() || unsure || !reloads.ready(coordinator);
     }
 
     /** After the last try: a heard room is left to the ordinary checks, a stopped one is taken off the relay. */

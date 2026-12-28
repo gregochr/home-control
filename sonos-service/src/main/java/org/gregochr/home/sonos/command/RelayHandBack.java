@@ -109,11 +109,16 @@ final class RelayHandBack {
         RelayRoom.Check check = room.check;
         if (owed != null && owed.unchanged().unsaid() && !owed.standing().expired()) {
             start(coordinator, owed.key(), owed.unchanged());
-        } else if (check != null && !check.restamped() && check.unchanged().unsaid() && !room.heardSince(check)
-                && room.transport == TransportState.STOPPED
-                && room.firstStop(check.since()).orElse(check.sent()) - check.sent() <= RelayRoom.START_WITHIN.toNanos()) {
+        } else if (check != null && stoppedUnheard(room, check)) {
             start(coordinator, check.key(), check.unchanged());
         }
+    }
+
+    private static boolean stoppedUnheard(RelayRoom room, RelayRoom.Check check) {
+        boolean untold = !check.restamped() && check.unchanged().unsaid();
+        long stopped = room.firstStop(check.since()).orElse(check.sent());
+        return untold && !room.heardSince(check) && room.transport == TransportState.STOPPED
+            && stopped - check.sent() <= RelayRoom.START_WITHIN.toNanos();
     }
 
     private void start(PlayerId coordinator, RelayKey key, Claim claim) {
