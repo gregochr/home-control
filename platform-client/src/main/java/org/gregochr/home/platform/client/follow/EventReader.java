@@ -16,8 +16,9 @@ import tools.jackson.databind.json.JsonMapper;
  * payload.
  *
  * <p>A payload it cannot read (not JSON, over the read limits, without a {@code type}, an {@code epoch} or a
- * {@code seq}, a snapshot without {@code data.resources} or a state without a {@code resource}) reads as nothing,
- * which the caller treats as a break in the stream.
+ * {@code seq}, a state without a {@code resource}, or when read whole a snapshot without {@code data.resources})
+ * reads as nothing, which the
+ * caller treats as a break in the stream.
  */
 public final class EventReader {
 

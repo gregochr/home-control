@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -182,5 +184,28 @@ class EventReaderTest {
 
         assertThat(reader.read(first, null)).isPresent();
         assertThat(HEADERS.read(first, null)).isPresent();
+    }
+    /** A resource's names are its own affair: even many that hash alike in the parser's eyes. */
+    @Test
+    void whenOnlyTheHeaderIsReadNamesThatHashAlikeAreHandedOverAsTheyWere() {
+        String names = IntStream.range(0, 1_024)
+            .mapToObj(number -> IntStream.range(0, 10)
+                .mapToObj(pair -> (number >> pair & 1) == 0 ? "Ab" : "BA").collect(Collectors.joining()))
+            .map(name -> "\"" + name + "\":1").collect(Collectors.joining(",", "{", "}"));
+
+        assertThat(HEADERS.read(envelope("occurrence", ",\"data\":" + names), null)).get()
+            .extracting(StreamEvent::data).isEqualTo(names);
+    }
+
+    /** The envelope is one level itself. */
+    @Test
+    void whenOnlyTheHeaderIsReadNestingStopsAtAHundredThousandDeep() {
+        EventReader reader = new EventReader("sonos", 1_000_000, EventReading.HEADER_ONLY);
+        String within = "[".repeat(99_999) + "]".repeat(99_999);
+        String over = "[".repeat(100_000) + "]".repeat(100_000);
+
+        assertThat(reader.read(envelope("occurrence", ",\"data\":" + within), null)).get()
+            .extracting(StreamEvent::data).isEqualTo(within);
+        assertThat(reader.read(envelope("occurrence", ",\"data\":" + over), null)).isEmpty();
     }
 }

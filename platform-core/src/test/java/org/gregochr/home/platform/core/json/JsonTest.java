@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.TokenStreamFactory;
 import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -60,7 +61,13 @@ class JsonTest {
         assertThat(loose.readTree("{\"a\":\"0123456789\"}").path("a").stringValue()).isEqualTo("0123456789");
     }
     @Test
-    void anUnjudgingMapperIsLimitedByTheDocumentsSizeAlone() {
+    void anUnjudgingMapperKeepsNoTableOfNames() {
+        assertThat(Json.unjudging(4_000L).tokenStreamFactory()
+            .isEnabled(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES)).isFalse();
+    }
+
+    @Test
+    void anUnjudgingMapperIsLimitedByTheDocumentsSizeAndAVeryGreatDepth() {
         JsonMapper mapper = Json.unjudging(4_000L);
         String deep = "[".repeat(1_500) + "]".repeat(1_500);
 
