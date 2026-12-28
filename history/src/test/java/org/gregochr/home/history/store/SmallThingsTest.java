@@ -82,4 +82,12 @@ class SmallThingsTest {
 
         assertThat(Header.mayBeOurs(cut)).isFalse();
     }
+
+    @Test
+    void aFileWithTheHistorysMarkButNotSqlitesIsNotOurs() throws Exception {
+        byte[] bytes = new byte[200];
+        ByteBuffer.wrap(bytes).putInt(68, Schema.APPLICATION_ID);
+
+        assertThat(Header.mayBeOurs(Files.write(folder.resolve("marked"), bytes))).isFalse();
+    }
 }

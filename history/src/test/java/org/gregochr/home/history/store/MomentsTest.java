@@ -378,4 +378,33 @@ class MomentsTest {
             assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("0");
         }
     }
+
+    @Test
+    void aLevelThatMovedUnseenDuringARampIsStoredNotHeld() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = fixture.opened()) {
+            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, Fixture.fading(20, "a", "c1"));
+            fixture.advance(Duration.ofSeconds(1));
+            store.unreadable(Fixture.SONOS);
+
+            fixture.state(store, Fixture.SONOS, 3, LOUNGE, Fixture.fading(21, "a", "c1"));
+
+            assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("0");
+            assertThat(fixture.query(LAST)).isEqualTo("live " + FOUND_AT_EIGHT);
+        }
+    }
+
+    @Test
+    void aFindThatTheLastStoredStateAlreadyShowsIsStoredAllTheSame() throws Exception {
+        Fixture fixture = new Fixture(folder);
+        try (HistoryStore store = atEight(fixture, volume(20))) {
+            // a second find at one position: known from here on, and no second row can say it
+            snapshot(fixture, store, 1, volume(30));
+
+            snapshot(fixture, store, 5, volume(20));
+
+            assertThat(fixture.query(ROWS)).isEqualTo("3");
+            assertThat(fixture.query(LAST)).startsWith("snapshot {\"volume\":");
+        }
+    }
 }
