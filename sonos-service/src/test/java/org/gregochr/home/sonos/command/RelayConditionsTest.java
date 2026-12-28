@@ -83,6 +83,26 @@ class RelayConditionsTest {
         }
     }
 
+    /** What the change is for, a note ending between two reads of it, is not reproduced: there is only one read now. */
+    @ParameterizedTest
+    @ValueSource(strings = {"no note", "another station", "the same station"})
+    void onlyARoomPlayingTheStationLearnedAgainForgetsThatItCameOff(String note) {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayStation came = learned(script);
+            RelayRoom room = script.room(1);
+            room.intent = switch (note) {
+                case "no note" -> null;
+                case "another station" -> new RelayRoom.Intent("another", OTHER, false, true);
+                default -> new RelayRoom.Intent(RelayRig.id(), RelayRig.URI, false, true);
+            };
+            room.leftOff(came);
+
+            room.learnedAgain(identity(script));
+
+            assertThat(room.left).isSameAs("the same station".equals(note) ? null : came);
+        }
+    }
+
     @Test
     void aStationThatCannotBeRelayedLetsNoRoomBeMovedAgain() {
         try (RelayScript script = new RelayScript(1, 2)) {

@@ -147,9 +147,7 @@ final class RelayLearning {
         directory.judged(identity, station, verdict);
         if (verdict == Verdict.SUITABLE) {
             // Learned again: a room that came off it may be moved once more.
-            plays.rooms().all().values().stream()
-                .filter(other -> other.intent != null && identity.equals(other.intent.station()))
-                .forEach(other -> other.left = null);
+            plays.rooms().all().values().forEach(other -> other.learnedAgain(identity));
         }
     }
 
@@ -251,7 +249,7 @@ final class RelayLearning {
                     plays.check(coordinator, favourite.key(), known.station(), since, move.unchanged());
                 } else if (result == ReloadSpec.Result.FELL_BACK || result == ReloadSpec.Result.OWED) {
                     // The speaker would not take it: not tried again with this station.
-                    plays.rooms().of(coordinator).left = known.station();
+                    plays.rooms().of(coordinator).leftOff(known.station());
                 }
             });
     }

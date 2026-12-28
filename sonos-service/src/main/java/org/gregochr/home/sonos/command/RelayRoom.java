@@ -171,10 +171,25 @@ final class RelayRoom {
     }
 
     /** The room was taken off the station it was last given or seen on; a room given none notes nothing. */
-    void cameOff() {
+    synchronized void cameOff() {
         Given last = given;
         if (last != null) {
             left = last.station();
+        }
+    }
+
+    /** The room came off this station, or could not be given it: it is not moved to it again. */
+    synchronized void leftOff(RelayStation station) {
+        left = station;
+    }
+
+    /**
+     * The station was learned again, so a room of it that came off may be moved once more. The room's note is asked
+     * under the lock it is changed under, so that the two cannot be split.
+     */
+    synchronized void learnedAgain(StationId identity) {
+        if (intent != null && identity.equals(intent.station())) {
+            left = null;
         }
     }
 

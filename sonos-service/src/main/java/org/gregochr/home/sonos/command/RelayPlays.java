@@ -87,7 +87,7 @@ public final class RelayPlays implements RelayHook {
         }
         room.played(new RelayRoom.Intent(favourite.favouriteId(), result.uri(), result.relayed(), false));
         if (result.missedRelay()) {
-            room.left = offer.station();
+            room.leftOff(offer.station());
             miss();
         }
         if (result.relayed()) {
