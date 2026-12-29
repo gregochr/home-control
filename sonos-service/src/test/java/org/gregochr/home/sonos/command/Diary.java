@@ -34,6 +34,8 @@ final class Diary {
         private boolean stopped;
         private boolean used;
         private int stops;
+        /** The address it loaded, or null for a play of what the room holds. */
+        private Address on;
         /** Why a silence that never reached the speaker is one the service no longer has, or null. */
         private String forgotten;
 
@@ -132,10 +134,13 @@ final class Diary {
         silenceExcuse = null;
     }
 
-    /** The deck asked for the station of this key. */
-    void asks(long second, String key) {
+    /** The deck asked for the station of this key, to be loaded at this address. */
+    void asks(long second, String key, Address on) {
         wants(second, key);
         askedAt = second;
+        if (press != null) {
+            press.on = on;
+        }
     }
 
     /** Our station of this key sounds: it is what is wanted, unless another was asked for since it began to. */
@@ -227,10 +232,11 @@ final class Diary {
                 || reachedAt != UNKNOWN && second - reachedAt <= slowest;
     }
 
-    void sounds(long second) {
+    /** Our station sounds at this address; a load is HEARD only at the address it loaded. */
+    void sounds(long second, Address address) {
         allowed(second);
         trouble = null;
-        if (press != null) {
+        if (press != null && (press.on == null || press.on == address)) {
             press.heard = true;
         }
     }

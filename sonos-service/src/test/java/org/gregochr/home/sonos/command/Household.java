@@ -123,7 +123,7 @@ final class Household extends HouseholdDeck {
         long press = pressLoad(room);
         ran(room, press, RoomEvent.Did.PLAYED);
         // It may have reached the speaker, so it was asked for (section 11): the call ends without an answer.
-        diaries.get(room.number).asks(t, EveningRoom.key(target));
+        diaries.get(room.number).asks(t, EveningRoom.key(target), target);
         long load = room.sent(RoomEvent.By.PRESS, target, EveningRoom.at(t), t);
         overUnseenPause(room);
         lands(room, target);
