@@ -7,8 +7,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import org.gregochr.home.platform.core.command.CommandId;
-
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
@@ -38,9 +36,9 @@ final class ModelTransport extends QuietTransport {
     /** Told what a command really sent: true for a Play, false for a Pause. */
     Consumer<Boolean> sent = play -> { };
     /** The last reload whose load with play was judged. */
-    private CommandId judged;
+    private Object judged;
     /** The command running now. */
-    CommandId running;
+    Object running;
     final Judge judge;
     /** What people do inside our next load: so long after its address is sent. */
     final List<Anchored> anchored = new ArrayList<>();
