@@ -72,6 +72,11 @@ final class Diary {
     private String wanted;
     private long ableSince = UNKNOWN;
     private int reached;
+    /** When a station was last asked for by name, and since when the one that sounds has. */
+    private long askedAt = UNKNOWN;
+    private String sounding;
+    private long soundingSince;
+    private long soundedAt = UNKNOWN;
     /** The longest a station has needed to open in the present stretch. */
     private long slowest;
     /** Whether the room has been seen moving since the last answer to a load. */
@@ -100,17 +105,18 @@ final class Diary {
     }
 
     /** What is wanted, to give back if the play that changed it never arrives. */
-    record Wanted(long at, String key, int reached) {
+    record Wanted(long at, String key, int reached, long askedAt) {
     }
 
     Wanted asWanted() {
-        return new Wanted(wantedAt, wanted, reached);
+        return new Wanted(wantedAt, wanted, reached, askedAt);
     }
 
     void wantsAsBefore(Wanted was) {
         wantedAt = was.at();
         wanted = was.key();
         reached = was.reached();
+        askedAt = was.askedAt();
     }
 
     /** Our station of this key sounds, or is asked for. */
@@ -119,6 +125,24 @@ final class Diary {
         wanted = key;
         reached = 0;
         silenceExcuse = null;
+    }
+
+    /** The deck asked for the station of this key. */
+    void asks(long second, String key) {
+        wants(second, key);
+        askedAt = second;
+    }
+
+    /** Our station of this key sounds: it is what is wanted, unless another was asked for since it began to. */
+    void hears(long second, String key) {
+        if (!key.equals(sounding) || second - soundedAt > 1) {
+            sounding = key;
+            soundingSince = second;
+        }
+        soundedAt = second;
+        if (key.equals(wanted) || askedAt == UNKNOWN || soundingSince > askedAt) {
+            wants(second, key);
+        }
     }
 
     /** A person stopped it or chose something else, or nothing was ever wanted. */

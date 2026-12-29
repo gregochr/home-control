@@ -68,7 +68,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
         // What was wanted before the press: a call that never arrives leaves it so.
         Diary.Wanted before = diaries.get(room.number).asWanted();
         ran(room, press, RoomEvent.Did.PLAYED);
-        diaries.get(room.number).wants(t, EveningRoom.key(target));
+        diaries.get(room.number).asks(t, EveningRoom.key(target));
         long load = room.sent(By.PRESS, target, EveningRoom.at(t), t);
         if (answer.equals("NEVER_ARRIVES")) {
             neverArrives(room, load, before);
