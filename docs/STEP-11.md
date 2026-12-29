@@ -132,8 +132,9 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   `STOPPED`, or has not reported `PLAYING` within 10 s, is given its station's own address, and played if the gate
   allows. **But after a move of music that had been seen playing, a speaker that did connect and is then said (by a report
   or a read) to be `STOPPED` or `PAUSED` was stopped by a person:** it is given its station's own address without playing,
-  and the silence is written down. One still `TRANSITIONING`, or not answering, is given it with `Play` as above. The station is not blamed. A speaker that a direct read finds `PLAYING` counts as heard, and nothing is sent to
-  it.
+  and the silence is written down. One still `TRANSITIONING`, or not answering, is given it with `Play` as above. The
+  station is not blamed. A speaker that a direct read finds `PLAYING` is not sent anything by the check; whether the load
+  it was sent is paid for is the debt's to judge (below).
 - **When a stopped room may be started (owner decision, 28 Dec 2026).** A silent speaker gets its music back, within two
   limits.
 - **One record of intents per room** (28 Dec 2026). An intent is **silence** or **music**, with the moment of the press,
@@ -222,10 +223,38 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   no longer be served (its version replaced, or unsuitable), or that is stale with nobody listening, is given the
   favourite's own address without playing. Not while a connection check or a debt is open for it, asked again just before
   sending: either would then find the address gone and give the room up.
-- **A room left stopped is owed its music** until it is heard again, or found playing by a direct read, or silence is
-  asked of it or seen on it. A volume, mute or grouping command, or a fade that has not ended, says nothing of that, and
-  none of them stops a recovery's reload under way (only a move to the relay gives way to any command for the room's
-  group). If the room is still stopped holding what was set, it is paid on the ordinary back-off.
+- **One debt per room: music a load of ours should have brought** (29 Dec 2026).
+  - **Armed** in one place, at the send and before the call, for every load that should play: a play, a move, the way
+    back, a reload, and a play of a relay address that nothing serves. Whatever becomes of the answer, the listener or the
+    speaker, it stands (but see "never reached the speaker" below). A volume, mute or grouping command, or a fade that has
+    not ended, says nothing of it, and none of them stops a recovery's reload under way (only a move to the relay gives
+    way to any command for the room's group).
+  - **Paid** only by evidence that audio reaches that load. On the relay's address: the room `PLAYING` it, and a
+    listener that may be the room's, connected since the load and sent audio since. On the station's own address the
+    speaker's word that it plays is all there is, and is believed; such a debt neither stops nor delays the move to the
+    relay, which arms its own. Something else playing or paused says nothing of the load. The position
+    (`GetPositionInfo`) is not used.
+  - **Ended without payment** by silence asked here or seen in the app (but for the 30 s below), by the room being seen
+    paused on that load, by 10 minutes, or by the tries below.
+  - **Collected** in one place, the tick, and never blind: the speaker is read under the coordinator's lock right before
+    the load would go. `STOPPED` on what was set is loaded and played, as the gate allows; so is one still
+    `TRANSITIONING`, and one on the relay that says it plays and has no listener, once the load has had its time. No
+    answer keeps the debt and counts no try. A room with sound coming out is never loaded again.
+  - **Tries and waits.** At most 5 tries, one counted only when a load really goes out, then one warning. Each load is
+    given longer than the one before to be heard, counted from its send: 10, 20, 40, 80, 160, and 200 s after the last,
+    since every load restarts a station that is still opening. A station that needs 25 s is loaded twice more at most. A
+    load found to have left the room without its music waits only for the ordinary back-off. A favourite **play** that
+    fails through the relay is played directly once, in the same command, and counts as a miss towards `unreachable`.
+- **A load that certainly never reached the speaker** (the connection was never made, or the speaker refused the address;
+  a timeout or a reset after sending is not certain) has changed nothing there:
+  1. what was owed before stands as it was, with its age and tries, and no try is counted. A pause that arrived while the
+     send was out wins: nothing is put back;
+  2. a person's play that failed so makes no debt of its own: the command is told as failed;
+  3. a load of our own to bring music back (the way back from a failed station, a reload of a room cut off, a debt's
+     try) leaves the debt standing, made if there was none and aged from the first such send; it is asked again on the
+     back-off, for up to the 10 minutes;
+  4. a move of a room playing on its station's own address leaves nothing owed: it plays on, and the move is tried
+     again as usual.
 - **The gate.** Whether a recovery may load and start a room is answered in one place, by the reload itself, with the
   coordinator's lock held and after every wait, right before the load is sent, and again before a second `Play`. Every
   recovery goes through it: the way back, a send back, a debt, a room that takes a debt over, the hand-back of a room
@@ -254,6 +283,10 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   - a hand-back that failed, or a crash, can leave a room quiet until play is pressed: a new run that first hears
     `STOPPED` or `PAUSED` from a room on the relay's address gives it the station's own address without Play (first
     heard `PLAYING` or `TRANSITIONING`: with Play);
+  - a speaker that connects to the relay, says `PLAYING` and never reads looks fine until the relay's write blocks and
+    the listener is dropped. From then on it is the usual "nobody connected": a debt still open is collected. A debt
+    already paid (the first writes went into the socket's buffers) is not opened again, so the room is left to what the
+    speaker does next; a `STOPPED` of it is then read as a person's, and it stays silent;
   - a start made in the app while the speaker is unreachable is not known to the service;
   - a speaker that connects and gives up before any `PLAYING` of that load is heard: given its station or left
     stopped;
@@ -325,13 +358,7 @@ coordinator's lock, so it runs after both and wins, and skipping that `Play` wou
 the room `STOPPED` and start it. Every further send (the second `Play`, the station) is made only if, looked at after the
 read and right before the send, the player still leads its group, for a move no room of it has been commanded since, and
 the gate allows; if not, nothing more is sent, and the room is left owed for the gate to decide. During a shutdown the relay address is not played a second time, but the station
-is still loaded. A room still not playing is **owed its music**,
-and so is one that does not show the new address after a failure that may yet have been delivered (a timeout, a reset). The
-debt is paid from the tick, as the gate allows and only if a direct read finds the room
-`STOPPED` on what was set (or still heard on a station that has failed): at most 5 tries, then one warning. A try the queue
-refuses (an offline speaker, a full queue) is not counted. The debt ends as soon as the room reports `PLAYING` or is read so, so
-a room stopped later is never restarted. A favourite **play** that fails through the relay is played directly once, in the same
-command, and counts as a miss towards `unreachable`.
+is still loaded. What is owed afterwards is the debt's (above): it was armed before the first of the two calls.
 
 **Limits.** A reload that fails or is skipped is tried again after 5, 10, 20, 40 and then every 60 s for that room, until one
 succeeds or a new command is accepted. A skipped reload whose favourite is missing from the browse asks for a favourites

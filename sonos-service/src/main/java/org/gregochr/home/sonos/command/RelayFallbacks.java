@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -37,6 +38,12 @@ final class RelayFallbacks {
     static final int JOINS_MOST = 3;
     /** The most tries at starting a room again. */
     static final int OWED_TRIES = 5;
+    /**
+     * How long each load of a debt is given to be heard before the next, by the tries made so far: every try restarts a
+     * station that is still opening, so each wait is longer than the one before. All fit within the debt's time.
+     */
+    static final List<Duration> TRY_WAITS = Stream.of(10, 20, 40, 80, 160, 200).map(Duration::ofSeconds)
+        .toList();
     private static final Duration READ_WITHIN = Duration.ofSeconds(3);
 
     private static final Logger LOG = LoggerFactory.getLogger(RelayFallbacks.class);
@@ -418,7 +425,8 @@ final class RelayFallbacks {
 
     /** Whether the debt's load has not yet had the time it is given to be heard. */
     private boolean young(RelayRoom.Owed owed) {
-        return ticker.getAsLong() - owed.cause().since().at() < HEARD_WITHIN_NANOS;
+        Duration wait = TRY_WAITS.get(Math.min(owed.tries(), OWED_TRIES));
+        return ticker.getAsLong() - owed.cause().since().at() < Ticker.nanos(wait);
     }
 
     private Stream<RelayStation> stations(RelayRoom room, RelayKey key) {
