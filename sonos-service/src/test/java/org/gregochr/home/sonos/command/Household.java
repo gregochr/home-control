@@ -249,9 +249,8 @@ final class Household extends HouseholdDeck {
     }
 
     /**
-     * A room that stood quiet is back playing our radio, and the newest thing done at it that is known of is a
-     * person's stop or pause, later than the last press: it was started while it was away, and the first word after a
-     * spell is then a start in the app (version 3, section 3).
+     * A room that stood quiet is back playing our radio, over a person's stop or pause known of and later than the
+     * last press: it was started while away, and the first word after a spell is then a start in the app (section 3).
      */
     private void startedWhileAway(EveningRoom room) {
         Diary diary = diaries.get(room.number);
@@ -261,7 +260,8 @@ final class Household extends HouseholdDeck {
             return;
         }
         diary.allowed(t);
-        diary.acted(Diary.Kind.START, t, t, room.address, PLAYING, null);
+        Act started = diary.acted(Diary.Kind.START, t, t, room.address, PLAYING, null);
+        book.whenThrown(() -> diary.notTold(started));
         diary.wants(t, EveningRoom.key(room.address));
     }
 

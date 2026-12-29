@@ -174,6 +174,7 @@ final class Book {
             Coming event = coming.get(i);
             if (event.room().equals(room) && !event.lost() && event.report() != null) {
                 event.report().unsaid().run();
+                event.report().thrown().run();
             }
         }
         coming.replaceAll(event -> event.room().equals(room) && event.kind() == RoomEvent.Seen.class
