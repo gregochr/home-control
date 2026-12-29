@@ -35,7 +35,14 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING }
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP }
+
+    /** What a targeted run draws thickly (section 13), or nothing. */
+    enum Aim { NONE, STALE_CALL, SELF_STOP }
+
+    /** A station that has opened on its own address and will stop by itself. */
+    private record Stopping(Address address, long due) {
+    }
 
     private final Map<Draw, SplittableRandom> draws = new EnumMap<>(Draw.class);
     /** What the steps of the world draw from: the answers' own while a call of ours is out. */
@@ -54,8 +61,8 @@ abstract class HouseholdWorld implements ShellWorld {
     final Set<String> excused;
     long t;
     int slow = 3;
-    /** A targeted story (section 13): a timed-out call lands after a newer load of its address, nearly always. */
-    boolean targeted;
+    Aim aim = Aim.NONE;
+    private final Map<EveningRoom, Stopping> stopping = new HashMap<>();
     long judgements;
     long regroupedAt = -HOUR;
     /** How late the next person's act is told, or null for as late as chance has it. */
@@ -206,6 +213,7 @@ abstract class HouseholdWorld implements ShellWorld {
                 drop(room, Restore.Ended.STUCK);
             }
             opens(room);
+            stops(room);
             starves(room);
             if (room.listener && stationAlive(room)) {
                 room.lastAudio = t;
@@ -268,7 +276,7 @@ abstract class HouseholdWorld implements ShellWorld {
     private void passed(Predicate<Landing> which) {
         for (Landing landing : List.copyOf(landings)) {
             if (which.test(landing) && !overtaken.contains(landing)) {
-                Landing now = targeted ? new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15))
+                Landing now = aim == Aim.STALE_CALL ? new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15))
                     : landing;
                 landings.set(landings.indexOf(landing), now);
                 overtaken.add(now);
@@ -292,7 +300,7 @@ abstract class HouseholdWorld implements ShellWorld {
         EveningRoom room = landing.room();
         trace(room, "a timed-out call lands " + landing.address());
         // A call that a later one has passed is mostly lost, not merely late.
-        if (overtaken.contains(landing) && (targeted ? chance(Draw.LANDINGS, 10) : !chance(Draw.LANDINGS, 4))) {
+        if (overtaken.contains(landing) && (aim == Aim.STALE_CALL ? chance(Draw.LANDINGS, 10) : !chance(Draw.LANDINGS, 4))) {
             overtaken.remove(landing);
             return;
         }
@@ -309,7 +317,7 @@ abstract class HouseholdWorld implements ShellWorld {
     }
 
     void lands(EveningRoom room, Address address) {
-        if (targeted) {
+        if (aim == Aim.STALE_CALL) {
             // Held until something has passed it.
             landings.add(new Landing(room, address, t + 660));
             return;
@@ -348,11 +356,38 @@ abstract class HouseholdWorld implements ShellWorld {
             return;
         }
         room.opening = false;
-        if (!EveningRoom.relay(room.address) || !room.cantReach) {
+        // About one load in a hundred, assumed: only on its own address, where the speaker alone knows it ended.
+        boolean selfStop = EveningRoom.direct(room.address)
+            && next(Draw.SELF_STOP, aim == Aim.SELF_STOP ? 10 : 100) < (aim == Aim.SELF_STOP ? 9 : 1);
+        if (selfStop && chance(Draw.SELF_STOP, 2)) {
+            stopsByItself(room);
+        } else if (!EveningRoom.relay(room.address) || !room.cantReach) {
             room.connect(true, t);
             room.doing = PLAYING;
             room.report(true, t);
+            if (selfStop) {
+                stopping.put(room, new Stopping(room.address, t + 1 + next(Draw.SELF_STOP, 10)));
+            }
         }
+    }
+
+    /** A station that played for a moment stops by itself, if the speaker is still on it. */
+    private void stops(EveningRoom room) {
+        Stopping due = stopping.get(room);
+        if (due == null || t < due.due()) {
+            return;
+        }
+        stopping.remove(room);
+        if (room.reachable && room.address == due.address() && room.doing == PLAYING) {
+            stopsByItself(room);
+        }
+    }
+
+    private void stopsByItself(EveningRoom room) {
+        trace(room, "the station stops by itself");
+        room.doing = STOPPED;
+        room.report(stationAlive(room), t);
+        diaries.get(room.number).excuseSilence("a station that opens and stops by itself with a report");
     }
 
     /** A station that has been dead for 10 s under a room that says it is on it is judged failed, once. */

@@ -30,12 +30,12 @@ final class Household extends HouseholdDeck {
      * @return the first thing a check found wrong, or null
      */
     static String live(long seed, Set<String> excused, StringBuilder log) {
-        return live(seed, excused, log, false);
+        return live(seed, excused, log, Aim.NONE);
     }
 
-    static String live(long seed, Set<String> excused, StringBuilder log, boolean targeted) {
+    static String live(long seed, Set<String> excused, StringBuilder log, Aim aim) {
         Household household = new Household(seed, excused, log);
-        household.targeted = targeted;
+        household.aim = aim;
         household.play();
         return household.wrong;
     }
@@ -293,14 +293,7 @@ final class Household extends HouseholdDeck {
         if (!room.reachable) {
             return;
         }
-        if (room.doing == TRANSITIONING) {
-            trace(room, "the speaker gives up");
-            diaries.get(room.number).excuseSilence("a station that opens and stops by itself with a report");
-            room.drop(Restore.Ended.BY_SPEAKER);
-            room.doing = STOPPED;
-            room.opening = false;
-            room.report(stationAlive(room), t);
-        } else if (room.doing == PLAYING) {
+        if (room.doing == PLAYING) {
             trace(room, "rebuffers");
             room.doing = TRANSITIONING;
             room.report(stationAlive(room), t);

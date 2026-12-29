@@ -85,7 +85,7 @@ class RandomStoryTest {
         List<String> found = new ArrayList<>();
         for (long seed = 0; seed < 400; seed++) {
             Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null, true);
+            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.STALE_CALL);
             if (wrong != null) {
                 found.add(wrong);
             }
@@ -94,6 +94,29 @@ class RandomStoryTest {
         System.out.println("targeted 400, red " + found.size() + ", excused by the stale call " + touched);
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(wrong -> System.out.println("stale " + wrong));
+        }
+        assertThat(found).isEmpty();
+    }
+
+    /**
+     * Section 13: a station that opens and stops by itself on its own address, in nearly every story. Its excuse is
+     * counted apart from the 5 in 100; every other verdict passes.
+     */
+    @Test
+    void noStoryOfAStationThatStopsByItselfBreaksTheFourChecks() {
+        int touched = 0;
+        List<String> found = new ArrayList<>();
+        for (long seed = 0; seed < 400; seed++) {
+            Set<String> excused = new TreeSet<>();
+            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.SELF_STOP);
+            if (wrong != null) {
+                found.add(wrong);
+            }
+            touched += excused.contains("a station that opens and stops by itself with a report") ? 1 : 0;
+        }
+        System.out.println("self-stop 400, red " + found.size() + ", excused by the station " + touched);
+        if (Boolean.getBoolean("stories.report")) {
+            found.forEach(wrong -> System.out.println("self " + wrong));
         }
         assertThat(found).isEmpty();
     }
