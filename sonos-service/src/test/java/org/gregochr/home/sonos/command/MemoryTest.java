@@ -310,30 +310,58 @@ class MemoryTest {
             .isEqualTo(new Restore.Leave(Restore.Why.EXPIRED));
     }
 
-    /** Out of reach with a debt, then seen like this, and then stopped there. */
-    private static RoomFacts stoppedAfterASpell(String movingAt, Doing moving, String stoppedAt) {
+    /** Out of reach with a debt, then seen like this, with or without audio going to it, and then stopped there. */
+    private static RoomFacts.Last stoppedAfterASpell(String movingAt, Doing moving, boolean audio, String stoppedAt) {
         Memory memory = tell(restoredAt(), told(10, 20, lostWithSoundAt(15)), 20);
-        memory = tell(memory, told(11, 30, report(movingAt, moving)), 30);
-        return tell(memory, told(12, 40, report(stoppedAt, Doing.STOPPED)), 40).of(ROOM);
+        // The first word after the spell: what the relay counts from is set by it.
+        memory = tell(memory, told(11, 25, report("", Doing.STOPPED)), 25);
+        long from = memory.of(ROOM).owed().from();
+        Restore.Evidence heard = audio
+            ? new Restore.Evidence(from, true, true, true, true, true, false, Restore.Ended.NONE)
+            : Restore.Evidence.none();
+        memory = tell(memory, told(12, 30, new RoomEvent.Seen(Rooms.seen(movingAt, moving), heard,
+            RoomEvent.From.REPORT, false)), 30);
+        return tell(memory, told(13, 40, report(stoppedAt, Doing.STOPPED)), 40).of(ROOM).wish().last();
+    }
+
+    private static RoomFacts.Last stoppedWhereItMoved(String address, boolean audio) {
+        return stoppedAfterASpell(address, Doing.PLAYING, audio, address);
+    }
+
+    @Test
+    void afterASpellARelayOfOursWithNoAudioGoingToItIsStillOurs() {
+        assertThat(stoppedWhereItMoved(Rooms.OTHER_RELAY, false)).isEqualTo(RoomFacts.Last.MUSIC);
+        assertThat(stoppedAfterASpell(Rooms.OTHER_RELAY, Doing.TRANSITIONING, false, Rooms.OTHER_RELAY))
+            .isEqualTo(RoomFacts.Last.MUSIC);
+    }
+
+    @Test
+    void afterASpellARelayWithAudioGoingToItWasChosen() {
+        assertThat(stoppedWhereItMoved(Rooms.OTHER_RELAY, true)).isEqualTo(RoomFacts.Last.SILENCE);
+    }
+
+    @Test
+    void afterASpellTheDebtsOwnStationOnItsOwnAddressIsOurs() {
+        // Seen PLAYING there it has sound, and the debt is paid: until then it is opening.
+        assertThat(stoppedAfterASpell(DIRECT, Doing.TRANSITIONING, false, DIRECT)).isEqualTo(RoomFacts.Last.MUSIC);
+    }
+
+    @Test
+    void afterASpellAnotherStationsOwnAddressWasChosen() {
+        assertThat(stoppedWhereItMoved(Rooms.OTHER_DIRECT, false)).isEqualTo(RoomFacts.Last.SILENCE);
     }
 
     @Test
     void afterASpellAStopOnAnAddressThatIsNotOursIsAPersons() {
-        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, ALBUM).wish().last()).isEqualTo(RoomFacts.Last.SILENCE);
-        assertThat(stoppedAfterASpell(ALBUM, Doing.TRANSITIONING, ALBUM).wish().last())
-            .isEqualTo(RoomFacts.Last.SILENCE);
+        assertThat(stoppedWhereItMoved(ALBUM, false)).isEqualTo(RoomFacts.Last.SILENCE);
+        assertThat(stoppedAfterASpell(ALBUM, Doing.TRANSITIONING, false, ALBUM)).isEqualTo(RoomFacts.Last.SILENCE);
     }
 
     @Test
-    void afterASpellAStopOnOursOrAnEmptyOneIsNobodys() {
-        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, DIRECT).wish().last()).isEqualTo(RoomFacts.Last.MUSIC);
-        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, "").wish().last()).isEqualTo(RoomFacts.Last.MUSIC);
-        assertThat(stoppedAfterASpell(Rooms.OTHER_STATION, Doing.TRANSITIONING, Rooms.OTHER_STATION).wish().last())
-            .isEqualTo(RoomFacts.Last.MUSIC);
-        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, Rooms.OTHER_STATION).wish().last())
-            .isEqualTo(RoomFacts.Last.MUSIC);
-        assertThat(stoppedAfterASpell(DIRECT, Doing.TRANSITIONING, DIRECT).wish().last())
-            .isEqualTo(RoomFacts.Last.MUSIC);
+    void afterASpellOnlyAStopWhereItWasSeenGoingIsAPersons() {
+        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, false, DIRECT)).isEqualTo(RoomFacts.Last.MUSIC);
+        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, false, "")).isEqualTo(RoomFacts.Last.MUSIC);
+        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, false, Rooms.OTHER_RELAY)).isEqualTo(RoomFacts.Last.MUSIC);
     }
 
     /** Tells these in turn, one a second from the first second, each with its place as its number. */

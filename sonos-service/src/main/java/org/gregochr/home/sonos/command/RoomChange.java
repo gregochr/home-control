@@ -31,7 +31,7 @@ final class RoomChange {
     RoomFacts.Kept kept;
     boolean playedThere;
     boolean playedElsewhere;
-    boolean movedElsewhere;
+    String elsewhere;
     long pausedSince;
     int missed;
     long followsSince;
@@ -68,7 +68,7 @@ final class RoomChange {
         kept = facts.kept();
         playedThere = facts.playedThere();
         playedElsewhere = facts.playedElsewhere();
-        movedElsewhere = facts.movedElsewhere();
+        elsewhere = facts.elsewhere();
         pausedSince = facts.pausedSince();
         missed = facts.missed();
         followsSince = facts.followsSince();
@@ -95,7 +95,7 @@ final class RoomChange {
 
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere,
-            movedElsewhere,
+            elsewhere,
             pausedSince,
             missed, followsSince, regroupedAt, leads, waiting, judging, closing, resignedAt, address, awaitingWord,
             wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, restoreUntil,
@@ -194,9 +194,6 @@ final class RoomChange {
         }
         address = seen.address();
         since(seen);
-        if ((seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING) && foreign(seen)) {
-            movedElsewhere = true;
-        }
         if (seen.doing() == Doing.PLAYING) {
             // Seen playing there: it has arrived.
             unanswered.remove(seen.address());
@@ -246,6 +243,7 @@ final class RoomChange {
         }
         paused(seen.doing(), now);
         looked(seen);
+        movingElsewhere(seen, what.heard());
         heardAtStart(what);
         if (new RoomDebts(this).landed(seen)) {
             return;
@@ -357,9 +355,19 @@ final class RoomChange {
         return seen.address() != null && !seen.relayed() && !seen.direct() && !seen.address().isEmpty();
     }
 
-    /** An address of no station of ours, nor empty: what is there is someone's. */
-    private static boolean foreign(Observation seen) {
-        return notOurs(seen) && !seen.ours();
+    /**
+     * Notes the address of a speaker seen going somewhere that is not ours: what follows there is a person's. Ours
+     * are any relay address of ours that no audio goes to, as a dead connection may be running out, and the debt's
+     * own station's own address; another station's own address needs no relay, so it was chosen.
+     */
+    private void movingElsewhere(Observation seen, Evidence evidence) {
+        boolean moving = seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING;
+        if (!moving || owed == null || seen.address() == null || seen.address().isEmpty() || seen.direct()) {
+            return;
+        }
+        if (!seen.anyRelay() || Restore.counted(owed, evidence).connectedSent()) {
+            elsewhere = seen.address();
+        }
     }
 
     private void paused(Doing doing, long since) {
@@ -379,7 +387,7 @@ final class RoomChange {
         return switch (owed.cause()) {
             case STATION_FAILED, LEFT_OVER -> true;
             // Back and seen going elsewhere, what follows there is a person's; on ours it can't be told (W8).
-            case OUT_OF_REACH -> !(movedElsewhere && foreign(seen));
+            case OUT_OF_REACH -> !seen.address().equals(elsewhere);
             case LISTENER_LOST -> counted.ending() != Ended.BY_SPEAKER;
             case LOADED -> owed.by() == RoomEvent.By.MOVE && seen.relayed() && !counted.joined();
             case PRESSED, HANDED_BACK -> false;

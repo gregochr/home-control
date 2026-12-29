@@ -80,6 +80,8 @@ final class Diary {
     /** The music owed to the ear, for check 4: when our station last sounded or was asked for, and which. */
     private long wantedAt = -UNKNOWN / 2;
     private String wanted;
+    /** The station asked for last, still the debt's once someone has said silence. */
+    private String lastAsked;
     private long ableSince = UNKNOWN;
     private int reached;
     private long reachedAt = UNKNOWN;
@@ -132,6 +134,7 @@ final class Diary {
 
     /** Our station of this key sounds, or is asked for. */
     void wants(long second, String key) {
+        lastAsked = key;
         wantedAt = second;
         wanted = key;
         reached = 0;
@@ -302,7 +305,16 @@ final class Diary {
     }
 
     private boolean excusable(Address address) {
-        return lostBefore == UNKNOWN || spell && (EveningRoom.radio(address) || address == Address.EMPTY);
+        return lostBefore == UNKNOWN || spell && !theirs(address);
+    }
+
+    /**
+     * Whether what is at this address after a spell was chosen by someone (section 3): not empty, not a relay of ours,
+     * and not the own address of the station asked for.
+     */
+    boolean theirs(Address address) {
+        return address != Address.EMPTY && !EveningRoom.relay(address)
+            && !(EveningRoom.direct(address) && EveningRoom.key(address).equals(lastAsked));
     }
 
     /** Why a stop made and told now is nobody's by design, or null. */

@@ -370,6 +370,10 @@ abstract class HouseholdWorld implements ShellWorld {
             } else if (room.restored && room.said != STOPPED) {
                 diary.excuseSilence("a station dead under a restore that was seen opening");
             }
+            if (diary.theirs(room.address)) {
+                // Something chosen that stops by itself is their silence, after a spell (section 3).
+                diary.wantsNothing();
+            }
             room.doing = STOPPED;
             room.opening = false;
             room.report(false, t);
@@ -418,7 +422,7 @@ abstract class HouseholdWorld implements ShellWorld {
         } else {
             room.doing = STOPPED;
             room.address = ends == 2 ? Address.EMPTY : room.address;
-            if (!EveningRoom.radio(room.address) && room.address != Address.EMPTY) {
+            if (diaries.get(room.number).theirs(room.address)) {
                 // Back going on something that is not ours, its end is theirs (section 3).
                 diaries.get(room.number).wantsNothing();
             }

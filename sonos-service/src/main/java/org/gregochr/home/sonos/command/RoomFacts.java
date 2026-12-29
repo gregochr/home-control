@@ -24,7 +24,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param kept a debt left for something chosen, kept 10 s for an heir, or null
  * @param playedThere whether what a load was to replace has been seen playing since
  * @param playedElsewhere whether something else has been seen playing since a spell began
- * @param movedElsewhere whether an address that is not ours has been seen playing, or about to, since it began
+ * @param elsewhere the last address not ours seen playing, or about to, since it began, or null
  * @param pausedSince since when it is known to be paused
  * @param missed reads not answered, one after another
  * @param followsSince since when it is read following another player
@@ -49,7 +49,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param lastKey the station last loaded, or null
  */
 record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long quietAt, Owed owed, Kept kept,
-                 boolean playedThere, boolean playedElsewhere, boolean movedElsewhere, long pausedSince, int missed,
+                 boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince, int missed,
                  long followsSince, long regroupedAt, boolean leads, int waiting, boolean judging, boolean closing,
                  long resignedAt, String address, boolean awaitingWord, long wordAt, Map<Long, Sent> loads,
                  Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
@@ -82,7 +82,7 @@ record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long qui
 
     /** A room of which nothing is known. */
     static RoomFacts fresh() {
-        return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, null, null, false, false, false, NEVER, 0,
+        return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false,
             false, Map.of(), NEVER, NEVER, null);
     }
