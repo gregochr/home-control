@@ -43,10 +43,22 @@ sealed interface RoomEvent {
 
     /** A load with Play goes out; its number is the load's. {@code pressedAt} is its press's time, else NEVER. *
      * <p>A restore says when the read it was decided on began: it is the restore of the debt that was open then, only
-     * while that debt has not been renewed since, and it never makes one.
+     * while that debt has not been renewed since, and it never makes one. {@code replacedNothing} is not the
+     * sender's to say: the {@link Memory} sets it on a load whose answer says the speaker refused the address.
      */
     record LoadSent(By by, String key, String address, Loaded loaded, String replaced, boolean replacedPlaying,
-                    long pressedAt, long readAt) implements RoomEvent {
+                    long pressedAt, long readAt, boolean replacedNothing) implements RoomEvent {
+
+        /** A load as it goes out. */
+        LoadSent(By by, String key, String address, Loaded loaded, String replaced, boolean replacedPlaying,
+                 long pressedAt, long readAt) {
+            this(by, key, address, loaded, replaced, replacedPlaying, pressedAt, readAt, false);
+        }
+
+        /** The same load, known not to have changed what the speaker holds. */
+        LoadSent replacingNothing() {
+            return new LoadSent(by, key, address, loaded, replaced, replacedPlaying, pressedAt, readAt, true);
+        }
 
         /** A load that is no restore: it was decided on no read. */
         LoadSent(By by, String key, String address, Loaded loaded, String replaced, boolean replacedPlaying,
@@ -58,9 +70,16 @@ sealed interface RoomEvent {
     /**
      * How the load numbered {@code load} ended: {@code how} is null if it certainly never reached the speaker, when
      * the {@link Memory} takes the load out as though it had never been sent;
-     * {@code failed} says the speaker is known to have refused it, when only the sender's own back-off is waited.
+     * {@code failed} says the speaker is known to have refused it, when only the sender's own back-off is waited;
+     * {@code replacedNothing} that it refused the address itself, so that it still holds what it held. One refused at
+     * its Play has changed the address.
      */
-    record Answered(long load, Delivery how, boolean failed) implements RoomEvent {
+    record Answered(long load, Delivery how, boolean failed, boolean replacedNothing) implements RoomEvent {
+
+        /** An answer that says nothing of the address having stayed. */
+        Answered(long load, Delivery how, boolean failed) {
+            this(load, how, failed, false);
+        }
     }
 
     /** A plain play, next or previous goes out to a room holding this address; its number is the load's. */

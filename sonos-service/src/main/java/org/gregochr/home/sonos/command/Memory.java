@@ -94,12 +94,19 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
     /**
      * What is as though it had never been. A play-or-pause that ran and did nothing: every other press counts whatever
      * came of it, so a pause that finds the room silent already is a pause. And a send that certainly never reached the
-     * speaker, with the try it was: what else happened meanwhile stands by itself.
+     * speaker, with the try it was: what else happened meanwhile stands by itself. A load whose address the speaker
+     * refused stays a load, and only its having replaced something is as though it had never been (section 3).
      *
      * @param presses the numbers of those presses
      * @param sends the numbers of those sends
+     * @param refused the numbers of the loads that replaced nothing
      */
-    private record Withdrawn(Set<Long> presses, Set<Long> sends) {
+    private record Withdrawn(Set<Long> presses, Set<Long> sends, Set<Long> refused) {
+
+        RoomEvent asItWas(Told told) {
+            return told.what() instanceof RoomEvent.LoadSent load && refused.contains(told.number())
+                ? load.replacingNothing() : told.what();
+        }
 
         boolean holds(Told told) {
             return switch (told.what()) {
@@ -123,14 +130,15 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
             }
         });
         nothing.retainAll(toggles);
-        return new Withdrawn(nothing, unsent(events));
+        return new Withdrawn(nothing, answeredSoon(events, true), answeredSoon(events, false));
     }
 
     /**
-     * The sends that never arrived, where that is known soon enough: later than this, one told late could find the send
-     * already folded away, and the facts would hang on the order of telling.
+     * The sends that certainly never arrived ({@code unsent}), or whose address was refused, where that is known soon
+     * enough: later than this, one told late could find the send already folded away, and the facts would hang on the
+     * order of telling.
      */
-    private static Set<Long> unsent(List<Told> events) {
+    private static Set<Long> answeredSoon(List<Told> events, boolean unsent) {
         Map<Long, Long> sent = new HashMap<>();
         events.forEach(told -> {
             if (told.what() instanceof RoomEvent.LoadSent || told.what() instanceof RoomEvent.PlainPlay
@@ -138,14 +146,15 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
                 sent.put(told.number(), told.at().at());
             }
         });
-        Set<Long> unsent = new HashSet<>();
+        Set<Long> found = new HashSet<>();
         events.forEach(told -> {
-            if (told.what() instanceof RoomEvent.Answered answer && answer.how() == null
+            if (told.what() instanceof RoomEvent.Answered answer
+                    && (unsent ? answer.how() == null : answer.replacedNothing())
                     && sent.containsKey(answer.load()) && told.at().at() - sent.get(answer.load()) <= KEEP - LATE) {
-                unsent.add(answer.load());
+                found.add(answer.load());
             }
         });
-        return unsent;
+        return found;
     }
 
     private static void apply(Map<String, RoomFacts> rooms, Told told, Withdrawn withdrawn) {
@@ -158,7 +167,7 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
                 told.at());
             case RoomEvent.Joined group -> was.joining(group.leader(),
                 rooms.getOrDefault(group.leader(), RoomFacts.fresh()), told.at());
-            default -> was.on(told.what(), told.at(), told.number());
+            default -> was.on(withdrawn.asItWas(told), told.at(), told.number());
         };
         rooms.put(told.room(), next);
         if (!next.wish().equals(was.wish())) {

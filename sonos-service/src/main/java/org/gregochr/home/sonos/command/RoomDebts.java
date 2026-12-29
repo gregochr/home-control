@@ -93,7 +93,11 @@ final class RoomDebts {
             room.restoreUntil = RoomFacts.NEVER;
         }
         // A restore of a debt that has gone or moved on is still a load of ours, on its way to the speaker.
+        News before = room.news;
         sent(load.key(), load.address(), load.loaded(), load.replaced(), load.replacedPlaying(), restore);
+        if (load.replacedNothing()) {
+            room.news = before;
+        }
         if (own || !restore) {
             since();
         }

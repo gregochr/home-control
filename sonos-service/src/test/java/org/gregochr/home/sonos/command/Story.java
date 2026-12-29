@@ -88,7 +88,8 @@ final class Story {
         long load = earlier(loads);
         if (!done.contains(load)) {
             done.add(load);
-            add(load, room, new RoomEvent.Answered(load, one(Rooms.outcomes()), coin()));
+            // Some were refused at the address: told by the load's number, so that nothing else drawn shifts.
+            add(load, room, new RoomEvent.Answered(load, one(Rooms.outcomes()), coin(), load % 3 == 0));
         }
     }
 
