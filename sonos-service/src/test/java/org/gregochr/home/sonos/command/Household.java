@@ -295,11 +295,18 @@ final class Household extends HouseholdDeck {
             + room.sendsTimeOutTaken + " refused " + room.refuses);
     }
 
-    /** The quiet swap of version 3, section 7. */
+    /** The quiet swap of version 3, section 7, the speaker read under the lock as its last step (ReloadRunner). */
     void swap(EveningRoom room) {
         boolean quiet = room.facts().last() == RoomFacts.Last.SILENCE || !moving(room);
         // Section 7: a room that holds the relay's address, and no other.
         if (room.facts().owed() != null || !quiet || !EveningRoom.relay(room.address)) {
+            return;
+        }
+        Restore.Observation is = newRead(room);
+        boolean moves = is.doing() == PLAYING || is.doing() == TRANSITIONING;
+        // No swap if the read isn't answered, the address is no relay's, a debt is open, or it moves unsilenced.
+        if (is.address() == null || is.doing() == null || room.facts().owed() != null || !is.anyRelay()
+                || moves && room.facts().last() != RoomFacts.Last.SILENCE) {
             return;
         }
         trace(room, "quiet swap");

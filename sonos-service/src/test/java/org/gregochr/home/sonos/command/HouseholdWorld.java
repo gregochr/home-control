@@ -43,8 +43,8 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<Integer, EveningRoom> rooms = new HashMap<>();
     /** When in each round of the probe a room is asked, by its number. */
     private final Map<Integer, Integer> probedAt = new HashMap<>();
-    /** Whether the probe's read is being told: what it draws, it draws from its own stream. */
-    boolean probing;
+    /** Whether a read the stories have newly gained is being told: it draws from a stream of its own. */
+    boolean apart;
     final Map<Integer, Diary> diaries = new HashMap<>();
     final Book book = new Book();
     final EveningShell shell = new EveningShell(this);
@@ -244,11 +244,17 @@ abstract class HouseholdWorld implements ShellWorld {
         if (t % Weights.PROBE_EVERY == probedAt.get(room.number)
             && room.reachable && room.said != room.doing) {
             trace(room, "the probe finds " + room.doing);
-            probing = true;
-            shell.read(room);
-            probing = false;
+            newRead(room);
             room.probed(t);
         }
+    }
+
+    /** A read the stories have newly gained: whatever it draws, every other draw of the evening stays where it was. */
+    Restore.Observation newRead(EveningRoom room) {
+        apart = true;
+        Restore.Observation seen = shell.read(room);
+        apart = false;
+        return seen;
     }
 
     /** What a room that leads sounds, and whether it has been left silent too long. */
