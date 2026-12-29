@@ -175,6 +175,7 @@ class SourceRowsLinkTest {
         LinkKey gone = new LinkKey(rig.player(2), EventService.AV_TRANSPORT);
         core.sources.lost(gone);
         core.cache.offer(Topologies.of(1000, 1));
+        core.reads.request(gone);
         // were a read still waiting for it, it would be made once the player is named again
         core.cache.offer(new Topology(before.players(), before.groups(), List.of(), List.of(), 2000));
         waits.advance(TestTimings.normal().subscribeBackoffMin());
