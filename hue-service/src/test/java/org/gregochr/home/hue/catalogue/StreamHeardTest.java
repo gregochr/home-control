@@ -71,13 +71,14 @@ class StreamHeardTest {
     }
 
     @Test
-    void anOfflineReportThatOvertakesTheFullReadDoesNotOutlastTheStream() {
+    void anOfflineReportToldAheadOfTheFullReadDoesNotOutlastIt() {
         service.streamLost();
 
-        // the stale-stream timer fires while the read is being delivered, then the stream is told as caught up
+        // the stale-stream timer goes just before the stream catches up: what it said is told first
+        service.streamLost();
+        service.online(false);
         service.streamHeard();
         service.cacheChanged(Fx.view());
-        service.online(false);
         service.online(true);
 
         assertThat(group().unknown().names()).isEmpty();

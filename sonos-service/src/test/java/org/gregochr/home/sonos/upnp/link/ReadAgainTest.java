@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.Test;
@@ -17,12 +19,13 @@ class ReadAgainTest {
     private static final LinkKey RC = new LinkKey(FakeIds.player(1), EventService.RENDERING_CONTROL);
 
     private final List<LinkKey> asked = new ArrayList<>();
+    private final Set<LinkKey> gone = new HashSet<>();
     private final List<Duration> waits = new ArrayList<>();
     private final Queue<Runnable> due = new ArrayDeque<>();
     private final ReadAgain again = new ReadAgain(asked::add, (task, wait) -> {
         due.add(task);
         waits.add(wait);
-    }, Duration.ofSeconds(1), Duration.ofSeconds(5));
+    }, key -> !gone.contains(key), Duration.ofSeconds(1), Duration.ofSeconds(5));
 
     @Test
     void eachFailureWaitsTwiceAsLongUpToTheLongestAndAnAnswerStartsOver() {
@@ -49,5 +52,31 @@ class ReadAgainTest {
         again.overtaken(AV);
         assertThat(due).hasSize(2);
         assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 1L, 1L);
+    }
+
+    @Test
+    void aShorterWaitTakesThePlaceOfALongerOne() {
+        again.failed(AV);
+        due.remove().run();
+        again.failed(AV);
+        Runnable long2 = due.remove();
+
+        again.overtaken(AV);
+        due.remove().run();
+        long2.run();
+
+        assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 2L, 1L);
+        assertThat(asked).as("the longer wait it replaced asks nothing").hasSize(2);
+    }
+
+    @Test
+    void aPlayerThatHasLeftIsNotAskedForAgain() {
+        again.failed(AV);
+        gone.add(AV);
+        due.remove().run();
+        again.failed(AV);
+
+        assertThat(asked).isEmpty();
+        assertThat(due).isEmpty();
     }
 }

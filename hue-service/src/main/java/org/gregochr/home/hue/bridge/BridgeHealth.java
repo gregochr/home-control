@@ -57,6 +57,7 @@ public final class BridgeHealth {
     private int timeouts;
     private long generation;
     private long forced;
+    private long ended;
 
     /**
      * Creates the status component. The bridge starts offline and nothing is reported until something changes.
@@ -147,42 +148,63 @@ public final class BridgeHealth {
         return result instanceof Unreachable<?> || result instanceof TimedOut<?>;
     }
 
-    /** The event stream has caught up: the bridge is online, and its identity and certificate are good. */
-    void caughtUp() {
+    /**
+     * The event stream has caught up: the bridge is online, and its identity and certificate are good. The full read
+     * that filled the cache on this connection is handed on in the same step, as heard. One step, under one lock: a
+     * stale-stream timer goes either wholly before it, and what it said is then overtaken, or after the generation has
+     * moved, and says nothing. Nothing else says the stream is heard. A read of a connection that has since been
+     * ended (by going offline with the stream held, or by a forced reconnect) restores nothing.
+     *
+     * @param current gives the cache's current view
+     * @param connection {@link #connection()} as it was when the connection the read was made on began
+     * @return false if that connection has been ended, in which case nothing changed
+     */
+    boolean caughtUp(Supplier<CacheView> current, long connection) {
         synchronized (this) {
-            generation++;
-            resets = 0;
-            timeouts = 0;
-            tlsRejected = false;
-            identityMismatch = false;
-            reportTls();
-            noteTlsAnswered();
-            setKeyRejected(false, 0);
-            noteKeyAnswered();
-            setOnline(true);
-            noteAttempted();
+            if (ended != connection) {
+                return false;
+            }
+            // the values and the fact that they are heard reach the listener together, and ahead of online
+            pending.add(l -> {
+                l.streamHeard();
+                l.cacheChanged(current.get());
+            });
+            catchUp();
         }
         finish(false);
+        return true;
+    }
+
+    /** How many connections of the stream this object has ended: a connection notes it as it begins. */
+    synchronized long connection() {
+        return ended;
+    }
+
+    /** As {@link #caughtUp(Supplier, long)} with no read to hand on, so it says nothing of the stream being heard. */
+    void caughtUp() {
+        synchronized (this) {
+            catchUp();
+        }
+        finish(false);
+    }
+
+    private void catchUp() {
+        generation++;
+        resets = 0;
+        timeouts = 0;
+        tlsRejected = false;
+        identityMismatch = false;
+        reportTls();
+        noteTlsAnswered();
+        setKeyRejected(false, 0);
+        noteKeyAnswered();
+        setOnline(true);
+        noteAttempted();
     }
 
     /** The event stream that feeds the cache is gone. */
     void streamLost() {
         pending.add(BridgeStatusListener::streamLost);
-        deliver();
-    }
-
-    /**
-     * A full read on the present connection has filled the cache. One delivery, so that the values and the fact
-     * that they are heard reach the listener together.
-     */
-    void cacheHeard(Supplier<CacheView> current) {
-        if (closed) {
-            return;
-        }
-        pending.add(l -> {
-            l.streamHeard();
-            l.cacheChanged(current.get());
-        });
         deliver();
     }
 
@@ -262,6 +284,7 @@ public final class BridgeHealth {
      */
     void forceReconnect() {
         if (!closed) {
+            noteEnded();
             streamLost();
             noteForced();
             reconnect.run();
@@ -283,6 +306,10 @@ public final class BridgeHealth {
      */
     void teardownEnded() {
         noteForced();
+    }
+
+    private synchronized void noteEnded() {
+        ended++;
     }
 
     /** Moves {@link #mark()} on, before the reconnect is forced, so calls already in flight become stale. */
@@ -371,6 +398,7 @@ public final class BridgeHealth {
         if (!online) {
             return false;
         }
+        ended++;
         setOnline(false);
         LOG.warn("The Hue bridge answered that it is starting while the event stream was live; reconnecting");
         return true;
@@ -403,6 +431,9 @@ public final class BridgeHealth {
         timeouts = 0;
         reportTls();
         boolean wasOnline = online;
+        if (wasOnline) {
+            ended++;
+        }
         setOnline(false);
         if (wasOnline) {
             LOG.warn("The Hue bridge went offline after a hard failure");

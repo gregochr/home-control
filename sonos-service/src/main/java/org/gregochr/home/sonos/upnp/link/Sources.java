@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.gregochr.home.sonos.device.EventService;
@@ -36,6 +37,13 @@ final class Sources {
     Sources(ListenerHub hub, TopologyCache cache) {
         this.hub = hub;
         this.cache = cache;
+    }
+
+    private volatile Consumer<LinkKey> ask = key -> { };
+
+    /** Says how to ask for a full read of a source. */
+    void asks(Consumer<LinkKey> reads) {
+        this.ask = reads;
     }
 
     /** Says how to tell whether a source's subscription is live. Without eventing every read is the source. */
@@ -80,6 +88,7 @@ final class Sources {
                 count(source(key));
                 tell(key);
             }
+            askTheNewAnchor(key);
         }
     }
 
@@ -95,6 +104,21 @@ final class Sources {
                     tell(key);
                 }
             }
+            askTheNewAnchor(key);
+        }
+    }
+
+    /**
+     * Whether a player's loss counts was decided before it was counted: its successor may have been granted and read
+     * in between, and nothing else would then read again before the sweep.
+     */
+    private void askTheNewAnchor(LinkKey key) {
+        if (household(key)) {
+            anchor.get()
+                .filter(now -> !now.equals(key.player()))
+                .map(now -> new LinkKey(now, key.service()))
+                .filter(live)
+                .ifPresent(ask);
         }
     }
 

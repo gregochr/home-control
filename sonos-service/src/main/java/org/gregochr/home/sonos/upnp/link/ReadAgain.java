@@ -2,31 +2,41 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * When a full read of a source that is still lost is asked for again: nothing else may ask until the sweep. One
- * waits for each source at most. A read that was overtaken is asked again after the shortest wait, so that a speaker
- * sending events all the time is not read all the time; one that failed waits twice as long each time, up to the
- * longest.
+ * waits for each source at most, and a shorter wait takes the place of a longer one. A read that was overtaken is
+ * asked again after the shortest wait, so that a speaker sending events all the time is not read all the time; one
+ * that failed waits twice as long each time, up to the longest. A player that has left the topology is forgotten.
  */
 final class ReadAgain {
 
+    /** The one ask that waits for a source: told from any it replaced by being this very object. */
+    private static final class Ask {
+        private final Duration wait;
+
+        private Ask(Duration wait) {
+            this.wait = wait;
+        }
+    }
+
     private final Consumer<LinkKey> request;
     private final BiConsumer<Runnable, Duration> later;
+    private final Predicate<LinkKey> known;
     private final Duration shortest;
     private final Duration longest;
-    private final Set<LinkKey> waiting = new HashSet<>();
+    private final Map<LinkKey, Ask> waiting = new HashMap<>();
     private final Map<LinkKey, Duration> waits = new HashMap<>();
 
-    ReadAgain(Consumer<LinkKey> request, BiConsumer<Runnable, Duration> later, Duration shortest,
-              Duration longest) {
+    ReadAgain(Consumer<LinkKey> request, BiConsumer<Runnable, Duration> later, Predicate<LinkKey> known,
+              Duration shortest, Duration longest) {
         this.request = request;
         this.later = later;
+        this.known = known;
         this.shortest = shortest;
         this.longest = longest;
     }
@@ -40,7 +50,11 @@ final class ReadAgain {
     void failed(LinkKey key) {
         Duration wait;
         synchronized (this) {
-            if (waiting.contains(key)) {
+            if (!known.test(key)) {
+                waits.remove(key);
+                return;
+            }
+            if (waiting.containsKey(key)) {
                 return;
             }
             Duration last = waits.get(key);
@@ -57,14 +71,19 @@ final class ReadAgain {
     }
 
     private void ask(LinkKey key, Duration wait) {
+        Ask ask = new Ask(wait);
         synchronized (this) {
-            if (!waiting.add(key)) {
+            Ask pending = waiting.get(key);
+            if (pending != null && pending.wait.compareTo(wait) <= 0) {
                 return;
             }
+            waiting.put(key, ask);
         }
         later.accept(() -> {
             synchronized (this) {
-                waiting.remove(key);
+                if (!waiting.remove(key, ask) || !known.test(key)) {
+                    return;
+                }
             }
             request.accept(key);
         }, wait);

@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.util.function.Consumer;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -7,6 +8,7 @@ import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -84,6 +86,18 @@ public final class SonosLink implements AutoCloseable {
      */
     public LinkedTransport transport() {
         return core.transport;
+    }
+
+    /**
+     * Passes the result of one read of the favourites list on, and asks for another if it failed while a change
+     * would be heard.
+     *
+     * @param <T> what the read gives
+     * @param into what takes the result
+     * @return what to give the result to
+     */
+    public <T> Consumer<CallResult<T>> favouritesReading(Consumer<CallResult<T>> into) {
+        return core.favouritesReading(into);
     }
 
     /**
