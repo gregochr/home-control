@@ -44,10 +44,20 @@ final class Excuses {
     static final String STILL_ON_ITS_WAY = "unknowable: the report that it played is still on its way";
     private static final String STOP_READ_AFTER = "unknowable: a stop read after ";
 
+    // --- Silences the diary stops asking about for a reason that is not a person's act (section 15).
+
+    static final String CHOSE_WHAT_DOES_NOT_OPEN = "asked no more: what the person chose does not open";
+    static final String BACK_PAUSED = "asked no more: the speaker came back paused";
+    static final String THEIRS_ENDED_SETTLING = "asked no more: back going on what is not ours, which ended";
+    static final String THEIRS_ENDED_AFTER_A_SPELL = "asked no more: chosen, ended by itself after a spell";
+
     // --- The ceilings.
 
     /** The most of 4,000 stories each may touch. */
     private static final Map<String, Integer> CEILINGS = Map.ofEntries(
+        // No ceiling is agreed for these four yet: any story with one is over.
+        Map.entry(CHOSE_WHAT_DOES_NOT_OPEN, 0), Map.entry(BACK_PAUSED, 0),
+        Map.entry(THEIRS_ENDED_SETTLING, 0), Map.entry(THEIRS_ENDED_AFTER_A_SPELL, 0),
         Map.entry("a station dead under a restore that was seen opening", 20),
         Map.entry("a station that opens and stops by itself with a report", 13),
         Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 28),

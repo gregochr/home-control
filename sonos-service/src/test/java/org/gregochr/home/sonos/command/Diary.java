@@ -132,10 +132,19 @@ final class Diary extends Checks {
     void sounds(long second, Address address, long connected) {
         allowed(second);
         trouble = null;
+        wasAway = false;
         if (press != null && (press.on == null || press.on == address)
                 && (EveningRoom.direct(address) || connected >= press.at || second - press.at >= DUE)) {
             press.heard = true;
         }
+    }
+
+    /** It stops asking for a reason that is not a person's act: counted, if it would still have asked. */
+    void wantsNothing(String why, long second) {
+        if (!notAskedFor(second)) {
+            excused.add(why);
+        }
+        wantsNothing();
     }
 
     /** A plain play ran on a room that has sound: it is heard at the press (section 2). */
@@ -187,6 +196,7 @@ final class Diary extends Checks {
     }
 
     void outOfReach(String what, long second) {
+        wasAway = true;
         trouble = Excuses.Trouble.outOfReach(what, second);
     }
 
@@ -270,6 +280,7 @@ final class Diary extends Checks {
         if (trouble == null) {
             trouble = leaver.trouble;
         }
+        wasAway |= leaver.wasAway;
         wantsAs(leaver);
     }
 

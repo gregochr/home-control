@@ -184,7 +184,7 @@ final class Household extends HouseholdDeck {
         Diary diary = diaries.get(room.number);
         // One the speaker never gets going is no start, and nothing is wanted of it.
         if (room.doing == STOPPED) {
-            diary.wantsNothing();
+            diary.wantsNothing(Excuses.CHOSE_WHAT_DOES_NOT_OPEN, t);
             trace(room, "the person chose " + room.address + ", which does not open");
             room.report(stationAlive(room), t);
             return;
@@ -229,7 +229,7 @@ final class Household extends HouseholdDeck {
         trace(room, "back " + doing + " " + room.address);
         settlesLater(room, doing, holds);
         if (doing == PAUSED && holds) {
-            diaries.get(room.number).wantsNothing();
+            diaries.get(room.number).wantsNothing(Excuses.BACK_PAUSED, t);
         }
         room.report(stationAlive(room), t);
         if (doing == PLAYING && chance(Weights.BACK_AND_CONNECTS) && holds) {

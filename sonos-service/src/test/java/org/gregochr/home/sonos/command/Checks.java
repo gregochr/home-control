@@ -129,7 +129,7 @@ abstract class Checks extends DiaryState {
     }
 
     /** Whether no music is waited for: none wanted, or too long ago, or quiet chosen, or tried often enough. */
-    private boolean notAskedFor(long second) {
+    boolean notAskedFor(long second) {
         return wanted == null || second - wantedAt > OWED_FOR || press != null && !press.music
                 || silence(press, latest(second)) || reached >= 5;
     }

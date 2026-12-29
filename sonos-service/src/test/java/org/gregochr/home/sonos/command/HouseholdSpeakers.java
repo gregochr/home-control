@@ -51,9 +51,9 @@ abstract class HouseholdSpeakers extends HouseholdWorld {
         if (why != null) {
             diary.excuseSilence(why);
         }
-        if (diary.theirs(room.address)) {
+        if (diary.wasAway && diary.theirs(room.address)) {
             // Something chosen that stops by itself is their silence, after a spell (section 3).
-            diary.wantsNothing();
+            diary.wantsNothing(Excuses.THEIRS_ENDED_AFTER_A_SPELL, t);
         }
     }
 
@@ -102,7 +102,7 @@ abstract class HouseholdSpeakers extends HouseholdWorld {
             room.address = ends == 2 ? Address.EMPTY : room.address;
             if (diaries.get(room.number).theirs(room.address)) {
                 // Back going on something that is not ours, its end is theirs (section 3).
-                diaries.get(room.number).wantsNothing();
+                diaries.get(room.number).wantsNothing(Excuses.THEIRS_ENDED_SETTLING, t);
             }
         }
         trace(room, "settles " + room.doing + " " + room.address);
