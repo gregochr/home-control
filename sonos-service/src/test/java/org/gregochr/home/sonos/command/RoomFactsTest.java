@@ -489,4 +489,17 @@ class RoomFactsTest {
 
         assertThat(room.facts().unanswered()).isEmpty();
     }
+
+    /** Section 11: the first stop where a call is out is that call landing; a second one is a person's. */
+    @Test
+    void aStopWhereACallIsUnansweredIsItsLandingOnceOnly() {
+        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(1, load(RoomEvent.By.PRESS, RELAY, true))
+            .answered(2, Delivery.UNSURE, false).at(3, report(RELAY, Doing.STOPPED));
+        assertThat(room.facts().unanswered()).isEmpty();
+        assertThat(room.facts().last()).isNotEqualTo(Last.SILENCE);
+
+        room.at(4, report(RELAY, Doing.TRANSITIONING)).at(5, report(RELAY, Doing.STOPPED));
+
+        assertThat(room.facts().last()).isEqualTo(Last.SILENCE);
+    }
 }

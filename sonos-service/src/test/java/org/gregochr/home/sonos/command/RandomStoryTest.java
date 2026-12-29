@@ -26,7 +26,7 @@ class RandomStoryTest {
         Map.entry("a station that opens and stops by itself with a report", 13),
         Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 28),
         Map.entry("not someone's by section 3: a new run", 21),
-        Map.entry("not someone's by section 3: it reads as our own late load", 3),
+        Map.entry("not someone's by section 3: it reads as that call landing", 3),
         Map.entry("not someone's by section 3: moved, nobody connected yet", 16),
         Map.entry("not someone's by section 3: our relay dropped the listener", 9),
         Map.entry("not someone's by section 3: our station failed", 8),

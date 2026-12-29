@@ -129,7 +129,10 @@ abstract class HouseholdWorld implements ShellWorld {
         if (fate == Fate.ANSWERED) {
             diary.trouble = null;
             diary.reached(t);
-            overtake(room, EveningRoom.ownOf(EveningRoom.key(room.address)));
+            answeredAt(room, EveningRoom.ownOf(EveningRoom.key(room.address)));
+        }
+        if (fate == Fate.TIMED_OUT) {
+            timedOut(room, EveningRoom.ownOf(room.facts().owed() == null ? "radio" : room.facts().owed().key()));
         }
         if (fate == Fate.TIMED_OUT && room.doing != STOPPED) {
             lands(room, EveningRoom.ownOf(room.facts().owed() == null ? "radio" : room.facts().owed().key()), true);
@@ -149,6 +152,10 @@ abstract class HouseholdWorld implements ShellWorld {
 
     void arrived(Told told) {
         Diary diary = diaries.get(Integer.parseInt(told.room()));
+        // Seen playing there: the call's address is used up.
+        if (told.what() instanceof RoomEvent.Seen seen && seen.seen().doing() == PLAYING) {
+            RADIO.stream().filter(address -> address.name().equals(seen.seen().address())).forEach(diary::usedUp);
+        }
         if (told.what() instanceof RoomEvent.Answered answer && answer.how() != null) {
             diary.movingSeen = false;
             diary.answerSeq = told.at().seq();
@@ -278,6 +285,16 @@ abstract class HouseholdWorld implements ShellWorld {
             && room.address != Address.EMPTY);
     }
 
+    /** A later load of the address was answered. */
+    void answeredAt(EveningRoom room, Address address) {
+        overtake(room, address);
+        diaries.get(room.number).usedUp(address);
+    }
+
+    void timedOut(EveningRoom room, Address address) {
+        diaries.get(room.number).timedOut(t, address);
+    }
+
     /** The address is used up (section 2): a landing of an earlier call now looks like anyone's stop. */
     void overtake(EveningRoom room, Address address) {
         passed(landing -> landing.room() == room && landing.address() == address);
@@ -285,6 +302,7 @@ abstract class HouseholdWorld implements ShellWorld {
 
     /** A new run knows nothing of the last one's calls. */
     void overtakeAll() {
+        diaries.values().forEach(Diary::usedUp);
         passed(landing -> true);
     }
 
@@ -330,6 +348,7 @@ abstract class HouseholdWorld implements ShellWorld {
         room.address = landing.address();
         room.doing = STOPPED;
         room.opening = false;
+        diaries.get(room.number).usedUp(landing.address());
         if (!landing.restore()) {
             diaries.get(room.leader).allowed(t);
         }

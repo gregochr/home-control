@@ -12,6 +12,7 @@ final class HeirEvenings {
     }
 
     static void tell() {
+        stoppedTwiceOverACallOut();
         joined("T1", "a pair loses its leader, the heir's first word as a leader is STOPPED").at(10, What.AWAY)
             .at(30, What.LEAVE_GROUP, "EMPTY STOPPED REST_STOPPED").hears(90, 1, Sound.SILENT, Sound.RADIO);
         joined("T2", "as T1, the heir seen playing and sounding as a leader, then stopped in the app")
@@ -28,6 +29,13 @@ final class HeirEvenings {
             .at(6, What.APP_STOP)
             .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").at(45, What.SEND_LANDS).at(60, What.STATION_OPENS)
             .hears(300, ANY_RESTORES, Sound.RADIO);
+    }
+
+    /** Section 11: a stop where a call is unanswered reads as its landing, once; the next one is a person's. */
+    private static void stoppedTwiceOverACallOut() {
+        evening("LS1", "a call times out over a sounding room, a person stops it, and again once it is back")
+            .sounding().at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").unreported(12, What.APP_STOP, "")
+            .at(120, What.APP_STOP).hears(300, 1, Sound.SILENT);
     }
 
     private static final int ANY_RESTORES = Evening.ANY;

@@ -1,7 +1,9 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -81,8 +83,34 @@ final class Diary {
     /** Whether a stale call's one silence has been given: quiet, then, until play is pressed. */
     private boolean staleQuiet;
 
+    /** The addresses of this speaker that have a timed-out call still unanswered, with when each was sent. */
+    private final Map<Address, Long> calls = new EnumMap<>(Address.class);
+
     Diary(Set<String> excused) {
         this.excused = excused;
+    }
+
+    /** A call to load this address has ended without an answer. */
+    void timedOut(long second, Address address) {
+        calls.put(address, second);
+    }
+
+    /** The address is used up (section 2): answered again, seen playing, landed on, or swapped quietly. */
+    void usedUp(Address address) {
+        calls.remove(address);
+    }
+
+    void usedUp() {
+        calls.clear();
+    }
+
+    /**
+     * Whether a person's stop here reads as a call landing (section 11, the other direction of the late call): once
+     * per call, as that uses the address up. A call counts for 10 minutes.
+     */
+    boolean readsAsALanding(long second, Address address) {
+        Long sent = calls.remove(address);
+        return sent != null && second - sent < OWED_FOR;
     }
 
     /** From here until our station is next heard or asked for, check 4's verdict has this explanation. */

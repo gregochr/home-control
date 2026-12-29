@@ -126,6 +126,7 @@ final class Household extends HouseholdDeck {
         diaries.get(room.number).asks(t, EveningRoom.key(target), target);
         long load = room.sent(RoomEvent.By.PRESS, target, EveningRoom.at(t), t);
         overUnseenPause(room);
+        timedOut(room, target);
         lands(room, target);
         spell(room);
         advance(1 + next(5));
@@ -160,8 +161,8 @@ final class Household extends HouseholdDeck {
 
     /** Why a stop now is nobody's by design, or null. */
     private String excused(EveningRoom room, Diary diary) {
-        if (landings.stream().anyMatch(landing -> landing.room() == room && landing.address() == room.address)) {
-            return "it reads as our own late load";
+        if (diary.readsAsALanding(t, room.address)) {
+            return "it reads as that call landing";
         }
         return diary.excuseNow(room.address);
     }
@@ -327,6 +328,7 @@ final class Household extends HouseholdDeck {
         }
         trace(room, "quiet swap");
         shell.swap(room);
+        diaries.get(room.number).usedUp();
     }
 
     private void speaker(EveningRoom room) {
