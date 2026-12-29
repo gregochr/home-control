@@ -216,9 +216,13 @@ final class Household extends HouseholdDeck {
             room.lingerUntil = t + one(List.of(5, 10, 40));
             return;
         }
+        returns(room);
+    }
+
+    /** A speaker back from a spell, doing whatever it does. */
+    private void returns(EveningRoom room) {
         Restore.Doing doing = one(List.of(STOPPED, STOPPED, PLAYING, TRANSITIONING, PAUSED));
         room.reachable = true;
-        room.doing = doing;
         room.opening = false;
         if (doing == STOPPED && chance(3)) {
             room.address = Address.EMPTY;
@@ -227,18 +231,22 @@ final class Household extends HouseholdDeck {
         boolean holds = room.address != Address.EMPTY;
         room.doing = holds ? doing : STOPPED;
         trace(room, "back " + doing + " " + room.address);
-        if (doing == TRANSITIONING) {
-            long due = t + 1 + next(60);
-            if (holds) {
-                settling.put(room, due);
-            }
-        }
+        settlesLater(room, doing, holds);
         if (doing == PAUSED && holds) {
             diaries.get(room.number).wantsNothing();
         }
         room.report(stationAlive(room), t);
         if (doing == PLAYING && chance(2) && holds) {
             room.connect(stationAlive(room), t);
+        }
+    }
+
+    private void settlesLater(EveningRoom room, Restore.Doing doing, boolean holds) {
+        if (doing == TRANSITIONING) {
+            long due = t + 1 + next(60);
+            if (holds) {
+                settling.put(room, due);
+            }
         }
     }
 
