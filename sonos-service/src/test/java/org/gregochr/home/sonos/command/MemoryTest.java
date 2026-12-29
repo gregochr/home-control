@@ -205,6 +205,42 @@ class MemoryTest {
         assertThat(memory.of("2").lastKey()).isNotEqualTo(KEY);
     }
 
+    @Test
+    void aJoinersOwnLoadThatLandsIntoAGroupThatNeverLoadedOwesWhatWasSent() {
+        Memory memory = tell(Memory.empty(), new Told(new Mark(1, seconds(1)), 1, "2",
+            load(RoomEvent.By.MOVE, RELAY, false)), 1);
+        memory = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2",
+            new RoomEvent.Answered(1, Restore.Delivery.UNSURE, false)), 2);
+        memory = tell(memory, new Told(new Mark(3, seconds(3)), 3, "2", new RoomEvent.Joined(ROOM)), 3);
+        memory = tell(memory, new Told(new Mark(4, seconds(4)), 4, "2", report(RELAY, Doing.STOPPED)), 4);
+
+        assertThat(memory.of("2").owed().key()).isEqualTo(KEY);
+    }
+
+    @Test
+    void anUnansweredAddressCountsForTenMinutesFromItsSendAndNoLonger() {
+        Memory sent = tell(tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1),
+            told(2, 2, new RoomEvent.Answered(1, Restore.Delivery.UNSURE, false)), 2);
+        Told before = new Told(new Mark(3, seconds(600)), 3, ROOM, report(RELAY, Doing.STOPPED));
+        Told after = new Told(new Mark(3, seconds(601)), 3, ROOM, report(RELAY, Doing.STOPPED));
+
+        assertThat(tell(sent, before, 600).of(ROOM).aliveAt()).isEqualTo(seconds(600));
+        assertThat(tell(sent, after, 601).of(ROOM).aliveAt()).isEqualTo(RoomFacts.NEVER);
+    }
+
+    @Test
+    void ourQuietSwapUsesUpEveryUnansweredAddressAndItsStopIsOurs() {
+        Memory memory = tell(tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, DIRECT, false)), 1),
+            told(2, 2, new RoomEvent.Answered(1, Restore.Delivery.UNSURE, false)), 2);
+        memory = tell(memory, told(3, 3, report(RELAY, Doing.PLAYING)), 3);
+        memory = tell(memory, told(4, 4, new RoomEvent.QuietSwap()), 4);
+        memory = tell(memory, told(5, 5, report(DIRECT, Doing.STOPPED)), 5);
+
+        assertThat(memory.of(ROOM).unanswered()).isEmpty();
+        assertThat(memory.of(ROOM).aliveAt()).isEqualTo(RoomFacts.NEVER);
+        assertThat(memory.of(ROOM).wish().act()).isNull();
+    }
+
     /** Tells these in turn, one a second from the first second, each with its place as its number. */
     private static RoomFacts after(RoomEvent... events) {
         Memory memory = Memory.empty();

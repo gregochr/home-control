@@ -35,10 +35,13 @@ abstract class HouseholdDeck extends HouseholdWorld {
         if (did != RoomEvent.Did.NOTHING) {
             Diary diary = diaries.get(room.number);
             diary.ran(t, did == RoomEvent.Did.PLAYED);
-            // A play of the station's own address makes no debt (section 2): only its sound is then wanted.
-            if (did == RoomEvent.Did.PLAYED && EveningRoom.relay(room.address)) {
+            boolean own = did == RoomEvent.Did.PLAYED && EveningRoom.direct(room.address);
+            if (did == RoomEvent.Did.PLAYED && EveningRoom.relay(room.address)
+                    || own && diary.owes(EveningRoom.key(room.address), t)) {
                 diary.wants(t, EveningRoom.key(room.address));
             } else {
+                // A plain play on the own address with no debt is like any on a Sonos: not asked (section 11).
+                plainOnOwn += own ? 1 : 0;
                 diary.wantsNothing();
             }
         }
@@ -48,7 +51,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
      * A play that never arrived over a speaker paused unseen: what a read then finds is as likely a pause since the
      * press, and row 20 takes it so.
      */
-    private void overUnseenPause(EveningRoom room) {
+    void overUnseenPause(EveningRoom room) {
         Diary diary = diaries.get(room.number);
         if (room.doing == PAUSED && diary.pausedUnseen()) {
             diary.excuseSilence("unknowable: a lost pause, found after a play that never arrived");

@@ -45,7 +45,7 @@ final class RoomDebts {
     }
 
     private void sent(String key, String address, Loaded loaded) {
-        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false));
+        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now));
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
@@ -181,7 +181,8 @@ final class RoomDebts {
             return false;
         }
         Sent sent = room.unanswered.remove(seen.address());
-        if (sent == null) {
+        // A call may land for 10 minutes from its send; after that the stop is anyone's.
+        if (sent == null || room.now - sent.at() >= Restore.OWED_FOR) {
             return false;
         }
         Owed was = room.owed;
@@ -195,7 +196,9 @@ final class RoomDebts {
 
     private Owed landedAsNew(Sent sent) {
         long due = dueNoEarlier(RoomFacts.firstDue(Cause.LOADED, sent.loaded(), room.now));
-        return new Owed(room.at.seq(), sent.load(), room.lastKey, Cause.LOADED, room.now, room.now, due, 0,
+        // A joiner has the group's last station, and a group that never loaded has none: then what was sent.
+        String key = room.lastKey == null ? sent.key() : room.lastKey;
+        return new Owed(room.at.seq(), sent.load(), key, Cause.LOADED, room.now, room.now, due, 0,
             sent.loaded(), Delivery.ANSWERED, null, RoomFacts.NEVER, false, sent.address(), null, false);
     }
 
@@ -233,13 +236,18 @@ final class RoomDebts {
             room.restoreUntil = RoomFacts.NEVER;
             room.kept = null;
         } else {
-            room.owed = room.owed.because(cause, from, due);
-            if (alive - room.owed.madeAt() > 0) {
-                room.owed = room.owed.aged(alive, 0);
-            }
+            becomes(cause, alive, from, due);
         }
         since();
         return true;
+    }
+
+    /** The open debt takes the cause; its age starts again only if the room has been alive since it was made. */
+    private void becomes(Cause cause, long alive, long from, long due) {
+        room.owed = room.owed.because(cause, from, due);
+        if (alive - room.owed.madeAt() > 0) {
+            room.owed = room.owed.aged(alive, 0);
+        }
     }
 
     /**
@@ -260,9 +268,14 @@ final class RoomDebts {
     private void offline(RoomEvent.Offline offline) {
         boolean ours = offline.address() != null
             && (offline.doing() == Doing.PLAYING || offline.doing() == Doing.TRANSITIONING);
-        if (ours && !silenced() && !room.facts().resigned()) {
-            long alive = room.facts().lastAlive(offline.sound());
-            long due = room.now + Restore.OWED_FOR;
+        long alive = room.facts().lastAlive(offline.sound());
+        // No first due until the first word.
+        long due = room.now + Restore.OWED_FOR;
+        if (room.owed != null) {
+            // Whatever it last said, what is owed is now owed by the spell.
+            becomes(Cause.OUT_OF_REACH, alive, room.now, due);
+            since();
+        } else if (ours && !silenced() && !room.facts().resigned()) {
             owe(Cause.OUT_OF_REACH, alive, room.now, due, fresh(offline.key(), Cause.OUT_OF_REACH, room.now, due,
                 offline.loaded(), offline.address(), alive));
         }

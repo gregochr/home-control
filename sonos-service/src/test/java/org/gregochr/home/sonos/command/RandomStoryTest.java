@@ -53,9 +53,12 @@ class RandomStoryTest {
         Map<String, Integer> byName = new TreeMap<>();
         int touched = 0;
         List<String> found = new ArrayList<>();
+        int plainOnOwn = 0;
         for (long seed = 0; seed < SEEDS; seed++) {
             Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null);
+            Household.Lived lived = Household.lived(seed, excused, null, HouseholdWorld.Aim.NONE);
+            plainOnOwn += lived.plainOnOwn();
+            String wrong = lived.wrong();
             if (wrong != null) {
                 found.add(wrong);
             }
@@ -63,6 +66,7 @@ class RandomStoryTest {
             excused.forEach(name -> byName.merge(name, 1, Integer::sum));
         }
         System.out.println("stories " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
+        System.out.println("stories: plain plays on the own address with no debt, not asked: " + plainOnOwn);
         byName.forEach((name, count) -> System.out.println("excused " + count + " " + name));
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(System.out::println);
@@ -85,15 +89,41 @@ class RandomStoryTest {
         List<String> found = new ArrayList<>();
         for (long seed = 0; seed < 400; seed++) {
             Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null, true);
+            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.STALE_CALL);
             if (wrong != null) {
                 found.add(wrong);
             }
             touched += excused.stream().anyMatch(name -> name.startsWith(Diary.STALE)) ? 1 : 0;
         }
         System.out.println("targeted 400, red " + found.size() + ", excused by the stale call " + touched);
+        long outside = found.stream().filter(wrong -> wrong.endsWith("past 10 min]")).count();
+        System.out.println("targeted: red inside the 10 minutes " + (found.size() - outside) + ", after a landing past them "
+            + outside);
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(wrong -> System.out.println("stale " + wrong));
+        }
+        assertThat(found).isEmpty();
+    }
+
+    /**
+     * Section 13: a station that opens and stops by itself on its own address, in nearly every story. Its excuse is
+     * counted apart from the 5 in 100; every other verdict passes.
+     */
+    @Test
+    void noStoryOfAStationThatStopsByItselfBreaksTheFourChecks() {
+        int touched = 0;
+        List<String> found = new ArrayList<>();
+        for (long seed = 0; seed < 400; seed++) {
+            Set<String> excused = new TreeSet<>();
+            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.SELF_STOP);
+            if (wrong != null) {
+                found.add(wrong);
+            }
+            touched += excused.contains("a station that opens and stops by itself with a report") ? 1 : 0;
+        }
+        System.out.println("self-stop 400, red " + found.size() + ", excused by the station " + touched);
+        if (Boolean.getBoolean("stories.report")) {
+            found.forEach(wrong -> System.out.println("self " + wrong));
         }
         assertThat(found).isEmpty();
     }

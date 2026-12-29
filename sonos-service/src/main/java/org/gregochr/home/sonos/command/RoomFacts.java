@@ -65,9 +65,14 @@ record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long qui
 
     /**
      * A load sent: its address, the station, which of the two addresses, and whether the speaker has been seen playing
-     * there since, when it has arrived whatever its answer says.
+     * there since, when it has arrived whatever its answer says. {@code at} is when it was sent.
      */
-    record Sent(long load, String key, String address, Loaded loaded, boolean arrived) {
+    record Sent(long load, String key, String address, Loaded loaded, boolean arrived, long at) {
+
+        /** This load, seen playing at its address. */
+        Sent seenArrived() {
+            return new Sent(load, key, address, loaded, true, at);
+        }
     }
 
     /** A debt kept for an heir until {@code until}. */

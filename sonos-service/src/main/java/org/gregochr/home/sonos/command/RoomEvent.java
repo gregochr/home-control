@@ -67,6 +67,13 @@ sealed interface RoomEvent {
     record PlainPlay(String key, String address, Loaded loaded, long pressedAt) implements RoomEvent {
     }
 
+    /**
+     * The service's own quiet swap goes out: the station's own address for the relay's, without Play. Every address
+     * sent without an answer is used up, and the stop it brings is ours.
+     */
+    record QuietSwap() implements RoomEvent {
+    }
+
     /** A play of something that makes no debt (an album, a playlist, a stream) went out. */
     record OtherPlayed() implements RoomEvent {
     }
