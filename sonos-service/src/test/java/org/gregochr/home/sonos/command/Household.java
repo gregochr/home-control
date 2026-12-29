@@ -399,6 +399,7 @@ final class Household extends HouseholdDeck {
         if (log != null) {
             log.append(t).append(clean ? " shutdown\n" : " the service is killed\n");
         }
+        undelivered.clear();
         if (clean) {
             shell.close();
             shell.shutdown(leaders());
@@ -416,8 +417,10 @@ final class Household extends HouseholdDeck {
             }
             if (room.reachable && moving(room)) {
                 diary.allowed(t);
-            } else {
-                diary.wantsNothing();
+            } else if (!clean) {
+                diary.excuseSilence("a debt open when a run was killed");
+            } else if (!room.reachable || undelivered.contains(room)) {
+                diary.excuseSilence("a debt that a shutdown could not deliver");
             }
             room.report(stationAlive(room), t, true);
             if (EveningRoom.relay(room.address) && moving(room) && room.reachable) {

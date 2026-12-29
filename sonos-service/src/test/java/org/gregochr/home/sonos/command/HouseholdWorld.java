@@ -49,6 +49,8 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<EveningRoom, Long> judgedDeath = new HashMap<>();
     private final Set<Landing> overtaken = new HashSet<>();
     final List<Landing> landings = new ArrayList<>();
+    /** The rooms whose load shutdown sent and could not be sure of. */
+    final Set<EveningRoom> undelivered = new HashSet<>();
     final Set<String> excused;
     long t;
     int slow = 3;
@@ -103,6 +105,9 @@ abstract class HouseholdWorld implements ShellWorld {
             book.playingOnItsWay(room.name()));
         if (found != null) {
             fail(room, found);
+        }
+        if (shell.closing() && fate != Fate.ANSWERED) {
+            undelivered.add(room);
         }
         if (fate == Fate.ANSWERED) {
             diary.trouble = null;
