@@ -183,7 +183,9 @@ final class Household {
         speaker.leftOver = false;
         speaker.sounding = world.truth.room(speaker.number).play;
         speaker.loading = false;
-        groups.of(speaker.number).forEach(world.truth::playing);
+        if (ourStation(speaker.uri)) {
+            groups.of(speaker.number).forEach(world.truth::playing);
+        }
         world.log("speaker " + speaker.number + " plays");
         report(speaker);
     }
@@ -351,9 +353,11 @@ final class Household {
     }
 
     private void personActed(Speaker speaker, List<Integer> group, TransportState to) {
-        // Row 16's wasThere: what an unsure load of ours was to replace.
-        if (to == TransportState.PAUSED || speaker.replacedByUs && !speaker.onRelay()) {
+        // Row 20 for a pause: a person's. Row 16's wasThere: a stop of what an unsure load of ours was to replace.
+        if (to == TransportState.PAUSED) {
             world.truth.appPaused(group, world.now());
+        } else if (speaker.replacedByUs && !speaker.onRelay()) {
+            world.truth.stoppedReplaced(group, world.now());
         } else {
             world.truth.appStopped(group, world.now());
         }

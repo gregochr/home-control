@@ -203,7 +203,7 @@ final class Groups {
             world.log("speaker " + number + " is reachable again");
             status(number);
             // Heard again as it is reached: SOUND pays.
-            if (speaker.audible()) {
+            if (speaker.audible() && Household.ourStation(speaker.uri)) {
                 of(number).forEach(world.truth::playing);
             }
             world.truth.backAndSilent(of(number));

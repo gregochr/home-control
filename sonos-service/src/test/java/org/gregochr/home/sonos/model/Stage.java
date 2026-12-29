@@ -141,7 +141,9 @@ final class Stage {
         extra(speaker.number).fed = true;
         extra(speaker.number).opensAt = -1;
         speaker.sounding = world.truth.room(speaker.number).play;
-        household.groups.of(speaker.number).forEach(world.truth::playing);
+        if (ours(speaker.uri)) {
+            household.groups.of(speaker.number).forEach(world.truth::playing);
+        }
         household.shown(speaker.number, speaker.state, speaker.sounding);
     }
 

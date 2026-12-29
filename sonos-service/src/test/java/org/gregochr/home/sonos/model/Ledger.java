@@ -156,4 +156,18 @@ abstract class Ledger {
         }
         return broken;
     }
+
+    /** Whether something is owed, or would be but for silence. */
+    boolean holdsDebt(int number) {
+        return room(number).underDebt;
+    }
+
+    /** Version 3, section 2: "A press of something else replaces it." */
+    void replacedByPress(List<Integer> group) {
+        for (int number : group) {
+            Room room = room(number);
+            room.why = Room.Why.NEVER;
+            room.underDebt = false;
+        }
+    }
 }

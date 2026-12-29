@@ -193,14 +193,43 @@ final class Truth extends Ledger {
      * one that made it)", and "a press of something else replaces it".
      */
     void armedByPress(List<Integer> group, long now, boolean replaces) {
-        for (int number : group) {
-            Room room = room(number);
-            if (replaces || !room.underDebt) {
+        boolean[] own = new boolean[group.size()];
+        for (int i = 0; i < own.length; i++) {
+            own[i] = replaces || !room(group.get(i)).underDebt;
+        }
+        ourFailure(group, now, false);
+        for (int i = 0; i < own.length; i++) {
+            if (own[i]) {
+                Room room = room(group.get(i));
                 room.debtByPress = true;
+                // "the debt's OWN press (the one that made it) and any before that not counted".
                 room.pressesSinceHeard = 1;
             }
         }
-        ourFailure(group, now, false);
+    }
+
+    /**
+     * Version 3, section 3: the exceptions that hang on a cause "hold until a restore of that debt has been ANSWERED.
+     * From then on the room is judged as after any direct load". A refused or lost restore changes nothing.
+     */
+    void restoreAnswered(List<Integer> group) {
+        cause(group, Room.Cause.PERSON_CAN_STOP);
+    }
+
+    /**
+     * A person stopped what an unsure load of ours was to replace. Row 16: "wasThere, STOPPED or PAUSED, and it was
+     * PLAYING there at from or since, and no music pressed since but for the debt's own press: LEAVE
+     * STOPPED_BY_PERSON". With another press since, row 17 sends it on: the stop changes nothing.
+     */
+    void stoppedReplaced(List<Integer> group, long now) {
+        for (int number : group) {
+            Room room = room(number);
+            if (room.pressesSinceHeard - (room.debtByPress ? 1 : 0) > 0) {
+                room.stoppedSincePress = true;
+            } else {
+                appPaused(List.of(number), now);
+            }
+        }
     }
 
     /**
@@ -267,7 +296,7 @@ final class Truth extends Ledger {
         for (int number : group) {
             Room room = room(number);
             room.failedMoves += ofAMove && room.move > 0 ? 1 : 0;
-            room.underDebt |= !room.silenced && room.play > 0;
+            newDebtIfNone(room);
             // Silence asked of a room: what we do to it then is owed to nobody.
             if (room.over || room.silenced && room.doubt == null) {
                 continue;
@@ -281,7 +310,18 @@ final class Truth extends Ledger {
         }
     }
 
-    /** The room's speaker is playing again. */
+    /** A debt made now is no press's own until {@link #armedByPress} says so. */
+    private static void newDebtIfNone(Room room) {
+        if (!room.underDebt) {
+            room.debtByPress = false;
+            room.underDebt = !room.silenced && room.play > 0;
+        }
+    }
+
+    /**
+     * A speaker sounds one of our stations. Version 3, section 1, SOUND: the relay or "the station's OWN address";
+     * "PLAYING what was replaced, or something chosen, pays nothing", and callers do not bring it here.
+     */
     void playing(int number) {
         room(number).why = Room.Why.NEVER;
         room(number).tries = 0;
@@ -422,7 +462,7 @@ final class Truth extends Ledger {
     void owedAgain(List<Integer> group, long now) {
         for (int number : group) {
             Room room = room(number);
-            room.underDebt |= !room.silenced && room.play > 0;
+            newDebtIfNone(room);
             // Silence asked of a room is not undone by what stopped it.
             if (!room.silenced && !room.over) {
                 // Version 3: "One EVENT makes a debt once"; another "keeps madeAt and tries".

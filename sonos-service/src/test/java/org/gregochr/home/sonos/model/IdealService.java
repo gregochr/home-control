@@ -151,6 +151,7 @@ final class IdealService {
         if (delivery == Delivery.DONE) {
             stage.take(speaker, Household.FAVOURITE_URI, TransportState.TRANSITIONING);
             stage.opening(speaker);
+            stage.world.truth.restoreAnswered(group);
             wait = Math.max(wait, STILL_OPENING);
         }
         watch.ifFailed = stage.second + BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];

@@ -123,7 +123,8 @@ final class EveningPlayer {
     private void apply(Step step) {
         switch (step.what()) {
             case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS -> press(step);
-            case APP_PLAY, APP_PAUSE, APP_STOP, GIVES_UP, SPEAKER_CONNECTS, MUSIC_HEARD -> atTheSpeaker(step);
+            case APP_PLAY, APP_PAUSE, APP_STOP, GIVES_UP, SPEAKER_CONNECTS, MUSIC_HEARD, SAYS_PLAYING ->
+                atTheSpeaker(step);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS, CANT_REACH_RELAY, AUDIO_ONCE ->
                 atTheStation(step);
             default -> trouble(step);
@@ -160,8 +161,17 @@ final class EveningPlayer {
             case APP_STOP -> appStop(step, TransportState.STOPPED);
             case GIVES_UP -> givesUp(step);
             case SPEAKER_CONNECTS -> stage.connect(speaker);
+            case SAYS_PLAYING -> saysPlaying(step);
             default -> stage.heard(speaker);
         }
+    }
+
+    /** The speaker says PLAYING of what it played before: nothing connects and nothing sounds. */
+    private void saysPlaying(Step step) {
+        Speaker speaker = stage.speaker(step.room());
+        speaker.state = TransportState.PLAYING;
+        speaker.loading = false;
+        shown(step);
     }
 
     private void atTheStation(Step step) {
@@ -263,10 +273,16 @@ final class EveningPlayer {
         }
         if (arg.equals("REACHES")) {
             playHeld(speaker, group);
-        } else if (arg.equals("TIMES_OUT") && speaker.onRelay()) {
+        } else if (arg.equals("TIMES_OUT") && pressedCounts(speaker)) {
             truth.armedByPress(group, stage.world.now(), false);
             service.lookAfresh(speaker.number, DUE_ALONE);
         }
+    }
+
+    /** Section 2, PRESSED: our relay's address, "or the station's own while a debt for it is open". */
+    private boolean pressedCounts(Speaker speaker) {
+        return speaker.onRelay()
+            || speaker.uri.equals(Household.FAVOURITE_URI) && truth.holdsDebt(speaker.number);
     }
 
     /** Play of what the speaker holds: nothing if it is heard already. */
@@ -282,6 +298,9 @@ final class EveningPlayer {
                 stage.opening(speaker);
             }
         } else if (speaker.uri.equals(Household.FAVOURITE_URI)) {
+            if (truth.holdsDebt(speaker.number)) {
+                truth.armedByPress(group, stage.world.now(), false);
+            }
             speaker.state = TransportState.TRANSITIONING;
             if (opensNow()) {
                 stage.opening(speaker);
