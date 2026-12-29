@@ -411,6 +411,9 @@ final class Household extends HouseholdDeck {
         for (EveningRoom room : leaders()) {
             Diary diary = diaries.get(room.number);
             diary.trouble = "a new run";
+            if (!clean) {
+                diary.killed(moving(room));
+            }
             if (room.reachable && moving(room)) {
                 diary.allowed(t);
             } else {

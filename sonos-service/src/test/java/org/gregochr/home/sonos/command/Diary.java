@@ -34,6 +34,8 @@ final class Diary {
         private boolean stopped;
         private boolean used;
         private int stops;
+        /** Why a silence that never reached the speaker is one the service no longer has, or null. */
+        private String forgotten;
 
         Press(long at, boolean music) {
             this.at = at;
@@ -265,6 +267,20 @@ final class Diary {
         acted(kind, second, UNKNOWN, address, doing, excuse);
     }
 
+    /**
+     * The run is killed: a silence pressed that never reached the speaker, which still plays, is in no run's memory.
+     */
+    void killed(boolean moving) {
+        if (press != null && !press.music && !press.ran && moving) {
+            press.forgotten = "a silence that never reached the speaker, forgotten by a run that was killed";
+        }
+    }
+
+    /** Whether the one stop after the last press can be undone no more. */
+    boolean quickStopGone(long second) {
+        return press != null && press.music && (press.used || second - press.at > 30);
+    }
+
     /** A speaker that no longer shows what was done at it can't be read for it any more. */
     void shows(Address address, Doing doing) {
         for (Act act : acts) {
@@ -372,14 +388,17 @@ final class Diary {
     private String afterQuiet(long second, boolean playingUntold) {
         Act act = latest(second);
         if (silence(act) && !quickStop(act)) {
-            if (act != null && act.excuse != null) {
+            boolean pressed = act == null || press != null && act.at <= press.since;
+            if (pressed && press.forgotten != null) {
+                excused.add(press.forgotten);
+                press = null;
+            } else if (!pressed && act.excuse != null) {
                 excused.add(act.excuse);
                 acts.remove(act);
             } else if (playingUntold) {
                 excused.add("unknowable: the report that it played is still on its way");
             } else {
-                return "check 2: after " + (act != null && (press == null || act.at > press.since)
-                    ? act.kind + " at the speaker" : "a silence pressed");
+                return "check 2: after " + (pressed ? "a silence pressed" : act.kind + " at the speaker");
             }
             return null;
         }
