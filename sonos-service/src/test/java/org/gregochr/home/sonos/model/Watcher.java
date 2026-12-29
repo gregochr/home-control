@@ -24,4 +24,9 @@ interface Watcher {
 
     default void second(boolean running) {
     }
+
+    /** Whether a report that is lost has a read in its place, at once. */
+    default boolean readsInPlace() {
+        return false;
+    }
 }

@@ -182,9 +182,13 @@ final class EveningPlayer {
 
     private void shown(Step step) {
         Speaker speaker = stage.speaker(step.room());
-        if (!step.reportLost()) {
+        // A read in a lost report's place says the same, but for when: no stop of it is a reported one.
+        boolean read = step.reportLost() && speaker.reachable && watcher.readsInPlace();
+        if (!step.reportLost() || read) {
             stage.household.shown(step.room(), speaker.state, speaker.sounding);
-            truth.stopReported(step.room());
+            if (!read) {
+                truth.stopReported(step.room());
+            }
             if (speaker.state == TransportState.STOPPED) {
                 service.reportedStopped(step.room());
             }
@@ -222,7 +226,7 @@ final class EveningPlayer {
             case SAYS_PLAYING -> saysPlaying(step);
             default -> stage.heard(speaker);
         }
-        if (!step.reportLost()) {
+        if (!step.reportLost() || watcher.readsInPlace() && stage.speaker(step.room()).reachable) {
             service.reported(step.room());
         }
     }
