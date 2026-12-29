@@ -51,6 +51,8 @@ final class Diary {
         private final Doing doing;
         /** Why this stop, should it make a verdict, is one no service could be held to; or null. */
         private String excuse;
+        /** Whether a restore has undone it, when it is no silence any more (section 11, check 2). */
+        private boolean undone;
 
         Act(Kind kind, long at, long knownAt, Address address, Doing doing) {
             this.kind = kind;
@@ -321,7 +323,7 @@ final class Diary {
 
     private boolean silence(Act act) {
         if (act != null && (press == null || act.at > press.since)) {
-            return act.kind != Kind.START;
+            return act.kind != Kind.START && !act.undone;
         }
         return press != null && !press.music;
     }
@@ -341,6 +343,12 @@ final class Diary {
     String restore(long second, boolean arrived, boolean closing, boolean playingUntold) {
         String wrong = late(second);
         String quiet = afterQuiet(second, playingUntold);
+        // The one stop it undoes is no silence any more: this restore's own later tries are allowed too.
+        for (Act undoing : new Act[] {latest(second), last(second, true)}) {
+            if (quickStop(undoing)) {
+                undoing.undone = true;
+            }
+        }
         if (press != null && press.stopped) {
             press.used = true;
         }
