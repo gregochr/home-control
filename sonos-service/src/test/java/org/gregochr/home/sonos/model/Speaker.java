@@ -24,6 +24,9 @@ import org.gregochr.home.sonos.device.TransportState;
  *   connects and gives up later
  * A direct start now and then never starts                        assumed
  * The relay gone, it stops at once or when its buffer runs dry    assumed; both drawn
+ * It reports again what it already is, as on a change of title    assumed (STEP-11 1: titles come in the stream)
+ * It stops while our Play is still out, or just as the time to     assumed; all drawn
+ *   connect ends, or well after
  * A vanished speaker comes back stopped, with its address or not  assumed (both drawn); STEP-11 11.1 saw STOPPED
  * A play in the Sonos app resumes what it holds, or fails on a    assumed
  *   relay address nobody serves

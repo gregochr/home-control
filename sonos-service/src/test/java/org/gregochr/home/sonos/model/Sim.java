@@ -62,12 +62,29 @@ final class Sim {
         service = new Service(household, transport, favourites);
         pass(Duration.ofSeconds(2));
         for (Scenario.Event event : scenario.events()) {
-            pass(Duration.ofMillis(event.gap()));
-            world.log("== " + event.kind() + " room " + event.room() + " (" + event.value() + ")");
-            apply(event, scenario.rooms());
-            service.pump();
+            if (event.gap() < 0) {
+                transport.anchored.add(new ModelTransport.Anchored(-event.gap() - 1, () -> inOurLoad(event, scenario)));
+            } else {
+                pass(Duration.ofMillis(event.gap()));
+                act(event, scenario);
+            }
         }
         settle();
+    }
+
+    private void act(Scenario.Event event, Scenario scenario) throws InterruptedException {
+        world.log("== " + event.kind() + " room " + event.room() + " (" + event.value() + ")");
+        apply(event, scenario.rooms());
+        service.pump();
+    }
+
+    /** Only what a person or the network does can fall inside a load; see {@link Scenario}. */
+    private void inOurLoad(Scenario.Event event, Scenario scenario) {
+        try {
+            act(event, scenario);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Lets the world go quiet, then judges what is owed. */
@@ -151,6 +168,7 @@ final class Sim {
             case DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE -> grouping(number, event.kind(), 1 + value % rooms);
             case APP_PLAY -> household.appPlay(number);
             case HOLLOW -> household.goHollow(number, value);
+            case SAYS_AGAIN -> household.report(household.groups.head(number));
             case APP_STOP -> household.appStop(number, TransportState.STOPPED);
             case APP_PAUSE -> household.appStop(number, world.pausedState());
             case APP_GROUP -> household.groups.join(number, 1 + value % rooms);

@@ -14,6 +14,7 @@ import static org.gregochr.home.sonos.model.Scenario.Kind.FAIL_BEFORE;
 import static org.gregochr.home.sonos.model.Scenario.Kind.HOLLOW;
 import static org.gregochr.home.sonos.model.Scenario.Kind.LOSE_REPORTS;
 import static org.gregochr.home.sonos.model.Scenario.Kind.RESTART;
+import static org.gregochr.home.sonos.model.Scenario.Kind.SAYS_AGAIN;
 import static org.gregochr.home.sonos.model.Scenario.Kind.SETTLE;
 import static org.gregochr.home.sonos.model.Scenario.Kind.STALL;
 import static org.gregochr.home.sonos.model.Scenario.Kind.STATION_SILENT;
@@ -46,20 +47,14 @@ final class Motifs {
         return motifs.events;
     }
 
+    /** The motifs, those that are drawn twice as often standing twice. */
     private void one() {
-        switch (random.nextInt(11)) {
-            case 0 -> refusedPause();
-            case 1 -> pauseOfAStoppedRoom();
-            case 2 -> silentLoad();
-            case 3 -> stopBeforeTheSend();
-            case 4 -> aroundTheMove();
-            case 5 -> coordinatorLeaves();
-            case 6 -> stationSwitch();
-            case 7 -> vanishing();
-            case 8 -> soundless();
-            case 9 -> soundless();
-            default -> oneStationTwoRooms();
-        }
+        List<Runnable> drawn = List.of(this::refusedPause, this::pauseOfAStoppedRoom, this::silentLoad,
+            this::stopBeforeTheSend, this::aroundTheMove, this::coordinatorLeaves, this::stationSwitch,
+            this::vanishing, this::oneStationTwoRooms, this::soundless, this::soundless, this::quietLoadThenApp,
+            this::quietLoadThenApp, this::regroupThenTrouble, this::regroupThenTrouble, this::saidAgain,
+            this::saidAgain);
+        drawn.get(random.nextInt(drawn.size())).run();
     }
 
     private long soon() {
@@ -76,8 +71,10 @@ final class Motifs {
         return kinds[random.nextInt(kinds.length)];
     }
 
+    /** Half the time {@code kind} falls inside our next load instead. */
     private void add(long gap, Scenario.Kind kind, int room) {
-        events.add(new Scenario.Event(gap, kind, room, random.nextInt(1000)));
+        long when = random.nextBoolean() ? Scenario.insideALoad(random, kind, gap) : gap;
+        events.add(new Scenario.Event(when, kind, room, random.nextInt(1000)));
     }
 
     private void refusedPause() {
@@ -160,6 +157,38 @@ final class Motifs {
         add(random.nextBoolean() ? soon() : moved(), any(HOLLOW, DECK_PAUSE, DECK_PLAY, DECK_TOGGLE, SETTLE), 1);
         add(soon(), any(HOLLOW, RESTART, APP_PLAY, DECK_PLAY, SETTLE), 1);
         add(moved(), any(SETTLE, RESTART, STATION_SILENT), 1);
+    }
+
+    /** A pause while a move is on its way, the quiet load after it failing or not, then the app and a restart. */
+    private void quietLoadThenApp() {
+        add(moved(), any(DECK_PAUSE, APP_PAUSE, APP_STOP), 1);
+        if (random.nextInt(3) != 0) {
+            add(soon(), FAIL_BEFORE, 1);
+        }
+        add(random.nextBoolean() ? soon() : moved(), APP_PLAY, 1);
+        add(random.nextBoolean() ? soon() : moved(), any(RESTART, RESTART, STATION_SILENT), 1);
+    }
+
+    /** A group moved to the relay, its coordinator taken out, and trouble for the room that carries on. */
+    private void regroupThenTrouble() {
+        if (rooms < 2) {
+            return;
+        }
+        events.add(new Scenario.Event(soon(), APP_GROUP, 2, 0));
+        events.add(new Scenario.Event(soon(), DECK_FAVOURITE, 1, 0));
+        events.add(new Scenario.Event(moved(), APP_UNGROUP, 1, random.nextInt(500)));
+        add(random.nextBoolean() ? soon() : moved(), any(STATION_SILENT, STATION_SILENT, RESTART, DECK_PAUSE), 2);
+        add(moved(), any(STATION_SILENT, RESTART, SETTLE), 2);
+    }
+
+    /** A play held up while the speaker says again what it plays, then a pause that does not take. */
+    private void saidAgain() {
+        add(moved(), STALL, 1);
+        events.add(new Scenario.Event(soon(), any(DECK_FAVOURITE, DECK_PLAY), 1, random.nextInt(2)));
+        events.add(new Scenario.Event(soon(), SAYS_AGAIN, 1, 0));
+        add(random.nextBoolean() ? soon() : moved(), any(UNREACHABLE, FAIL_BEFORE), 1);
+        add(soon(), DECK_PAUSE, 1);
+        add(moved(), any(STATION_SILENT, RESTART, SETTLE), 1);
     }
 
     private void oneStationTwoRooms() {

@@ -112,13 +112,25 @@ final class Household {
             later(speaker, generation, 6_000 + world.random.nextInt(5_000),
                 () -> connect(speaker, station, generation));
         } else if (roll < 90) {
-            later(speaker, generation, 12_000, () -> failed(speaker, ofAMove, "never connected"));
+            later(speaker, generation, givesUpAfter(), () -> failed(speaker, ofAMove, "never connected"));
         } else {
             later(speaker, generation, 500, () -> {
                 connect(speaker, station, generation);
                 later(speaker, generation, 2_000 + world.random.nextInt(15_000), () -> gaveUp(speaker));
             });
         }
+    }
+
+    /**
+     * When a speaker that never connects says it stopped: at once, while our Play is still out; about when the time to
+     * connect is over, before or after the service has looked; or well after it.
+     */
+    private long givesUpAfter() {
+        return switch (world.random.nextInt(3)) {
+            case 0 -> 50 + world.random.nextInt(400);
+            case 1 -> 4_500 + world.random.nextInt(2_500);
+            default -> 12_000;
+        };
     }
 
     private void later(Speaker speaker, int generation, long millis, Runnable action) {

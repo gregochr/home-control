@@ -19,7 +19,7 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
         DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE,
         APP_PLAY, APP_STOP, APP_PAUSE, APP_GROUP, APP_UNGROUP,
         UNREACHABLE, VANISH, STATION_SILENT, FAIL_BEFORE, FAIL_AFTER, STALL,
-        LOSE_REPORTS, RESTART, CRASH, WALL_STEP, SETTLE, HOLLOW
+        LOSE_REPORTS, RESTART, CRASH, WALL_STEP, SETTLE, HOLLOW, SAYS_AGAIN
     }
 
     /** One event, {@code gap} milliseconds after the one before it, on a room, with a number it may use. */
@@ -41,7 +41,7 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
         add(kinds, 4, Kind.DECK_PLAY, Kind.DECK_TOGGLE, Kind.APP_PLAY);
         add(kinds, 2, Kind.APP_PAUSE, Kind.APP_GROUP, Kind.APP_UNGROUP, Kind.UNREACHABLE, Kind.FAIL_BEFORE,
             Kind.FAIL_AFTER, Kind.STALL, Kind.LOSE_REPORTS, Kind.RESTART, Kind.VANISH, Kind.STATION_SILENT);
-        add(kinds, 3, Kind.SETTLE, Kind.HOLLOW);
+        add(kinds, 3, Kind.SETTLE, Kind.HOLLOW, Kind.SAYS_AGAIN);
         add(kinds, 1, Kind.DECK_NEXT, Kind.DECK_PREVIOUS, Kind.DECK_ITEM, Kind.DECK_STREAM, Kind.DECK_GROUP,
             Kind.DECK_UNGROUP, Kind.DECK_GROUP_TOGGLE, Kind.CRASH, Kind.WALL_STEP);
         return kinds.toArray(Kind[]::new);
@@ -79,9 +79,24 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
     private static void even(List<Event> events, Random random, int rooms, int count) {
         for (int i = 0; i < count; i++) {
             long gap = GAPS[random.nextInt(random.nextInt(8) == 0 ? GAPS.length : GAPS.length - 2)];
-            events.add(new Event(gap, WEIGHTED[random.nextInt(WEIGHTED.length)], 1 + random.nextInt(rooms),
-                random.nextInt(1000)));
+            Kind kind = WEIGHTED[random.nextInt(WEIGHTED.length)];
+            if (random.nextInt(5) == 0) {
+                gap = insideALoad(random, kind, gap);
+            }
+            events.add(new Event(gap, kind, 1 + random.nextInt(rooms), random.nextInt(1000)));
         }
+    }
+
+    /**
+     * A gap that puts {@code kind} inside our next load rather than a while after the last act: below zero, minus one
+     * more than the milliseconds after the address is sent. A restart and the like keep their ordinary {@code gap}.
+     */
+    static long insideALoad(Random random, Kind kind, long gap) {
+        if (kind == Kind.RESTART || kind == Kind.CRASH || kind == Kind.SETTLE) {
+            return gap;
+        }
+        long[] offsets = {0, 50, 200, 500, 1_000, 3_000, 5_000, 6_000};
+        return -1 - offsets[random.nextInt(offsets.length)];
     }
 
     Scenario with(List<Event> fewer) {

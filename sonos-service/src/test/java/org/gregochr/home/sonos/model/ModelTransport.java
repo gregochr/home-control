@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.model;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -41,6 +42,8 @@ final class ModelTransport extends QuietTransport {
     /** The command running now. */
     CommandId running;
     final Judge judge;
+    /** What people do inside our next load: so long after its address is sent. */
+    final List<Anchored> anchored = new ArrayList<>();
     /** The station's own address of a catalogue favourite, by the id the service calls it by. */
     Function<String, String> uriOf = id -> null;
     private final Household household;
@@ -92,6 +95,10 @@ final class ModelTransport extends QuietTransport {
         });
     }
 
+    /** Something done {@code after} milliseconds into a load of ours. */
+    record Anchored(long after, Runnable what) {
+    }
+
     private CallResult<Void> setUri(PlayerId player, String uri) {
         return setUri(player, uri, true);
     }
@@ -100,6 +107,8 @@ final class ModelTransport extends QuietTransport {
         return write(player, Step.SET_URI, "set " + Household.kind(uri), () -> {
             Speaker speaker = speaker(player);
             boolean moving = speaker.moving();
+            anchored.forEach(each -> world.in(each.after(), each.what()));
+            anchored.clear();
             household.stop(speaker, TransportState.STOPPED);
             // Any load ends an earlier move's connection check.
             world.truth.loaded(household.groups.of(speaker.number));

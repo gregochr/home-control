@@ -74,6 +74,7 @@ class RelayModelTest {
                     .map(event -> event.kind() + ":" + event.room() + "@" + event.gap() + "/" + event.value())
                     .collect(Collectors.joining(" "));
                 System.out.println("minimal " + seed + " | " + Shrinker.signature(what) + " | " + events);
+                Sim.run(small).timeline().forEach(System.out::println);
             });
         }
     }
