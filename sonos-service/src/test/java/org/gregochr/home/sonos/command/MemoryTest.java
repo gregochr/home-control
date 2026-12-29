@@ -14,6 +14,7 @@ import static org.gregochr.home.sonos.command.Rooms.seconds;
 
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Doing;
+import org.gregochr.home.sonos.command.Restore.Loaded;
 import org.gregochr.home.sonos.command.RoomFacts.Last;
 import org.junit.jupiter.api.Test;
 
@@ -239,6 +240,19 @@ class MemoryTest {
         assertThat(memory.of(ROOM).unanswered()).isEmpty();
         assertThat(memory.of(ROOM).aliveAt()).isEqualTo(RoomFacts.NEVER);
         assertThat(memory.of(ROOM).wish().act()).isNull();
+    }
+
+    @Test
+    void aRestoresOwnLandingIsNoSignOfLife() {
+        Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
+        long debt = memory.of(ROOM).owed().number();
+        memory = tell(memory, told(2, 2, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT,
+            RELAY, false, RoomFacts.NEVER, debt, seconds(2))), 2);
+        memory = tell(memory, told(3, 3, new RoomEvent.Answered(2, Restore.Delivery.UNSURE, false)), 3);
+        memory = tell(memory, told(4, 4, report(DIRECT, Doing.STOPPED)), 4);
+
+        assertThat(memory.of(ROOM).owed().delivery()).isEqualTo(Restore.Delivery.ANSWERED);
+        assertThat(memory.of(ROOM).aliveAt()).isEqualTo(RoomFacts.NEVER);
     }
 
     /** Tells these in turn, one a second from the first second, each with its place as its number. */

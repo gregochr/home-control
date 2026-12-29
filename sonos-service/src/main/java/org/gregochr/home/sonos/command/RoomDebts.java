@@ -44,8 +44,8 @@ final class RoomDebts {
         return room.restoreUntil != RoomFacts.NEVER && room.restoreUntil - due > 0 ? room.restoreUntil : due;
     }
 
-    private void sent(String key, String address, Loaded loaded) {
-        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now));
+    private void sent(String key, String address, Loaded loaded, boolean restore) {
+        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now, restore));
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
@@ -84,7 +84,7 @@ final class RoomDebts {
             room.restoreUntil = RoomFacts.NEVER;
         }
         // A restore of a debt that has gone or moved on is still a load of ours, on its way to the speaker.
-        sent(load.key(), load.address(), load.loaded());
+        sent(load.key(), load.address(), load.loaded(), restore);
         if (own || !restore) {
             since();
         }
@@ -166,7 +166,7 @@ final class RoomDebts {
             RoomFacts.firstDue(Cause.PRESSED, play.loaded(), room.now), 0, play.loaded(), Delivery.ANSWERED,
             RoomEvent.By.PRESS, play.pressedAt(), false, play.address(), null, false);
         room.restoreUntil = RoomFacts.NEVER;
-        sent(play.key(), play.address(), play.loaded());
+        sent(play.key(), play.address(), play.loaded(), false);
         since();
     }
 
@@ -189,8 +189,10 @@ final class RoomDebts {
         // The open debt's own load keeps the debt whole; another's makes a new one of what was loaded last.
         room.owed = was != null && was.address().equals(sent.address()) ? was.landed(room.now) : landedAsNew(sent);
         since();
-        // An allowed load of ours has landed: the room is alive.
-        room.aliveAt = room.now;
+        // An allowed load of ours has landed: the room is alive. A restore is no sign of that.
+        if (!sent.restore()) {
+            room.aliveAt = room.now;
+        }
         return true;
     }
 
