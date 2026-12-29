@@ -169,7 +169,7 @@ final class RoomChange {
 
     /**
      * The group's record is taken on; what was sent to the joiner's own speaker stays with it, and so does what it last
-     * said.
+     * said, what it waits for, and what its speaker holds and will say next.
      */
     void joined(String leader, RoomFacts own) {
         owed = null;
@@ -179,6 +179,16 @@ final class RoomChange {
         newLead = false;
         said = own.said();
         settled = own.settled();
+        address = own.address();
+        waiting = own.waiting();
+        judging = own.judging();
+        awaitingWord = own.awaitingWord();
+        wordAt = own.wordAt();
+        pauseExplains = own.pauseExplains();
+        playExplains = own.playExplains();
+        pausedSince = own.pausedSince();
+        followsSince = own.followsSince();
+        missed = own.missed();
         loads.clear();
         loads.putAll(own.loads());
         unanswered.clear();

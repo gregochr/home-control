@@ -502,4 +502,23 @@ class RoomFactsTest {
 
         assertThat(room.facts().last()).isEqualTo(Last.SILENCE);
     }
+
+    /** Section 4: what a room waits for, and what its speaker holds and will say, are its own, as what it said is. */
+    @Test
+    void whatAJoinerWaitsForAndWhatItsSpeakerHoldsStayItsOwn() {
+        RoomFacts own = room().at(0, report(ALBUM, Doing.PAUSED)).at(1, new RoomEvent.Waiting(true))
+            .at(2, new RoomEvent.Judging(true)).at(3, offline(Doing.PAUSED)).facts();
+        RoomFacts group = room().at(0, report(RELAY, Doing.PLAYING)).at(1, new RoomEvent.Waiting(true))
+            .at(1, new RoomEvent.Waiting(true)).pressed(4, false).facts();
+
+        RoomFacts joined = own.joining("1", group, new Mark(99, seconds(10)));
+
+        assertThat(joined)
+            .extracting(RoomFacts::waiting, RoomFacts::judging, RoomFacts::awaitingWord, RoomFacts::wordAt,
+                RoomFacts::address, RoomFacts::pauseExplains, RoomFacts::playExplains, RoomFacts::pausedSince,
+                RoomFacts::followsSince, RoomFacts::missed)
+            .containsExactly(own.waiting(), own.judging(), own.awaitingWord(), own.wordAt(), own.address(),
+                own.pauseExplains(), own.playExplains(), own.pausedSince(), own.followsSince(), own.missed());
+        assertThat(joined.last()).isEqualTo(Last.SILENCE);
+    }
 }
