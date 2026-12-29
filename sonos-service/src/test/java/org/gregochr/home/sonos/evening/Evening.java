@@ -146,7 +146,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         /** The room joins the group of the room in arg. */
         JOIN,
         /** The room leaves its group, showing the address and state in arg; the next room leads what is left. With a
-         * third word LATE the service is told of the group change a second after the speaker's own report. */
+         * third word LATE the service is told of the group change a second after the speaker's own report. 
+         * A third word REST_STOPPED: the rest of the group stands stopped under its new leader. */
         LEAVE_GROUP
     }
 

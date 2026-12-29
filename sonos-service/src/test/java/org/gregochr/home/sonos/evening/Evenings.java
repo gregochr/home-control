@@ -24,6 +24,7 @@ public final class Evenings {
         fromTheRecheck();
         moreFromTheRecheck();
         lastAlive();
+        heirOfAnAbsentLeader();
         fromTheCoreReview();
         fromTheSwap();
         siblingsOfX1();
@@ -293,6 +294,20 @@ public final class Evenings {
         evening("L6b", "as L6, the speaker taking loads again within 10 min").sounding()
             .at(1, What.REFUSES_ADDRESS).at(2, What.LISTENER_LOST, "CLIENT_CLOSED 500").at(520, What.AWAY)
             .at(539, What.TAKES_LOADS).at(540, What.BACK, "STOPPED").hears(900, ANY, Sound.RADIO);
+    }
+
+    /** A group's leader goes out of reach for good, and the group regroups under another speaker. */
+    private static void heirOfAnAbsentLeader() {
+        regrouped("N1", "the leader goes out of reach for good, the heir stands stopped")
+            .hears(90, 1, Sound.SILENT, Sound.RADIO);
+        regrouped("N2", "as N1, the heir out of reach too, back after 3 min").of(30, 2, What.AWAY, "")
+            .of(210, 2, What.BACK, "STOPPED").hears(300, 1, Sound.SILENT, Sound.RADIO);
+    }
+
+    private static Night regrouped(String id, String title) {
+        return evening(id, title).room(1, Address.RADIO_RELAY, State.PLAYING, 1)
+            .room(2, Address.RADIO_RELAY, State.PLAYING, 1).at(10, What.AWAY)
+            .at(30, What.LEAVE_GROUP, "EMPTY STOPPED REST_STOPPED");
     }
 
     private static void moreFromTheRecheck() {
