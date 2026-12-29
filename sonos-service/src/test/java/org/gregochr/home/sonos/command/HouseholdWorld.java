@@ -244,17 +244,14 @@ abstract class HouseholdWorld implements ShellWorld {
         if (t % Weights.PROBE_EVERY == probedAt.get(room.number)
             && room.reachable && room.said != room.doing) {
             trace(room, "the probe finds " + room.doing);
-            newRead(room);
+            shell.newRead(room);
             room.probed(t);
         }
     }
 
-    /** A read the stories have newly gained: whatever it draws, every other draw of the evening stays where it was. */
-    Restore.Observation newRead(EveningRoom room) {
-        apart = true;
-        Restore.Observation seen = shell.read(room);
-        apart = false;
-        return seen;
+    @Override
+    public void readingApart(boolean is) {
+        apart = is;
     }
 
     /** What a room that leads sounds, and whether it has been left silent too long. */

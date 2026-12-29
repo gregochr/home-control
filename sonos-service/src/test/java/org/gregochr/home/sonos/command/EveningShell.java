@@ -50,6 +50,9 @@ final class EveningShell {
             read(room);
         }
         boolean asleep = room.book.version(room.name()) == room.asked && at(world.second()) - room.waitUntil < 0;
+        if (handedOnInBackOff(room)) {
+            return;
+        }
         if (room.facts().owed() == null || !closing && (asleep || world.second() < room.notBefore)) {
             return;
         }
@@ -69,6 +72,20 @@ final class EveningShell {
             + (room.facts().owed() == null ? "-" : room.facts().owed().cause()) + " -> " + decision);
         apply(room, decision);
         room.asked = room.book.version(room.name());
+    }
+
+    /** Handing on sends nothing, so no back-off holds it (RelaySupervisor.tick). */
+    private boolean handedOnInBackOff(EveningRoom room) {
+        boolean leftWithIt = room.facts().owed() != null && !room.facts().leads() && room.heir != null;
+        if (!leftWithIt || world.second() >= room.notBefore) {
+            return false;
+        }
+        Restore.Decision to = decide(room, newRead(room));
+        boolean handed = to instanceof Restore.Leave leave && leave.why() == Restore.Why.HANDED_ON;
+        if (handed) {
+            apply(room, to);
+        }
+        return handed;
     }
 
     private Restore.Decision decide(EveningRoom room, Restore.Observation seen) {
@@ -172,8 +189,16 @@ final class EveningShell {
         room.failures++;
     }
 
+    /** A read the stories have newly gained: whatever it draws, every other draw of the evening stays where it was. */
+    Restore.Observation newRead(EveningRoom room) {
+        world.readingApart(true);
+        Restore.Observation seen = read(room);
+        world.readingApart(false);
+        return seen;
+    }
+
     /** The speaker is read, and what it shows told before anything is asked of it. */
-    Restore.Observation read(EveningRoom room) {
+    private Restore.Observation read(EveningRoom room) {
         Restore.Observation seen = room.observation();
         tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)),
             RoomEvent.From.READ, RoomFacts.NEVER));

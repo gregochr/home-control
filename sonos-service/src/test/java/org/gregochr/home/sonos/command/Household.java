@@ -303,7 +303,7 @@ final class Household extends HouseholdDeck {
         if (room.facts().owed() != null || !quiet || !EveningRoom.relay(room.address)) {
             return;
         }
-        Restore.Observation is = newRead(room);
+        Restore.Observation is = shell.newRead(room);
         boolean moves = is.doing() == PLAYING || is.doing() == TRANSITIONING;
         // No swap if the read isn't answered, the address is no relay's, a debt is open, or it moves unsilenced.
         if (is.address() == null || is.doing() == null || room.facts().owed() != null || !is.anyRelay()

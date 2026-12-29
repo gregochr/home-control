@@ -14,6 +14,10 @@ interface ShellWorld {
     default void trace(EveningRoom room, String what) {
     }
 
+    /** While it is so, the read being told is one the stories have newly gained (and draws apart). */
+    default void readingApart(boolean is) {
+    }
+
     /** A read has been made and told. */
     default void read(EveningRoom room, Restore.Doing doing) {
     }
