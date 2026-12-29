@@ -3,16 +3,11 @@ package org.gregochr.home.sonos.evening;
 import static org.gregochr.home.sonos.evening.Evening.ANY;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import org.gregochr.home.sonos.evening.Evening.Address;
-import org.gregochr.home.sonos.evening.Evening.Anchor;
 import org.gregochr.home.sonos.evening.Evening.Sound;
-import org.gregochr.home.sonos.evening.Evening.Start;
 import org.gregochr.home.sonos.evening.Evening.State;
-import org.gregochr.home.sonos.evening.Evening.Step;
 import org.gregochr.home.sonos.evening.Evening.What;
 
 /** The acceptance evenings of PR 220: what people hear. */
@@ -47,66 +42,8 @@ public final class Evenings {
         return List.copyOf(ALL);
     }
 
-    /** An evening being written; a step with no room is room 1's. */
-    private static final class Night {
-        private final String id;
-        private final String title;
-        private final List<Start> start = new ArrayList<>();
-        private final List<Step> steps = new ArrayList<>();
-        private final Map<Integer, Sound> heard = new LinkedHashMap<>();
-
-        private Night(String id, String title) {
-            this.id = id;
-            this.title = title;
-        }
-
-        private Night room(Address address, State state) {
-            return room(start.size() + 1, address, state, start.size() + 1);
-        }
-
-        private Night room(int room, Address address, State state, int leader) {
-            start.add(new Start(room, address, state, leader));
-            return this;
-        }
-
-        private Night sounding() {
-            return room(Address.RADIO_RELAY, State.PLAYING);
-        }
-
-        private Night quiet() {
-            return room(Address.ALBUM, State.STOPPED);
-        }
-
-        private Night at(int second, What what) {
-            return at(second, what, "");
-        }
-
-        private Night at(int second, What what, String arg) {
-            steps.add(new Step(second, 1, what, arg, false, Anchor.AT_SECOND));
-            return this;
-        }
-
-        private Night unreported(int second, What what, String arg) {
-            steps.add(new Step(second, 1, what, arg, true, Anchor.AT_SECOND));
-            return this;
-        }
-
-        private Night between(int second, What what, String arg) {
-            steps.add(new Step(second, 1, what, arg, false, Anchor.BETWEEN_READ_AND_SEND));
-            return this;
-        }
-
-        private Night of(int second, int room, What what, String arg) {
-            steps.add(new Step(second, room, what, arg, false, Anchor.AT_SECOND));
-            return this;
-        }
-
-        private void hears(int end, int restores, Sound... sounds) {
-            for (int i = 0; i < sounds.length; i++) {
-                heard.put(i + 1, sounds[i]);
-            }
-            ALL.add(new Evening(id, title, List.copyOf(start), List.copyOf(steps), end, Map.copyOf(heard), restores));
-        }
+    static void add(Evening evening) {
+        ALL.add(evening);
     }
 
     private static Night evening(String id, String title) {
@@ -351,6 +288,11 @@ public final class Evenings {
         evening("L6", "the loss told after 9 min, the speaker taking no load until 11 min").sounding()
             .at(1, What.REFUSES_ADDRESS).at(2, What.LISTENER_LOST, "CLIENT_CLOSED 540").at(550, What.AWAY)
             .at(659, What.TAKES_LOADS).at(660, What.BACK, "STOPPED").hears(900, ANY, Sound.SILENT);
+        evening("L5b", "as L5, heard until 3 min before").sounding().at(12420, What.AWAY)
+            .at(12601, What.BACK, "TRANSITIONING").at(12602, What.SHUTDOWN).hears(12700, 1, Sound.RADIO);
+        evening("L6b", "as L6, the speaker taking loads again within 10 min").sounding()
+            .at(1, What.REFUSES_ADDRESS).at(2, What.LISTENER_LOST, "CLIENT_CLOSED 500").at(520, What.AWAY)
+            .at(539, What.TAKES_LOADS).at(540, What.BACK, "STOPPED").hears(900, ANY, Sound.RADIO);
     }
 
     private static void moreFromTheRecheck() {
