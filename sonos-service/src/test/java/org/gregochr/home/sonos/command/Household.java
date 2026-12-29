@@ -218,7 +218,7 @@ final class Household extends HouseholdDeck {
         }
         // A speaker that holds nothing plays nothing; what was drawn is still drawn from, so that nothing reshuffles.
         boolean holds = room.address != Address.EMPTY;
-        room.doing = holds ? doing : STOPPED;
+        room.doing = backAs(room, doing, holds);
         trace(room, "back " + doing + " " + room.address);
         settlesLater(room, doing, holds);
         if (doing == PAUSED && holds) {
@@ -229,6 +229,16 @@ final class Household extends HouseholdDeck {
         if (doing == PLAYING && chance(Weights.BACK_AND_CONNECTS) && holds) {
             room.connect(stationAlive(room), t);
         }
+    }
+
+    /**
+     * What it is doing as it comes back. A speaker can't come back playing a station that has been dead for longer
+     * than its buffer (docs/STEP-11.md, "About 19 seconds" of buffer): it is still asking for it.
+     */
+    private Restore.Doing backAs(EveningRoom room, Restore.Doing drawn, boolean holds) {
+        boolean starved = holds && drawn == PLAYING && EveningRoom.direct(room.address) && !stationAlive(room)
+            && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER;
+        return starved ? TRANSITIONING : holds ? drawn : STOPPED;
     }
 
     private void settlesLater(EveningRoom room, Restore.Doing doing, boolean holds) {
