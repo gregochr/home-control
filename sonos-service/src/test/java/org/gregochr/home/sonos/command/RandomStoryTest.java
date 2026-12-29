@@ -94,15 +94,15 @@ class RandomStoryTest {
     }
 
     /**
-     * Releases, drawn thickly in a run of their own: what a shutdown or a kill excuses is counted apart, and every
-     * other verdict passes.
+     * Releases drawn at the old density, a release in nearly every story, as a second main run (section 15): what it
+     * excuses is printed, not capped, and every other verdict passes.
      */
     @Test
     void noStoryFullOfReleasesBreaksTheFourChecks() {
         int touched = 0;
         List<String> found = new ArrayList<>();
         Map<String, Integer> byName = new TreeMap<>();
-        for (long seed = 0; seed < 400; seed++) {
+        for (long seed = 0; seed < SEEDS; seed++) {
             Set<String> excused = new TreeSet<>();
             String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.RELEASE);
             report("release", seed, excused);
@@ -112,7 +112,7 @@ class RandomStoryTest {
             touched += excused.isEmpty() ? 0 : 1;
             excused.forEach(name -> byName.merge(name, 1, Integer::sum));
         }
-        System.out.println("release 400, red " + found.size() + ", with an excuse " + touched);
+        System.out.println("release " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
         byName.forEach((name, count) -> System.out.println("release excused " + count + " " + name));
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(wrong -> System.out.println("release " + wrong));
