@@ -142,7 +142,9 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.SoundBegins
             || event instanceof RoomEvent.Judged || event instanceof RoomEvent.Offline;
-        return fromOutside && chance(Draw.TELLING, 6) ? 1 + next(Draw.TELLING, 25) : 0;
+        int by = fromOutside && chance(Draw.TELLING, 6) ? 1 + next(Draw.TELLING, 25) : 0;
+        // The service's own read is known to it before it decides (section 12): drawn for, and not held.
+        return event instanceof RoomEvent.Seen seen && seen.from() == RoomEvent.From.READ ? 0 : by;
     }
 
     void arrived(Told told) {
