@@ -43,6 +43,8 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<Integer, EveningRoom> rooms = new HashMap<>();
     /** When in each round of the probe a room is asked, by its number. */
     private final Map<Integer, Integer> probedAt = new HashMap<>();
+    /** Whether the probe's read is being told: what it draws, it draws from its own stream. */
+    boolean probing;
     final Map<Integer, Diary> diaries = new HashMap<>();
     final Book book = new Book();
     final EveningShell shell = new EveningShell(this);
@@ -81,6 +83,10 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         this.excused = excused;
         this.log = log;
+        // Both drawn before anything else is drawn from that stream, so that neither shifts the other.
+        for (int number = 1; number <= 2; number++) {
+            probedAt.put(number, next(Draw.PROBE, Weights.PROBE_EVERY));
+        }
         book.someNameNoAddress(() -> chance(Draw.NAMELESS, Weights.REPORT_NAMES_NO_ADDRESS));
     }
 
@@ -235,10 +241,11 @@ abstract class HouseholdWorld implements ShellWorld {
      * and becomes the last told.
      */
     private void probe(EveningRoom room) {
-        int phase = probedAt.computeIfAbsent(room.number, _ -> next(Draw.PROBE, Weights.PROBE_EVERY));
-        if (t % Weights.PROBE_EVERY == phase && room.reachable && room.facts().said() != room.doing) {
+        if (t % Weights.PROBE_EVERY == probedAt.get(room.number) && room.reachable && room.facts().said() != room.doing) {
             trace(room, "the probe finds " + room.doing);
+            probing = true;
             shell.read(room);
+            probing = false;
             room.probed(t);
         }
     }

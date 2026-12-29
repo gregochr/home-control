@@ -151,7 +151,8 @@ final class Weights {
             return world.forced;
         }
         boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.Offline;
-        int by = fromOutside && world.chance(Draw.TELLING, 6) ? 1 + world.next(Draw.TELLING, 25) : 0;
+        Draw from = world.probing ? Draw.PROBE : Draw.TELLING;
+        int by = fromOutside && world.chance(from, 6) ? 1 + world.next(from, 25) : 0;
         // The service's own read is known to it before it decides (section 12): drawn for, and not held.
         return ownRead(event) ? 0 : by;
     }
