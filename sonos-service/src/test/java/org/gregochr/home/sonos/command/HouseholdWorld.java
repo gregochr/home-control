@@ -242,7 +242,7 @@ abstract class HouseholdWorld implements ShellWorld {
      */
     private void probe(EveningRoom room) {
         if (t % Weights.PROBE_EVERY == probedAt.get(room.number)
-            && room.reachable && room.facts().said() != room.doing) {
+            && room.reachable && room.said != room.doing) {
             trace(room, "the probe finds " + room.doing);
             probing = true;
             shell.read(room);
