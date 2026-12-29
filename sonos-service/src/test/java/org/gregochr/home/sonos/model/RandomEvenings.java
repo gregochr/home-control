@@ -208,6 +208,9 @@ final class RandomEvenings implements EveningPlayer.Script {
             case SEND_NEVER_ARRIVED -> sent;
             case QUEUED_PLAY_RUNS, QUEUED_PAUSE_RUNS -> waiting.getOrDefault(later.room(), false);
             case NEW_RUN -> shut;
+            // Only of a leader that went for good: one still out of reach, and still leading others.
+            case LEAVE_GROUP -> !speaker.reachable && head(stage, later.room()) == later.room()
+                && stage.household.groups.of(later.room()).size() > 1;
             default -> true;
         };
     }
@@ -410,7 +413,7 @@ final class RandomEvenings implements EveningPlayer.Script {
     private Step network(int second, Stage stage, Speaker speaker, int kind) {
         int number = speaker.number;
         if (kind < 80) {
-            return away(second, speaker);
+            return away(second, speaker, stage.household.groups.of(number).size() > 1);
         }
         if (kind < 83 && speaker.reachable && !shut && stage.sound(number) != Sound.SILENT
                 && speaker.uri.equals(Household.FAVOURITE_URI)) {
@@ -420,13 +423,19 @@ final class RandomEvenings implements EveningPlayer.Script {
             ? step(second, number, What.CANT_REACH_RELAY, "", false) : null;
     }
 
-    private Step away(int second, Speaker speaker) {
+    private Step away(int second, Speaker speaker, boolean leads) {
         if (!speaker.reachable || shut) {
             return null;
         }
         int spell = draw("away").nextInt(100);
-        later(second + (spell < 70 ? 5 + draw("away").nextInt(195) : 200 + draw("away").nextInt(600)), speaker.number,
-            What.BACK, "");
+        if (leads && chance("gone for good", 25)) {
+            // Section 4: a leader that never comes back; the group goes on without it.
+            later(second + 5 + draw("gone for good").nextInt(40), speaker.number, What.LEAVE_GROUP,
+                "EMPTY STOPPED REST_STOPPED");
+        } else {
+            later(second + (spell < 70 ? 5 + draw("away").nextInt(195) : 200 + draw("away").nextInt(600)),
+                speaker.number, What.BACK, "");
+        }
         return step(second, speaker.number, What.AWAY,
             chance("away", 30) ? "LINGERS " + draw("away").nextInt(40) : "", false);
     }

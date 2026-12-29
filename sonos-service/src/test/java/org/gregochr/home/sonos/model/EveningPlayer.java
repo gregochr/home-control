@@ -468,6 +468,9 @@ final class EveningPlayer {
             int heir = before.get(1);
             stage.extra(heir).fed = fed;
             stage.speaker(heir).loading = stage.speaker(heir).state == TransportState.TRANSITIONING;
+            if (words.length > 2 && words[2].equals("REST_STOPPED")) {
+                stage.stop(stage.speaker(heir), TransportState.STOPPED);
+            }
             service.handOn(room, heir);
         }
         Speaker speaker = stage.speaker(room);

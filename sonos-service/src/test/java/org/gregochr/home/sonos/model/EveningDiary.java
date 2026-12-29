@@ -310,6 +310,11 @@ final class EveningDiary implements Watcher {
             diary.left(room, others, now);
         }
         diary.chose(List.of(room));
+        // Section 4: "a pair split in two" that both hold our address leaves the debt with the leader it belongs to.
+        if (wasLed && before.size() == 2 && Stage.ours(stage.speaker(room).uri)
+                && Stage.ours(stage.speaker(others.get(0)).uri)) {
+            diary.chose(others);
+        }
         before.forEach(each -> regrouped.put(each, now));
     }
 

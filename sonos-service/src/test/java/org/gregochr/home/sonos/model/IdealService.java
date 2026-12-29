@@ -164,12 +164,14 @@ final class IdealService {
         if (watch != null) {
             watches.put(to, watch);
             stage.extra(to).direct = stage.extra(from).direct;
-            // Section 4: an heir's OUT_OF_REACH debt "waits for no first word of the OLD leader": within reach, it is
-            // due 10 s after the hand-over.
-            if (stage.world.truth.room(to).cause == Room.Cause.OUT_OF_REACH && stage.speaker(to).reachable) {
-                watch.due = stage.second + SETTLING;
-                watch.unanswered = 0;
-            }
+        }
+        // Section 4: an heir's OUT_OF_REACH debt "waits for no first word of the OLD leader": within reach, it is due
+        // 10 s after the hand-over; out of reach itself, it waits for its own first word.
+        Room room = stage.world.truth.room(to);
+        if (room.cause == Room.Cause.OUT_OF_REACH && stage.world.truth.holdsDebt(to) && stage.speaker(to).reachable) {
+            look(to, SETTLING);
+            watches.get(to).due = stage.second + SETTLING;
+            watches.get(to).unanswered = 0;
         }
         regrouped(List.of(to));
     }
