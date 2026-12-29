@@ -44,8 +44,16 @@ final class Intents {
      * @param seen whether that music has been seen playing
      * @param quiet the number of the last silence, or zero
      * @param sent the number of the moment the last intent's own call went out, or zero if none has
+     * @param before the record as it was before the last press, or null: that press may yet be read otherwise
      */
-    record Held(Intent last, Intent play, boolean seen, long quiet, long sent) {
+    record Held(Intent last, Intent play, boolean seen, long quiet, long sent, Held before) {
+        Held(Intent last, Intent play, boolean seen, long quiet, long sent) {
+            this(last, play, seen, quiet, sent, null);
+        }
+
+        private Held over(Held earlier) {
+            return new Held(last, play, seen, quiet, sent, earlier);
+        }
     }
 
     /**
@@ -86,6 +94,15 @@ final class Intents {
         if (next.at().seq() < last || next.at().seq() == last && next.wants() == held.last().wants()) {
             return held;
         }
+        if (next.at().seq() > last) {
+            return taken(held, next).over(held.over(null));
+        }
+        // The same press, read otherwise: what it was first taken for never was, so it is written over what stood.
+        Held stood = held.before();
+        return stood == null ? fresh(next) : taken(stood, next).over(stood);
+    }
+
+    private static Held taken(Held held, Intent next) {
         return next.wants() == Wants.MUSIC ? new Held(next, next, false, held.quiet(), 0)
             : new Held(next, held.play(), held.seen(), next.at().seq(), 0);
     }

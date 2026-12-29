@@ -42,4 +42,31 @@ class IntentsTest {
 
         assertThat(intents.of(ONE)).map(held -> held.last().wants()).contains(Intents.Wants.SILENCE);
     }
+
+    /**
+     * A toggle first taken for play, then sent as pause, is a pause made after the play before it, not after itself:
+     * that play's music, heard late, still explains a change into playing.
+     */
+    @Test
+    void aToggleSentAsPauseKeepsThePlayBeforeItNotItsOwnFirstReading() {
+        Intents intents = new Intents();
+        intents.press(pressed(Intents.Wants.MUSIC, 1));
+        intents.press(pressed(Intents.Wants.MUSIC, 3));
+        intents.press(pressed(Intents.Wants.SILENCE, 3));
+        intents.sent(List.of(ONE), new Mark(3, 3), new Mark(4, 4));
+
+        intents.playing(List.of(ONE), ONE, new Intents.Playing(new Mark(6, 6), true, 5, 2, false, 0));
+
+        assertThat(intents.of(ONE)).map(held -> held.last().wants()).contains(Intents.Wants.SILENCE);
+        assertThat(intents.of(ONE)).map(held -> held.play().at().seq()).contains(1L);
+    }
+
+    @Test
+    void aPressThatWasTheFirstEverAndIsReadOtherwiseLeavesNothingOfItsFirstReading() {
+        Intents intents = new Intents();
+        intents.press(pressed(Intents.Wants.MUSIC, 3));
+        intents.press(pressed(Intents.Wants.SILENCE, 3));
+
+        assertThat(intents.of(ONE)).map(Intents.Held::play).isEmpty();
+    }
 }
