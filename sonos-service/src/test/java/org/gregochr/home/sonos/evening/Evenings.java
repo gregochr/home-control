@@ -32,6 +32,7 @@ public final class Evenings {
         siblingsOfX1();
         fromTheSecondLens();
         HeirEvenings.tell();
+        RulingEvenings.tell();
     }
 
     private Evenings() {
