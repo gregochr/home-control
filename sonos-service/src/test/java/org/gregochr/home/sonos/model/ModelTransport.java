@@ -191,6 +191,10 @@ final class ModelTransport extends QuietTransport {
      */
     private void pressed(PlayerId coordinator) {
         Speaker speaker = speaker(coordinator);
+        // Section 2: "A plain play of a room that has SOUND is HEARD at the press."
+        if (Household.ourStation(speaker.uri) && speaker.audible()) {
+            household.groups.of(speaker.number).forEach(world.truth::playing);
+        }
         boolean owedDirect = Household.ourStation(speaker.uri) && world.truth.holdsDebt(speaker.number);
         if (speaker.onRelay() || owedDirect) {
             arm(coordinator, false);
@@ -248,7 +252,7 @@ final class ModelTransport extends QuietTransport {
         boolean arrived = !(set instanceof CallResult.Failure<Void> failed
             && failed.equals(CallResult.noRoute(Step.SET_URI)));
         if (reloading && !judge.shuttingDown && arrived) {
-            world.truth.tried(household.groups.of(speaker.number)).forEach(world::violated);
+            world.truth.tried(household.groups.of(speaker.number), world.now()).forEach(world::violated);
         }
     }
 

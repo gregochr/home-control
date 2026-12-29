@@ -2,6 +2,8 @@ package org.gregochr.home.sonos.model;
 
 import java.net.InetAddress;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -126,7 +128,11 @@ final class Service {
             boolean ran = true;
             while (ran) {
                 ran = false;
-                for (var room : states.catalogue().rooms()) {
+                // A queue is per room, so a press on one room of a group can run after a later press on another: any
+                // order of the rooms' queues can be the real one.
+                var served = new ArrayList<>(states.catalogue().rooms());
+                Collections.shuffle(served, world.order);
+                for (var room : served) {
                     ran |= QueueSteps.runNext(queues, SonosKinds.room(room.key()));
                 }
             }

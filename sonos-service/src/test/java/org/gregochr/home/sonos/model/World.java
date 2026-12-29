@@ -24,6 +24,8 @@ final class World {
     final ManualScheduler scheduler;
     final LongSupplier ticker;
     final Random random;
+    /** Draws the order the rooms' queues are served in, apart from the run's own draws. */
+    final Random order;
     final Truth truth = new Truth();
     final List<Speaker> speakers = new ArrayList<>();
     final List<String> broken = new ArrayList<>();
@@ -43,6 +45,7 @@ final class World {
         this.ticker = clock.ticker();
         this.start = ticker.getAsLong();
         this.random = new Random(seed * 31 + 7);
+        this.order = new Random(seed * 17 + 3);
         for (int number = 1; number <= rooms; number++) {
             speakers.add(new Speaker(number, InetAddress.ofLiteral("192.0.2." + (10 + number))));
         }

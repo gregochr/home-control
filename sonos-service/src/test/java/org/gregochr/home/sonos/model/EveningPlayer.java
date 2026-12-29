@@ -15,7 +15,18 @@ import org.gregochr.home.sonos.evening.Evening.Sound;
 import org.gregochr.home.sonos.evening.Evening.Step;
 import org.gregochr.home.sonos.relay.EndReason;
 
-/** Plays one {@link Evening} against the model's rules alone: the steps go to {@link Stage} and {@link Truth}. */
+/**
+ * Plays one {@link Evening} against the model's rules alone: the steps go to {@link Stage} and {@link Truth}.
+ *
+ * <p>What here is the world or STEP-11 3.5, not version 3:
+ * <ul>
+ * <li>a speaker opens an address in 3 s; a restore against a slow station opens when the station does, a press on the
+ * deck that cannot open never does;</li>
+ * <li>a station is judged failed after 10 s (3.5);</li>
+ * <li>a refused load is refused for the rest of the evening, and a timed-out one changes nothing on the speaker;</li>
+ * <li>each room that starts playing one of ours was pressed an hour before.</li>
+ * </ul>
+ */
 final class EveningPlayer {
 
     /** Seconds without good audio before a station is judged failed. */
@@ -142,10 +153,13 @@ final class EveningPlayer {
             case DECK_PAUSE -> pause(speaker, group, step.arg());
             case DECK_PLAY -> deckPlay(speaker, group, step.arg());
             case TOGGLE_QUEUED -> {
+                service.queued(room, true);
                 pressedAt.put(room, stage.world.now());
                 truth.pressedSilence(group, stage.world.now(), "DECK_TOGGLE");
             }
             default -> {
+                service.queued(room, false);
+                service.asked(room);
                 truth.pressedMusic(group, pressedAt.get(room), true);
                 truth.pressRan(group, stage.world.now());
                 playHeld(speaker, group);
@@ -163,6 +177,9 @@ final class EveningPlayer {
             case SPEAKER_CONNECTS -> stage.connect(speaker);
             case SAYS_PLAYING -> saysPlaying(step);
             default -> stage.heard(speaker);
+        }
+        if (!step.reportLost()) {
+            service.reported(step.room());
         }
     }
 
@@ -203,7 +220,11 @@ final class EveningPlayer {
             case LISTENER_LOST -> listenerLost(speaker, EndReason.valueOf(step.arg()));
             case SHUTDOWN -> shutting = true;
             case NEW_RUN -> newRun();
-            case JOIN -> stage.household.groups.join(room, Integer.parseInt(step.arg()));
+            case JOIN -> {
+                stage.household.groups.join(room, Integer.parseInt(step.arg()));
+                service.joined(room);
+                service.regrouped(stage.household.groups.of(room));
+            }
             case LEAVE_GROUP -> leave(room, step.arg().split(" "));
             default -> throw new IllegalStateException(step.what().name());
         }
@@ -226,6 +247,7 @@ final class EveningPlayer {
         truth.pressRan(group, stage.world.now());
         // Section 5, wasThere: the address the load was to replace, that load unsure.
         speaker.replacedByUs = words[1].equals("TIMES_OUT") && !speaker.uri.equals(uri);
+        stage.extra(speaker.number).replaced = speaker.uri;
         switch (words[1]) {
             case "ANSWERED" -> stage.take(speaker, uri, TransportState.TRANSITIONING);
             case "TIMES_OUT_STOPPED" -> stage.take(speaker, uri, TransportState.STOPPED);
@@ -251,7 +273,7 @@ final class EveningPlayer {
         String uri = stage.extra(speaker.number).inFlight;
         stage.take(speaker, uri, TransportState.STOPPED);
         truth.ourFailure(stage.household.groups.of(speaker.number), stage.world.now(), true);
-        service.lookAfresh(speaker.number, uri.equals(Stage.RELAY_URI) ? DUE_ALONE : DUE);
+        service.landed(speaker.number, uri.equals(Stage.RELAY_URI) ? DUE_ALONE : DUE);
     }
 
     private void pause(Speaker speaker, List<Integer> group, String arg) {
@@ -267,7 +289,12 @@ final class EveningPlayer {
     }
 
     private void deckPlay(Speaker speaker, List<Integer> group, String arg) {
+        service.asked(speaker.number);
         truth.pressedMusic(group, stage.world.now(), true);
+        // Section 2: "A plain play of a room that has SOUND is HEARD at the press."
+        if (speaker.reachable && Stage.ours(speaker.uri) && stage.sound(speaker.number) != Sound.SILENT) {
+            group.forEach(truth::playing);
+        }
         if (!arg.equals("NEVER_REACHES")) {
             truth.pressRan(group, stage.world.now());
         }
@@ -299,7 +326,9 @@ final class EveningPlayer {
             }
         } else if (speaker.uri.equals(Household.FAVOURITE_URI)) {
             if (truth.holdsDebt(speaker.number)) {
+                // New age: "a press that ran".
                 truth.armedByPress(group, stage.world.now(), false);
+                service.lookAfresh(speaker.number, DUE);
             }
             speaker.state = TransportState.TRANSITIONING;
             // The press replaces whatever was still opening: one that cannot open does not open later by itself.
@@ -320,11 +349,13 @@ final class EveningPlayer {
     private void appPlay(Speaker speaker, List<Integer> group, Address address) {
         String uri = Stage.uri(address);
         boolean same = uri.equals(speaker.uri);
+        // Section 3: "a start in the app is a change into PLAYING from STOPPED or PAUSED only".
+        boolean moving = speaker.moving();
         stage.take(speaker, uri, TransportState.TRANSITIONING);
         speaker.loading = false;
-        if (same) {
+        if (same && !moving) {
             truth.appPlayed(group, stage.world.now());
-        } else {
+        } else if (!same) {
             truth.switched(group, true, stage.world.now());
         }
         if (uri.equals(Household.FAVOURITE_URI)) {
@@ -410,6 +441,7 @@ final class EveningPlayer {
         boolean led = before.get(0) == room;
         boolean fed = stage.extra(room).fed;
         stage.household.groups.leave(room);
+        service.regrouped(before);
         if (led && before.size() > 1) {
             int heir = before.get(1);
             stage.extra(heir).fed = fed;

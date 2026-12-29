@@ -17,6 +17,8 @@ abstract class Ledger {
     static final int TRIES = 5;
     /** Version 3, section 4: how long a debt ended by another choice is kept for an heir. */
     static final Duration HEIR = Duration.ofSeconds(10);
+    /** Version 3, section 2: the wait after the fifth restore. */
+    static final Duration LAST_WAIT = Duration.ofSeconds(200);
 
     private final Map<Integer, Room> rooms = new TreeMap<>();
     private final Map<String, Integer> ambiguities = new TreeMap<>();
@@ -162,6 +164,20 @@ abstract class Ledger {
         return room(number).underDebt;
     }
 
+    /**
+     * A LEAVE of section 6 ends what is owed, and nothing later of the same play wakes it: the quickStop is gone with
+     * it. {@code resign} for EXPIRED and GAVE_UP.
+     */
+    void ended(List<Integer> group, boolean resign) {
+        for (int number : group) {
+            Room room = room(number);
+            room.why = Room.Why.NEVER;
+            room.underDebt = false;
+            room.undone = room.play;
+            room.resigned |= resign;
+        }
+    }
+
     /** Version 3, section 2: "A press of something else replaces it." */
     void replacedByPress(List<Integer> group) {
         for (int number : group) {
@@ -170,4 +186,64 @@ abstract class Ledger {
             room.underDebt = false;
         }
     }
+
+    /**
+     * A person stopped what an unsure load of ours was to replace. Row 16: "wasThere, STOPPED or PAUSED, and it was
+     * PLAYING there at from or since, and no music pressed since but for the debt's own press: LEAVE
+     * STOPPED_BY_PERSON". With another press since, row 17 sends it on: the stop changes nothing.
+     */
+    void stoppedReplaced(List<Integer> group, long now) {
+        for (int number : group) {
+            Room room = room(number);
+            // And "never while the cause is OUT_OF_REACH and nothing has had SOUND since".
+            if (room.cause == Room.Cause.OUT_OF_REACH
+                    || room.pressesSinceHeard - (room.debtByPress ? 1 : 0) > 0) {
+                room.stoppedSincePress = true;
+            } else {
+                appPaused(List.of(number), now);
+            }
+        }
+    }
+
+    /**
+     * A coordinator leaves and the next takes its music. Section 4: "After LEAVE CHOSEN_ELSE the debt is kept 10 s for
+     * an heir only ... only handed on if a group change turns up", to one that still shows our address.
+     */
+    void heir(int from, int to, long now, boolean showsOurs) {
+        takeOver(from, to);
+        Room next = room(to);
+        if (showsOurs && next.keptUntil - now > 0) {
+            next.why = Room.Why.OURS;
+            next.debtAt = next.keptDebtAt;
+            next.underDebt = true;
+        }
+    }
+
+    /** A speaker back from out of reach with silence still the last intent: the suspended debt goes for good. */
+    void backAndSilent(List<Integer> group) {
+        group.forEach(number -> {
+            Room room = room(number);
+            // 3.5: "A suspended debt goes for good once the speaker is back and has given its first word with silence
+            // still the last intent."
+            if (room.silenced) {
+                room.over = true;
+                room.why = Room.Why.NEVER;
+                room.underDebt = false;
+            }
+        });
+    }
+
+    /**
+     * Version 3, section 3: the exceptions that hang on a cause "hold until a restore of that debt has been ANSWERED.
+     * From then on the room is judged as after any direct load". A refused or lost restore changes nothing.
+     */
+    void restoreAnswered(List<Integer> group) {
+        cause(group, Room.Cause.PERSON_CAN_STOP);
+    }
+
+    abstract void appPaused(List<Integer> group, long now);
+
+    abstract void takeOver(int from, int to);
+
+    abstract void cause(List<Integer> group, Room.Cause cause);
 }

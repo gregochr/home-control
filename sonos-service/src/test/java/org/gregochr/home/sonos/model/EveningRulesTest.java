@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import org.gregochr.home.sonos.evening.Evening;
 import org.gregochr.home.sonos.evening.Evenings;
@@ -12,12 +11,6 @@ import org.junit.jupiter.api.Test;
 
 /** The acceptance evenings, heard against the model's rules alone. */
 class EveningRulesTest {
-
-    /**
-     * Evenings whose data still expects music that version 3 does not give; {@link ModelEveningsTest} keeps them with
-     * what the text says. Each leaves this set when its data is made exact.
-     */
-    private static final Set<String> SUPERSEDED = Set.of("H2", "M2");
 
     private static boolean same(Evening evening, EveningPlayer.Outcome outcome) {
         return outcome.heard().equals(evening.heard())
@@ -40,7 +33,7 @@ class EveningRulesTest {
             }
         }
 
-        assertThat(evenings).hasSize(79);
-        assertThat(differs).as(String.join("\n", how)).containsExactlyInAnyOrderElementsOf(SUPERSEDED);
+        assertThat(evenings).hasSize(83);
+        assertThat(differs).as(String.join("\n", how)).isEmpty();
     }
 }

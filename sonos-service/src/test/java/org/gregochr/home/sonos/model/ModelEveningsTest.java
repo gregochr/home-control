@@ -40,6 +40,18 @@ class ModelEveningsTest {
         assertThat(outcome.heard()).containsEntry(1, Sound.SILENT);
     }
 
+    /** Version 3, section 6: a LEAVE ends the debt; the chosen album ending by itself does not wake it. */
+    @Test
+    void anAlbumChosenOverAnOwedRoomEndsAndStaysSilent() {
+        for (int[] when : new int[][] {{20, 25}, {100, 200}}) {
+            EveningPlayer.Outcome outcome = play(Address.ALBUM, State.STOPPED, 500,
+                at(10, What.STATION_SLOW, "999"), at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED"),
+                at(when[0], What.APP_PLAY, "ALBUM"), at(when[1], What.GIVES_UP, ""), at(300, What.STATION_OPENS, ""));
+
+            assertThat(outcome.heard()).containsEntry(1, Sound.SILENT);
+        }
+    }
+
     /**
      * Version 3, section 3: once a restore is answered the exceptions that hang on the cause end, so a stop reported a
      * second after it is a person's.

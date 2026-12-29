@@ -2,10 +2,13 @@ package org.gregochr.home.sonos.model;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.evening.Evening.Sound;
 
 /**
  * A service that does exactly what the model's rules let it: whenever {@link Truth} says a room is owed music and may
@@ -17,10 +20,19 @@ final class IdealService {
     /** A debt made "at once" is collected at the next look, within a second: the same second here. */
     static final int AT_ONCE = 0;
     private static final int TRIES = 5;
-    private static final int[] BACK_OFF = {10, 20, 40, 80, 160, 200};
+    /** The waits after the first to the fifth restore. */
+    private static final int[] BACK_OFF = {20, 40, 80, 160, 200};
     /** A direct load, answered and still TRANSITIONING, is given at least this. */
     private static final int STILL_OPENING = 30;
     private static final int ASKED_AGAIN = 5;
+    /** Row 10: the waits for a speaker that does not answer. */
+    private static final int[] NO_ANSWER = {5, 10, 20, 40, 60};
+    /** Rows 8, 9 and 11. */
+    private static final int SETTLING = 10;
+    /** Row 15: asleep, asked again. */
+    private static final int ASLEEP = 60;
+    /** A relay load somebody is connected to is first due this long after it. */
+    private static final int DUE_CONNECTED = 10;
 
     /** How a load of the service's own ends. */
     enum Delivery { DONE, NEVER_ARRIVED, TIMED_OUT, REFUSED }
@@ -31,11 +43,18 @@ final class IdealService {
         private int tries;
         /** When a load known to have failed is due again. */
         private int ifFailed = Integer.MAX_VALUE;
+        /** The second of the press, move or landing whose first due this still is, or -1. */
+        private int loadedAt = -1;
+        private int unanswered;
+        private int followsSince = -1;
     }
 
     private final Stage stage;
     private final Map<Integer, Watch> watches = new HashMap<>();
     private final boolean givesWhenEither;
+    private final Map<Integer, Integer> regroupedAt = new HashMap<>();
+    private final Map<Integer, Integer> askedAt = new HashMap<>();
+    private final Set<Integer> queued = new HashSet<>();
     /** What the evening does between a read and the send that may follow. */
     Runnable afterRead = () -> { };
     /** How the next load ends. */
@@ -53,13 +72,64 @@ final class IdealService {
 
     /** Looks at the room in {@code seconds}, its tries as they are. */
     void look(int number, int seconds) {
-        watches.computeIfAbsent(number, key -> new Watch()).due = stage.second + seconds;
+        Watch watch = watches.computeIfAbsent(number, key -> new Watch());
+        watch.due = stage.second + seconds;
+        watch.loadedAt = -1;
+    }
+
+    /**
+     * A load of ours that timed out lands. The open debt's own keeps its age and tries (section 2); any other makes a
+     * new age.
+     */
+    void landed(int number, int seconds) {
+        if (watches.containsKey(number) && stage.world.truth.holdsDebt(number)) {
+            look(number, seconds);
+            watches.get(number).loadedAt = stage.second;
+        } else {
+            lookAfresh(number, seconds);
+        }
+    }
+
+    /** A room that joins takes over the group's record; its own ends. */
+    void joined(int number) {
+        watches.remove(number);
     }
 
     /** A press, a move or a late landing: the debt is of a new age. */
     void lookAfresh(int number, int seconds) {
         watches.remove(number);
         look(number, seconds);
+        watches.get(number).loadedAt = stage.second;
+    }
+
+    /** Row 3: a command for the room is accepted and not run, or no longer. */
+    void queued(int number, boolean waiting) {
+        if (waiting) {
+            queued.add(number);
+        } else {
+            queued.remove(number);
+        }
+    }
+
+    /** Row 9: music is asked and nothing loaded by it. */
+    void asked(int number) {
+        askedAt.put(number, stage.second);
+    }
+
+    /** Row 8: the room's group changed. */
+    void regrouped(List<Integer> rooms) {
+        rooms.forEach(number -> regroupedAt.put(number, stage.second));
+    }
+
+    /** A report: one that changes what the rows answer is asked about at once. */
+    void reported(int number) {
+        Watch watch = watches.get(number);
+        Speaker speaker = stage.speaker(number);
+        boolean stoppedForGood = (speaker.state == TransportState.STOPPED || speaker.state == TransportState.PAUSED)
+            && !may(number);
+        if (watch != null && (!Stage.ours(speaker.uri) || stoppedForGood)) {
+            watch.due = Math.min(watch.due, stage.second);
+        }
     }
 
     /** A report says the speaker stopped: version 3, "known to have failed: the back-off only". */
@@ -75,10 +145,14 @@ final class IdealService {
         if (watch != null) {
             watches.put(to, watch);
         }
+        regrouped(List.of(to));
     }
 
     void forget() {
         watches.clear();
+        regroupedAt.clear();
+        askedAt.clear();
+        queued.clear();
     }
 
     void tick() {
@@ -88,26 +162,116 @@ final class IdealService {
         for (int number : new ArrayList<>(watches.keySet())) {
             Watch watch = watches.get(number);
             Speaker speaker = stage.speaker(number);
-            if (watch == null || watch.due > stage.second || !speaker.reachable
-                    || stage.household.groups.head(number) != speaker) {
-                continue;
+            if (watch != null && watch.due <= stage.second && stage.household.groups.head(number) == speaker) {
+                collect(speaker, watch);
             }
-            collect(speaker, watch);
         }
     }
 
+    /** Section 6's rows for one room, in their order; those of silence are {@link Truth}'s. */
     private void collect(Speaker speaker, Watch watch) {
-        afterRead.run();
-        if (Stage.ours(speaker.uri) && stage.sound(speaker.number) != org.gregochr.home.sonos.evening.Evening.Sound
-                .SILENT) {
-            stage.household.groups.of(speaker.number).forEach(stage.world.truth::playing);
-            watches.remove(speaker.number);
-        } else if (stage.sound(speaker.number) != org.gregochr.home.sonos.evening.Evening.Sound.SILENT
-                || !may(speaker.number) || watch.tries >= TRIES) {
-            watch.due = stage.second + ASKED_AGAIN;
+        int number = speaker.number;
+        // The speaker is read first; what happens meanwhile is in what the rows are then asked with.
+        if (speaker.reachable) {
+            afterRead.run();
+        }
+        if (waits(speaker, watch) || leftByAddress(speaker, watch)) {
+            return;
+        }
+        Truth truth = stage.world.truth;
+        if (Stage.ours(speaker.uri) && stage.sound(number) != Sound.SILENT) {
+            stage.household.groups.of(number).forEach(truth::playing);
+            watches.remove(number);
+        } else if (!may(number)) {
+            refused(speaker, watch);
+        } else if (watch.tries >= TRIES) {
+            // Row 23.
+            leave(number, true);
         } else {
             send(speaker, watch);
         }
+    }
+
+    /** Rows 2, 3 and 8 to 10, and the later first due of a relay load somebody is connected to. */
+    private boolean waits(Speaker speaker, Watch watch) {
+        int number = speaker.number;
+        Truth truth = stage.world.truth;
+        if (truth.holdsDebt(number) && !Ledger.inWindow(truth.room(number), stage.world.now())) {
+            leave(number, true);
+            return true;
+        }
+        int until = heldUntil(number);
+        if (until <= stage.second && !speaker.reachable) {
+            until = stage.second + NO_ANSWER[Math.min(watch.unanswered++, NO_ANSWER.length - 1)];
+        }
+        if (until <= stage.second && watch.loadedAt >= 0 && speaker.onRelay() && speaker.station != null) {
+            until = watch.loadedAt + DUE_CONNECTED;
+        }
+        if (until > stage.second) {
+            watch.due = until;
+            return true;
+        }
+        watch.unanswered = 0;
+        return false;
+    }
+
+    /** Rows 3, 8 and 9: the second they let the question be asked, at the earliest. */
+    private int heldUntil(int number) {
+        int until = stage.second;
+        if (queued.contains(number)) {
+            until = stage.second + 1;
+        } else if (regroupedAt.containsKey(number)) {
+            until = regroupedAt.get(number) + SETTLING;
+        }
+        return until <= stage.second && askedAt.containsKey(number) ? askedAt.get(number) + SETTLING : until;
+    }
+
+    /** Rows 11 to 18: what the speaker holds is not one of ours. */
+    private boolean leftByAddress(Speaker speaker, Watch watch) {
+        if (Stage.ours(speaker.uri)) {
+            return false;
+        }
+        if (speaker.uri.startsWith("x-rincon:")) {
+            follows(speaker, watch);
+            return true;
+        }
+        boolean wasThere = speaker.replacedByUs && speaker.uri.equals(stage.extra(speaker.number).replaced);
+        boolean outOfReach = stage.world.truth.room(speaker.number).cause == Room.Cause.OUT_OF_REACH;
+        // Row 14: an empty speaker that is moving was chosen so; rows 12 and 13 need it stopped or paused.
+        if (!wasThere && !(speaker.uri.isEmpty() && outOfReach) || speaker.uri.isEmpty() && speaker.moving()) {
+            leave(speaker.number, false);
+            return true;
+        }
+        if (wasThere && speaker.moving()) {
+            watch.due = stage.second + ASLEEP;
+            return true;
+        }
+        return false;
+    }
+
+    /** Row 11. */
+    private void follows(Speaker speaker, Watch watch) {
+        watch.followsSince = watch.followsSince < 0 ? stage.second : watch.followsSince;
+        watch.due = watch.followsSince + SETTLING;
+        if (watch.due <= stage.second) {
+            leave(speaker.number, false);
+        }
+    }
+
+    /** Rows 6, 20 and 21: a stop or pause that is a person's ends the debt; silence not yet arrived only waits. */
+    private void refused(Speaker speaker, Watch watch) {
+        boolean stands = speaker.state == TransportState.STOPPED || speaker.state == TransportState.PAUSED;
+        Truth truth = stage.world.truth;
+        if (stands && truth.holdsDebt(speaker.number) && !truth.room(speaker.number).silenced) {
+            leave(speaker.number, false);
+        } else {
+            watch.due = stage.second + ASKED_AGAIN;
+        }
+    }
+
+    private void leave(int number, boolean resign) {
+        stage.world.truth.ended(stage.household.groups.of(number), resign);
+        watches.remove(number);
     }
 
     private boolean may(int number) {
@@ -126,8 +290,7 @@ final class IdealService {
             }
             boolean playsOurs = speaker.onRelay() && speaker.moving()
                 && stage.world.truth.startOfPlaying(stage.household.groups.of(speaker.number)).isEmpty();
-            boolean owed = may(speaker.number) && stage.sound(speaker.number) == org.gregochr.home.sonos.evening
-                .Evening.Sound.SILENT;
+            boolean owed = may(speaker.number) && stage.sound(speaker.number) == Sound.SILENT;
             if (playsOurs || owed) {
                 send(speaker, new Watch());
             }
@@ -135,6 +298,8 @@ final class IdealService {
     }
 
     private void send(Speaker speaker, Watch watch) {
+        askedAt.remove(speaker.number);
+        watch.loadedAt = -1;
         List<Integer> group = stage.household.groups.of(speaker.number);
         judged.addAll(speaker.moving() ? stage.world.truth.startOfPlaying(group)
             : stage.world.truth.startOfStopped(group, stage.world.now()));
@@ -144,7 +309,7 @@ final class IdealService {
         if (delivery != Delivery.NEVER_ARRIVED) {
             watch.tries++;
             if (!stopped) {
-                judged.addAll(stage.world.truth.tried(group));
+                judged.addAll(stage.world.truth.tried(group, stage.world.now()));
             }
         }
         int wait = BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];

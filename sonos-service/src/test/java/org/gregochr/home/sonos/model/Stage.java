@@ -30,6 +30,8 @@ final class Stage {
         boolean fed;
         /** The second it opens the station's own address it was given, or -1. */
         int opensAt = -1;
+        /** What an unsure load of ours was to replace. */
+        String replaced;
         /** The address of a load that timed out and may yet land. */
         String inFlight;
     }

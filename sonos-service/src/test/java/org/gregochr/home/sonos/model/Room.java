@@ -66,6 +66,8 @@ final class Room {
     boolean connectedSinceMove;
     /** Loads of the service's own for the debt there is. */
     int tries;
+    /** When the last of those went out. */
+    long lastTryAt = Long.MIN_VALUE / 2;
     /** What made the debt, as far as it decides whose a stop is. */
     Cause cause = Cause.PERSON_CAN_STOP;
     /** An event has made a debt that nothing has paid or ended. */
@@ -82,6 +84,11 @@ final class Room {
     long keptDebtAt;
     /** The speaker has been stopped since the last press for music. */
     boolean stoppedSincePress;
+    /**
+     * Version 3, section 2: "EXPIRED and GAVE_UP make the room RESIGNED: no debt but by LOADED or PRESSED, until its
+     * address changes, music is pressed, a start is seen in the app, or it has SOUND".
+     */
+    boolean resigned;
 
     /**
      * Takes another room's record, as a new coordinator does (3.5: "A room that joins a group takes over the group's
@@ -128,6 +135,8 @@ final class Room {
         keptUntil = old.keptUntil;
         keptDebtAt = old.keptDebtAt;
         stoppedSincePress = old.stoppedSincePress;
+        resigned = old.resigned;
+        lastTryAt = old.lastTryAt;
         tries = most;
     }
 }

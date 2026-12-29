@@ -21,6 +21,9 @@ Seeds listed by count are of the whole run; the steps are of the first one.
 | Loaded over sound (R9) | 886 (2230) | rooms grouped; favourite; room 1 leaves; room 2's reports lost |
 | Loaded over the app's choice | 2744, 3082 | our station's own address chosen in the app just after our answered relay load; then app stop, or restart |
 
+In the 60 fixed seeds of `RelayModelTest`, on the service as of 29 Dec: seed 19 (R7, and V7) and seed 14 (R4: a
+pause that did not reach the speaker only suspends what is owed). Both are the old service's.
+
 ## Not yet proven
 The faults first fixed by PR 220's own unit tests (early and late STOPPED, the leaving coordinator, the old station's
 PLAYING, a silent load then an app play) have no random seed pinned and proven on the base commit `16074db0`: the fake
