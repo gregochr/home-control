@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.command.Rooms.ALBUM;
 import static org.gregochr.home.sonos.command.Rooms.DIRECT;
 import static org.gregochr.home.sonos.command.Rooms.KEY;
+import static org.gregochr.home.sonos.command.Rooms.OTHER;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
 import static org.gregochr.home.sonos.command.Rooms.ended;
 import static org.gregochr.home.sonos.command.Rooms.judged;
 import static org.gregochr.home.sonos.command.Rooms.listening;
 import static org.gregochr.home.sonos.command.Rooms.load;
 import static org.gregochr.home.sonos.command.Rooms.loaded;
+import static org.gregochr.home.sonos.command.Rooms.look;
 import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.gregochr.home.sonos.command.Rooms.offline;
 import static org.gregochr.home.sonos.command.Rooms.plainPlay;
@@ -25,6 +27,7 @@ import java.util.List;
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Delivery;
 import org.gregochr.home.sonos.command.Restore.Doing;
+import org.gregochr.home.sonos.command.Restore.Observation;
 import org.gregochr.home.sonos.command.Restore.Ended;
 import org.gregochr.home.sonos.command.Restore.Loaded;
 import org.gregochr.home.sonos.command.Restore.Why;
@@ -43,9 +46,10 @@ class RoomFactsTest {
         return moved().at(5, load(RoomEvent.By.RESTORE, DIRECT, false)).answered(5, Delivery.ANSWERED, false);
     }
 
-    /** Opening at 1 s, stopped at 2 s. */
+    /** Opening at 1 s, stopped at 2 s: reported, and read so, as a stop just after a load has to be. */
     private static Room stopped(Room room, Restore.Evidence heard) {
-        return room.at(1, report(RELAY, Doing.TRANSITIONING)).reports(2, RELAY, Doing.STOPPED, heard);
+        return room.at(1, report(RELAY, Doing.TRANSITIONING)).reports(2, RELAY, Doing.STOPPED, heard)
+            .reads(2, RELAY, Doing.STOPPED, heard);
     }
 
     private static Room restoreSent(Room room, long second) {
@@ -196,7 +200,7 @@ class RoomFactsTest {
 
     @Test
     void aPauseOrAStopReportedIsAPersonsButForTheStopsNobodyMade() {
-        assertThat(moved().at(1, report(RELAY, Doing.PAUSED)).facts().last()).isEqualTo(Last.SILENCE);
+        assertThat(moved().at(31, report(RELAY, Doing.PAUSED)).facts().last()).isEqualTo(Last.SILENCE);
         assertThat(stopped(pressed(), nobody()).facts().last()).isEqualTo(Last.SILENCE);
         assertThat(stopped(moved(), nobody()).facts().last()).isEqualTo(Last.NONE);
         assertThat(stopped(moved(), listening()).facts().last()).isEqualTo(Last.SILENCE);
@@ -213,14 +217,14 @@ class RoomFactsTest {
     @Test
     void ourOwnLoadsStopLastsUntilItsPlayIsAnswered() {
         Room out = room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, RELAY, false))
-            .at(1, report(RELAY, Doing.TRANSITIONING)).at(2, report(RELAY, Doing.STOPPED));
+            .at(31, report(RELAY, Doing.TRANSITIONING)).at(32, report(RELAY, Doing.STOPPED));
 
         assertThat(out.facts().last()).isEqualTo(Last.MUSIC);
         // Without an answer the first stop on that address is still our load's; the next is someone's.
-        out.answered(3, Delivery.UNSURE, false).at(4, report(RELAY, Doing.TRANSITIONING))
-            .at(5, report(RELAY, Doing.STOPPED));
+        out.answered(33, Delivery.UNSURE, false).at(34, report(RELAY, Doing.TRANSITIONING))
+            .at(35, report(RELAY, Doing.STOPPED));
         assertThat(out.facts().last()).isEqualTo(Last.MUSIC);
-        assertThat(out.at(6, report(RELAY, Doing.TRANSITIONING)).at(7, report(RELAY, Doing.STOPPED)).facts().last())
+        assertThat(out.at(36, report(RELAY, Doing.TRANSITIONING)).at(37, report(RELAY, Doing.STOPPED)).facts().last())
             .isEqualTo(Last.SILENCE);
     }
 
@@ -229,7 +233,8 @@ class RoomFactsTest {
         Room room = stopped(pressed(), nobody());
         assertThat(room.facts().quickStop()).isTrue();
 
-        room.at(5, report(RELAY, Doing.TRANSITIONING)).at(6, report(RELAY, Doing.STOPPED));
+        room.at(5, report(RELAY, Doing.TRANSITIONING)).at(6, report(RELAY, Doing.STOPPED))
+            .at(6, read(RELAY, Doing.STOPPED));
 
         assertThat(room.facts().quickStop()).isFalse();
     }
@@ -284,9 +289,9 @@ class RoomFactsTest {
 
     @Test
     void aStartSeenInTheAppIsMusicAgain() {
-        assertThat(moved().at(1, report(RELAY, Doing.PAUSED)).at(2, report(ALBUM, Doing.PLAYING)).facts().last())
+        assertThat(moved().at(31, report(RELAY, Doing.PAUSED)).at(32, report(OTHER, Doing.PLAYING)).facts().last())
             .isEqualTo(Last.MUSIC);
-        assertThat(moved().at(1, report(RELAY, Doing.PLAYING)).at(2, report(ALBUM, Doing.PLAYING)).facts().last())
+        assertThat(moved().at(31, report(RELAY, Doing.PLAYING)).at(32, report(OTHER, Doing.PLAYING)).facts().last())
             .isEqualTo(Last.NONE);
     }
 
@@ -327,8 +332,8 @@ class RoomFactsTest {
     void aReportedPauseOrStopAfterAnUnreachedPauseSaysItReached() {
         Room paused = pressed().refused(3, false);
         assertThat(paused.facts().reached()).isFalse();
-        assertThat(paused.at(4, report(RELAY, Doing.PAUSED)).facts().reached()).isTrue();
-        assertThat(pressed().refused(3, false).at(4, report(RELAY, Doing.STOPPED)).facts().reached()).isTrue();
+        assertThat(paused.at(34, report(RELAY, Doing.PAUSED)).facts().reached()).isTrue();
+        assertThat(pressed().refused(3, false).at(34, report(RELAY, Doing.STOPPED)).facts().reached()).isTrue();
     }
 
     @Test
@@ -469,9 +474,9 @@ class RoomFactsTest {
         Room room = room().at(0, report(RELAY, before)).at(1, load(RoomEvent.By.PRESS, RELAY, false))
             .answered(2, Delivery.UNSURE, false);
         if (between != null) {
-            room.at(3, report(RELAY, between));
+            room.at(33, report(RELAY, between));
         }
-        room.at(4, report(RELAY, Doing.STOPPED));
+        room.at(34, report(RELAY, Doing.STOPPED));
         return room.facts().unanswered().isEmpty();
     }
 
@@ -485,7 +490,7 @@ class RoomFactsTest {
     @Test
     void stoppedAtAnotherAddressWhenTheLoadWentOutIsNoStandingThere() {
         Room room = room().at(0, report(DIRECT, Doing.STOPPED)).at(1, load(RoomEvent.By.PRESS, RELAY, false))
-            .answered(2, Delivery.UNSURE, false).at(4, report(RELAY, Doing.STOPPED));
+            .answered(2, Delivery.UNSURE, false).at(34, report(RELAY, Doing.STOPPED));
 
         assertThat(room.facts().unanswered()).isEmpty();
     }
@@ -494,11 +499,11 @@ class RoomFactsTest {
     @Test
     void aStopWhereACallIsUnansweredIsItsLandingOnceOnly() {
         Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(1, load(RoomEvent.By.PRESS, RELAY, true))
-            .answered(2, Delivery.UNSURE, false).at(3, report(RELAY, Doing.STOPPED));
+            .answered(2, Delivery.UNSURE, false).at(33, report(RELAY, Doing.STOPPED));
         assertThat(room.facts().unanswered()).isEmpty();
         assertThat(room.facts().last()).isNotEqualTo(Last.SILENCE);
 
-        room.at(4, report(RELAY, Doing.TRANSITIONING)).at(5, report(RELAY, Doing.STOPPED));
+        room.at(34, report(RELAY, Doing.TRANSITIONING)).at(35, report(RELAY, Doing.STOPPED));
 
         assertThat(room.facts().last()).isEqualTo(Last.SILENCE);
     }
@@ -532,15 +537,19 @@ class RoomFactsTest {
             .at(stopped + 1, then).facts().last();
     }
 
-    /** STEP-11: that stop may be our own load's, arriving late; the read says what is so now. */
+    /**
+     * Version 3, section 3: a stop reported within 30 s of our load may be from before it; a read says, and a later
+     * report that fits says too.
+     */
     @Test
-    void aReadThatFindsOurLoadMovingTakesBackAStopReportedJustAfterItsAnswer() {
+    void aStopReportedJustAfterOurLoadIsNotTakenUntilSomethingSaysSo() {
         assertThat(afterAStopJustAfterTheAnswer(30, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
         assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.PLAYING))).isEqualTo(Last.MUSIC);
-        // Later than "just after", another address, a read that finds it stopped, or only a report: the stop stands.
-        assertThat(afterAStopJustAfterTheAnswer(31, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
-        assertThat(afterAStopJustAfterTheAnswer(3, read(ALBUM, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(3, read(ALBUM, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
+        assertThat(afterAStopJustAfterTheAnswer(3, report(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
+        // A read that finds it stopped, or one that fails: someone's. Later than 30 s it counts at once.
         assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.STOPPED))).isEqualTo(Last.SILENCE);
-        assertThat(afterAStopJustAfterTheAnswer(3, report(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(3, look(Observation.none()))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(31, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
     }
 }

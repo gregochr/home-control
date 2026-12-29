@@ -51,6 +51,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param follows the room that leads the group this one has joined, or null if it leads itself
  * @param newLead whether it has come to lead from being a member and said nothing since: what it says next is a state
  * @param openedAt when the open debt was made or last renewed, or NEVER
+ * @param news what of its speaker's reports may be from before our last load
  */
 record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stoppedAt, long quietAt, Owed owed,
                  Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
@@ -59,7 +60,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  Map<Long, Sent> loads,
                  Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
                  Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey, String follows,
-                 boolean newLead, long openedAt) {
+                 boolean newLead, long openedAt, News news) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -98,7 +99,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
     static RoomFacts fresh() {
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false,
-            false, Map.of(), NEVER, NEVER, null, null, false, NEVER);
+            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none());
     }
 
     /** When it was last alive: the latest of what is known here and the sound the event carries. */
@@ -131,6 +132,16 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
     /** Whether music was pressed with nothing loaded since. */
     boolean asked() {
         return wish.musicPressedAt() != NEVER && wish.musicPressedAt() - loadedAt > 0;
+    }
+
+    /** Whether a stop is being judged, or a report waits for a read to say whether it is so. */
+    boolean beingJudged() {
+        return judging || news.doubted() != null;
+    }
+
+    /** Whether the one read a doubted report asks for can be made: the call it may be older than has ended. */
+    boolean asksARead() {
+        return news.doubted() != null && loads.isEmpty();
     }
 
     boolean commandWaiting() {

@@ -19,6 +19,7 @@ final class Rooms {
     static final String KEY = "radio";
     static final String RELAY = "relay";
     static final String DIRECT = "direct";
+    static final String OTHER = "x-sonos-htastream:other";
     static final String ALBUM = "album";
     /** Another station of ours: its relay address, and its own. */
     static final String OTHER_RELAY = "other-relay";

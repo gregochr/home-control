@@ -58,6 +58,9 @@ final class RoomChange {
     String follows;
     boolean newLead;
     long openedAt;
+    News news;
+    /** When what is being seen happened, for the intents: now, or the doubted report's time where a read agrees. */
+    private long told;
     private final Restore.Owed was;
 
     RoomChange(RoomFacts facts, Mark at, long number) {
@@ -100,6 +103,8 @@ final class RoomChange {
         follows = facts.follows();
         newLead = facts.newLead();
         openedAt = facts.openedAt();
+        news = facts.news();
+        told = now;
         was = facts.owed();
     }
 
@@ -115,7 +120,7 @@ final class RoomChange {
         return new RoomFacts(wish, heardAt, movedAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere,
             playedElsewhere, elsewhere, pausedSince, missed, followsSince, regroupedAt, leads, waiting, judging,
             closing, resignedAt, address, awaitingWord, wordAt, loads, unanswered, said, settled, pauseExplains,
-            playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened());
+            playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened(), news);
     }
 
     void apply(RoomEvent what) {
@@ -156,6 +161,8 @@ final class RoomChange {
     /** Our own swap: what it brings is no landing of an earlier call, and no one's stop. */
     private void swapping() {
         unanswered.clear();
+        // The swap's address isn't told, so which reports are older than it can't be told either.
+        news = News.none();
         pauseExplains = true;
         playExplains = false;
     }
@@ -177,6 +184,7 @@ final class RoomChange {
         leads = false;
         follows = leader;
         newLead = false;
+        news = own.news();
         said = own.said();
         settled = own.settled();
         address = own.address();
@@ -283,27 +291,67 @@ final class RoomChange {
         return true;
     }
 
-    /** The speaker, reported or read: one and the same, and what a stop was is found here and nowhere else. */
     /**
-     * Whether a read takes back a stop (3.5): one seen just after our load went out may be our own load's, arriving
-     * late, and a speaker read moving at that address a moment later is not stopped.
+     * The speaker, reported or read: one and the same, and what a stop was is found here and nowhere else. A report
+     * that may be old news is not seen at all until a read has said ({@link News}).
      */
-    private boolean stoppedTooSoonToBeSo(Observation read) {
-        Wish.Act stop = wish.act();
-        return owed != null && stop != null && stop.kind() == Wish.Kind.STOP && owed.address().equals(read.address())
-            && (read.doing() == Doing.PLAYING || read.doing() == Doing.TRANSITIONING)
-            && stop.at() - loadedAt >= 0 && stop.at() - loadedAt <= RoomFacts.QUICK
-            && now - stop.at() <= RoomFacts.QUICK;
+    private void seen(RoomEvent.Seen what) {
+        if (what.from() == RoomEvent.From.REPORT) {
+            report(what);
+        } else {
+            read(what);
+        }
     }
 
-    private void seen(RoomEvent.Seen what) {
-        Observation seen = what.seen();
-        if (what.from() == RoomEvent.From.READ && !answered(seen)) {
+    private void report(RoomEvent.Seen what) {
+        switch (news.of(what.seen(), now)) {
+            case OLD -> {
+                // About older music: no word about now.
+            }
+            case DOUBTED -> news = news.doubting(new News.Report(what.seen(), what.heard(), now, what.first()));
+            case COUNTS -> {
+                news = news.settled();
+                look(what);
+            }
+        }
+    }
+
+    /**
+     * A read, which is never old news. The one a doubted report asked for is begun after the call ended: where it
+     * agrees, the report dates what it found; where it failed, a stop or pause reported is someone's.
+     */
+    private void read(RoomEvent.Seen what) {
+        News.Report doubted = loads.isEmpty() ? news.doubted() : null;
+        if (doubted != null) {
+            news = news.settled();
+        }
+        if (!answered(what.seen())) {
+            if (doubted != null) {
+                takenAsTold(doubted);
+            }
             return;
         }
-        if (what.from() == RoomEvent.From.READ && stoppedTooSoonToBeSo(seen)) {
-            wish = wish.withAct(wish.act().before());
+        news = news.found(what.seen().address());
+        if (doubted != null && doubted.seen().doing() == what.seen().doing()
+                && doubted.seen().address().equals(what.seen().address())) {
+            told = doubted.at();
+            look(new RoomEvent.Seen(what.seen(), what.heard(), RoomEvent.From.REPORT, doubted.first()));
+        } else {
+            look(what);
         }
+    }
+
+    /** The read failed: a stop or pause reported stands, and a report that it played said nothing. */
+    private void takenAsTold(News.Report doubted) {
+        Doing doing = doubted.seen().doing();
+        if (doing == Doing.STOPPED || doing == Doing.PAUSED) {
+            told = doubted.at();
+            look(new RoomEvent.Seen(doubted.seen(), doubted.heard(), RoomEvent.From.REPORT, doubted.first()));
+        }
+    }
+
+    private void look(RoomEvent.Seen what) {
+        Observation seen = what.seen();
         // The first word of a new subscription, or of a member come to lead, is a state and no change.
         final boolean first = what.first() || newLead;
         newLead = false;
@@ -347,7 +395,7 @@ final class RoomChange {
         playExplains = false;
         wish = wish.silenceReached();
         if (was != Doing.PAUSED && !first) {
-            wish = wish.did(Wish.Kind.PAUSE, now);
+            wish = wish.did(Wish.Kind.PAUSE, told);
         }
     }
 
@@ -369,7 +417,7 @@ final class RoomChange {
         // A read can't say when: music pressed since it was last heard makes an old stop older than the press.
         boolean older = what.from() == RoomEvent.From.READ && owed != null && facts().otherPressSinceMoving(owed);
         if (stopping && !older) {
-            wish = wish.did(Wish.Kind.STOP, now);
+            wish = wish.did(Wish.Kind.STOP, told);
         }
     }
 
@@ -390,7 +438,7 @@ final class RoomChange {
         playing(what.seen());
         pay(what.seen(), what.heard());
         if (!first && aStart(wasSettled, spellWord)) {
-            wish = wish.did(Wish.Kind.START, now);
+            wish = wish.did(Wish.Kind.START, told);
             aliveAt = now;
         }
         playExplains = false;

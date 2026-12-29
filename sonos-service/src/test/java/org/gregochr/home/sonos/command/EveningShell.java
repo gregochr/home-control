@@ -45,6 +45,10 @@ final class EveningShell {
     }
 
     void tick(EveningRoom room) {
+        if (room.facts().asksARead()) {
+            // The one read a doubted report asks for.
+            read(room);
+        }
         boolean asleep = room.book.version(room.name()) == room.asked && at(world.second()) - room.waitUntil < 0;
         if (room.facts().owed() == null || !closing && (asleep || world.second() < room.notBefore)) {
             return;

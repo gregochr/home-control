@@ -160,8 +160,15 @@ final class Restore {
      * @param direct whether that is the station's own address
      * @param anyRelay whether it is a relay address of ours, whichever station's
      * @param doing its transport state
+     * @param named whether this look names the address itself, or it is the one last known
      */
-    record Observation(String address, boolean relayed, boolean direct, boolean anyRelay, Doing doing) {
+    record Observation(String address, boolean relayed, boolean direct, boolean anyRelay, Doing doing,
+            boolean named) {
+
+        /** A look that names its address, as every read and every report seen so far does. */
+        Observation(String address, boolean relayed, boolean direct, boolean anyRelay, Doing doing) {
+            this(address, relayed, direct, anyRelay, doing, true);
+        }
 
         /** A read that failed. */
         static Observation none() {
@@ -355,7 +362,7 @@ final class Restore {
 
     /** Rows 3 to 9: what is wanted, and whose the music is; null if none of them fits. */
     private static Decision beforeTheRead(RoomFacts facts, long now) {
-        if (facts.commandWaiting() || facts.judging() && !facts.closing()) {
+        if (facts.commandWaiting() || facts.beingJudged() && !facts.closing()) {
             return new Wait(now + COMMAND);
         }
         Decision silent = silenced(facts, now);

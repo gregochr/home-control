@@ -33,6 +33,7 @@ public final class Evenings {
         fromTheSecondLens();
         HeirEvenings.tell();
         RulingEvenings.tell();
+        OldNewsEvenings.tell();
     }
 
     private Evenings() {

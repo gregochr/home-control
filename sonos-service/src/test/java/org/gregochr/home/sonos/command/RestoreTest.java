@@ -14,6 +14,7 @@ import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.gregochr.home.sonos.command.Rooms.offline;
 import static org.gregochr.home.sonos.command.Rooms.oldListener;
 import static org.gregochr.home.sonos.command.Rooms.pressed;
+import static org.gregochr.home.sonos.command.Rooms.read;
 import static org.gregochr.home.sonos.command.Rooms.report;
 import static org.gregochr.home.sonos.command.Rooms.room;
 import static org.gregochr.home.sonos.command.Rooms.seconds;
@@ -95,7 +96,7 @@ class RestoreTest {
     void rowFiveASuspendedSilenceGoesWithTheFirstWordAfterASpell() {
         Room away = moved().at(10, offline(Doing.PLAYING)).refused(20, false);
         Room back = moved().at(10, offline(Doing.PLAYING)).refused(20, false)
-            .at(30, report(RELAY, Doing.STOPPED));
+            .at(30, report(RELAY, Doing.STOPPED)).at(30, read(RELAY, Doing.STOPPED));
 
         assertThat(back.decide(31, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.SILENCED));
         assertThat(away.at(21, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY, Rooms.NOW))
@@ -104,7 +105,8 @@ class RestoreTest {
 
     @Test
     void rowSixASpeakerNeverAwayLeavesTheDebtSuspended() {
-        Room room = moved().refused(20, false).at(30, report(RELAY, Doing.STOPPED));
+        Room room = moved().refused(20, false).at(30, report(RELAY, Doing.STOPPED))
+            .at(30, read(RELAY, Doing.STOPPED));
 
         assertThat(room.decide(31, STOPPED_ON_RELAY, nobody())).isEqualTo(until(36));
     }
@@ -185,7 +187,7 @@ class RestoreTest {
     @Test
     void rowSixteenAStopOrPauseOfWhatPlayedThereIsAPersons() {
         Room playing = unsure(RoomEvent.By.MOVE, true);
-        Room seenPlaying = unsure(RoomEvent.By.MOVE, false).at(10, report(ALBUM, Doing.PLAYING));
+        Room seenPlaying = unsure(RoomEvent.By.MOVE, false).at(10, read(ALBUM, Doing.PLAYING));
 
         assertThat(playing.decide(30, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
         assertThat(playing.decide(30, seen(ALBUM, Doing.PAUSED), nobody())).isEqualTo(leave(Why.PAUSED));
@@ -195,8 +197,8 @@ class RestoreTest {
 
     @Test
     void rowSixteenAfterASpellNeedsItToHaveBeenSeenPlayingThereSince() {
-        Room away = unsure(RoomEvent.By.MOVE, true).at(10, offline(Doing.PLAYING)).at(20, report(ALBUM, Doing.STOPPED));
-        Room back = unsure(RoomEvent.By.MOVE, true).at(10, offline(Doing.PLAYING)).at(20, report(ALBUM, Doing.PLAYING));
+        Room away = unsure(RoomEvent.By.MOVE, true).at(10, offline(Doing.PLAYING)).at(20, read(ALBUM, Doing.STOPPED));
+        Room back = unsure(RoomEvent.By.MOVE, true).at(10, offline(Doing.PLAYING)).at(20, read(ALBUM, Doing.PLAYING));
 
         assertThat(away.decide(40, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(new Send());
         assertThat(back.decide(40, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
@@ -264,7 +266,7 @@ class RestoreTest {
         assertThat(found(opening(pressed()), 30, nobody())).isEqualTo(new Send());
         assertThat(found(opening(pressed()), 31, nobody())).isEqualTo(leave(Why.SILENCED));
         Room used = opening(pressed()).reads(10, RELAY, Doing.STOPPED, nobody()).restoring(10);
-        used.at(11, report(RELAY, Doing.TRANSITIONING));
+        used.at(11, report(DIRECT, Doing.TRANSITIONING));
         assertThat(found(used, 12, nobody())).isEqualTo(leave(Why.SILENCED));
     }
 
@@ -310,7 +312,8 @@ class RestoreTest {
 
     @Test
     void aStopInTheSpellOfARoomOutOfReachIsNotAPersons() {
-        Room room = moved().at(1, offline(Doing.TRANSITIONING)).at(20, report(RELAY, Doing.STOPPED));
+        Room room = moved().at(1, offline(Doing.TRANSITIONING)).at(20, report(RELAY, Doing.STOPPED))
+            .at(20, read(RELAY, Doing.STOPPED));
 
         assertThat(room.decide(30, STOPPED_ON_RELAY, listening())).isEqualTo(new Send());
     }

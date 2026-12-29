@@ -48,8 +48,12 @@ final class RoomDebts {
         return room.restoreUntil != RoomFacts.NEVER && room.restoreUntil - due > 0 ? room.restoreUntil : due;
     }
 
-    private void sent(String key, String address, Loaded loaded, boolean restore) {
+    private void sent(String key, String address, Loaded loaded, String replaced, boolean playing,
+            boolean restore) {
         boolean stood = room.said == Doing.STOPPED && address.equals(room.address);
+        boolean playedThere = playing && address.equals(replaced)
+            || room.said == Doing.PLAYING && address.equals(room.address);
+        room.news = room.news.sent(address, replaced, room.address, playedThere, room.now);
         room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now, restore, stood));
         room.loadedAt = room.now;
         room.lastKey = key;
@@ -89,7 +93,7 @@ final class RoomDebts {
             room.restoreUntil = RoomFacts.NEVER;
         }
         // A restore of a debt that has gone or moved on is still a load of ours, on its way to the speaker.
-        sent(load.key(), load.address(), load.loaded(), restore);
+        sent(load.key(), load.address(), load.loaded(), load.replaced(), load.replacedPlaying(), restore);
         if (own || !restore) {
             since();
         }
@@ -177,13 +181,15 @@ final class RoomDebts {
             RoomFacts.firstDue(Cause.PRESSED, play.loaded(), room.now), List.of(), play.loaded(), Delivery.ANSWERED,
             RoomEvent.By.PRESS, play.pressedAt(), false, play.address(), null, false);
         room.restoreUntil = RoomFacts.NEVER;
-        sent(play.key(), play.address(), play.loaded(), false);
+        sent(play.key(), play.address(), play.loaded(), null, false, false);
         since();
     }
 
     private void otherPlayed() {
         ended();
         room.kept = null;
+        // What it loaded has no address here, so which reports are older than it can't be told.
+        room.news = News.none();
     }
 
     /** An address sent without an answer, found stopped on the speaker: the load has landed. */

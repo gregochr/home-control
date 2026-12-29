@@ -42,6 +42,8 @@ final class EveningRoom {
     boolean restored;
     /** Whether a load for a dead station leaves it stopped, never seen opening. */
     boolean deadStands;
+    /** Whether the next read gets no answer. */
+    boolean readFails;
     boolean sendFails;
     boolean sendTimesOut;
     boolean sendsTimeOutTaken;
@@ -114,8 +116,11 @@ final class EveningRoom {
         return relay(address) || direct(address);
     }
 
+    /** What a read of the speaker shows now; one told to fail shows nothing. */
     Restore.Observation observation() {
-        return reachable ? observation(address, doing) : Restore.Observation.none();
+        boolean answers = reachable && !readFails;
+        readFails = false;
+        return answers ? observation(address, doing) : Restore.Observation.none();
     }
 
     /** What a speaker holding this and doing this is to the debt there is now. */
@@ -157,6 +162,25 @@ final class EveningRoom {
             book.tell(name(), () -> new RoomEvent.Seen(observation(holds, shows), heard(stationAlive),
                 RoomEvent.From.REPORT, first), second);
         }
+    }
+
+    /**
+     * A report sent earlier, of what the speaker then held and did, reaching the service only now. {@code named}
+     * says it names that address; one that doesn't is given the one last known.
+     */
+    void lateReport(Address holds, Restore.Doing shows, boolean named, boolean stationAlive, long second) {
+        book.tell(name(), () -> {
+            Address is = named ? holds : lastKnown(holds);
+            Restore.Observation at = observation(is, shows);
+            Restore.Observation seen = new Restore.Observation(at.address(), at.relayed(), at.direct(), at.anyRelay(),
+                shows, named);
+            return new RoomEvent.Seen(seen, heard(stationAlive), RoomEvent.From.REPORT, false);
+        }, second);
+    }
+
+    private Address lastKnown(Address otherwise) {
+        String known = facts().address();
+        return known == null ? otherwise : known.isEmpty() ? Address.EMPTY : Address.valueOf(known);
     }
 
     void drop(Restore.Ended how) {

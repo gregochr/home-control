@@ -240,7 +240,7 @@ class MemoryTest {
         memory = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2",
             new RoomEvent.Answered(1, Restore.Delivery.UNSURE, false)), 2);
         memory = tell(memory, new Told(new Mark(3, seconds(3)), 3, "2", new RoomEvent.Joined(ROOM)), 3);
-        memory = tell(memory, new Told(new Mark(4, seconds(4)), 4, "2", report(RELAY, Doing.STOPPED)), 4);
+        memory = tell(memory, new Told(new Mark(4, seconds(34)), 4, "2", report(RELAY, Doing.STOPPED)), 34);
 
         assertThat(memory.of("2").owed().key()).isEqualTo(KEY);
     }
@@ -275,7 +275,7 @@ class MemoryTest {
         memory = tell(memory, told(2, 2, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT,
             RELAY, false, RoomFacts.NEVER, seconds(2))), 2);
         memory = tell(memory, told(3, 3, new RoomEvent.Answered(2, Restore.Delivery.UNSURE, false)), 3);
-        memory = tell(memory, told(4, 4, report(DIRECT, Doing.STOPPED)), 4);
+        memory = tell(memory, told(4, 34, report(DIRECT, Doing.STOPPED)), 34);
 
         assertThat(memory.of(ROOM).owed().delivery()).isEqualTo(Restore.Delivery.ANSWERED);
         assertThat(memory.of(ROOM).aliveAt()).isEqualTo(RoomFacts.NEVER);
@@ -376,8 +376,9 @@ class MemoryTest {
 
     @Test
     void afterASpellAStopOnAnAddressThatIsNotOursIsAPersons() {
-        assertThat(stoppedWhereItMoved(ALBUM, false)).isEqualTo(RoomFacts.Last.SILENCE);
-        assertThat(stoppedAfterASpell(ALBUM, Doing.TRANSITIONING, false, ALBUM)).isEqualTo(RoomFacts.Last.SILENCE);
+        assertThat(stoppedWhereItMoved(Rooms.OTHER, false)).isEqualTo(RoomFacts.Last.SILENCE);
+        assertThat(stoppedAfterASpell(Rooms.OTHER, Doing.TRANSITIONING, false, Rooms.OTHER))
+            .isEqualTo(RoomFacts.Last.SILENCE);
     }
 
     @Test
@@ -432,13 +433,13 @@ class MemoryTest {
     void aRestoreThatNeverArrivedIsNoTryAndUsesUpNoStop() {
         RoomEvent[] stopped = {new RoomEvent.Press(true, false, false), load(RoomEvent.By.PRESS, RELAY, false),
             new RoomEvent.Answered(2, Restore.Delivery.ANSWERED, false), report(RELAY, Doing.TRANSITIONING),
-            report(RELAY, Doing.STOPPED)};
+            report(RELAY, Doing.STOPPED), Rooms.read(RELAY, Doing.STOPPED)};
         RoomFacts before = after(stopped);
         assertThat(before.quickStop()).isTrue();
 
         List<RoomEvent> sent = new ArrayList<>(List.of(stopped));
         sent.add(load(RoomEvent.By.RESTORE, DIRECT, false));
-        sent.add(neverArrived(6));
+        sent.add(neverArrived(7));
         RoomFacts now = after(sent.toArray(RoomEvent[]::new));
 
         assertThat(now.owed()).isEqualTo(before.owed());

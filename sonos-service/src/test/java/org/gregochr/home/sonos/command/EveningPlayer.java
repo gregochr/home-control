@@ -157,6 +157,9 @@ final class EveningPlayer implements ShellWorld {
                 QUEUED_PAUSE_RUNS -> asked(leader, step, words);
             case SPEAKER_CONNECTS, MUSIC_HEARD, SAYS_PLAYING, GIVES_UP, APP_PLAY, APP_PAUSE, APP_STOP, AWAY, BACK,
                 SEND_LANDS, REBUFFERS -> speaker(leader, step, words);
+            case LATE_REPORT -> leader.lateReport(Address.valueOf(words[0]), Restore.Doing.valueOf(words[1]),
+                words.length == 2, alive, t);
+            case NEXT_READ_FAILS -> leader.readFails = true;
             case AUDIO_ONCE, CANT_REACH_RELAY, LISTENER_LOST -> listener(leader, step, words);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS -> station(step, words);
             case DECK_ALBUM_NEVER_REACHES -> {

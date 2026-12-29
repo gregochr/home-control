@@ -145,6 +145,11 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         SWAPS,
         /** A clean stop begins; what it does of its own, it does at the end of that second. */
         SHUTDOWN,
+        /** A report the speaker sent before what has happened since arrives only now; arg: the address and state
+         * it tells, and with a third word UNNAMED it names no address. */
+        LATE_REPORT,
+        /** The next read of the speaker gets no answer. */
+        NEXT_READ_FAILS,
         /** A new run starts, knowing nothing. */
         NEW_RUN,
         /** The room joins the group of the room in arg. */

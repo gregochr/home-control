@@ -161,7 +161,7 @@ class RoomDebtsTest {
     void anotherLoadsLandingIsNewAndBringsBackWhatWasLoadedLast() {
         Room room = room().at(0, load(RoomEvent.By.MOVE, RELAY, false)).answered(0, Delivery.UNSURE, false)
             .at(5, new RoomEvent.LoadSent(RoomEvent.By.PRESS, "second", DIRECT, Loaded.DIRECT, RELAY, false, 0))
-            .answered(5, Delivery.ANSWERED, false).at(40, report(RELAY, Doing.STOPPED));
+            .answered(5, Delivery.ANSWERED, false).at(40, read(RELAY, Doing.STOPPED));
 
         assertThat(room.owed().key()).isEqualTo("second");
         assertThat(room.owed().address()).isEqualTo(RELAY);
@@ -261,7 +261,7 @@ class RoomDebtsTest {
             assertThat(before.owed().from()).isEqualTo(seconds(1));
 
             Room after = moved().at(1, offline(Doing.PLAYING)).at(20, report(RELAY, Doing.STOPPED))
-                .at(30, judged(found, 30));
+                .at(20, read(RELAY, Doing.STOPPED)).at(30, judged(found, 30));
             assertThat(after.owed().cause()).isEqualTo(Cause.OUT_OF_REACH);
             assertThat(after.owed().from()).isEqualTo(seconds(20));
         }
