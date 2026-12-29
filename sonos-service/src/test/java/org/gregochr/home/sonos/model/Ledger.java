@@ -78,6 +78,18 @@ abstract class Ledger {
         }
     }
 
+    /** Section 11, check 2: "the stop it undoes is no silence any more": that restore's own later tries are owed. */
+    final void stopUndone(List<Integer> group) {
+        for (int number : group) {
+            Room room = room(number);
+            if (room.why == Room.Why.PERSON_STOPPED) {
+                room.why = Room.Why.OURS;
+                room.underDebt = true;
+                room.over = false;
+            }
+        }
+    }
+
     static boolean inWindow(Room room, long now) {
         // Section 2: a debt's age counts from LAST ALIVE, never from the event that made it.
         return now - room.aliveAt <= OWED.toNanos();

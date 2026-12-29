@@ -278,6 +278,9 @@ final class EveningDiary implements Watcher {
         } else if (speaker.moving() && !speaker.reachable && speaker.onRelay()) {
             unheard.add(speaker.number);
         }
+        if (!shutDown) {
+            diary.killed(group(speaker.number));
+        }
         // "A debt open when a run ended WITHOUT a shutdown (the memory is gone)".
         if (!shutDown && (!heard || !speaker.onRelay())) {
             diary.forgot(group(speaker.number));

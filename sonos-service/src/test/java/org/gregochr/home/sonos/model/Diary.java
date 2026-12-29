@@ -28,6 +28,7 @@ final class Diary {
     static final String MOVE_UNCONNECTED = "stop-on-a-move-nobody-had-connected-to";
     static final String UNSEEN_SOUND = "sounded-on-its-own-address-while-out-of-reach";
     static final String ACROSS_A_RESTART = "owed-across-a-restart";
+    static final String SILENCE_FORGOTTEN = "silence-that-never-reached-forgotten-by-a-killed-run";
     /**
      * Not an excuse of section 11: a question for the text, counted apart. Section 2's PRESSED makes no debt for a play
      * on the station's own address with none open; check 4 wants what was asked for to sound.
@@ -180,9 +181,6 @@ final class Diary {
             if (loaded) {
                 page.heardAt = now;
             }
-            if (page.undoing == page.press && page.silencedByAct()) {
-                undo(page);
-            }
             good(page, now);
         }
     }
@@ -227,6 +225,16 @@ final class Diary {
     /** The new run has heard the room after all. */
     void heard(List<Integer> group) {
         group.forEach(room -> page(room).forgotten = false);
+    }
+
+    /** A run is killed: a pause pressed that never reached the speaker is nowhere but in its memory. */
+    void killed(List<Integer> group) {
+        for (int room : group) {
+            DiaryPage page = page(room);
+            if (page.silenceLast() && !page.silencedByAct() && page.ranAt - page.pressedAt < 0) {
+                page.unsaidSilence = page.press;
+            }
+        }
     }
 
     void forgot(List<Integer> group) {
@@ -278,12 +286,9 @@ final class Diary {
         if (stopped && arrives) {
             page.quickUsed = page.press;
         }
-        if (quick) {
-            // Answered, the stop is undone; a try without an answer leaves it standing until it brings sound.
-            page.undoing = page.press;
-            if (taken) {
-                undo(page);
-            }
+        // Check 2: "the stop it undoes is no silence any more, so that restore's own later tries are allowed too".
+        if (quick && arrives) {
+            undo(page);
         }
         // A newer load than a move's: what stops now is not a move nobody had connected to.
         page.moveUnheard &= !taken;
@@ -315,8 +320,12 @@ final class Diary {
 
     private static String excuseForQuiet(DiaryPage page) {
         if (!page.silencedByAct()) {
-            return null;
+            return page.unsaidSilence == page.press ? SILENCE_FORGOTTEN : null;
         }
+        return excuseForAct(page);
+    }
+
+    private static String excuseForAct(DiaryPage page) {
         if (page.actAway) {
             return OUT_OF_REACH_ACT;
         }

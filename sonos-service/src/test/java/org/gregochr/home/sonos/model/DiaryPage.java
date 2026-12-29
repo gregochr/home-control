@@ -47,8 +47,8 @@ final class DiaryPage {
     boolean choseElse;
     /** The press whose quick stop has been used up. */
     long quickUsed = -1;
-    /** The press whose quick stop a load is undoing. */
-    long undoing = -2;
+    /** The pause pressed that only a killed run knew of. */
+    long unsaidSilence = -2;
     long gaveUpAt = NEVER;
     long staleLandedAt = NEVER;
     long troubleAt = NEVER;
@@ -86,7 +86,7 @@ final class DiaryPage {
         copy.askedAt = askedAt;
         copy.choseElse = choseElse;
         copy.quickUsed = quickUsed;
-        copy.undoing = undoing;
+        copy.unsaidSilence = unsaidSilence;
         copy.gaveUpAt = gaveUpAt;
         copy.staleLandedAt = staleLandedAt;
         copy.troubleAt = troubleAt;

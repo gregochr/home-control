@@ -353,11 +353,7 @@ final class IdealService {
         watcher.restore(speaker.number, delivery, stopped);
         // Section 2: a send that never arrived is "as if never sent": it uses up no quickStop either.
         if (delivery != Delivery.NEVER_ARRIVED) {
-            if (speaker.state == TransportState.STOPPED) {
-                stage.world.truth.stoodStopped(group);
-            }
-            judged.addAll(speaker.moving() ? stage.world.truth.startOfPlaying(group)
-                : stage.world.truth.startOfStopped(group, stage.world.now()));
+            goesOut(speaker, group);
         }
         if (delivery != Delivery.NEVER_ARRIVED) {
             watch.tries++;
@@ -374,6 +370,20 @@ final class IdealService {
         }
         watch.ifFailed = stage.second + BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];
         watch.due = stage.second + wait;
+    }
+
+    /** What is asked of a load with Play as it goes out, and what the room it goes to loses by it. */
+    private void goesOut(Speaker speaker, List<Integer> group) {
+        Truth truth = stage.world.truth;
+        boolean undoes = truth.mayUndo(speaker.number, stage.world.now());
+        if (speaker.state == TransportState.STOPPED) {
+            truth.stoodStopped(group);
+        }
+        judged.addAll(speaker.moving() ? truth.startOfPlaying(group)
+            : truth.startOfStopped(group, stage.world.now()));
+        if (undoes) {
+            truth.stopUndone(group);
+        }
     }
 
     /** A load the speaker took and never answered: the address is there, stopped, and replaced what was. */
