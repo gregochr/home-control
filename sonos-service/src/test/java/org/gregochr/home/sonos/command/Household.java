@@ -54,6 +54,9 @@ final class Household extends HouseholdDeck {
             room.listener = EveningRoom.relay(room.address);
             if (room.doing != STOPPED) {
                 room.report(true, -HOUR);
+                // It has sound as the story opens, though nothing has been said of it for an hour.
+                room.lastAudio = room.listener ? 0 : room.lastAudio;
+                room.seenPlaying = EveningRoom.direct(room.address) ? 0 : room.seenPlaying;
             }
         }
         book.tellLate(this::late, this::arrived);
