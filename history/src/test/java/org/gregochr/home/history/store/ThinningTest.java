@@ -248,9 +248,9 @@ class ThinningTest {
             fixture.state(store, Fixture.HUE, 3, ZONE, light(9, null, null, 0));
             assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("1");
             fixture.advance(Duration.ofSeconds(1));
-            store.heartbeat(Fixture.HUE);
+            store.heartbeat(Fixture.HUE, fixture.clock.instant());
             fixture.advance(Duration.ofMinutes(1));
-            store.heartbeat(Fixture.HUE);
+            store.heartbeat(Fixture.HUE, fixture.clock.instant());
 
             assertThat(fixture.query("SELECT count(*) FROM held")).isEqualTo("0");
             assertThat(Fixture.lines(store)).contains(LOUNGE + " live 2 0");

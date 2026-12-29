@@ -142,6 +142,8 @@ class FileCareTest {
         assertThatThrownBy(store::open).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(store::probe).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> store.heartbeat(Fixture.SONOS)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> store.heartbeat(Fixture.SONOS, fixture.clock.instant()))
+            .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> store.disconnected(Fixture.SONOS)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> store.events(0, 1)).isInstanceOf(IllegalStateException.class);
         store.close();
@@ -163,8 +165,8 @@ class FileCareTest {
         fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
         fixture.snapshot(store, Fixture.HUE, Fixture.EPOCH, 1);
         fixture.advance(Duration.ofSeconds(30));
-        store.heartbeat(Fixture.SONOS);
-        store.heartbeat(Fixture.HUE);
+        store.heartbeat(Fixture.SONOS, fixture.clock.instant());
+        store.heartbeat(Fixture.HUE, fixture.clock.instant());
         failNextCommit.set(true);
         store.close();
 
