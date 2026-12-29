@@ -61,7 +61,7 @@ final class RelayHandBack {
     private void recover(PlayerId player, RelayRoom room, RelayKey key) {
         // A room is started again only if it was playing, or music has been asked of it since this run started; whether
         // it may still be is the gate's to say.
-        Set<TransportState> playIn = plays.musicAsked(player) || room.owed != null ? ANY
+        Set<TransportState> playIn = musicAsked(player, room) || room.owed != null ? ANY
             : room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
         // Counted before the reload is queued: it may run, and give the try back, before this returns.
         room.countRecovery();
@@ -128,5 +128,10 @@ final class RelayHandBack {
             reloads.sendLast(coordinator, reloads.stationTarget(key),
                 new ReloadSpec.Move(null, STOPPED, STOPPED, true), may, result -> { });
         }
+    }
+
+    /** Whether music was last asked of the room, and nothing is loaded for it yet. */
+    private boolean musicAsked(PlayerId player, RelayRoom room) {
+        return room.speaker.loaded().seq() == 0 && plays.counts().musicAsked(player);
     }
 }

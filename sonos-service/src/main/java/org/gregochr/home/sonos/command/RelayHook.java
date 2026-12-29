@@ -9,6 +9,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.StationIds;
 import org.gregochr.home.sonos.room.RelayKey;
 
 /** What a play asks of the relay. */
@@ -55,6 +56,11 @@ public interface RelayHook extends RelayGate {
         static Offer of(RelayDirectory.Known known, long since) {
             return new Offer(new RelaySource(known.favouriteUri(), known.relayUri()), known.station(), since);
         }
+    }
+
+    /** A station offered for a favourite gave no audio in time. */
+    static void noAudio(RelayDirectory directory, String favouriteId, RelayDirectory.Known known) {
+        directory.noAudioInTime(StationIds.of(favouriteId, known.favouriteUri()), known.station());
     }
 
     /**

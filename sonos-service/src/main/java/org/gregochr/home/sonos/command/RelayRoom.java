@@ -111,14 +111,6 @@ final class RelayRoom {
     }
 
     /**
-     * A debt made because the speaker was lost to us, not by a load. {@code address} is what it was then known to
-     * hold, or null where the debt was a load's to begin with; {@code unspoken} until its first word after;
-     * {@code unheard} where only its listener was lost.
-     */
-    record Spell(String address, boolean unspoken, boolean unheard) {
-    }
-
-    /**
      * How a debt stands. {@code known} are the players that have been in its owner's group, {@code group} the group
      * last seen. After the group changed, the address went from the owner or a direct read found it gone
      * ({@code doubted}), reports are waited for until {@code grace} has passed; null if none of these has happened.
@@ -316,9 +308,7 @@ final class RelayRoom {
         settled();
     }
 
-    /**
-     * A speaker reported what it is loaded with: once it has shown what was started, anything else ends the note.
-     */
+    /** A speaker reported what it is loaded with: once it has shown what was started, anything else ends the note. */
     synchronized void observed(String uri) {
         if (intent == null) {
             return;
@@ -501,5 +491,10 @@ final class RelayRoom {
 
     private void prune() {
         reloads.removeIf(Deadline::hasPassed);
+    }
+
+    /** A relay address is going out: the check that waits for its load. */
+    void comes(RelayKey key, RelayStation station, long since, Set<PlayerId> group) {
+        coming = new Check(key, station, since, new Mark(0, 0), null, group, false, false);
     }
 }

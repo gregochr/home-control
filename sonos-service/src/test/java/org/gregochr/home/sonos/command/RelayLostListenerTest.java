@@ -110,7 +110,8 @@ class RelayLostListenerTest {
             List<Player> players = now.players().stream().map(player -> new Player(player.id(), player.roomName(),
                 new InetSocketAddress(InetAddress.ofLiteral("192.0.2." + FakeNumbers.of(player)), 1400),
                 player.bootSeq())).toList();
-            relay.rig.sonos.publish(new Topology(players, now.groups(), now.nonRooms(), now.vanished(), now.readSeq() + 1));
+            relay.rig.sonos.publish(
+                new Topology(players, now.groups(), now.nonRooms(), now.vanished(), now.readSeq() + 1));
             relay.moved(1);
             relay.moved(2);
             relay.tick();

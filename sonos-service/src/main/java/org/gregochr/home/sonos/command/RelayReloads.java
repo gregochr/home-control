@@ -148,6 +148,18 @@ final class RelayReloads {
         return queued;
     }
 
+    /**
+     * As good as reported: nothing is owed it, and a later stop is someone's own. It waits as after any reload that
+     * sent nothing, or a report that never comes would have it asked at every tick.
+     */
+    private void heard(RelayRoom room, ReloadSpec.Target favourite, ReloadSpec.Move move,
+                       BooleanSupplier unchanged) {
+        room.heard(favourite.key(), plays.mark());
+        if (!move.resume() || room.owed != null) {
+            room.failed(unchanged);
+        }
+    }
+
     private void note(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,
                              BooleanSupplier unchanged, ReloadSpec.Result result) {
         RelayRoom room = plays.rooms().of(coordinator);
@@ -160,14 +172,7 @@ final class RelayReloads {
                     room.onRelay(false);
                 }
             }
-            case HEARD -> {
-                // As good as reported: nothing is owed it, and a later stop is someone's own. It waits as after any
-                // reload that sent nothing, or a report that never comes would have it asked at every tick.
-                room.heard(favourite.key(), plays.mark());
-                if (!move.resume() || room.owed != null) {
-                    room.failed(unchanged);
-                }
-            }
+            case HEARD -> heard(room, favourite, move, unchanged);
             case SKIPPED, FAILED, FELL_BACK -> room.failed(unchanged);
             case MOVED_ON -> {
                 room.failed(unchanged);

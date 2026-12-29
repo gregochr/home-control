@@ -15,6 +15,7 @@ class RoomSpeakersTest {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.sonos.setTopology(null);
             FakeStation station = new FakeStation(null);
+            station.hungUp = true;
             RoomSpeakers speakers = RoomSpeakers.of(rig.sonos, RelayScript.player(1));
             assertThat(speakers.on(station)).isFalse();
 

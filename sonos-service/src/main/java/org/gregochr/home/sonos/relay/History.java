@@ -7,7 +7,8 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** What a station remembers of its joins and listeners. Not thread safe: the station's lock guards it. */
 final class History {
@@ -45,10 +46,11 @@ final class History {
         took.put(from, now);
     }
 
-    boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
+    Set<InetAddress> tookSince(long since, boolean connectedSince) {
         return took.entrySet().stream()
-            .anyMatch(entry -> entry.getValue() - since >= 0 && from.test(entry.getKey())
-                && (!connectedSince || connectedSince(entry.getKey(), since)));
+            .filter(entry -> entry.getValue() - since >= 0
+                && (!connectedSince || connectedSince(entry.getKey(), since)))
+            .map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
     void ended(Ending ending) {

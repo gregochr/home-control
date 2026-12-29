@@ -11,7 +11,6 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -176,16 +175,15 @@ public final class Station implements RelayStation {
     }
 
     /**
-     * Whether audio has been sent to a listener.
+     * The addresses audio has gone to.
      *
-     * @param from which addresses count
      * @param since a ticker reading; only audio sent at or after it counts
      * @param connectedSince whether only a listener that connected at or after it counts
-     * @return true if some has
+     * @return the addresses
      */
     @Override
-    public boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
-        return locked(() -> history.tookSince(from, since, connectedSince));
+    public Set<InetAddress> tookSince(long since, boolean connectedSince) {
+        return locked(() -> history.tookSince(since, connectedSince));
     }
 
     /** Audio has gone out to a listener. */

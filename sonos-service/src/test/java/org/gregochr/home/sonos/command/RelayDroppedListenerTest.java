@@ -9,7 +9,8 @@ import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
 
 /**
- * A speaker that connects to the relay, says it plays and never reads looks fine until the relay's write blocks and that
+ * A speaker that connects to the relay, says it plays and never reads looks fine until the relay's write blocks
+ * and that
  * listener is dropped; from then on it is a room with nobody connected (docs/STEP-11.md 3.5).
  */
 class RelayDroppedListenerTest {
@@ -40,7 +41,7 @@ class RelayDroppedListenerTest {
     }
 
     @Test
-    void aListenerDroppedAfterTheDebtWasPaidAndTheCheckWasOverOpensNoneAgainAndTheStopThatFollowsIsAPersons() throws Exception {
+    void aListenerDroppedOnceAllWasSettledOpensNoDebtAgainAndTheStopAfterItIsAPersons() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
             relay.tick();

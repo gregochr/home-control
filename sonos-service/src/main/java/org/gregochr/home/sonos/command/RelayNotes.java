@@ -33,6 +33,20 @@ final class RelayNotes {
         this.directory = directory;
     }
 
+    /** A direct read is about to be noted. */
+    void beforeRead(PlayerId coordinator, TransportState state) {
+        if (outages != null) {
+            outages.before(coordinator, state);
+        }
+    }
+
+    /** A direct read has been noted. */
+    void afterRead(PlayerId coordinator, TransportState state, String uri, Mark at) {
+        if (outages != null) {
+            outages.read(coordinator, state, uri, at);
+        }
+    }
+
     /**
      * Writes into the record of intents what a speaker was seen to do. Only a coordinator's stop or start is anyone's
      * doing: a member's is the grouping's.

@@ -257,6 +257,13 @@ public final class CommandCounts implements CoordinatorHold.Sending {
         return intents.of(player);
     }
 
+    /** Whether music was last asked of the player, as the one leading, by a press here. */
+    boolean musicAsked(PlayerId player) {
+        return intent(player).map(Intents.Held::last)
+            .filter(last -> last.wants() == Intents.Wants.MUSIC && !last.app() && player.equals(last.leader()))
+            .isPresent();
+    }
+
     /** Whether the last intent for the player is silence. */
     boolean silent(PlayerId player) {
         return intents.of(player).filter(held -> held.last().wants() == Intents.Wants.SILENCE).isPresent();

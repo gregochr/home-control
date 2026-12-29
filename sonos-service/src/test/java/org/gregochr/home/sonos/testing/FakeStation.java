@@ -4,7 +4,6 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -124,12 +123,14 @@ public final class FakeStation implements RelayStation {
     public volatile Long lastTook;
 
     @Override
-    public boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
-        if (connectedSince && oldListener) {
-            return false;
+    public Set<InetAddress> tookSince(long since, boolean connectedSince) {
+        if (!taking || connectedSince && oldListener || lastTook != null && lastTook - since < 0) {
+            return Set.of();
         }
-        boolean someone = connectedFrom == null ? connected : connectedFrom.stream().anyMatch(from);
-        return taking && someone && (lastTook == null || lastTook - since >= 0);
+        if (connectedFrom != null) {
+            return connectedFrom;
+        }
+        return connected ? Set.of(SOMEONE) : Set.of();
     }
 
     /** Says which addresses have connected, in place of {@link #connected} for them all. */

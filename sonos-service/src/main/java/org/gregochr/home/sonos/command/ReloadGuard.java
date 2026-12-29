@@ -45,25 +45,40 @@ final class ReloadGuard {
     static Optional<ReloadSpec.Result> refusal(ReloadSpec spec, Playing now) {
         ReloadSpec.Move move = spec.move();
         TransportState state = now.transport();
-        // An answer that shows no address says nothing: it is asked again.
-        if (move.only() != null && now.mediaUri() == null || move.still() != null && !move.still().getAsBoolean()) {
-            return Optional.of(ReloadSpec.Result.SKIPPED);
+        Optional<ReloadSpec.Result> own = ownConditions(move, now);
+        if (own.isPresent()) {
+            return own;
         }
-        if (move.only() != null && !RelayUris.sameMedia(move.only(), now.mediaUri()) || !loaded(spec, now)) {
+        if (!loaded(spec, now)) {
             return Optional.of(ReloadSpec.Result.MOVED_ON);
         }
         // Found playing or paused: it needs nothing, and a later stop is someone's own. One that plays the favourite
         // itself is such, whatever the move was to do.
-        boolean seen = state == TransportState.PLAYING || state == TransportState.PAUSED;
-        boolean done = !move.from().contains(state) || move.resume() && state == TransportState.PLAYING
-            && RelayUris.favouriteId(now.mediaUri()).isEmpty();
-        if (!move.relayed() && seen && done) {
+        if (!move.relayed() && needsNothing(move, now)) {
             return Optional.of(ReloadSpec.Result.HEARD);
         }
         if (move.resume() && state == TransportState.PAUSED) {
             return Optional.of(ReloadSpec.Result.MOVED_ON);
         }
         return move.from().contains(state) ? Optional.empty() : Optional.of(ReloadSpec.Result.SKIPPED);
+    }
+
+    /** Whether a way back finds the room sounding or paused, with nothing left to do for it. */
+    private static boolean needsNothing(ReloadSpec.Move move, Playing now) {
+        TransportState state = now.transport();
+        boolean seen = state == TransportState.PLAYING || state == TransportState.PAUSED;
+        return seen && (!move.from().contains(state) || move.resume() && state == TransportState.PLAYING
+            && RelayUris.favouriteId(now.mediaUri()).isEmpty());
+    }
+
+    /** What the move itself asks of the answer: the one address it may find there, and whether it is still wanted. */
+    private static Optional<ReloadSpec.Result> ownConditions(ReloadSpec.Move move, Playing now) {
+        // An answer that shows no address says nothing: it is asked again.
+        if (move.only() != null && now.mediaUri() == null || move.still() != null && !move.still().getAsBoolean()) {
+            return Optional.of(ReloadSpec.Result.SKIPPED);
+        }
+        return move.only() != null && !RelayUris.sameMedia(move.only(), now.mediaUri())
+            ? Optional.of(ReloadSpec.Result.MOVED_ON) : Optional.empty();
     }
 
     /** Whether the speaker is still loaded with what the reload moves it from. */

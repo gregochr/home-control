@@ -12,7 +12,8 @@ import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
 
 /**
- * A load of ours without a Play, into a room a person silenced, that never reaches the speaker: nothing there changed, so
+ * A load of ours without a Play, into a room a person silenced, that never reaches the speaker: nothing there
+ * changed, so
  * the person's next start in the app, on the address it holds, is still seen as one and ends the silence
  * (docs/STEP-11.md 3.5).
  */
@@ -28,7 +29,8 @@ class RelayStartAfterFailedLoadTest {
             relay.settle();
             relay.shows(1, TransportState.PAUSED, onRelay);
             relay.rig.sonos.clearCalls();
-            relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.Unreachable<>(Reason.CONNECT_REFUSED, Step.SET_URI));
+            relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.Unreachable<>(Reason.CONNECT_REFUSED,
+                Step.SET_URI));
             relay.advance(Duration.ofSeconds(5));
             relay.tick();
             assertThat(relay.loads()).containsExactly("load(1,own,keep)");

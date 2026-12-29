@@ -240,18 +240,24 @@ final class SpeakerHistory {
         } else if (stirred == 0) {
             stirred = at.seq();
         }
-        if (state == TransportState.PLAYING && !old) {
-            playing(at);
-            playedOn = uri;
-        }
-        if (state == TransportState.PAUSED && !old) {
-            pausedAt = at;
-            pausedOn = uri;
+        if (!old) {
+            seenOn(state, at, uri);
         }
         known = state;
         knownOld = old;
         if (!old && SEEN.contains(state)) {
             seen = at;
+        }
+    }
+
+    /** The address it says it plays or is paused on, of an address that is not the replaced one. */
+    private void seenOn(TransportState state, Mark at, String uri) {
+        if (state == TransportState.PLAYING) {
+            playing(at);
+            playedOn = uri;
+        } else if (state == TransportState.PAUSED) {
+            pausedAt = at;
+            pausedOn = uri;
         }
     }
 

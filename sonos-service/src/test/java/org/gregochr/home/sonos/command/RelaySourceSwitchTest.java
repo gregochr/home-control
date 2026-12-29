@@ -26,14 +26,14 @@ class RelaySourceSwitchTest {
     @ParameterizedTest(name = "{0}, out of reach {2}")
     @CsvSource({
         "another station, x-sonosapi-stream:other?sid=254, false",
-        "an album, x-rincon-queue:RINCON_00000000000001400#0, false",
-        "line-in, x-rincon-stream:RINCON_00000000000001400, false",
-        "the television, x-sonos-htastream:RINCON_00000000000001400:spdif, false",
+        "an album, x-rincon-queue:RINCON_00000000000101400#0, false",
+        "line-in, x-rincon-stream:RINCON_00000000000101400, false",
+        "the television, x-sonos-htastream:RINCON_00000000000101400:spdif, false",
         "nothing, '', false",
         "another station, x-sonosapi-stream:other?sid=254, true",
-        "an album, x-rincon-queue:RINCON_00000000000001400#0, true",
-        "line-in, x-rincon-stream:RINCON_00000000000001400, true",
-        "the television, x-sonos-htastream:RINCON_00000000000001400:spdif, true",
+        "an album, x-rincon-queue:RINCON_00000000000101400#0, true",
+        "line-in, x-rincon-stream:RINCON_00000000000101400, true",
+        "the television, x-sonos-htastream:RINCON_00000000000101400:spdif, true",
         "our station at its own address, x-sonosapi-stream:s1?sid=254, true",
         "our station at its own address, x-sonosapi-stream:s1?sid=254, false",
     })

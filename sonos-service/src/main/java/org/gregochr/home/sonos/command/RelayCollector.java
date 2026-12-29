@@ -84,20 +84,20 @@ final class RelayCollector {
         if (owed == null) {
             return false;
         }
-        if (gate.told(coordinator)) {
-            room.swapOwed(owed, null);
-            return false;
-        }
-        if (owed.spell() != null && owed.spell().unspoken()) {
+        if (owed.spell() != null && owed.spell().unspoken() && !gate.told(coordinator)) {
             return listen(coordinator, room, owed);
         }
-        if (backOnItsOwn(coordinator, room, owed)
-                || plays.debts().paid(coordinator, speakers(coordinator), stations(room, owed.key()))) {
+        if (over(coordinator, room, owed)) {
             return false;
         }
         if (notYet(room, owed) || leftForNow(coordinator, owed)) {
             return true;
         }
+        return attempt(coordinator, room, owed);
+    }
+
+    /** A try, if the gate lets one be made. */
+    private boolean attempt(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed) {
         Recovery may = gate.recovery(coordinator, owed.cause());
         Recovery.Answer answer = may.ask();
         if (answer.refused() || answer == Recovery.Answer.WAIT) {
@@ -121,6 +121,16 @@ final class RelayCollector {
                 result -> { });
         }
         return true;
+    }
+
+    /** Whether nothing is to be done for the debt: a person has spoken, or audio reaches the room again. */
+    private boolean over(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed) {
+        if (gate.told(coordinator)) {
+            room.swapOwed(owed, null);
+            return true;
+        }
+        return backOnItsOwn(coordinator, room, owed)
+            || plays.debts().paid(coordinator, speakers(coordinator), stations(room, owed.key()));
     }
 
     /** A listener that was lost and is back: nothing is owed. */
@@ -165,19 +175,23 @@ final class RelayCollector {
         // and takes nothing. On the station's own address the speaker's word that it plays stands.
         boolean relayed = RelayUris.key(room.media).isPresent();
         Set<TransportState> from = young(owed) ? relayed ? STOPPED_OR_PLAYING : STOPPED : relayed ? TRIED : QUIET;
-        RelayRoom.Spell spell = owed.spell();
-        // After a spell, what the speaker itself holds is asked: another source is a person's choice.
-        String only = spell == null ? null : spell.address();
-        BooleanSupplier still = spell != null && spell.unheard()
-            ? () -> !listened(coordinator, room, owed.key()) : null;
-        reloads.send(coordinator, reloads.stationTarget(owed.key()),
-            new ReloadSpec.Move(null, from, from, true, only, still), may, result -> {
+        String only = owed.spell() == null ? null : owed.spell().address();
+        reloads.send(coordinator, reloads.stationTarget(owed.key()), move(coordinator, room, owed, from), may,
+            result -> {
                 // The source was changed by someone: the debt is over at once.
                 if (result == ReloadSpec.Result.MOVED_ON && only != null) {
                     room.paid();
                 }
             });
         return true;
+    }
+
+    /** The load a try asks for: after a spell, what the speaker itself holds is asked first. */
+    private ReloadSpec.Move move(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed, Set<TransportState> from) {
+        Spell spell = owed.spell();
+        BooleanSupplier still = spell != null && spell.unheard()
+            ? () -> !listened(coordinator, room, owed.key()) : null;
+        return new ReloadSpec.Move(null, from, from, true, spell == null ? null : spell.address(), still);
     }
 
     /** Whether a debt is not tried at this tick: its reports still awaited, or the room not ready. */

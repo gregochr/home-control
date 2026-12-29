@@ -14,7 +14,6 @@ import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
-import org.gregochr.home.sonos.room.StationIds;
 
 /**
  * What plays and the relay supervisor share: the record of each coordinator, which starts with the favourite this
@@ -67,7 +66,7 @@ public final class RelayPlays implements RelayHook {
 
     /** The station gave a play or a move no audio in time. */
     void noAudioInTime(String favouriteId, RelayDirectory.Known known) {
-        directory.noAudioInTime(StationIds.of(favouriteId, known.favouriteUri()), known.station());
+        RelayHook.noAudio(directory, favouriteId, known);
     }
 
     @Override
@@ -121,14 +120,6 @@ public final class RelayPlays implements RelayHook {
         return debts().arm(coordinator, key, counts.mark(), collected);
     }
 
-    /** Whether music was last asked of the player, as the one leading, and nothing is loaded for it yet. */
-    boolean musicAsked(PlayerId player) {
-        return rooms.of(player).speaker.loaded().seq() == 0 && counts.intent(player)
-            .map(Intents.Held::last)
-            .filter(last -> last.wants() == Intents.Wants.MUSIC && !last.app() && player.equals(last.leader()))
-            .isPresent();
-    }
-
     /** Whether the music last asked of the coordinator has been seen playing. */
     boolean seen(PlayerId coordinator) {
         return counts.seen(coordinator);
@@ -155,8 +146,7 @@ public final class RelayPlays implements RelayHook {
      */
     @Override
     public void checking(PlayerId coordinator, RelayKey key, RelayStation station, long since) {
-        rooms.of(coordinator).coming = new RelayRoom.Check(key, station, since, new Mark(0, 0), null,
-            counts.groupOf(coordinator), false, false);
+        rooms.of(coordinator).comes(key, station, since, counts.groupOf(coordinator));
     }
 
     /** The load has ended with the speaker on the relay: the time it has to connect in runs from now. */
@@ -231,14 +221,9 @@ public final class RelayPlays implements RelayHook {
     public void found(PlayerId coordinator, TransportState state, String uri) {
         var at = counts.mark();
         RelayRoom room = rooms.of(coordinator);
-        RelayOutages outages = rooms.notes.outages;
-        if (outages != null) {
-            outages.before(coordinator, state);
-        }
+        rooms.notes.beforeRead(coordinator, state);
         rooms.notes.heard(coordinator, state, room.speaker.found(state, at, uri), at);
-        if (outages != null) {
-            outages.read(coordinator, state, uri, at);
-        }
+        rooms.notes.afterRead(coordinator, state, uri, at);
         stoppedByPerson(coordinator, room, state, at);
         debts().heard(coordinator);
     }
@@ -251,6 +236,11 @@ public final class RelayPlays implements RelayHook {
     @Override
     public boolean seenSince(PlayerId coordinator, Mark since) {
         return rooms.of(coordinator).speaker.seenSince(since);
+    }
+
+    /** What a person has asked of each player. */
+    CommandCounts counts() {
+        return counts;
     }
 
     /** What the relay owes its rooms. */

@@ -4,7 +4,6 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.time.Deadline;
 
@@ -46,14 +45,13 @@ public interface RelayStation {
     boolean connectedSince(InetAddress from, long since);
 
     /**
-     * Whether audio has been sent to a listener.
+     * The addresses audio has gone to.
      *
-     * @param from which addresses count
      * @param since a ticker reading; only audio sent at or after it counts
      * @param connectedSince whether only a listener that connected at or after it counts
-     * @return true if some has
+     * @return the addresses
      */
-    boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince);
+    Set<InetAddress> tookSince(long since, boolean connectedSince);
 
     /** The latest connections that ended, oldest first. */
     List<Ending> endings();

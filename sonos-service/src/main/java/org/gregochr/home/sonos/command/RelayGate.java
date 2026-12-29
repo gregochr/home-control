@@ -115,6 +115,15 @@ public interface RelayGate {
     }
 
     /**
+     * For a load that owes nothing.
+     *
+     * @return told the same, and does nothing with it
+     */
+    default Undelivered unarmed() {
+        return missing -> { };
+    }
+
+    /**
      * A load that should play is going out: the room is owed its music until audio is seen to reach it.
      *
      * @param coordinator the coordinator
