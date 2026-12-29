@@ -191,7 +191,7 @@ final class RoomDebts {
         if (last != null && last == room.number || room.owed != null && verdict.since() - room.owed.from() < 0) {
             return;
         }
-        if (silenced() || room.facts().resigned()) {
+        if (silenced() || room.facts().resigned() || outOfReach()) {
             return;
         }
         room.judged.put(verdict.cause(), room.number);
@@ -203,6 +203,15 @@ final class RoomDebts {
             room.owed = room.owed.because(cause, verdict.since(), due);
         }
         since();
+    }
+
+    /**
+     * Out of reach holds for the whole spell, and until the room has sound or a restore is answered: what the relay
+     * finds meanwhile is the spell's doing.
+     */
+    private boolean outOfReach() {
+        return room.owed != null && room.owed.cause() == Cause.OUT_OF_REACH && !room.owed.restored()
+            && !soundedSinceMade();
     }
 
     /** A debt of a cause with no load of ours, made now and counted from {@code from}. */
