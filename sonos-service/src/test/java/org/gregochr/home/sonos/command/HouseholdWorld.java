@@ -23,9 +23,6 @@ import org.gregochr.home.sonos.evening.Evening.Address;
 abstract class HouseholdWorld implements ShellWorld {
 
     static final long HOUR = 3600;
-    static final List<Address> RADIO = List.of(Address.RADIO_RELAY, Address.SECOND_RELAY,
-        Address.RADIO_DIRECT, Address.SECOND_DIRECT);
-
     /** A timed-out call that may still arrive. */
     record Landing(EveningRoom room, Address address, long due, long sent, boolean restore) {
     }
@@ -82,7 +79,7 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         this.excused = excused;
         this.log = log;
-        book.someNameNoAddress(() -> chance(Draw.NAMELESS, 200));
+        book.someNameNoAddress(() -> chance(Draw.NAMELESS, Weights.REPORT_NAMES_NO_ADDRESS));
     }
 
     @Override
@@ -142,7 +139,8 @@ abstract class HouseholdWorld implements ShellWorld {
         Diary diary = diaries.get(Integer.parseInt(told.room()));
         // Seen playing there: the call's address is used up.
         if (told.what() instanceof RoomEvent.Seen seen && seen.seen().named() && seen.seen().doing() == PLAYING) {
-            RADIO.stream().filter(address -> address.name().equals(seen.seen().address())).forEach(diary::usedUp);
+            Weights.RADIO.stream().filter(address -> address.name().equals(seen.seen().address()))
+                    .forEach(diary::usedUp);
         }
         if (told.what() instanceof RoomEvent.Answered answer && answer.how() != null) {
             diary.movingSeen = false;
@@ -151,6 +149,14 @@ abstract class HouseholdWorld implements ShellWorld {
                 && (report.seen().doing() == PLAYING || report.seen().doing() == TRANSITIONING)) {
             diary.movingSeen = true;
         }
+    }
+
+    int draw(Draw purpose, Weights.Span span) {
+        return span.from() + next(purpose, span.width());
+    }
+
+    int draw(Weights.Span span) {
+        return draw(scene, span);
     }
 
     int next(Draw purpose, int bound) {
@@ -175,22 +181,6 @@ abstract class HouseholdWorld implements ShellWorld {
 
     boolean chance(int in) {
         return chance(scene, in);
-    }
-
-    /** Time passes between two steps: mostly a little, sometimes past every limit, sometimes hours. */
-    void pass() {
-        int kind = next(20);
-        if (kind < 9) {
-            advance(next(6));
-        } else if (kind < 16) {
-            advance(5 + next(40));
-        } else if (kind < 19) {
-            advance(60 + next(600));
-        } else {
-            advance(700);
-            t += HOUR * (1 + next(4));
-            advance(1);
-        }
     }
 
     void advance(int seconds) {
@@ -236,12 +226,6 @@ abstract class HouseholdWorld implements ShellWorld {
         }
     }
 
-    /** Whether the world could play what check 4 waits for. */
-    boolean able(EveningRoom room, Diary diary) {
-        boolean taking = !room.refuses && !room.sendFails && !room.sendTimesOut && !room.sendsTimeOutTaken;
-        return room.reachable && taking && t - regroupedAt > 0
-            && (diary.wanted() == null || alive.get(diary.wanted()));
-    }
 
     /** What a room that leads sounds, and whether it has been left silent too long. */
     private void listenTo(EveningRoom room) {
@@ -253,7 +237,7 @@ abstract class HouseholdWorld implements ShellWorld {
             diary.sounds(t, room.address, room.connectedAt);
             diary.hears(t, EveningRoom.key(room.address));
         }
-        String found = diary.forgotten(t, able(room, diary), audible(room), slow);
+        String found = diary.forgotten(t, Checks.able(this, room, diary), Checks.audible(this, room), slow);
         if (found != null) {
             fail(room, found);
         }
@@ -267,11 +251,6 @@ abstract class HouseholdWorld implements ShellWorld {
         }
     }
 
-    /** Whether anything at all comes out of the room. */
-    private boolean audible(EveningRoom room) {
-        return room.doing == PLAYING && (sounding(room) || !EveningRoom.radio(room.address)
-            && room.address != Address.EMPTY);
-    }
 
     /** A later load of the address was answered. */
     void answeredAt(EveningRoom room, Address address) {
@@ -298,7 +277,9 @@ abstract class HouseholdWorld implements ShellWorld {
         for (Landing landing : List.copyOf(landings)) {
             if (which.test(landing) && !overtaken.contains(landing)) {
                 Landing now = aim != Aim.STALE_CALL ? landing
-                    : new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15), landing.sent(),
+                    : new Landing(landing.room(), landing.address(), t + draw(Draw.LANDINGS,
+                            Weights.OVERTAKEN_STALE_LANDS),
+                        landing.sent(),
                         landing.restore());
                 landings.set(landings.indexOf(landing), now);
                 overtaken.add(now);
@@ -313,7 +294,7 @@ abstract class HouseholdWorld implements ShellWorld {
 
     void drop(EveningRoom room, Restore.Ended how) {
         if (room.listener && how == Restore.Ended.STUCK) {
-            diaries.get(room.number).failed("our relay dropped the listener");
+            diaries.get(room.number).failed(Excuses.DROPPED);
         }
         room.drop(how);
     }
@@ -328,7 +309,8 @@ abstract class HouseholdWorld implements ShellWorld {
         boolean played = seenThere.remove(landing) || playsAt(room, landing.address());
         // A call that a later one has passed is mostly lost, not merely late.
         boolean stale = aim == Aim.STALE_CALL;
-        if (overtaken.contains(landing) && (stale ? chance(Draw.LANDINGS, 10) : !chance(Draw.LANDINGS, 4))) {
+        if (overtaken.contains(landing) && (stale ? chance(Draw.LANDINGS, Weights.STALE_LOST_WHERE_AIMED)
+                : !chance(Draw.LANDINGS, Weights.STALE_KEPT))) {
             overtaken.remove(landing);
             return;
         }
@@ -343,12 +325,10 @@ abstract class HouseholdWorld implements ShellWorld {
         // What the call overwrites can be read no more.
         diaries.get(room.number).shows(t, room.address, room.doing);
         boolean passedBy = overtaken.remove(landing);
-        if (t - landing.sent() >= Diary.OWED_FOR) {
-            landedLate = true;
-            diaries.get(room.leader).excuseSilence("a timed-out call that lands more than 10 minutes after its send");
-        } else if (passedBy || played) {
-            diaries.get(room.leader).excuseSilence(
-                Diary.STALE + " that nothing could know for ours: its address used up, or a new run");
+        String why = Excuses.landed(t - landing.sent(), passedBy, played);
+        if (why != null) {
+            landedLate |= why.equals(Excuses.LANDS_LATE);
+            diaries.get(room.leader).excuseSilence(why);
         }
         room.report(stationAlive(room), t);
     }
@@ -358,22 +338,10 @@ abstract class HouseholdWorld implements ShellWorld {
     }
 
     private void lands(EveningRoom room, Address address, boolean restore) {
-        if (aim == Aim.STALE_CALL) {
-            // Spread over both sides of the 10 minutes it counts, unless something passes it first.
-            int where = next(Draw.LANDINGS, 4);
-            long after = where == 0 ? 590 + next(Draw.LANDINGS, 10)
-                : where == 1 ? 600 + next(Draw.LANDINGS, 10) : 5 + next(Draw.LANDINGS, 656);
+        long after = Weights.lands(this, aim);
+        if (after >= 0) {
             landings.add(new Landing(room, address, t + after, t, restore));
-            return;
         }
-        if (chance(Draw.LANDINGS, 3)) {
-            return;
-        }
-        // As they would really be: nine in ten within 15 s, one in ten within 2 min, one in a hundred later.
-        int kind = next(Draw.LANDINGS, 100);
-        long after = kind < 90 ? 1 + next(Draw.LANDINGS, 15) : kind < 99 ? 16 + next(Draw.LANDINGS, 105)
-            : 121 + next(Draw.LANDINGS, 540);
-        landings.add(new Landing(room, address, t + after, t, restore));
     }
 
     /** A station that has been dead for 10 s under a room that says it is on it is judged failed, once. */

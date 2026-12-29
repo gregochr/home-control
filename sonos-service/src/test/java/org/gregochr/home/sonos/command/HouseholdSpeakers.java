@@ -47,11 +47,9 @@ abstract class HouseholdSpeakers extends HouseholdWorld {
 
     /** What a station dying under a speaker is, to the story. */
     private void starvesInTheDiary(EveningRoom room, Diary diary) {
-        // Seen opening after a restore, this stop can't be told from a person's (N4).
-        if (room.restored && !diary.movingSeen && diary.quickStopGone(t)) {
-            diary.excuseSilence("a station dead after a press whose quick stop is used up, nothing seen moving");
-        } else if (room.restored && room.said != STOPPED) {
-            diary.excuseSilence("a station dead under a restore that was seen opening");
+        String why = Excuses.deadStation(room.restored, diary.movingSeen, diary.quickStopGone(t), room.said);
+        if (why != null) {
+            diary.excuseSilence(why);
         }
         if (diary.theirs(room.address)) {
             // Something chosen that stops by itself is their silence, after a spell (section 3).
@@ -66,14 +64,14 @@ abstract class HouseholdSpeakers extends HouseholdWorld {
         }
         room.opening = false;
         boolean selfStop = drawsSelfStop(room);
-        if (selfStop && chance(Draw.SELF_STOP, 2)) {
+        if (selfStop && chance(Draw.SELF_STOP, Weights.STOPS_AT_ONCE)) {
             stopsByItself(room);
         } else if (!EveningRoom.relay(room.address) || !room.cantReach) {
             room.connect(true, t);
             room.doing = PLAYING;
             room.report(true, t);
             if (selfStop) {
-                stopping.put(room, new Stopping(room.address, t + 1 + next(Draw.SELF_STOP, 10)));
+                stopping.put(room, new Stopping(room.address, t + draw(Draw.SELF_STOP, Weights.STOPS_AFTER)));
             }
         }
     }
@@ -81,7 +79,8 @@ abstract class HouseholdSpeakers extends HouseholdWorld {
     /** About one load in a hundred, assumed: only on its own address, where the speaker alone knows it ended. */
     private boolean drawsSelfStop(EveningRoom room) {
         return EveningRoom.direct(room.address)
-            && (aim == Aim.SELF_STOP ? !chance(Draw.SELF_STOP, 10) : chance(Draw.SELF_STOP, 100));
+            && (aim == Aim.SELF_STOP ? !chance(Draw.SELF_STOP, Weights.STOPS_BY_ITSELF_WHERE_AIMED)
+                : chance(Draw.SELF_STOP, Weights.STOPS_BY_ITSELF));
     }
 
     /** One that came back still opening ends playing, stopped or holding nothing. */
@@ -94,7 +93,7 @@ abstract class HouseholdSpeakers extends HouseholdWorld {
         if (room.doing != TRANSITIONING || room.opening) {
             return;
         }
-        int ends = next(3);
+        int ends = next(Weights.SETTLES_INTO);
         if (ends == 0 && (stationAlive(room) || !EveningRoom.radio(room.address))) {
             room.doing = PLAYING;
             room.connect(stationAlive(room), t);
@@ -126,6 +125,6 @@ abstract class HouseholdSpeakers extends HouseholdWorld {
         trace(room, "the station stops by itself");
         room.doing = STOPPED;
         room.report(stationAlive(room), t);
-        diaries.get(room.number).excuseSilence("a station that opens and stops by itself with a report");
+        diaries.get(room.number).excuseSilence(Excuses.SELF_STOPPED);
     }
 }

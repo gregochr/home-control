@@ -6,7 +6,6 @@ import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
 import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
-import java.util.List;
 
 import org.gregochr.home.sonos.evening.Evening.Address;
 
@@ -17,8 +16,6 @@ import org.gregochr.home.sonos.evening.Evening.Address;
  * {@link Diary} of what happened, and the three checks of version 3, section 11, are asked of it at every send.
  */
 final class Household extends HouseholdDeck {
-
-    private static final int STEPS = 60;
 
     private Household(long seed, Set<String> excused, StringBuilder log) {
         super(seed, excused, log);
@@ -56,8 +53,7 @@ final class Household extends HouseholdDeck {
             room.leader = number;
             rooms.put(number, room);
             diaries.put(number, new Diary(excused));
-            room.address = one(List.of(Address.RADIO_RELAY, Address.RADIO_RELAY, Address.RADIO_DIRECT,
-                Address.SECOND_RELAY, Address.ALBUM, Address.EMPTY));
+            room.address = one(Weights.START);
             room.doing = room.address == Address.EMPTY ? STOPPED : PLAYING;
             room.listener = EveningRoom.relay(room.address);
             if (room.doing != STOPPED) {
@@ -67,8 +63,7 @@ final class Household extends HouseholdDeck {
                 room.seenPlaying = EveningRoom.direct(room.address) ? 0 : room.seenPlaying;
             }
         }
-        Delays delays = new Delays(this);
-        book.tellLate(delays::outside, delays::inside, this::arrived);
+        book.tellLate(event -> Weights.outside(this, event), event -> Weights.inside(this, event), this::arrived);
         takeSteps();
         advance(700);
         if (book.stale() != 0 && wrong == null) {
@@ -78,14 +73,14 @@ final class Household extends HouseholdDeck {
 
     private void takeSteps() {
         // As in life, a release is rare: at most one, in about one story in ten; its own run draws them thickly.
-        int release = chance(Draw.RELEASE, 10) ? next(Draw.RELEASE, STEPS) : -1;
-        for (int step = 0; step < STEPS && wrong == null; step++) {
-            if (aim == Aim.RELEASE ? chance(Draw.RELEASE, 20) : step == release) {
+        int release = chance(Draw.RELEASE, Weights.STORY_WITH_A_RELEASE) ? next(Draw.RELEASE, Weights.STEPS) : -1;
+        for (int step = 0; step < Weights.STEPS && wrong == null; step++) {
+            if (aim == Aim.RELEASE ? chance(Draw.RELEASE, Weights.STEP_THAT_IS_A_RELEASE) : step == release) {
                 restart();
             } else {
                 step();
             }
-            pass();
+            Weights.pass(this);
         }
     }
 
@@ -95,7 +90,7 @@ final class Household extends HouseholdDeck {
     void meanwhile(EveningRoom room) {
         final Draw was = scene;
         scene = Draw.ANSWERS;
-        if (chance(2)) {
+        if (chance(Weights.A_SPELL_RATHER_THAN_A_GROUP)) {
             spell(room);
         } else {
             group(room);
@@ -104,22 +99,17 @@ final class Household extends HouseholdDeck {
     }
 
     private void step() {
-        EveningRoom any = rooms.get(1 + next(2));
+        EveningRoom any = rooms.get(1 + next(Weights.EITHER_ROOM));
         EveningRoom room = rooms.get(any.leader);
-        List<Runnable> steps = List.of(() -> favourite(room), () -> favourite(room), () -> album(room),
-            () -> pause(room), () -> play(room), () -> toggle(room), () -> move(room), () -> appStop(room),
-            () -> appStop(room), () -> appOther(room), () -> spell(room), () -> listener(room), this::station,
-            () -> flags(room), () -> swap(room), () -> swap(room), () -> group(any),
-            () -> speaker(room), () -> spell(room), () -> dies(room));
-        one(steps).run();
+        one(Weights.steps(this, room, any)).run();
     }
 
     /** A speaker dies with a call of ours out: the call fails and it is out of reach in the same seconds. */
-    private void dies(EveningRoom room) {
+    void dies(EveningRoom room) {
         if (!room.reachable) {
             return;
         }
-        Address target = one(RADIO);
+        Address target = one(Weights.RADIO);
         trace(room, "favourite " + target + " as the speaker dies");
         long press = pressLoad(room);
         ran(room, press, RoomEvent.Did.PLAYED);
@@ -130,9 +120,9 @@ final class Household extends HouseholdDeck {
         timedOut(room, target);
         lands(room, target);
         spell(room);
-        advance(1 + next(5));
+        advance(draw(Weights.DIES_WITH_THE_CALL_OUT_AFTER));
         room.answered(load, Restore.Delivery.UNSURE, false, t);
-        advance(5 + next(120));
+        advance(draw(Weights.DIES_AND_STAYS_AWAY));
         if (!room.reachable) {
             spell(room);
         }
@@ -141,9 +131,9 @@ final class Household extends HouseholdDeck {
     /** A person's act, told now, late, or never. */
     private void person(EveningRoom room, Diary.Kind kind) {
         Diary diary = diaries.get(room.number);
-        boolean lost = chance(Draw.REPORTS, 3);
+        boolean lost = chance(Draw.REPORTS, Weights.ACT_REPORT_LOST);
         String byRule = kind != Diary.Kind.STOP ? null : excused(room, diary);
-        forced = chance(Draw.TELLING, 5) ? 1 + next(Draw.TELLING, 20) : 0;
+        forced = chance(Draw.TELLING, Weights.ACT_REPORT_LATE) ? draw(Draw.TELLING, Weights.ACT_LATE_BY) : 0;
         int by = forced;
         report(room, lost);
         forced = null;
@@ -152,7 +142,7 @@ final class Household extends HouseholdDeck {
         }
         trace(room, "the person: " + kind + (lost ? " (report lost)" : " told after " + by)
             + (byRule == null ? "" : " excused: " + byRule));
-        String why = byRule == null ? null : "not someone's by section 3: " + byRule;
+        String why = Excuses.notSomeones(byRule);
         if (lost) {
             diary.lost(kind, t, room.address, room.doing, why);
         } else {
@@ -162,32 +152,29 @@ final class Household extends HouseholdDeck {
 
     /** Why a stop now is nobody's by design, or null. */
     private String excused(EveningRoom room, Diary diary) {
-        if (diary.readsAsALanding(t, room.address)) {
-            return "it reads as that call landing";
-        }
-        return diary.excuseNow(room.address);
+        boolean landing = diary.readsAsALanding(t, room.address);
+        return Excuses.byRule(landing, landing ? null : diary.excuseNow(room.address));
     }
 
-    private void appStop(EveningRoom room) {
+    void appStop(EveningRoom room) {
         if (!room.reachable || !moving(room)) {
             return;
         }
-        boolean stop = chance(3) && room.doing == PLAYING;
+        boolean stop = chance(Weights.PAUSE_IN_THE_APP) && room.doing == PLAYING;
         room.drop(Restore.Ended.BY_SPEAKER);
         room.doing = stop ? PAUSED : STOPPED;
         room.opening = false;
         person(room, stop ? Diary.Kind.PAUSE : Diary.Kind.STOP);
     }
 
-    private void appOther(EveningRoom room) {
+    void appOther(EveningRoom room) {
         if (!room.reachable) {
             return;
         }
         boolean quiet = !moving(room);
         room.drop(Restore.Ended.BY_SPEAKER);
-        if (chance(2) || room.address == Address.EMPTY) {
-            room.address = one(List.of(Address.RADIO_DIRECT, Address.SECOND_DIRECT, Address.ALBUM, Address.RADIO_RELAY,
-                Address.SECOND_RELAY));
+        if (chance(Weights.APP_CHOOSES_ANEW) || room.address == Address.EMPTY) {
+            room.address = one(Weights.APP_CHOICES);
         }
         // A station that can't be opened is one the speaker never gets going.
         room.doing = stationAlive(room) || EveningRoom.relay(room.address) || room.address == Address.ALBUM ? PLAYING
@@ -216,13 +203,13 @@ final class Household extends HouseholdDeck {
         }
     }
 
-    private void spell(EveningRoom room) {
+    void spell(EveningRoom room) {
         if (room.reachable) {
             trace(room, "out of reach");
-            diaries.get(room.number).outOfReach("out of reach, nothing sounded since", t);
+            diaries.get(room.number).outOfReach(Excuses.SPELL, t);
             room.offline(stationAlive(room), t);
             room.reachable = false;
-            room.lingerUntil = t + one(List.of(5, 10, 40));
+            room.lingerUntil = t + one(Weights.LINGERS);
             return;
         }
         returns(room);
@@ -230,10 +217,10 @@ final class Household extends HouseholdDeck {
 
     /** A speaker back from a spell, doing whatever it does. */
     private void returns(EveningRoom room) {
-        Restore.Doing doing = one(List.of(STOPPED, STOPPED, PLAYING, TRANSITIONING, PAUSED));
+        Restore.Doing doing = one(Weights.BACK_DOING);
         room.reachable = true;
         room.opening = false;
-        if (doing == STOPPED && chance(3)) {
+        if (doing == STOPPED && chance(Weights.BACK_HOLDING_NOTHING)) {
             room.address = Address.EMPTY;
         }
         // A speaker that holds nothing plays nothing; what was drawn is still drawn from, so that nothing reshuffles.
@@ -245,25 +232,25 @@ final class Household extends HouseholdDeck {
             diaries.get(room.number).wantsNothing();
         }
         room.report(stationAlive(room), t);
-        if (doing == PLAYING && chance(2) && holds) {
+        if (doing == PLAYING && chance(Weights.BACK_AND_CONNECTS) && holds) {
             room.connect(stationAlive(room), t);
         }
     }
 
     private void settlesLater(EveningRoom room, Restore.Doing doing, boolean holds) {
         if (doing == TRANSITIONING) {
-            long due = t + 1 + next(60);
+            long due = t + draw(Weights.BACK_STILL_OPENING_FOR);
             if (holds) {
                 settling.put(room, due);
             }
         }
     }
 
-    private void listener(EveningRoom room) {
+    void listener(EveningRoom room) {
         if (!EveningRoom.relay(room.address) || !room.reachable) {
             return;
         }
-        switch (next(4)) {
+        switch (next(Weights.LISTENER_EVENTS)) {
             case 0 -> {
                 trace(room, "listener stuck");
                 if (room.listener) {
@@ -291,12 +278,12 @@ final class Household extends HouseholdDeck {
         }
     }
 
-    private void station() {
-        if (chance(3)) {
-            slow = one(List.of(3, 25, 60));
+    void station() {
+        if (chance(Weights.STATION_GETS_SLOW)) {
+            slow = one(Weights.OPENING_TIMES);
             return;
         }
-        String key = one(List.of("radio", "second"));
+        String key = one(Weights.STATIONS);
         boolean dies = alive.get(key);
         alive.put(key, !dies);
         if (log != null) {
@@ -305,23 +292,18 @@ final class Household extends HouseholdDeck {
         if (dies) {
             diedAt.put(key, t);
             leaders().stream().filter(room -> EveningRoom.key(room.address).equals(key))
-                .forEach(room -> diaries.get(room.number).failed("our station failed"));
+                .forEach(room -> diaries.get(room.number).failed(Excuses.OUR_STATION_FAILED));
         }
     }
 
-    private void flags(EveningRoom room) {
-        switch (next(Draw.ANSWERS, 5)) {
-            case 0 -> room.sendFails = true;
-            case 1, 2 -> room.sendTimesOut = true;
-            case 3 -> room.sendsTimeOutTaken = !room.sendsTimeOutTaken;
-            default -> room.refuses = !room.refuses;
-        }
+    void flags(EveningRoom room) {
+        Weights.flags(this, room);
         trace(room, "sends: fail " + room.sendFails + " time out " + room.sendTimesOut + " taken "
             + room.sendsTimeOutTaken + " refused " + room.refuses);
     }
 
     /** The quiet swap of version 3, section 7. */
-    private void swap(EveningRoom room) {
+    void swap(EveningRoom room) {
         boolean quiet = room.facts().last() == RoomFacts.Last.SILENCE || !moving(room);
         // Section 7: a room that holds the relay's address, and no other.
         if (room.facts().owed() != null || !quiet || !EveningRoom.relay(room.address)) {
@@ -332,7 +314,7 @@ final class Household extends HouseholdDeck {
         diaries.get(room.number).usedUp();
     }
 
-    private void speaker(EveningRoom room) {
+    void speaker(EveningRoom room) {
         if (!room.reachable) {
             return;
         }
@@ -345,7 +327,7 @@ final class Household extends HouseholdDeck {
         }
     }
 
-    private void group(EveningRoom any) {
+    void group(EveningRoom any) {
         EveningRoom other = rooms.get(3 - any.number);
         if (rooms.get(1).leader == rooms.get(2).leader) {
             leave(any, other);
@@ -363,7 +345,7 @@ final class Household extends HouseholdDeck {
     /** One of a pair leaves; if it led, the other takes the music over. */
     private void leave(EveningRoom leaver, EveningRoom other) {
         boolean led = leaver.leader == leaver.number;
-        Address address = one(List.of(Address.EMPTY, Address.ALBUM, Address.RADIO_RELAY, Address.RADIO_DIRECT));
+        Address address = one(Weights.LEAVER_SHOWS);
         // As a speaker that leaves a group does, it is quiet: only someone can start it again.
         Restore.Doing doing = STOPPED;
         trace(leaver, "leaves, " + (led ? "having led" : "a member") + ", now " + address + " " + doing);
@@ -424,8 +406,8 @@ final class Household extends HouseholdDeck {
 
     /** A step of its own: now and then someone starts the room that has just left. */
     private void mayBeStarted(EveningRoom leaver) {
-        if (leaver.leader == leaver.number && chance(3)) {
-            advance(1 + next(20));
+        if (leaver.leader == leaver.number && chance(Weights.LEAVER_IS_STARTED)) {
+            advance(draw(Weights.STARTED_AFTER));
             appOther(leaver);
         }
     }
@@ -433,7 +415,7 @@ final class Household extends HouseholdDeck {
     /** The service stops, cleanly or not, and a new run starts. */
     private void restart() {
         releases++;
-        boolean clean = !chance(3);
+        boolean clean = !chance(Weights.RELEASE_THAT_KILLS);
         if (log != null) {
             log.append(t).append(clean ? " shutdown\n" : " the service is killed\n");
         }
@@ -459,16 +441,17 @@ final class Household extends HouseholdDeck {
     /** What the diary still asks for once a new run has started. */
     private void startsAnew(EveningRoom room, boolean clean) {
         Diary diary = diaries.get(room.number);
-        diary.cutOff("a new run", t);
+        diary.cutOff(Excuses.NEW_RUN, t);
         if (!clean) {
             diary.killed(moving(room));
         }
         if (room.reachable && moving(room)) {
             diary.allowed(t);
-        } else if (!clean) {
-            diary.excuseSilence("a debt open when a run was killed");
-        } else if (!room.reachable || undelivered.contains(room)) {
-            diary.excuseSilence("a debt that a shutdown could not deliver");
+            return;
+        }
+        String why = Excuses.newRun(clean, room.reachable, undelivered, room);
+        if (why != null) {
+            diary.excuseSilence(why);
         }
     }
 }
