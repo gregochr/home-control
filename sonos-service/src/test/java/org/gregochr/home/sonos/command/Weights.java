@@ -84,6 +84,8 @@ final class Weights {
     static final Span OVERTAKEN_STALE_LANDS = new Span(1, 15);
     static final int STALE_LOST_WHERE_AIMED = 10;
     static final int STALE_KEPT = 4;
+    /** In the run that draws the delay inside thickly, one event in so many is up to 5 s late. */
+    static final int LATE_INSIDE_WHERE_AIMED = 4;
 
     private Weights() {
     }
@@ -146,8 +148,7 @@ final class Weights {
         if (world.forced != null) {
             return world.forced;
         }
-        boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.SoundBegins
-            || event instanceof RoomEvent.Judged || event instanceof RoomEvent.Offline;
+        boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.Offline;
         int by = fromOutside && world.chance(Draw.TELLING, 6) ? 1 + world.next(Draw.TELLING, 25) : 0;
         // The service's own read is known to it before it decides (section 12): drawn for, and not held.
         return ownRead(event) ? 0 : by;
@@ -157,6 +158,9 @@ final class Weights {
     static int inside(HouseholdWorld world, RoomEvent event) {
         if (ownRead(event)) {
             return 0;
+        }
+        if (world.aim == Aim.INSIDE) {
+            return world.chance(Draw.INSIDE, LATE_INSIDE_WHERE_AIMED) ? 1 + world.next(Draw.INSIDE, 5) : 0;
         }
         int draw = world.next(Draw.INSIDE, 500);
         if (draw == 0) {

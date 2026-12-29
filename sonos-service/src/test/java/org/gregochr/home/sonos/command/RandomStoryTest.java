@@ -154,6 +154,33 @@ class RandomStoryTest {
         });
     }
 
+    /**
+     * Sections 13 and 14: what comes late from the stamp to the memory, drawn thickly in a run of its own. What it
+     * excuses is printed, not capped; every other verdict passes.
+     */
+    @Test
+    void noStoryOfLateStampsBreaksTheFourChecks() {
+        int touched = 0;
+        List<String> found = new ArrayList<>();
+        Map<String, Integer> byName = new TreeMap<>();
+        for (long seed = 0; seed < 400; seed++) {
+            Set<String> excused = new TreeSet<>();
+            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.INSIDE);
+            report("inside", seed, excused);
+            if (wrong != null) {
+                found.add(wrong);
+            }
+            touched += excused.isEmpty() ? 0 : 1;
+            excused.forEach(name -> byName.merge(name, 1, Integer::sum));
+        }
+        System.out.println("inside 400, red " + found.size() + ", with an excuse " + touched);
+        byName.forEach((name, count) -> System.out.println("inside excused " + count + " " + name));
+        if (Boolean.getBoolean("stories.report")) {
+            found.forEach(wrong -> System.out.println("inside " + wrong));
+        }
+        assertThat(found).isEmpty();
+    }
+
     /** With {@code stories.report}, names each excused seed, so that two counts can be compared seed by seed. */
     private static void report(String run, long seed, Set<String> excused) {
         if (Boolean.getBoolean("stories.report")) {
