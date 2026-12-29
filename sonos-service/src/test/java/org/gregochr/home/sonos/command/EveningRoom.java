@@ -3,9 +3,11 @@ package org.gregochr.home.sonos.command;
 import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 
 import java.time.Duration;
+import java.util.Map;
 
 import org.gregochr.home.sonos.command.RoomEvent.By;
 import org.gregochr.home.sonos.evening.Evening.Address;
+import org.gregochr.home.sonos.evening.Evening.Sound;
 
 /**
  * A room of an evening: its speaker as it is, what its listener has had, and what the service knows of it. Every time
@@ -15,6 +17,10 @@ final class EveningRoom {
 
     static final String KEY = "radio";
     private static final long LONG_AGO = -3600;
+    private static final Map<Address, Sound> ELSE = Map.of(Address.ALBUM, Sound.ALBUM, Address.LINE_IN,
+        Sound.LINE_IN, Address.TV, Sound.TV, Address.OTHER_DIRECT, Sound.OTHER_STATION);
+    /** How long a speaker plays on once no audio comes. */
+    static final int BUFFER = 20;
 
     final int number;
     int leader;
@@ -31,23 +37,58 @@ final class EveningRoom {
     boolean refuses;
     boolean sendFails;
     boolean sendTimesOut;
+    boolean sendsTimeOutTaken;
+    Long lingerUntil;
     Address landing;
     Restore.Ended ending = Restore.Ended.NONE;
     Long deafSince;
-    RoomFacts facts = RoomFacts.fresh();
-    /** The facts as last asked about: while they are the same, a wait is slept. */
-    RoomFacts asked;
+    final Book book;
+    /** How often the room had been told of when last asked about: while it is the same, a wait is slept. */
+    int asked = -1;
+    /** The press that waits in the queue. */
+    long queued;
     long waitUntil;
     EveningRoom heir;
     long notBefore;
     int failures;
 
-    EveningRoom(int number) {
+    EveningRoom(int number, Book book) {
         this.number = number;
+        this.book = book;
+    }
+
+    String name() {
+        return Integer.toString(number);
+    }
+
+    RoomFacts facts() {
+        return book.of(name());
+    }
+
+    /** Whether the room has sound now, as a press finds it. */
+    boolean sounds(boolean stationAlive, long second) {
+        boolean flowing = relay(address) ? listener && second - lastAudio <= 1 : direct(address) && stationAlive;
+        return reachable && doing == PLAYING && flowing;
     }
 
     static long at(long second) {
         return Duration.ofSeconds(second).toNanos();
+    }
+
+    static boolean relay(Address address) {
+        return address == Address.RADIO_RELAY || address == Address.SECOND_RELAY;
+    }
+
+    static boolean direct(Address address) {
+        return address == Address.RADIO_DIRECT || address == Address.SECOND_DIRECT;
+    }
+
+    static String key(Address address) {
+        return address == Address.SECOND_RELAY || address == Address.SECOND_DIRECT ? "second" : KEY;
+    }
+
+    static Address ownOf(String key) {
+        return "second".equals(key) ? Address.SECOND_DIRECT : Address.RADIO_DIRECT;
     }
 
     private static String name(Address address) {
@@ -55,35 +96,38 @@ final class EveningRoom {
     }
 
     private static Restore.Loaded loaded(Address address) {
-        return address == Address.RADIO_DIRECT ? Restore.Loaded.DIRECT : Restore.Loaded.RELAY;
+        return direct(address) ? Restore.Loaded.DIRECT : Restore.Loaded.RELAY;
     }
 
     static boolean radio(Address address) {
-        return address == Address.RADIO_RELAY || address == Address.RADIO_DIRECT;
+        return relay(address) || direct(address);
     }
 
     Restore.Observation observation() {
-        return reachable ? new Restore.Observation(name(address), address == Address.RADIO_RELAY,
-            address == Address.RADIO_DIRECT, doing) : Restore.Observation.none();
+        Restore.Owed owed = facts().owed();
+        boolean same = owed == null || key(address).equals(owed.key());
+        return reachable ? new Restore.Observation(name(address), same && relay(address), same && direct(address),
+            doing) : Restore.Observation.none();
     }
 
     /** What the relay has seen since the debt's {@code from}. */
     Restore.Evidence heard(boolean stationAlive) {
-        long from = facts.owed() == null ? RoomFacts.NEVER : facts.owed().from();
+        Restore.Owed owed = facts().owed();
+        long from = owed == null ? RoomFacts.NEVER : owed.from();
         boolean joined = at(connectedAt) >= from;
         boolean sent = at(lastAudio) >= from;
-        return new Restore.Evidence(joined, joined && sent, sent, listener, listener && sent,
+        return new Restore.Evidence(from, joined, joined && sent, sent, listener, listener && sent,
             stationAlive && listener && sent, ending);
     }
 
-    void tell(RoomEvent event, long second) {
-        facts = facts.on(event, at(second));
+    long tell(RoomEvent event, long second) {
+        return book.tell(name(), event, second);
     }
 
     void report(boolean stationAlive, long second) {
         if (reachable) {
             said = doing;
-            tell(new RoomEvent.Report(observation(), heard(stationAlive), false), second);
+            tell(new RoomEvent.Report(observation(), heard(stationAlive)), second);
         }
     }
 
@@ -95,30 +139,56 @@ final class EveningRoom {
     }
 
     void connect(boolean stationAlive, long second) {
-        if (!cantReach && address == Address.RADIO_RELAY) {
+        if (!cantReach && relay(address)) {
             listener = true;
             connectedAt = second;
             lastAudio = stationAlive ? second : lastAudio;
+            if (said == PLAYING && stationAlive) {
+                tell(new RoomEvent.SoundBegins(observation(), heard(stationAlive)), second);
+            }
         }
     }
 
-    void plainPlay(long second) {
-        tell(new RoomEvent.PlainPlay(KEY, name(address), loaded(address)), second);
+    void judge(Restore.Cause cause, long judgement, long since, long second) {
+        book.tell(name(), judgement, new RoomEvent.Judged(cause, at(since), key(address), name(address),
+            loaded(address)), second);
     }
 
-    void judge(Restore.Cause cause, long judgement, long second) {
-        tell(new RoomEvent.Judged(cause, judgement, KEY, name(address), loaded(address)), second);
+    long sent(By by, Address target, long pressedAt, long second) {
+        return tell(new RoomEvent.LoadSent(by, key(target), name(target), loaded(target), name(address),
+            doing == PLAYING, pressedAt), second);
     }
 
-    void sent(By by, Address target, long second) {
-        tell(new RoomEvent.LoadSent(by, KEY, name(target), loaded(target), name(address), doing == PLAYING), second);
+    void answered(long load, Restore.Delivery how, boolean failed, long second) {
+        book.tell(name(), load, new RoomEvent.Answered(load, how, failed), second);
+    }
+
+    /** A plain play goes out: a load of the station it holds, or of what else it holds. */
+    long plainPlay(long pressedAt, long second) {
+        if (!radio(address)) {
+            return tell(new RoomEvent.OtherPlayed(), second);
+        }
+        return tell(new RoomEvent.PlainPlay(key(address), name(address), loaded(address), pressedAt), second);
     }
 
     void offline(long second) {
-        tell(new RoomEvent.Offline(KEY, radio(address) ? name(address) : null, loaded(address), said), second);
+        tell(new RoomEvent.Offline(key(address), radio(address) ? name(address) : null, loaded(address), said), second);
     }
 
     void closing(long second) {
-        tell(new RoomEvent.Closing(KEY, radio(address) ? name(address) : null, loaded(address)), second);
+        tell(new RoomEvent.Closing(key(address), radio(address) ? name(address) : null, loaded(address)), second);
+    }
+
+    /** What the room sounds: from a dead station, only while its buffer lasts. */
+    Sound hears(long second, boolean stationAlive, boolean buffered) {
+        if (!reachable || doing != PLAYING) {
+            return Sound.SILENT;
+        }
+        if (radio(address)) {
+            boolean audible = relay(address) ? second - lastAudio < BUFFER : stationAlive || buffered;
+            Sound station = KEY.equals(key(address)) ? Sound.RADIO : Sound.SECOND_STATION;
+            return audible ? station : Sound.SILENT;
+        }
+        return ELSE.getOrDefault(address, Sound.SILENT);
     }
 }

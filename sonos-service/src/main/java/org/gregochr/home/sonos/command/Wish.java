@@ -1,0 +1,123 @@
+package org.gregochr.home.sonos.command;
+
+/**
+ * What was last wanted of a room, in two steps: the last press for it, by when it was pressed, against the last thing
+ * a person did at the speaker, by when it was seen. The press counts from when it ran, if it ran, else from when it
+ * was pressed. The later of the two is the last intent.
+ *
+ * @param press the last press, or null
+ * @param act the last thing done at the speaker, or null
+ * @param musicPressedAt when music was last pressed, accepted or refused
+ * @param undone the number of the press whose one stop has been used up, else 0
+ */
+record Wish(Press press, Act act, long musicPressedAt, long undone) {
+
+    /** A press. */
+    record Press(long number, long at, long ranAt, boolean music, boolean reached) {
+
+        /** When it counts from. */
+        long since() {
+            return ranAt == RoomFacts.NEVER ? at : ranAt;
+        }
+    }
+
+    /** What a person can do at the speaker. */
+    enum Kind { PAUSE, STOP, START }
+
+    /** A thing done at the speaker. */
+    record Act(Kind kind, long at) {
+    }
+
+    static Wish none() {
+        return new Wish(null, null, RoomFacts.NEVER, 0);
+    }
+
+    /** Whether the thing done at the speaker is the last intent. */
+    boolean actGoverns() {
+        return act != null && (press == null || act.at() - press.since() > 0);
+    }
+
+    /** The last intent. */
+    RoomFacts.Last last() {
+        if (actGoverns()) {
+            return act.kind() == Kind.START ? RoomFacts.Last.MUSIC : RoomFacts.Last.SILENCE;
+        }
+        if (press == null) {
+            return RoomFacts.Last.NONE;
+        }
+        return press.music() ? RoomFacts.Last.MUSIC : RoomFacts.Last.SILENCE;
+    }
+
+    /** Whether a silence reached the speaker. */
+    boolean reached() {
+        return actGoverns() || press != null && press.reached();
+    }
+
+    /** Whether the last intent is a stop seen made in the app or on the speaker. */
+    boolean stopSeen() {
+        return actGoverns() && act.kind() == Kind.STOP;
+    }
+
+    /** When the last intent counts from, or NEVER. */
+    long since() {
+        if (actGoverns()) {
+            return act.at();
+        }
+        return press == null ? RoomFacts.NEVER : press.since();
+    }
+
+    long pressedAt() {
+        return press == null ? RoomFacts.NEVER : press.at();
+    }
+
+    Wish pressed(Press next) {
+        return new Wish(next, act, next.music() ? next.at() : musicPressedAt, undone);
+    }
+
+    /** The command of a press ran; a press no longer the last changes nothing of the intent. */
+    Wish ran(long number, boolean music, long at) {
+        if (press == null || press.number() != number) {
+            return this;
+        }
+        Press next = new Press(number, press.at(), at, music, !music);
+        return new Wish(next, act, music ? press.at() : musicPressedAt, undone);
+    }
+
+    /** A thing done at the speaker; a stop after a stop seen uses up the one that may be undone. */
+    Wish did(Kind kind, long at) {
+        long used = kind == Kind.STOP && stopSeen() && press != null ? press.number() : undone;
+        return new Wish(press, new Act(kind, at), musicPressedAt, used);
+    }
+
+    /** A silence already asked is now known to have reached the speaker. */
+    Wish silenceReached() {
+        if (press == null || press.music() || press.reached()) {
+            return this;
+        }
+        return new Wish(new Press(press.number(), press.at(), press.ranAt(), false, true), act, musicPressedAt, undone);
+    }
+
+    /** The one stop after the press is used up. */
+    Wish usedUp() {
+        return press == null ? this : new Wish(press, act, musicPressedAt, press.number());
+    }
+
+    /** What was done at the speaker is as though it had not been. */
+    Wish withoutAct() {
+        return new Wish(press, null, musicPressedAt, undone);
+    }
+
+    /** What was done at the speaker is as it was. */
+    Wish withAct(Act was) {
+        return new Wish(press, was, musicPressedAt, undone);
+    }
+
+    /** This room's and another's: of each step, the later. */
+    Wish merged(Wish other) {
+        boolean theirs = other.pressedAt() - pressedAt() > 0;
+        Press press1 = theirs ? other.press : press;
+        Act act1 = other.act != null && (act == null || other.act.at() - act.at() > 0) ? other.act : act;
+        long music = Math.max(musicPressedAt, other.musicPressedAt);
+        return new Wish(press1, act1, music, theirs ? other.undone : undone);
+    }
+}

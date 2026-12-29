@@ -27,6 +27,9 @@ public final class Evenings {
         fromTheSecondReview();
         moreFromTheSecondReview();
         fromTheRecheck();
+        moreFromTheRecheck();
+        fromTheCoreReview();
+        fromTheSecondLens();
     }
 
     private Evenings() {
@@ -121,11 +124,13 @@ public final class Evenings {
             .at(12, What.APP_PLAY, "RADIO_DIRECT").hears(120, 0, Sound.RADIO);
         evening("C", "relay sounding for hours; the station dies on us").sounding().at(10, What.STATION_DIES)
             .at(25, What.STATION_RECOVERS).hears(60, 1, Sound.RADIO);
+        evening("C2", "the same, heard as the speaker's buffer runs out").sounding().at(10, What.STATION_DIES)
+            .at(25, What.STATION_RECOVERS).hears(31, 1, Sound.RADIO);
         evening("D1", "out of reach 3 min, back stopped, play pressed 5 s before").sounding().at(100, What.AWAY)
             .at(275, What.DECK_PLAY, "NEVER_REACHES").at(280, What.BACK, "STOPPED").hears(400, 1, Sound.RADIO);
         evening("D2", "out of reach 20 s, back stopped, the first restore's send fails").sounding()
             .at(100, What.AWAY).at(119, What.NEXT_SEND_FAILS).at(120, What.BACK, "STOPPED")
-            .hears(400, ANY, Sound.RADIO);
+            .hears(400, 2, Sound.RADIO);
         evening("E1", "a release, room sounding on the relay").sounding().at(10, What.SHUTDOWN)
             .hears(60, 1, Sound.RADIO);
         evening("E2", "a release, room owed and not yet due").quiet().at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
@@ -158,7 +163,7 @@ public final class Evenings {
             .at(11, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
         evening("4a", "a quick stop 20 s after a press never seen playing").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(32, What.STATION_OPENS)
-            .hears(300, ANY, Sound.RADIO);
+            .hears(300, 2, Sound.RADIO);
         evening("4b", "a quick stop, then a second one").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(45, What.APP_STOP)
             .at(46, What.STATION_OPENS).hears(300, ANY, Sound.SILENT);
@@ -204,6 +209,8 @@ public final class Evenings {
             .at(5, What.NEW_RUN).hears(200, 0, Sound.SILENT);
         evening("15b", "a new run first hears PAUSED").room(Address.RADIO_RELAY, State.PAUSED).at(5, What.NEW_RUN)
             .hears(200, 0, Sound.SILENT);
+        evening("15c", "a new run first hears PLAYING").sounding().at(5, What.NEW_RUN)
+            .hears(200, 1, Sound.RADIO);
         evening("16", "pause on the deck between the read and the send").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").between(12, What.DECK_PAUSE, "REACHES")
             .at(100, What.STATION_OPENS).hears(300, 0, Sound.SILENT);
@@ -261,7 +268,7 @@ public final class Evenings {
             .unreported(14, What.APP_STOP, "").hears(300, 0, Sound.SILENT);
         evening("P", "play pressed while the read is out, the read finds an earlier stop").sounding()
             .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").unreported(11, What.APP_STOP, "")
-            .between(12, What.DECK_PLAY, "NEVER_REACHES").hears(200, ANY, Sound.RADIO);
+            .between(12, What.DECK_PLAY, "NEVER_REACHES").hears(200, 1, Sound.RADIO);
         evening("Q", "the speaker connects between the read and the send").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").between(12, What.MUSIC_HEARD, "")
             .hears(200, 0, Sound.RADIO);
@@ -270,7 +277,7 @@ public final class Evenings {
             .hears(400, 1, Sound.RADIO);
         evening("R2", "a direct load times out, a relay load is answered, then the direct one lands").quiet()
             .at(10, What.PLAY_FAVOURITE, "RADIO_DIRECTLY TIMES_OUT").at(20, What.PLAY_FAVOURITE, "RADIO ANSWERED")
-            .at(22, What.MUSIC_HEARD).at(60, What.SEND_LANDS).hears(300, ANY, Sound.RADIO);
+            .at(22, What.MUSIC_HEARD).at(60, What.SEND_LANDS).hears(300, 1, Sound.RADIO);
         evening("S", "the speaker cannot reach the relay, the person pauses, plays an hour later").quiet()
             .at(5, What.CANT_REACH_RELAY).at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
             .at(20, What.DECK_PAUSE, "REACHES").at(3620, What.DECK_PLAY, "REACHES").hears(3900, ANY, Sound.RADIO);
@@ -311,6 +318,9 @@ public final class Evenings {
         evening("X4", "owed and no sound yet, an album chosen in the app, which ends by itself 5 minutes later").quiet()
             .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
             .at(12, What.APP_PLAY, "ALBUM").at(312, What.GIVES_UP).hears(900, 0, Sound.SILENT);
+    }
+
+    private static void moreFromTheRecheck() {
         evening("W5a", "away 11 min, back playing; an hour later a release").sounding().at(100, What.AWAY)
             .at(760, What.BACK, "PLAYING").at(4400, What.SHUTDOWN).hears(4460, 1, Sound.RADIO);
         evening("W5b", "away 11 min, back playing; an hour later another drop").sounding().at(100, What.AWAY)
@@ -343,6 +353,72 @@ public final class Evenings {
             .at(3700, What.STATION_DIES).at(3715, What.STATION_RECOVERS).hears(3800, 2, Sound.RADIO);
         evening("W16", "stopped in the app, report lost, then a release").sounding()
             .unreported(10, What.APP_STOP, "").at(20, What.SHUTDOWN).hears(60, 0, Sound.SILENT);
+    }
+
+    /** pr220-core-review.md: M is its first lens, H its second; R are version 3's two steps of the last intent. */
+    private static void fromTheCoreReview() {
+        evening("C-M1", "a play times out, the speaker takes it and plays, a person stops it an hour later").quiet()
+            .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").at(12, What.APP_PLAY, "RADIO_RELAY")
+            .at(3600, What.APP_STOP).hears(3900, 0, Sound.SILENT);
+        evening("C-M2", "every restore times out, the speaker taking the address and standing stopped").quiet()
+            .at(5, What.SENDS_TIME_OUT_TAKEN).at(5, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").hears(900, 5, Sound.SILENT);
+        evening("C-M3a", "a pause waits, play is pressed and refused, the pause runs and leaves the speaker stopped")
+            .quiet().at(5, What.STATION_SLOW, "999").at(5, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(10, What.PAUSE_QUEUED).at(11, What.DECK_PLAY, "NEVER_REACHES")
+            .unreported(12, What.QUEUED_PAUSE_RUNS, "REACHES_STOPPED").at(14, What.STATION_OPENS)
+            .hears(300, ANY, Sound.RADIO);
+        evening("C-M3b", "the toggle waits, pause pressed and refused, the toggle runs as play; the listener is lost")
+            .sounding().at(12, What.TOGGLE_QUEUED, "PLAYING").at(13, What.DECK_PAUSE, "NEVER_REACHES")
+            .at(14, What.QUEUED_PLAY_RUNS).at(20, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
+        evening("R-1", "toggle first, pause refused, a stop at the speaker, the toggle runs; the listener is lost")
+            .sounding().at(12, What.TOGGLE_QUEUED, "PLAYING").at(13, What.DECK_PAUSE, "NEVER_REACHES")
+            .at(14, What.APP_STOP).at(15, What.QUEUED_PLAY_RUNS).at(20, What.LISTENER_LOST, "CLIENT_CLOSED")
+            .hears(200, 0, Sound.SILENT);
+        evening("C-M4", "play, then a pause refused, then the speaker stops").quiet().at(5, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(15, What.DECK_PAUSE, "NEVER_REACHES")
+            .at(18, What.GIVES_UP).at(20, What.STATION_OPENS).hears(300, 0, Sound.SILENT);
+        evening("C-M5", "a pause of an opening station, and a PLAYING sent before it arrives after").quiet()
+            .at(5, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .unreported(13, What.DECK_PAUSE, "REACHES_STOPPED").at(13, What.SAYS_PLAYING)
+            .at(20, What.STATION_OPENS).hears(300, 0, Sound.SILENT);
+        evening("C-M6", "a stop found only by a read, started in the app an hour later, then the listener is lost")
+            .sounding().at(10, What.LISTENER_LOST, "CLIENT_CLOSED").unreported(11, What.APP_STOP, "")
+            .at(3600, What.APP_PLAY, "RADIO_RELAY").at(3700, What.LISTENER_LOST, "CLIENT_CLOSED")
+            .hears(3900, 1, Sound.RADIO);
+        evening("C-M8", "a quick stop, and the restore's send never arrives").quiet().at(5, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(29, What.NEXT_SEND_FAILS).at(30, What.APP_STOP)
+            .at(32, What.STATION_OPENS).hears(300, ANY, Sound.RADIO);
+        pair("C-M11", "the owed leader is taken out and reads empty; the group change is told a second later")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.LEAVE_GROUP, "EMPTY STOPPED LATE")
+            .hears(120, 1, Sound.SILENT, Sound.RADIO);
+    }
+
+    private static void fromTheSecondLens() {
+        evening("C-H2", "still opening, the speaker away at 4 s, back stopped a minute later").quiet()
+            .at(5, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(14, What.AWAY)
+            .at(20, What.STATION_OPENS).at(70, What.BACK, "STOPPED").hears(300, 1, Sound.RADIO);
+        evening("C-H2b", "one station sounds, another pressed, that call times out as the speaker goes")
+            .room(Address.SECOND_RELAY, State.PLAYING).at(100, What.PLAY_FAVOURITE, "RADIO TIMES_OUT")
+            .at(100, What.AWAY).at(200, What.BACK, "STOPPED").hears(400, 1, Sound.RADIO);
+        evening("C-H4", "play pressed in a sounding room, stopped in the app 4 s later").sounding()
+            .at(10, What.DECK_PLAY, "REACHES").at(14, What.APP_STOP).hears(200, 0, Sound.SILENT);
+        evening("C-H5", "a pause refused, the speaker rebuffers, then the listener is lost").sounding()
+            .at(10, What.DECK_PAUSE, "NEVER_REACHES").at(12, What.REBUFFERS)
+            .at(20, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
+        evening("C-H6", "a pause refused just before the speaker goes, then play refused, back at 3 min").sounding()
+            .at(99, What.DECK_PAUSE, "NEVER_REACHES").at(100, What.AWAY).at(110, What.DECK_PLAY, "NEVER_REACHES")
+            .at(280, What.BACK, "STOPPED").hears(400, 1, Sound.RADIO);
+        evening("C-H8", "the relay writes into the dead connection a while; back playing, then stopped").sounding()
+            .at(100, What.AWAY, "LINGERS 10").at(130, What.BACK, "PLAYING STALE").at(130, What.GIVES_UP)
+            .hears(400, 1, Sound.RADIO);
+        evening("C-H10", "a room paused earlier joins the one playing, which then leaves it owed").sounding()
+            .room(Address.ALBUM, State.STOPPED).of(10, 2, What.DECK_PAUSE, "REACHES").of(100, 2, What.JOIN, "1")
+            .at(200, What.NEXT_SEND_FAILS).at(200, What.LISTENER_LOST, "WRITE_STUCK")
+            .at(201, What.LEAVE_GROUP, "OTHER_DIRECT PLAYING").hears(400, ANY, Sound.OTHER_STATION, Sound.RADIO);
+        evening("C-H13", "a play times out, another station sounds, then the first one's load lands").quiet()
+            .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").at(20, What.PLAY_FAVOURITE, "SECOND ANSWERED")
+            .at(22, What.MUSIC_HEARD).at(60, What.SEND_LANDS).hears(300, ANY, Sound.SECOND_STATION);
     }
 
     /** An album replaced by a favourite whose load times out, the album playing on until paused in the app. */

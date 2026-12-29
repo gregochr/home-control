@@ -35,10 +35,16 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
     public static final int ANY = -1;
 
     /** What a room sounds. */
-    public enum Sound { SILENT, ALBUM, RADIO, OTHER_STATION, LINE_IN, TV }
+    public enum Sound { SILENT, ALBUM, RADIO, OTHER_STATION, LINE_IN, TV, SECOND_STATION }
 
     /** What a speaker can be loaded with. */
-    public enum Address { ALBUM, RADIO_RELAY, RADIO_DIRECT, OTHER_DIRECT, LINE_IN, TV, EMPTY }
+    public enum Address {
+        ALBUM, RADIO_RELAY, RADIO_DIRECT, OTHER_DIRECT, LINE_IN, TV, EMPTY,
+        /** A second favourite of the household's, by the relay. */
+        SECOND_RELAY,
+        /** The second favourite at its own address. */
+        SECOND_DIRECT
+    }
 
     /** What a speaker says it does. */
     public enum State { PLAYING, TRANSITIONING, PAUSED, STOPPED }
@@ -56,8 +62,9 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
 
     /** What happens. */
     public enum What {
-        /** A favourite from the deck over what is there; arg: RADIO (by the relay) or RADIO_DIRECTLY, and ANSWERED,
-         * TIMES_OUT (the speaker did nothing yet) or TIMES_OUT_STOPPED (it took the address and stands stopped). */
+        /** A favourite from the deck over what is there; arg: RADIO (by the relay), RADIO_DIRECTLY or SECOND (the
+         * second favourite, by the relay), and ANSWERED, TIMES_OUT (the speaker did nothing yet) or
+         * TIMES_OUT_STOPPED (it took the address and stands stopped). */
         PLAY_FAVOURITE,
         /** By now the service has moved a directly sounding room to the relay; arg: ANSWERED or TIMES_OUT. */
         MOVE,
@@ -73,7 +80,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         CANT_REACH_RELAY,
         /** The speaker stops by itself. */
         GIVES_UP,
-        /** A pause on the deck; arg: REACHES or NEVER_REACHES. */
+        /** A pause on the deck; arg: REACHES, NEVER_REACHES, or REACHES_STOPPED (it leaves the speaker saying
+         * STOPPED, as a radio pause may). */
         DECK_PAUSE,
         /** A plain play on the deck; arg: REACHES, NEVER_REACHES or TIMES_OUT. */
         DECK_PLAY,
@@ -81,6 +89,10 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         TOGGLE_QUEUED,
         /** The command that waits runs, as a play. */
         QUEUED_PLAY_RUNS,
+        /** A pause on the deck is pressed and waits in the queue. */
+        PAUSE_QUEUED,
+        /** The pause that waits runs; arg: REACHES or REACHES_STOPPED, as for DECK_PAUSE. */
+        QUEUED_PAUSE_RUNS,
         /** A play from the Sonos app or the speaker; arg: the address. */
         APP_PLAY,
         /** A pause in the app or on the speaker. */
@@ -95,9 +107,13 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         STATION_SLOW,
         /** It opens at once again. */
         STATION_OPENS,
-        /** The speaker is unreachable. */
+        /** The speaker says TRANSITIONING and then PLAYING of what it plays: it is filling its buffer again. */
+        REBUFFERS,
+        /** The speaker is unreachable. The relay goes on writing into its connection for 10 s before it drops it as
+         * stuck, or for the seconds given after the word LINGERS. */
         AWAY,
-        /** It is back; arg: its state, and optionally its address. */
+        /** It is back; arg: its state, and optionally its address, or STALE: it says PLAYING on the connection it
+         * had and fetches nothing. */
         BACK,
         /** The next load the service sends certainly never reaches the speaker. */
         NEXT_SEND_FAILS,
@@ -105,6 +121,9 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         NEXT_SEND_TIMES_OUT,
         /** The speaker refuses every load from now on. */
         REFUSES_ADDRESS,
+        /** Every load the service sends from now on times out, the speaker taking the address and standing
+         * stopped. */
+        SENDS_TIME_OUT_TAKEN,
         /** A load that timed out arrives now: its address is there, and the speaker stopped. */
         SEND_LANDS,
         /** The relay drops the speaker's connection; arg: CLIENT_CLOSED or WRITE_STUCK. */
@@ -115,7 +134,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         NEW_RUN,
         /** The room joins the group of the room in arg. */
         JOIN,
-        /** The room leaves its group, showing the address and state in arg; the next room leads what is left. */
+        /** The room leaves its group, showing the address and state in arg; the next room leads what is left. With a
+         * third word LATE the service is told of the group change a second after the speaker's own report. */
         LEAVE_GROUP
     }
 

@@ -18,12 +18,82 @@ final class Rooms {
     static final String DIRECT = "direct";
     static final String ALBUM = "album";
 
-    /** Facts, and the clock they were told at. */
+    /** Facts, and the order they were told in. */
     static final class Room {
         private RoomFacts facts = RoomFacts.fresh();
+        private long seq;
+        private long load;
+        private long press;
+
+        /** The number of the last load told. */
+        long load() {
+            return load;
+        }
+
+        /** The number of the last press told. */
+        long press() {
+            return press;
+        }
 
         Room at(long second, RoomEvent event) {
-            facts = facts.on(event, seconds(second));
+            return at(second, ++seq, event);
+        }
+
+        private Room at(long second, long number, RoomEvent event) {
+            if (event instanceof RoomEvent.LoadSent || event instanceof RoomEvent.PlainPlay) {
+                load = number;
+            } else if (event instanceof RoomEvent.Press) {
+                press = number;
+            }
+            facts = facts.on(event, new Mark(number, seconds(second)), number);
+            return this;
+        }
+
+        /** A room of its own that starts as this one is. */
+        Room copy() {
+            Room room = new Room();
+            room.facts = facts;
+            room.seq = seq;
+            room.load = load;
+            room.press = press;
+            return room;
+        }
+
+        /** The answer to the last load. */
+        Room answered(long second, Delivery how, boolean failed) {
+            return at(second, new RoomEvent.Answered(load, how, failed));
+        }
+
+        /** The run of the last press. */
+        Room ran(long second, RoomEvent.Did did) {
+            return at(second, new RoomEvent.PressRan(press, did));
+        }
+
+        /** A press that ran at once: a pause, or a play. */
+        Room pressed(long second, boolean music) {
+            return at(second, new RoomEvent.Press(music, false))
+                .ran(second, music ? RoomEvent.Did.PLAYED : RoomEvent.Did.PAUSED);
+        }
+
+        /** A press that never reached the speaker. */
+        Room refused(long second, boolean music) {
+            return at(second, new RoomEvent.Press(music, false));
+        }
+
+        /** The debt ends. */
+        Room left(long second, Restore.Why why, long readAt) {
+            return at(second, new RoomEvent.Left(why, facts.owed() == null ? 0 : facts.owed().number(),
+                seconds(readAt)));
+        }
+
+        /** A restore of the debt goes. */
+        Room restoring(long second) {
+            return at(second, new RoomEvent.Restoring(facts.owed().number()));
+        }
+
+        /** Takes over from another. */
+        Room inherits(long second, RoomFacts from) {
+            facts = facts.inheriting(from, new Mark(++seq, seconds(second)));
             return this;
         }
 
@@ -36,11 +106,26 @@ final class Rooms {
         }
 
         Restore.Decision decide(long second, Observation seen, Evidence heard) {
-            return Restore.decide(facts, seen, heard, seconds(second));
+            return Restore.decide(facts, seen, counted(heard), seconds(second));
+        }
+
+        /** The evidence as the shell gives it: counted from the debt's own {@code from}. */
+        Evidence counted(Evidence heard) {
+            return facts.owed() == null ? heard : from(facts.owed(), heard);
+        }
+
+        /** A report heard with this evidence. */
+        Room reports(long second, String address, Doing doing, Evidence heard) {
+            return at(second, new RoomEvent.Report(seen(address, doing), counted(heard)));
         }
     }
 
     private Rooms() {
+    }
+
+    static Evidence from(Restore.Owed owed, Evidence heard) {
+        return new Evidence(owed.from(), heard.joined(), heard.joinedSent(), heard.sent(), heard.connected(),
+            heard.connectedSent(), heard.stationFresh(), heard.ending());
     }
 
     static long seconds(long second) {
@@ -59,19 +144,18 @@ final class Rooms {
     static Room loaded(RoomEvent.By by, String address, boolean playing) {
         Room room = room();
         if (by == RoomEvent.By.PRESS) {
-            room.at(0, new RoomEvent.Press(true, true));
+            room.pressed(0, true);
         }
-        return room.at(0, load(by, address, playing))
-            .at(0, new RoomEvent.Answered(Delivery.ANSWERED, false));
+        return room.at(0, load(by, address, playing)).answered(0, Delivery.ANSWERED, false);
     }
 
     static RoomEvent load(RoomEvent.By by, String address, boolean playing) {
         return new RoomEvent.LoadSent(by, KEY, address, address.equals(RELAY) ? Loaded.RELAY : Loaded.DIRECT, ALBUM,
-            playing);
+            playing, by == RoomEvent.By.PRESS ? 0 : RoomFacts.NEVER);
     }
 
-    static RoomEvent judged(Cause cause, long number) {
-        return new RoomEvent.Judged(cause, number, KEY, RELAY, Loaded.RELAY);
+    static RoomEvent judged(Cause cause, long since) {
+        return new RoomEvent.Judged(cause, seconds(since), KEY, RELAY, Loaded.RELAY);
     }
 
     static RoomEvent offline(Doing doing) {
@@ -79,11 +163,16 @@ final class Rooms {
     }
 
     static RoomEvent report(String address, Doing doing) {
-        return new RoomEvent.Report(seen(address, doing), nobody(), false);
+        return new RoomEvent.Report(seen(address, doing), nobody());
     }
 
-    static RoomEvent report(String address, Doing doing, Evidence heard) {
-        return new RoomEvent.Report(seen(address, doing), heard, false);
+    static RoomEvent read(String address, Doing doing, long second) {
+        return new RoomEvent.Read(seen(address, doing), seconds(second));
+    }
+
+    static RoomEvent plainPlay(String address) {
+        return new RoomEvent.PlainPlay(KEY, address, address.equals(RELAY) ? Loaded.RELAY : Loaded.DIRECT,
+            RoomFacts.NEVER);
     }
 
     static Observation seen(String address, Doing doing) {
@@ -96,20 +185,48 @@ final class Rooms {
 
     /** A listener that connected since, and is being sent audio. */
     static Evidence listening() {
-        return new Evidence(true, true, true, true, true, true, Ended.NONE);
+        return new Evidence(RoomFacts.NEVER, true, true, true, true, true, true, Ended.NONE);
     }
 
     /** A listener connected since, sent nothing yet. */
     static Evidence joinedOnly() {
-        return new Evidence(true, false, false, true, false, false, Ended.NONE);
+        return new Evidence(RoomFacts.NEVER, true, false, false, true, false, false, Ended.NONE);
     }
 
     /** A listener from before, being sent audio. */
     static Evidence oldListener() {
-        return new Evidence(false, false, true, true, true, false, Ended.NONE);
+        return new Evidence(RoomFacts.NEVER, false, false, true, true, true, false, Ended.NONE);
     }
 
     static Evidence ended(Ended how) {
-        return new Evidence(false, false, false, false, false, false, how);
+        return new Evidence(RoomFacts.NEVER, false, false, false, false, false, false, how);
+    }
+
+    /** Every reason a debt can be let go for. */
+    static java.util.List<Restore.Why> whys() {
+        return java.util.List.of(Restore.Why.values());
+    }
+
+    /** How a load can end, as often answered as not: null is a send that certainly did not arrive. */
+    static java.util.List<Restore.Delivery> outcomes() {
+        java.util.List<Restore.Delivery> all = new java.util.ArrayList<>(java.util.List.of(Restore.Delivery.values()));
+        all.addAll(java.util.Collections.nCopies(Restore.Delivery.values().length, Restore.Delivery.ANSWERED));
+        all.add(null);
+        return all;
+    }
+
+    /** What a speaker shows: the relay's address more often than the others, in any state. */
+    static Restore.Observation look(java.util.Random random) {
+        java.util.List<String> addresses = java.util.List.of(RELAY, RELAY, RELAY, DIRECT, ALBUM, "",
+            "x-rincon:192.0.2.1");
+        return seen(addresses.get(random.nextInt(addresses.size())),
+            Restore.Doing.values()[random.nextInt(Restore.Doing.values().length)]);
+    }
+
+    /** Evidence of every kind, counted from up to 5 s ago. */
+    static Restore.Evidence counted(java.util.Random random, long second) {
+        return new Restore.Evidence(seconds(second - random.nextInt(6)), random.nextBoolean(), random.nextBoolean(),
+            random.nextBoolean(), random.nextBoolean(), random.nextBoolean(), random.nextBoolean(),
+            Restore.Ended.values()[random.nextInt(Restore.Ended.values().length)]);
     }
 }
