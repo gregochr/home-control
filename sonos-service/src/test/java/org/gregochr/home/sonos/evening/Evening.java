@@ -67,6 +67,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         MUSIC_HEARD,
         /** One more buffer goes to the connection there was, which is then closed. */
         AUDIO_ONCE,
+        /** The speaker says PLAYING, of what it played before: nothing new connects. */
+        SAYS_PLAYING,
         /** The speaker cannot reach the relay, from now on. */
         CANT_REACH_RELAY,
         /** The speaker stops by itself. */

@@ -23,7 +23,9 @@ public final class Evenings {
     static {
         wrongOnVersion1();
         rightOnVersion1();
+        stillRightOnVersion1();
         fromTheSecondReview();
+        moreFromTheSecondReview();
         fromTheRecheck();
     }
 
@@ -177,6 +179,9 @@ public final class Evenings {
         owedThenChosen("8b", "an album in the app while owed", Address.TV, Address.ALBUM, Sound.ALBUM);
         owedThenChosen("8c", "line-in while owed", Address.ALBUM, Address.LINE_IN, Sound.LINE_IN);
         owedThenChosen("8d", "the TV while owed", Address.ALBUM, Address.TV, Sound.TV);
+    }
+
+    private static void stillRightOnVersion1() {
         evening("9", "the same station in the app after an answered relay load").quiet().at(10, What.STATION_SLOW, "8")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(15, What.APP_PLAY, "RADIO_DIRECT")
             .hears(300, 0, Sound.RADIO);
@@ -221,12 +226,15 @@ public final class Evenings {
         evening("I", "pressed again on the relay, the old connection gets a buffer, the new load fails").sounding()
             .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").at(11, What.AUDIO_ONCE)
             .hears(200, 1, Sound.RADIO);
+        evening("I2", "pressed again, the old connection's PLAYING is reported, then it reads stopped").sounding()
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(11, What.SAYS_PLAYING)
+            .unreported(12, What.GIVES_UP, "").hears(200, 1, Sound.RADIO);
         evening("J", "album replaced, chosen again and paused, then its own play").room(Address.ALBUM, State.PLAYING)
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(12, What.APP_PLAY, "ALBUM").at(13, What.APP_PAUSE)
             .at(20, What.DECK_PLAY, "REACHES").hears(120, 0, Sound.ALBUM);
-        evening("K1", "the toggle waits, the speaker stops, the toggle runs as play").sounding()
-            .at(10, What.TOGGLE_QUEUED, "PLAYING").at(11, What.GIVES_UP).at(12, What.QUEUED_PLAY_RUNS)
-            .hears(120, ANY, Sound.RADIO);
+        evening("K1", "the toggle waits, the speaker stops, the toggle runs as play and brings no sound").sounding()
+            .at(10, What.TOGGLE_QUEUED, "PLAYING").at(11, What.GIVES_UP).at(11, What.CANT_REACH_RELAY)
+            .at(12, What.QUEUED_PLAY_RUNS).hears(120, 1, Sound.RADIO);
         evening("K2", "a pause refused while owed, the speaker never away; then play").quiet()
             .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
             .at(12, What.DECK_PAUSE, "NEVER_REACHES").at(20, What.DECK_PLAY, "NEVER_REACHES")
@@ -240,6 +248,9 @@ public final class Evenings {
         evening("M2", "play pressed at 9:55 of an open debt and it ran, no sound").quiet()
             .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
             .at(605, What.DECK_PLAY, "REACHES").at(620, What.STATION_OPENS).hears(900, ANY, Sound.RADIO);
+    }
+
+    private static void moreFromTheSecondReview() {
         evening("M3", "paused on our address, play pressed, that call times out")
             .room(Address.RADIO_RELAY, State.PAUSED).at(10, What.DECK_PLAY, "TIMES_OUT").hears(200, ANY, Sound.RADIO);
         evening("N", "a failed station whose address the speaker refuses for 10 minutes").sounding()
@@ -285,6 +296,9 @@ public final class Evenings {
         evening("W4", "stopped in the app while a restore is still opening").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(45, What.APP_STOP).at(60, What.STATION_OPENS)
             .hears(300, 1, Sound.SILENT);
+        evening("W4b", "stopped at 3 s before anyone connected, restored, stopped again at 12 s").quiet()
+            .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.APP_STOP)
+            .at(22, What.APP_STOP).at(30, What.STATION_OPENS).hears(300, 1, Sound.SILENT);
         evening("W5a", "away 11 min, back playing; an hour later a release").sounding().at(100, What.AWAY)
             .at(760, What.BACK, "PLAYING").at(4400, What.SHUTDOWN).hears(4460, 1, Sound.RADIO);
         evening("W5b", "away 11 min, back playing; an hour later another drop").sounding().at(100, What.AWAY)
