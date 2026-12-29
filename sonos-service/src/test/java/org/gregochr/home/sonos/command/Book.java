@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 /** The memory of a test's household, told in the order things happen, with marks and numbers of its own. */
@@ -30,8 +31,8 @@ final class Book {
     /** When the last event of each room's source reaches the memory: one source's events are told in their order. */
     private final Map<String, Long> toldDue = new HashMap<>();
 
-    /** An event on its way there; its number is its own, or 0 for that of its mark. */
-    private record Coming(long due, String room, long number, RoomEvent event) {
+    /** An event on its way there, made when it arrives; its number is its own, or 0 for that of its mark. */
+    private record Coming(long due, String room, long number, Supplier<RoomEvent> event) {
     }
 
     /** A stamped event on its way to the memory. */
@@ -53,7 +54,7 @@ final class Book {
         for (int i = 0; i < coming.size();) {
             if (coming.get(i).due() <= second) {
                 Coming event = coming.remove(i);
-                stamp(event.room(), event.number(), event.event(), second);
+                stamp(event.room(), event.number(), event.event().get(), second);
             } else {
                 i++;
             }
@@ -69,7 +70,7 @@ final class Book {
 
     /** Whether a report that the room plays is still on its way. */
     boolean playingOnItsWay(String room) {
-        return coming.stream().anyMatch(event -> event.room().equals(room) && saysItPlays(event.event()))
+        return coming.stream().anyMatch(event -> event.room().equals(room) && saysItPlays(event.event().get()))
             || held.stream().anyMatch(event -> event.told().room().equals(room) && saysItPlays(event.told().what()));
     }
 
@@ -101,6 +102,11 @@ final class Book {
      * none yet.
      */
     long tell(String room, RoomEvent event, long second) {
+        return send(room, 0, () -> event, second);
+    }
+
+    /** As above, for what is made of what happened only when the service takes it in. */
+    long tell(String room, Supplier<RoomEvent> event, long second) {
         return send(room, 0, event, second);
     }
 
@@ -112,10 +118,11 @@ final class Book {
 
     /** Tells something with a number of its own. */
     void tell(String room, long number, RoomEvent event, long second) {
-        send(room, number, event, second);
+        send(room, number, () -> event, second);
     }
 
-    private long send(String room, long number, RoomEvent event, long second) {
+    private long send(String room, long number, Supplier<RoomEvent> made, long second) {
+        RoomEvent event = made.get();
         long due = second + outside.applyAsInt(event);
         if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
             // A speaker's reports are put in their own order before they are stamped (section 10).
@@ -123,7 +130,7 @@ final class Book {
             reportsDue.put(room, due);
         }
         if (due > second) {
-            coming.add(new Coming(due, room, number, event));
+            coming.add(new Coming(due, room, number, made));
             return 0;
         }
         return stamp(room, number, event, second);

@@ -115,10 +115,14 @@ final class EveningRoom {
     }
 
     Restore.Observation observation() {
+        return reachable ? observation(address, doing) : Restore.Observation.none();
+    }
+
+    /** What a speaker holding this and doing this is to the debt there is now. */
+    private Restore.Observation observation(Address holds, Restore.Doing shows) {
         Restore.Owed owed = facts().owed();
-        boolean same = owed == null || key(address).equals(owed.key());
-        return reachable ? new Restore.Observation(name(address), same && relay(address), same && direct(address),
-            relay(address), doing) : Restore.Observation.none();
+        boolean same = owed == null || key(holds).equals(owed.key());
+        return new Restore.Observation(name(holds), same && relay(holds), same && direct(holds), relay(holds), shows);
     }
 
     /** What the relay has seen since the debt's {@code from}. */
@@ -147,7 +151,11 @@ final class EveningRoom {
                 seenPlaying = second;
             }
             said = doing;
-            tell(new RoomEvent.Seen(observation(), heard(stationAlive), RoomEvent.From.REPORT, first), second);
+            // What the speaker said is fixed now; what it is to the debt is judged when the service takes it in.
+            Address holds = address;
+            Restore.Doing shows = doing;
+            book.tell(name(), () -> new RoomEvent.Seen(observation(holds, shows), heard(stationAlive),
+                RoomEvent.From.REPORT, first), second);
         }
     }
 
@@ -164,7 +172,10 @@ final class EveningRoom {
             connectedAt = second;
             lastAudio = stationAlive ? second : lastAudio;
             if (said == PLAYING && stationAlive) {
-                tell(new RoomEvent.SoundBegins(observation(), heard(stationAlive)), second);
+                Address holds = address;
+                Restore.Doing shows = doing;
+                book.tell(name(), () -> new RoomEvent.SoundBegins(observation(holds, shows), heard(stationAlive)),
+                    second);
             }
         }
     }
