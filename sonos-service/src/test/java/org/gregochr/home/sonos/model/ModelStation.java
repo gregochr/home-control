@@ -7,8 +7,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Predicate;
 import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.relay.EndReason;
@@ -89,14 +89,14 @@ final class ModelStation implements RelayStation {
 
     /** A speaker on the station takes its audio, unless the station is silent. */
     @Override
-    public boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
-        return connections.entrySet().stream().filter(entry -> taking.contains(entry.getKey()) && from.test(entry.getKey())).anyMatch(entry -> {
+    public Set<InetAddress> tookSince(long since, boolean connectedSince) {
+        return connections.entrySet().stream().filter(entry -> taking.contains(entry.getKey())).filter(entry -> {
             long connected = entry.getValue();
             long until = now.containsKey(entry.getKey()) ? ticker.getAsLong() : ended(entry.getKey());
             long first = connected - since >= 0 ? connected : since;
             return (!connectedSince || connected - since >= 0) && until - first >= 0
                 && (!silentNow() || silentSince - first > 0);
-        });
+        }).map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
     private long ended(InetAddress from) {
