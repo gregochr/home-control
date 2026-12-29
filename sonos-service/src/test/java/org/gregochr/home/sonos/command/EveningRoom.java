@@ -143,8 +143,10 @@ final class EveningRoom {
         long from = owed == null ? RoomFacts.NEVER : owed.from();
         boolean joined = at(connectedAt) >= from;
         boolean sent = at(lastAudio) >= from;
-        return new Restore.Evidence(from, joined, joined && sent, sent, listener, listener && sent,
-            stationAlive && listener && sent, ending);
+        // Per connection: what an earlier one had, even hours ago, says nothing of this one.
+        boolean toThisOne = sent && lastAudio >= connectedAt;
+        return new Restore.Evidence(from, joined, joined && toThisOne, sent, listener, listener && toThisOne,
+            stationAlive && listener && toThisOne, ending);
     }
 
     long tell(RoomEvent event, long second) {
