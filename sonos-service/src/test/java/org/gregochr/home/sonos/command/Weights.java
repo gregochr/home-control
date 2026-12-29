@@ -162,6 +162,12 @@ final class Weights {
         if (ownRead(event)) {
             return 0;
         }
+        // Drawn for the service's own too, and thrown away, so that no other event's delay shifts.
+        int by = drawnInside(world);
+        return underTheLock(event) ? 0 : by;
+    }
+
+    private static int drawnInside(HouseholdWorld world) {
         if (world.aim == Aim.INSIDE) {
             return world.chance(Draw.INSIDE, LATE_INSIDE_WHERE_AIMED) ? 1 + world.next(Draw.INSIDE, 5) : 0;
         }
@@ -170,6 +176,19 @@ final class Weights {
             return 1 + world.next(Draw.INSIDE, 5);
         }
         return draw < 25 ? 1 : 0;
+    }
+
+    /**
+     * Section 14: what the thread that holds the coordinator's lock, or that accepts the command, did itself is told
+     * in the same step, through no queue.
+     */
+    private static boolean underTheLock(RoomEvent event) {
+        return switch (event) {
+            case RoomEvent.Press _, RoomEvent.Waiting _, RoomEvent.PressRan _, RoomEvent.PlainPlay _,
+                RoomEvent.LoadSent _, RoomEvent.Answered _, RoomEvent.OtherPlayed _, RoomEvent.Left _,
+                RoomEvent.Inherit _, RoomEvent.QuietSwap _ -> true;
+            default -> false;
+        };
     }
 
     private static boolean ownRead(RoomEvent event) {

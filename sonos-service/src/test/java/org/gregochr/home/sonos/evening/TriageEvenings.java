@@ -24,6 +24,17 @@ final class TriageEvenings {
             .sounding().unreported(10, What.DECK_PAUSE, "REACHES").at(20, What.DECK_PLAY, "TIMES_OUT")
             .hears(300, 1, Sound.RADIO);
         backPaused();
+        pauseBesideARestore();
+    }
+
+    /** Section 10: a pause accepted is in the memory at once, so nothing is decided past it. */
+    private static void pauseBesideARestore() {
+        new Night("TR7", "the station fails; a pause is accepted between the read and the restore it would send")
+            .sounding().at(10, What.STATION_DIES).between(20, What.PAUSE_QUEUED, "PLAYING")
+            .at(30, What.QUEUED_PAUSE_RUNS, "REACHES").hears(300, 0, Sound.SILENT);
+        new Night("TR8", "as TR7, but the pause is accepted just after the restore was sent")
+            .sounding().at(10, What.STATION_DIES).at(21, What.PAUSE_QUEUED, "PLAYING")
+            .at(21, What.STATION_RECOVERS).at(30, What.QUEUED_PAUSE_RUNS, "REACHES").hears(300, 1, Sound.SILENT);
     }
 
     /** Section 17: back from a spell saying it is paused, which nobody did. */

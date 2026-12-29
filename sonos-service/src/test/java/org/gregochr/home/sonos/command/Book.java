@@ -181,6 +181,8 @@ final class Book {
             case RoomEvent.Seen seen -> seen.from().name();
             case RoomEvent.Offline _ -> "health";
             case RoomEvent.Judged _, RoomEvent.SoundBegins _ -> "relay";
+            // Brought by another thread, so late on its own: it holds back nothing of the commands'.
+            case RoomEvent.Joined _, RoomEvent.Regrouped _ -> "topology";
             default -> "commands";
         };
     }
