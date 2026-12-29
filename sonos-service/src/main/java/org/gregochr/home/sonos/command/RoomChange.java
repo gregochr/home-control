@@ -53,6 +53,7 @@ final class RoomChange {
     long restoreUntil;
     long loadedAt;
     String lastKey;
+    boolean ownStop;
 
     RoomChange(RoomFacts facts, Mark at, long number) {
         this.at = at;
@@ -89,13 +90,14 @@ final class RoomChange {
         restoreUntil = facts.restoreUntil();
         loadedAt = facts.loadedAt();
         lastKey = facts.lastKey();
+        ownStop = facts.ownStop();
     }
 
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere, pausedSince,
             missed, followsSince, regroupedAt, leads, waiting, judging, closing, resignedAt, address, awaitingWord,
             wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, before, restoreUntil,
-            loadedAt, lastKey);
+            loadedAt, lastKey, ownStop);
     }
 
     void apply(RoomEvent what) {
@@ -128,6 +130,7 @@ final class RoomChange {
         kept = null;
         before = null;
         leads = false;
+        ownStop = false;
         loads.clear();
         unanswered.clear();
         regroupedAt = now;
@@ -229,12 +232,19 @@ final class RoomChange {
             pauseExplains = false;
             return;
         }
-        if (ours || exempt(seen, heard)) {
+        if (ours) {
+            ownStop = true;
+            return;
+        }
+        boolean stopping = was == Doing.PLAYING || was == Doing.TRANSITIONING;
+        // A new stop is not the one of ours that the speaker stood in; the same one told again is.
+        ownStop &= !stopping;
+        if (exempt(seen, heard)) {
             return;
         }
         playExplains = false;
         wish = wish.silenceReached();
-        if (was == Doing.PLAYING || was == Doing.TRANSITIONING) {
+        if (stopping) {
             wish = wish.did(Wish.Kind.STOP, now);
         }
     }
@@ -277,6 +287,7 @@ final class RoomChange {
         }
         if (sounds) {
             heardAt = now;
+            ownStop = false;
         }
     }
 

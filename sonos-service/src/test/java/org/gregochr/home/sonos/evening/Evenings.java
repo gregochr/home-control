@@ -29,6 +29,8 @@ public final class Evenings {
         fromTheRecheck();
         moreFromTheRecheck();
         fromTheCoreReview();
+        fromTheSwap();
+        siblingsOfX1();
         fromTheSecondLens();
     }
 
@@ -356,6 +358,44 @@ public final class Evenings {
     }
 
     /** pr220-core-review.md: M is its first lens, H its second; R are version 3's two steps of the last intent. */
+    private static void siblingsOfX1() {
+        evening("X1b", "as X1, the restore seen opening, then stopped in the app, the report lost").sounding()
+            .at(5, What.STATION_SLOW, "999").at(10, What.LISTENER_LOST, "WRITE_STUCK")
+            .unreported(12, What.APP_STOP, "").hears(200, 1, Sound.SILENT);
+        favouriteLanded("X1c").unreported(22, What.APP_STOP, "").hears(300, 1, Sound.SILENT);
+        favouriteLanded("X1d").at(22, What.APP_STOP).hears(300, 1, Sound.SILENT);
+        evening("X1e-station", "X1b, the station failed").sounding().at(10, What.STATION_DIES)
+            .unreported(45, What.APP_STOP, "").at(50, What.STATION_RECOVERS).hears(300, 1, Sound.SILENT);
+        evening("X1e-reach", "X1b, out of reach").sounding().at(90, What.STATION_SLOW, "999").at(100, What.AWAY)
+            .at(120, What.BACK, "STOPPED").unreported(132, What.APP_STOP, "").hears(400, 1, Sound.SILENT);
+        evening("X1e-left", "X1b, left over by the last run").sounding().at(3, What.STATION_SLOW, "999")
+            .at(5, What.NEW_RUN).unreported(7, What.APP_STOP, "").hears(200, 1, Sound.SILENT);
+        evening("X1e-move", "X1b, a move").room(Address.RADIO_DIRECT, State.PLAYING).at(15, What.STATION_SLOW, "999")
+            .at(20, What.MOVE, "ANSWERED").unreported(32, What.APP_STOP, "").hears(200, 1, Sound.SILENT);
+    }
+
+    private static Night favouriteLanded(String id) {
+        return evening(id, "a favourite's call times out and lands, restored, stopped in the app while it opens")
+            .quiet().at(5, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT_STOPPED");
+    }
+
+    private static void fromTheSwap() {
+        swapped("Y1", "paused in the app, swapped without Play, played in the app an hour later")
+            .hears(3900, 0, Sound.RADIO);
+        swapped("Y2", "as Y1, then the connection is lost while it says PLAYING").at(3700, What.AWAY)
+            .at(3720, What.BACK, "STOPPED").hears(4100, 1, Sound.RADIO);
+        evening("Y3", "as Y1, a release between the swap and the play in the app").sounding().at(10, What.APP_PAUSE)
+            .at(20, What.SWAPS).at(30, What.SHUTDOWN).at(60, What.NEW_RUN).at(3620, What.APP_PLAY, "RADIO_DIRECT")
+            .hears(3900, 0, Sound.RADIO);
+        swapped("Y4", "as Y1, then stopped in the app 10 s after that play").at(3630, What.APP_STOP)
+            .hears(3900, 0, Sound.SILENT);
+    }
+
+    private static Night swapped(String id, String title) {
+        return evening(id, title).sounding().at(10, What.APP_PAUSE).at(20, What.SWAPS)
+            .at(3620, What.APP_PLAY, "RADIO_DIRECT");
+    }
+
     private static void fromTheCoreReview() {
         evening("C-M1", "a play times out, the speaker takes it and plays, a person stops it an hour later").quiet()
             .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").at(12, What.APP_PLAY, "RADIO_RELAY")

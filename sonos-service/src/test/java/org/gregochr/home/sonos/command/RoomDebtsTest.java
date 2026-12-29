@@ -1,6 +1,8 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.command.Rooms.ALBUM;
+import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.gregochr.home.sonos.command.Rooms.DIRECT;
 import static org.gregochr.home.sonos.command.Rooms.KEY;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
@@ -144,6 +146,63 @@ class RoomDebtsTest {
         assertThat(room.at(50, report(RELAY, Doing.STOPPED)).owed().from()).isEqualTo(seconds(40));
         assertThat(room().at(0, load(RoomEvent.By.MOVE, RELAY, false)).answered(0, Delivery.UNSURE, false)
             .at(40, read(RELAY, Doing.STOPPED, 40)).owed().from()).isEqualTo(seconds(40));
+    }
+
+    private static Room landedStopped() {
+        return room().pressed(0, true).at(0, new RoomEvent.LoadSent(RoomEvent.By.PRESS, Rooms.KEY, RELAY,
+            Loaded.RELAY, ALBUM, false, 0)).answered(0, Delivery.UNSURE, false).at(40, report(RELAY, Doing.STOPPED));
+    }
+
+    private static boolean personsAt(Room room, long second) {
+        return Restore.personsStop(room.facts(), room.owed(), room.counted(nobody()), seconds(second));
+    }
+
+    @Test
+    void aLandedStopStaysOursAtLaterReads() {
+        Room room = landedStopped().at(50, report(RELAY, Doing.STOPPED)).at(60, read(RELAY, Doing.STOPPED, 60));
+
+        assertThat(room.facts().ownStop()).isTrue();
+        assertThat(personsAt(room, 60)).isFalse();
+    }
+
+    @Test
+    void aLandedStopThenPlayedAndStoppedInTheAppIsSilence() {
+        Room room = landedStopped().at(100, report(RELAY, Doing.PLAYING)).at(110, report(RELAY, Doing.STOPPED));
+
+        assertThat(room.facts().ownStop()).isFalse();
+        assertThat(room.facts().last()).isEqualTo(RoomFacts.Last.SILENCE);
+        assertThat(personsAt(room, 110)).isTrue();
+    }
+
+    @Test
+    void theStopOfOurLoadUnderWayIsOursUntilSoundOrTheNextLoad() {
+        Room stopped = loaded(RoomEvent.By.PRESS, RELAY, false);
+        stopped.at(1, load(RoomEvent.By.PRESS, RELAY, false)).at(2, report(RELAY, Doing.STOPPED));
+        assertThat(stopped.facts().ownStop()).isTrue();
+
+        assertThat(landedStopped().at(50, load(RoomEvent.By.RESTORE, DIRECT, false)).facts().ownStop()).isFalse();
+        assertThat(landedStopped().at(50, report(DIRECT, Doing.PLAYING)).facts().ownStop()).isFalse();
+    }
+
+    @Test
+    void aSendThatNeverArrivedGivesBackThatTheStopWasOurs() {
+        Room room = landedStopped().at(50, load(RoomEvent.By.RESTORE, DIRECT, false)).answered(51, null, false);
+
+        assertThat(room.facts().ownStop()).isTrue();
+    }
+
+    @Test
+    void theOwnLoadLandingKeepsTheDebtWholeItsPressAndItsWaitToo() {
+        Room room = room().pressed(0, true).at(0, new RoomEvent.LoadSent(RoomEvent.By.PRESS, Rooms.KEY, RELAY,
+            Loaded.RELAY, ALBUM, false, 0)).answered(0, Delivery.UNSURE, false);
+        Restore.Owed before = room.owed();
+
+        room.at(40, report(RELAY, Doing.STOPPED));
+
+        assertThat(room.owed()).isEqualTo(before.landed(seconds(40)));
+        assertThat(room.owed().by()).isEqualTo(RoomEvent.By.PRESS);
+        assertThat(room.owed().due()).isEqualTo(before.due());
+        assertThat(room.owed().cause()).isEqualTo(before.cause());
     }
 
     @Test

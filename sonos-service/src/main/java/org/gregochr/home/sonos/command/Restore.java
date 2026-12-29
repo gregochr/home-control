@@ -104,6 +104,12 @@ final class Restore {
                 replacedPlaying, address, replaced, false);
         }
 
+        /** This debt once its own load has landed late: whole, but counted from then, and answered. */
+        Owed landed(long when) {
+            return new Owed(number, load, key, cause, madeAt, when, due, tries, loaded, Delivery.ANSWERED, by,
+                pressAt, replacedPlaying, address, replaced, restored);
+        }
+
         /** This debt with its load's answer. */
         Owed answered(Delivery how) {
             return new Owed(number, load, key, cause, madeAt, from, due, tries, loaded, how, by, pressAt,
@@ -428,8 +434,8 @@ final class Restore {
 
     /** Whether a stop found by a read is a person's, as the cause's column says. */
     static boolean personsStop(RoomFacts facts, Owed owed, Evidence heard, long now) {
-        // Music pressed since it was last heard makes an old stop older than the press.
-        if (facts.otherPressSinceHeard(owed)) {
+        // A stop of our own is nobody's; and music pressed since it was last heard makes an old stop older than it.
+        if (facts.ownStop() || facts.otherPressSinceHeard(owed)) {
             return false;
         }
         if (owed.by() != RoomEvent.By.PRESS) {

@@ -47,7 +47,8 @@ final class RoomDebts {
     /** What the send may change, kept so that one that never arrived gives it all back. */
     private void keepBefore(long load) {
         room.before = new RoomFacts.Before(load, room.owed, room.wish, room.playedThere, room.playedElsewhere,
-            room.followsSince, room.restoreUntil, room.now);
+            room.followsSince, room.restoreUntil, room.ownStop,
+            room.now);
     }
 
     private void sent(String key, String address, Loaded loaded) {
@@ -55,6 +56,7 @@ final class RoomDebts {
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
+        room.ownStop = false;
     }
 
     /** What the service and the relay say of a room's debt. */
@@ -155,6 +157,7 @@ final class RoomDebts {
         room.playedElsewhere = was.playedElsewhere();
         room.followsSince = was.followsSince();
         room.restoreUntil = was.restoreUntil();
+        room.ownStop = was.ownStop();
         // What a person or a press has done since the send stands.
         if (room.wish.act() == null) {
             room.wish = room.wish.withAct(was.wish().act());
@@ -194,14 +197,17 @@ final class RoomDebts {
             return false;
         }
         Owed was = room.owed;
-        boolean own = was != null && was.address().equals(sent.address());
-        long due = dueNoEarlier(RoomFacts.firstDue(Cause.LOADED, sent.loaded(), room.now));
-        // Its own load landing keeps age and tries; another's is new, and brings back what was last loaded.
-        room.owed = new Owed(own ? was.number() : room.at.seq(), sent.load(), own ? was.key() : room.lastKey,
-            Cause.LOADED, own ? was.madeAt() : room.now, room.now, due, own ? was.tries() : 0, sent.loaded(),
-            Delivery.ANSWERED, null, own ? was.pressAt() : RoomFacts.NEVER, false, sent.address(), null, false);
+        // The open debt's own load keeps the debt whole; another's makes a new one of what was loaded last.
+        room.owed = was != null && was.address().equals(sent.address()) ? was.landed(room.now) : landedAsNew(sent);
+        room.ownStop = true;
         since();
         return true;
+    }
+
+    private Owed landedAsNew(Sent sent) {
+        long due = dueNoEarlier(RoomFacts.firstDue(Cause.LOADED, sent.loaded(), room.now));
+        return new Owed(room.at.seq(), sent.load(), room.lastKey, Cause.LOADED, room.now, room.now, due, 0,
+            sent.loaded(), Delivery.ANSWERED, null, RoomFacts.NEVER, false, sent.address(), null, false);
     }
 
     private void judged(RoomEvent.Judged verdict) {
