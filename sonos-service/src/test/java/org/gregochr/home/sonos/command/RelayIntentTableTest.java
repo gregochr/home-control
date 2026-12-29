@@ -8,6 +8,7 @@ import static org.gregochr.home.sonos.command.RelayDebtRulesTest.reports;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.command.CommandId;
@@ -38,6 +39,11 @@ class RelayIntentTableTest {
         TOGGLE_SHOWN_STOPPED(false),
         PLAY(false),
         NEXT(false),
+        PREVIOUS(false),
+        FAVOURITE(false),
+        STREAM(false),
+        ITEM(false),
+        FADE_OFF(true),
         APP_STOP(true),
         APP_START(false);
 
@@ -47,8 +53,9 @@ class RelayIntentTableTest {
             this.silence = silence;
         }
 
+        /** Whether its command can end in more ways than one: a report cannot, and a fade counts once sent. */
         boolean pressed() {
-            return this != APP_STOP && this != APP_START;
+            return this != APP_STOP && this != APP_START && this != FADE_OFF;
         }
     }
 
@@ -94,6 +101,15 @@ class RelayIntentTableTest {
         } else if (act == Act.APP_START) {
             reports(relay, TransportState.STOPPED);
             reports(relay, TransportState.PLAYING);
+        } else if (act == Act.FADE_OFF) {
+            RelayDebtRulesTest.ramp(relay, 1, true);
+            relay.settle();
+            // It counts once it has ended and its own pause has gone out: each step of it is scheduled in turn.
+            for (int step = 0; step < 20; step++) {
+                relay.advance(Duration.ofMillis(200));
+                relay.settle();
+            }
+            assertThat(relay.rig.sonos.calls()).contains("pause(1)");
         } else {
             press(relay, act, end);
         }
@@ -107,43 +123,61 @@ class RelayIntentTableTest {
             reports(relay, TransportState.STOPPED);
             relay.rig.sonos.transportOf(1, TransportState.STOPPED);
         }
-        TransportSpec.Action action = switch (act) {
-            case PAUSE -> TransportSpec.Action.PAUSE;
-            case PLAY -> TransportSpec.Action.PLAY;
-            case NEXT -> TransportSpec.Action.NEXT;
-            default -> TransportSpec.Action.PLAYPAUSE;
-        };
+        Supplier<CommandId> wish = wish(relay, act);
         switch (end) {
-            case RAN -> command(relay, action);
+            case RAN -> command(relay, wish);
             case OFFLINE -> {
                 relay.rig.sonos.statusOf(1, false, false);
                 relay.rig.sonos.statusChanged(1);
-                assertThatThrownBy(() -> relay.commands.transport(key(relay, 1), action, "test"))
-                    .isInstanceOf(CommandRejectedException.class);
+                assertThatThrownBy(wish::get).isInstanceOf(CommandRejectedException.class);
                 relay.rig.sonos.statusOf(1, true, false);
                 relay.rig.sonos.statusChanged(1);
             }
-            case QUEUE_FULL -> full(relay, action);
+            case QUEUE_FULL -> full(relay, wish);
             case EXPIRED -> {
                 Gate held = hold(relay);
-                relay.commands.transport(key(relay, 1), action, "test");
+                wish.get();
                 relay.advance(Duration.ofMinutes(2));
                 held.release();
                 relay.settle();
             }
             case FAILED -> {
-                for (Step step : new Step[] {Step.PAUSE, Step.PLAY, Step.NEXT}) {
+                for (Step step : new Step[] {Step.PAUSE, Step.PLAY, Step.NEXT, Step.PREVIOUS}) {
                     relay.rig.sonos.failNext(step, 1, new CallResult.Refused<Void>(
                         Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800, step));
                 }
-                command(relay, action);
+                command(relay, wish);
                 relay.rig.sonos.healAll();
             }
         }
     }
 
-    private static void command(RelayRig relay, TransportSpec.Action action) throws Exception {
-        relay.commands.transport(key(relay, 1), action, "test");
+    /** The command the press sends, for room 1. */
+    private static Supplier<CommandId> wish(RelayRig relay, Act act) {
+        String room = key(relay, 1);
+        return switch (act) {
+            case FAVOURITE -> () -> relay.commands.favourite(room, RelayRig.ALIAS, null, "test");
+            case STREAM -> () -> relay.commands.stream(room,
+                Bodies.json("{\"url\":\"http://stream.example.com/a.mp3\",\"title\":\"A\"}"), "test");
+            case ITEM -> () -> relay.commands.item(room,
+                Bodies.json("{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"1\"}}"),
+                "test");
+            default -> () -> relay.commands.transport(room, action(act), "test");
+        };
+    }
+
+    private static TransportSpec.Action action(Act act) {
+        return switch (act) {
+            case PAUSE -> TransportSpec.Action.PAUSE;
+            case PLAY -> TransportSpec.Action.PLAY;
+            case NEXT -> TransportSpec.Action.NEXT;
+            case PREVIOUS -> TransportSpec.Action.PREVIOUS;
+            default -> TransportSpec.Action.PLAYPAUSE;
+        };
+    }
+
+    private static void command(RelayRig relay, Supplier<CommandId> wish) throws Exception {
+        wish.get();
         relay.settle();
     }
 
@@ -155,7 +189,7 @@ class RelayIntentTableTest {
         return held;
     }
 
-    private static void full(RelayRig relay, TransportSpec.Action action) throws Exception {
+    private static void full(RelayRig relay, Supplier<CommandId> wish) throws Exception {
         Gate held = hold(relay);
         List<CommandId> waiting = new ArrayList<>();
         assertThatThrownBy(() -> {
@@ -163,8 +197,7 @@ class RelayIntentTableTest {
                 waiting.add(relay.rig.queues.enqueue(relay.rig.room(1), new Marker(), "test"));
             }
         }).isInstanceOf(CommandRejectedException.class);
-        assertThatThrownBy(() -> relay.commands.transport(key(relay, 1), action, "test"))
-            .isInstanceOf(CommandRejectedException.class);
+        assertThatThrownBy(wish::get).isInstanceOf(CommandRejectedException.class);
         held.release();
         relay.rig.await(waiting.getLast());
         relay.settle();
