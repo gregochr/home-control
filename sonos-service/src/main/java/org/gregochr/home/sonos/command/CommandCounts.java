@@ -183,11 +183,40 @@ public final class CommandCounts implements CoordinatorHold.Sending {
         }
     }
 
+    /** The moment each pause under way was written down at, until it is known to have run. */
+    private final Map<CommandId, Mark> pausing = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<CommandId, Mark> eldest) {
+            return size() > PRESSED;
+        }
+    };
+
     @Override
     public void note(Run run, PlayerId coordinator, boolean music) {
         Mark pressed = moment(run.command().id());
         intents.press(intent(coordinator, music ? Intents.Wants.MUSIC : Intents.Wants.SILENCE, pressed));
         intents.sent(group(coordinator), pressed, mark());
+        if (!music) {
+            synchronized (moments) {
+                pausing.put(run.command().id(), pressed);
+            }
+        }
+    }
+
+    @Override
+    public void reached(Run run, PlayerId coordinator) {
+        Mark pressed;
+        synchronized (moments) {
+            pressed = pausing.remove(run.command().id());
+        }
+        if (pressed != null) {
+            intents.reached(group(coordinator), pressed);
+        }
+    }
+
+    /** Whether the last intent for the player is a silence that reached it. */
+    boolean ended(PlayerId player) {
+        return intents.ended(player);
     }
 
     private Intents.Intent intent(PlayerId player, Intents.Wants wants, Mark at) {

@@ -27,8 +27,9 @@ final class Debts {
         relay.plays.debts().owe(player, key, debt.cause(), 0, Set.of(player));
     }
 
-    /** A pause arrives for the room. */
+    /** A pause arrives for the room, and is seen to have taken: a silence that reached it. */
     static void silencing(CommandCounts counts, PlayerId player) {
         counts.press(List.of(player), () -> Intents.Wants.SILENCE);
+        counts.appStopped(player, counts.mark());
     }
 }

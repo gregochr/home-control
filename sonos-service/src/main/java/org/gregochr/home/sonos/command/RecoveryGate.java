@@ -137,6 +137,14 @@ final class RecoveryGate {
     }
 
     /**
+     * Whether the silence asked of the player is one that reached it, which ends what it was owed. One that did not
+     * only holds it back, until music is asked again.
+     */
+    boolean ended(PlayerId holder) {
+        return told(holder) && counts.ended(holder);
+    }
+
+    /**
      * Whether the last intent is a stop seen in the app that may be undone: within 30 s of a play pressed here whose
      * music was never seen playing, and the play has had no other stop undone.
      */
@@ -150,7 +158,7 @@ final class RecoveryGate {
     /** Whether nothing is left of a load not yet heard: paid, too old, or told to be silent. */
     boolean over(PlayerId holder, Cause cause) {
         Cause now = from(holder, cause);
-        return plays.rooms().of(holder).speaker.seenSince(now.since()) || expired(holder, cause) || told(holder);
+        return plays.rooms().of(holder).speaker.seenSince(now.since()) || expired(holder, cause) || ended(holder);
     }
 
     /** Whether a load or a debt is too old to start anything. */

@@ -109,6 +109,9 @@ class RelayUndeliveredTest {
                 () -> relay.commands.transport(key(relay, 1), TransportSpec.Action.PAUSE, "test"));
 
             play(relay);
+            // The pause, queued behind the play, has run by now.
+            relay.settle();
+            relay.tick();
 
             assertThat(during.get()).isNotNull();
             assertThat(room(relay).owed).isNull();

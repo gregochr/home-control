@@ -139,6 +139,10 @@ final class CoordinatorHold {
          * A call is about to go out: a play, a move on or something new to play asks for music, a pause for silence.
          */
         void note(Run run, PlayerId coordinator, boolean music);
+
+        /** A pause noted before has run. */
+        default void reached(Run run, PlayerId coordinator) {
+        }
     }
 
     private final HouseholdLocks locks;
@@ -389,7 +393,11 @@ final class CoordinatorHold {
 
     private CallResult<Void> pause(Run run, PlayerId coordinator) {
         acting.note(run, coordinator, false);
-        return transport.pause(coordinator, run.callDeadline());
+        CallResult<Void> paused = transport.pause(coordinator, run.callDeadline());
+        if (paused instanceof CallResult.Ok<Void>) {
+            acting.reached(run, coordinator);
+        }
+        return paused;
     }
 
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {

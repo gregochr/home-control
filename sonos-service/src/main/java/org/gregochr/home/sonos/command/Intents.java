@@ -70,6 +70,8 @@ final class Intents {
     }
 
     private final Map<PlayerId, Held> rooms = new LinkedHashMap<>();
+    /** The number of the last silence of each room's that is known to have reached the speaker. */
+    private final Map<PlayerId, Long> reached = new LinkedHashMap<>();
 
     /**
      * Writes a press down for every player of its group. One of the same moment replaces it: what was really sent
@@ -114,14 +116,35 @@ final class Intents {
                 ? new Held(held.last(), held.play(), held.seen(), held.quiet(), out.seq()) : held));
     }
 
+    /** The call of the silence pressed at {@code at} ran. */
+    synchronized void reached(Collection<PlayerId> players, Mark at) {
+        players.forEach(player -> reached.put(player, at.seq()));
+    }
+
+    /**
+     * Whether the last intent is a silence that reached the speaker: seen in the app, or one of ours that ran or was
+     * seen to take. Only such a one ends what the room is owed; any other only holds it back.
+     */
+    synchronized boolean ended(PlayerId player) {
+        Held held = rooms.get(player);
+        return held != null && held.last().wants() == Wants.SILENCE
+            && (held.last().app() || Long.valueOf(held.last().at().seq()).equals(reached.get(player)));
+    }
+
     /**
      * A stop seen in the app. It replaces a wish for music, or an earlier stop of the app's; a pause pressed here
      * stands, as its own stop is what would be seen.
      */
     synchronized void appStop(Collection<PlayerId> players, PlayerId leader, Mark at) {
         Intent stop = new Intent(Wants.SILENCE, at, true, leader, Set.copyOf(players));
-        players.forEach(player -> rooms.merge(player, fresh(stop),
-            (held, offered) -> held.last().wants() == Wants.SILENCE && !held.last().app() ? held : add(held, stop)));
+        players.forEach(player -> rooms.merge(player, fresh(stop), (held, offered) -> {
+            if (held.last().wants() == Wants.SILENCE && !held.last().app()) {
+                // Our own pause, seen to have taken.
+                reached.put(player, held.last().at().seq());
+                return held;
+            }
+            return add(held, stop);
+        }));
     }
 
     /**
@@ -173,6 +196,10 @@ final class Intents {
             rooms.remove(member);
         } else {
             rooms.put(member, group);
+            Long took = reached.get(coordinator);
+            if (took != null) {
+                reached.put(member, took);
+            }
         }
     }
 

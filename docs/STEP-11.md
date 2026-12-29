@@ -167,6 +167,18 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   | start seen in the app (below) | (a report) | may be given its music |
 
   `RelayIntentTableTest` walks every pair of intents and ways of ending against this table.
+  "May be given its music" means: if it is owed any. The last press decides, accepted or refused, a play as much as a
+  pause:
+  - A silence that **reached** the speaker (it ran, or was seen in the app) ends the debt. One that did not (503, 429,
+    expired, dropped, failed before the send) only suspends it: nothing is collected while silence is the last intent,
+    and nothing about its age or tries changes.
+  - A later music press, accepted or refused, makes music the last intent, so the suspended debt may be collected,
+    within its own 10 minutes from when it was made.
+  - A suspended debt goes for good once the speaker is back and has given its first word with silence still the last
+    intent, or after its 10 minutes.
+  - What comes back is always what the debt was for, what the room was playing, whichever button was refused: a refused
+    favourite is told as failed and is not loaded later.
+  - A refused play makes no debt of its own: a room that was quiet when it went out of reach stays quiet.
 - **A stop in the Sonos app** is a change into `STOPPED` from `PLAYING` or `TRANSITIONING`, reported or read by the
   room's coordinator (a member's is the grouping's), that our own load did not cause. `STOPPED` after a state nobody
   knows and `STOPPED` repeated are no change.
