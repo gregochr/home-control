@@ -1,0 +1,285 @@
+#!/bin/bash
+# ============================================================================
+# The one count of the random stories of sonos-service: every run there is, from the result each run writes for a
+# machine (StoryRun) and from surefire's XML report. Nothing is taken from Maven's text, and the number is quoted from
+# here only.
+#
+# Usage: count-stories.sh                     every run, with totals
+#        count-stories.sh --run NAME          one run: says PART and gives no total
+#        count-stories.sh --run NAME --seed N one story of one run: says PART
+#
+# Exit 0: every story played, none red, every test green. Exit 1: every story played, but a story is red, or a limit
+# is broken or a proof missing, each by name. Exit 2: a story crashed, the build or the tool failed, a run is missing,
+# short or not of this start, or the commit or tree changed during the run; then NO total is printed.
+#
+# It takes no seeds, faults or Maven arguments from outside for a full count. Run it under whatever lock builds need.
+# ============================================================================
+set -u -o pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MODULE="$ROOT/sonos-service"
+RESULTS="$MODULE/target/story-counts"
+LOG="$MODULE/target/count-stories.log"
+XML="$MODULE/target/surefire-reports/TEST-org.gregochr.home.sonos.command.RandomStoryTest.xml"
+
+# The runs there are, with what each plays and by which test. They stand here, so a run that is missing, renamed or
+# shortened shows. PROOFS is how many faults, put in on purpose, a targeted run must show red before its zero counts.
+RUNS="main:4000:noStoryBreaksTheThreeChecks:0
+stale:400:noStoryOfAStaleCallBreaksTheFourChecks:1
+release:4000:noStoryFullOfReleasesBreaksTheFourChecks:1
+self:400:noStoryOfAStationThatStopsByItselfBreaksTheFourChecks:1
+inside:400:noStoryOfLateStampsBreaksTheFourChecks:6"
+
+usage() {
+    echo "usage: count-stories.sh [--run NAME [--seed N]]" >&2
+    exit 2
+}
+
+only_run=""
+only_seed=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --run) [ $# -ge 2 ] || usage; only_run="$2"; shift 2 ;;
+        --seed) [ $# -ge 2 ] || usage; only_seed="$2"; shift 2 ;;
+        *) usage ;;
+    esac
+done
+wanted="$RUNS"
+test_filter="RandomStoryTest"
+if [ -n "$only_run" ]; then
+    wanted=$(printf '%s\n' "$RUNS" | grep "^${only_run}:") || usage
+    test_filter="RandomStoryTest#$(printf '%s' "$wanted" | cut -d: -f3)"
+fi
+if [ -n "$only_seed" ]; then
+    [ -n "$only_run" ] || usage
+    case "$only_seed" in *[!0-9]*) usage ;; esac
+fi
+
+head_now() { git -C "$ROOT" rev-parse HEAD; }
+status_now() { git -C "$ROOT" status --porcelain --untracked-files=all; }
+
+commit_before=$(head_now) || { echo "count-stories: not a git repository: $ROOT" >&2; exit 2; }
+tree_before=$(status_now)
+start="$(date +%s)$$"
+
+rm -rf "$RESULTS" "$XML"
+mkdir -p "$MODULE/target"
+extra=""
+if [ -n "$only_seed" ]; then
+    extra="-Dstories.only=$only_seed"
+fi
+# shellcheck disable=SC2086 # extra is empty or one word made of digits
+(cd "$ROOT" && ./mvnw -B -pl sonos-service -am test-compile surefire:test -Djacoco.skip -Dcheckstyle.skip \
+    -Dspotbugs.skip -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=$test_filter" "-Dstories.start=$start" \
+    $extra) > "$LOG" 2>&1
+build=$?
+
+commit_after=$(head_now)
+tree_after=$(status_now)
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# What surefire says each test came to: one line "name pass|failure|error|skipped".
+: > "$work/tests"
+if [ -f "$XML" ]; then
+    awk '
+        function flush() { if (name != "") print name, came; name = "" }
+        /^[ \t]*<testcase / {
+            flush()
+            name = match($0, /[ \t]name="[^"]*"/) ? substr($0, RSTART + 7, RLENGTH - 8) : "?"
+            came = "pass"
+            next
+        }
+        /^[ \t]*<failure[ >\/]/ { came = "failure" }
+        /^[ \t]*<error[ >\/]/ { came = "error" }
+        /^[ \t]*<skipped[ >\/]/ { came = "skipped" }
+        /^[ \t]*<\/testsuite>/ { flush() }
+        END { flush() }
+    ' "$XML" > "$work/tests"
+fi
+
+printf '%s\n' "$wanted" > "$work/wanted"
+printf '%s\n' "$RUNS" > "$work/runs"
+: > "$work/found"
+files=""
+if [ -d "$RESULTS" ]; then
+    for f in "$RESULTS"/*; do
+        [ -e "$f" ] || continue
+        name=$(basename "$f" .tsv)
+        printf '%s\n' "$name" >> "$work/found"
+        if grep -q "^${name}:" "$work/wanted"; then
+            files="$files $name"
+        fi
+    done
+fi
+
+first="count-stories: commit $commit_before"
+if [ -n "$tree_before" ]; then
+    first="$first, tree DIRTY ($(printf '%s\n' "$tree_before" | wc -l | tr -d ' ') paths)"
+else
+    first="$first, tree clean"
+fi
+if [ -n "$only_run" ]; then
+    first="PART, no total: run $only_run${only_seed:+ seed $only_seed}; $first"
+fi
+echo "$first"
+
+changed=""
+[ "$commit_before" = "$commit_after" ] || changed="the commit changed during the run ($commit_after)"
+[ "$tree_before" = "$tree_after" ] || changed="${changed:+$changed; }the tree changed during the run"
+
+inputs=()
+for name in $files; do
+    inputs+=("$RESULTS/$name.tsv")
+done
+
+awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run" -v seed="$only_seed" \
+    -v log_file="$LOG" '
+    function fatal(what) { fatals[++nfatal] = what }
+    function broken(what) { breaks[++nbroken] = what }
+    FILENAME == ARGV[1] {
+        split($0, w, ":"); order[++nruns] = w[1]; planned[w[1]] = w[2]; test_of[w[1]] = w[3]; proofs[w[1]] = w[4]
+        known_test[w[3]] = w[1]
+        next
+    }
+    FILENAME == ARGV[2] { split($0, w, ":"); want[w[1]] = 1; next }
+    FILENAME == ARGV[3] {
+        if (!($1 in want)) fatal("an unknown run has written a result: " $1)
+        written[$1] = 1
+        next
+    }
+    FILENAME == ARGV[4] {
+        if (!($1 in known_test)) { fatal("an unknown test ran: " $1); next }
+        came[known_test[$1]] = $2
+        next
+    }
+    FNR == 1 { run = FILENAME; sub(/^.*\//, "", run); sub(/\.tsv$/, "", run); lines = 0 }
+    {
+        n = split($0, f, "\t")
+        lines++
+        if (ended[run]) { fatal(run ": lines after its end line"); next }
+        if (lines == 1) { if ($0 != "count-stories\t1") fatal(run ": not a result of form 1"); next }
+        if (f[1] == "run") { if (f[2] != run) fatal(run ": says it is run " f[2]) }
+        else if (f[1] == "start") { if (f[2] != start) fatal(run ": not written for this start (" f[2] ")"); started[run] = 1 }
+        else if (f[1] == "planned") {
+            if (f[2] != planned[run]) fatal(run ": planned " f[2] " stories, not " planned[run])
+            stated[run] = 1
+        }
+        else if ((f[1] == "story" && n == 2) || (f[1] == "crash" && n == 3)) {
+            if (f[2] !~ /^[0-9]+$/ || f[2] + 0 >= planned[run] + 0) fatal(run ": a seed out of range: " f[2])
+            else if ((run, f[2] + 0) in seen) fatal(run ": seed " f[2] " twice")
+            else {
+                seen[run, f[2] + 0] = 1
+                if (f[1] == "crash") { crashed[run]++; fatal(run ": seed " f[2] " crashed: " f[3]) }
+                else played[run]++
+            }
+        }
+        else if (f[1] == "red" && n == 4) {
+            red[run]++; bycheck[run, f[3]]++; reds[++nred] = run " " f[4]
+            redseed[run, f[2] + 0] = 1
+        }
+        else if (f[1] == "excused" && n == 3) {
+            excused[f[3], run]++; names[f[3]] = 1; excuses[++nexcused] = run " seed " f[2] ": " f[3]
+        }
+        else if (f[1] == "ceiling" && n == 3) ceiling[f[2]] = f[3]
+        else if (f[1] == "fault" && n == 2) { faults[run]++; broken(run ": " f[2]) }
+        else if (f[1] == "kind" && n == 3) { kinds[run] = kinds[run] "\n  " run " crossed " f[2] ": " f[3]; kind[run, f[2]] = f[3] }
+        else if (f[1] == "floor" && n == 3) floor[run, f[2]] = f[3]
+        else if (f[1] == "proof" && n == 3) { shown[run]++; kinds[run] = kinds[run] "\n  " run " shown red by " f[2] ": " f[3] }
+        else if (f[1] == "end" && n == 2 && f[2] == run) ended[run] = 1
+        else fatal(run ": a line that cannot be read: " $0)
+    }
+    END {
+        if (changed != "") fatal(changed)
+        for (i = 1; i <= nruns; i++) {
+            r = order[i]
+            if (!(r in want)) continue
+            if (!(r in written)) { fatal(r ": no result (the run is missing)"); continue }
+            if (!started[r] || !stated[r]) fatal(r ": no start or no planned line")
+            if (!ended[r]) fatal(r ": no end line (cut off)")
+            need = seed == "" ? planned[r] : 1
+            all = played[r] + crashed[r]
+            if (all != need) fatal(r ": " all + 0 " of " need " stories ended")
+            bad = red[r] + faults[r] > 0 || crashed[r] > 0
+            if (!(r in came)) fatal(r ": surefire has no result for its test")
+            else if (came[r] == "skipped") fatal(r ": its test was skipped")
+            else if (came[r] == "error") fatal(r ": its test ended in an error")
+            else if (came[r] == "failure" && !bad) fatal(r ": its test failed with nothing red to show for it")
+            else if (came[r] == "pass" && bad) fatal(r ": its test passed with something red")
+            if (came[r] == "failure") failures++
+        }
+        if (build != 0 && !failures) fatal("the build failed (" build "), see " log_file)
+        if (build == 0 && failures) fatal("the build passed with failed tests, see " log_file)
+        if (nfatal) {
+            print "NO COUNT:"
+            for (i = 1; i <= nfatal; i++) print "  " fatals[i]
+            exit 2
+        }
+        for (i = 1; i <= nruns; i++) {
+            r = order[i]
+            if (!(r in want)) continue
+            for (k in floor) {
+                split(k, p, SUBSEP)
+                if (p[1] == r && kind[k] + 0 < floor[k] + 0)
+                    broken(r ": " p[2] " crossed " kind[k] + 0 " times, under " floor[k])
+            }
+            if (bycheck[r, "too-late"]) broken(r ": " bycheck[r, "too-late"] " told too late")
+            if (proofs[r] > 0 && part == "" && shown[r] + 0 < proofs[r] + 0)
+                broken(r ": proves nothing yet (" shown[r] + 0 " of " proofs[r] " faults shown red)")
+            if (red[r]) broken(r ": " red[r] " red")
+        }
+
+        print ""
+        printf "%-8s %7s %7s %7s %5s %7s %7s %7s %7s %8s %5s\n", "run", "planned", "played", "crashed", "red",
+            "check 1", "check 2", "check 3", "check 4", "too-late", "other"
+        split("check 1;check 2;check 3;check 4;too-late;other", c, ";")
+        for (i = 1; i <= nruns; i++) {
+            r = order[i]
+            if (!(r in want)) continue
+            row(r, seed == "" ? planned[r] : 1, played[r], crashed[r], red[r], bycheck[r, c[1]], bycheck[r, c[2]],
+                bycheck[r, c[3]], bycheck[r, c[4]], bycheck[r, c[5]], bycheck[r, c[6]])
+            T[1] += seed == "" ? planned[r] : 1; T[2] += played[r]; T[3] += crashed[r]; T[4] += red[r]
+            for (j = 1; j <= 6; j++) T[4 + j] += bycheck[r, c[j]]
+        }
+        if (part == "") row("total", T[1], T[2], T[3], T[4], T[5], T[6], T[7], T[8], T[9], T[10])
+
+        excuse_table("excuses by reason", 0)
+        excuse_table("limits we chose", 1)
+        print ""
+        for (i = 1; i <= nruns; i++) if (kinds[order[i]] != "") print substr(kinds[order[i]], 2)
+        print "red seeds:"
+        for (i = 1; i <= nred; i++) print "  " reds[i]
+        print "excused seeds:"
+        for (i = 1; i <= nexcused; i++) print "  " excuses[i]
+        print ""
+        if (nbroken) {
+            print "NOT GREEN:"
+            for (i = 1; i <= nbroken; i++) print "  " breaks[i]
+            exit 1
+        }
+        print "GREEN"
+    }
+    function row(name, a, b, c1, d, e, f1, g, h, i1, j) {
+        printf "%-8s %7d %7d %7d %5d %7d %7d %7d %7d %8d %5d\n", name, a, b, c1, d, e, f1, g, h, i1, j
+    }
+    function excuse_table(title, limits,    name, m, i, j, r, list, line, tmp) {
+        m = 0
+        for (name in names) if ((index(name, "a limit we chose: ") == 1) == limits) list[++m] = name
+        for (i = 2; i <= m; i++)
+            for (j = i; j > 1 && list[j - 1] > list[j]; j--) { tmp = list[j]; list[j] = list[j - 1]; list[j - 1] = tmp }
+        print ""
+        printf "%s:", title
+        for (i = 1; i <= nruns; i++) if (order[i] in want) printf " %s", order[i]
+        print " (ceiling)"
+        for (i = 1; i <= m; i++) {
+            line = ""
+            for (j = 1; j <= nruns; j++)
+                if (order[j] in want) line = line sprintf(" %5d", excused[list[i], order[j]])
+            print " " line "  " list[i] " (" ((list[i] in ceiling) ? ceiling[list[i]] : "none") ")"
+        }
+    }
+' "$work/runs" "$work/wanted" "$work/found" "$work/tests" ${inputs[@]+"${inputs[@]}"}
+status=$?
+[ "$status" -le 2 ] || status=2
+exit "$status"
