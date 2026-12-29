@@ -9,10 +9,13 @@ import static org.gregochr.home.sonos.command.RelayOutOfReachRig.offline;
 import static org.gregochr.home.sonos.command.RelayOutOfReachRig.online;
 import static org.gregochr.home.sonos.command.RelayOutOfReachRig.room;
 
+import java.util.List;
+
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.EndReason;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Another source chosen in the Sonos app, whose report is lost: the read right before a load is what tells, and the
@@ -53,7 +56,35 @@ class RelaySourceSwitchTest {
 
             assertThat(givenBack(relay)).isEmpty();
             assertThat(room(relay).owed).isNull();
+            // The report that was lost is made up for.
+            assertThat(room(relay).media).isEqualTo(uri);
             assertThat(relay.counts.silent(RelayScript.player(1))).isFalse();
+        }
+    }
+
+    /** Stopped there, so that only the address tells it from the room that was lost on the relay's. */
+    @ParameterizedTest
+    @ValueSource(strings = {"dropped", "unheard", "offline"})
+    void ourStationChosenAtItsOwnAddressAndStoppedIsLeftAloneToo(String lost) throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            if ("offline".equals(lost)) {
+                offline(relay);
+            }
+            ends(relay, EndReason.WRITE_STUCK);
+            if ("unheard".equals(lost)) {
+                relay.stations.get(0).endings = List.of();
+            }
+            relay.rig.sonos.loadedOf(1, RelayRig.URI, relay.rig.sonos.trackNow(1));
+            relay.rig.sonos.transportOf(1, TransportState.STOPPED);
+            if ("offline".equals(lost)) {
+                later(relay, 180);
+                online(relay);
+            }
+
+            later(relay, 90);
+
+            assertThat(givenBack(relay)).isEmpty();
+            assertThat(room(relay).owed).isNull();
         }
     }
 }
