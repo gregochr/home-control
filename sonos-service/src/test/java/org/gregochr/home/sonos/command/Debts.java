@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
@@ -12,18 +13,19 @@ final class Debts {
     private Debts() {
     }
 
-    /** A debt made now, of which its room has been told nothing since. */
+    /** A debt whose load has had the time it is given to be heard, of which its room has been told nothing since. */
     static RelayRoom.Owed debt(RelayRig relay, RelayKey key, int tries) {
+        Mark mark = relay.counts.mark();
+        Mark load = new Mark(mark.seq(), mark.at() - RelayFallbacks.TRY_WAITS.get(tries).toNanos());
         return new RelayRoom.Owed(key,
-            new RecoveryGate.Cause(relay.counts.mark(), false, relay.rig.time.ticker().getAsLong()), tries,
+            new RecoveryGate.Cause(load, false, relay.rig.time.ticker().getAsLong()), tries,
             new RelayRoom.Standing(Set.of(), Set.of(), null, false, false));
     }
 
-    /** The room is owed its music from now. */
+    /** The room is owed its music from now, for a load that has had its time. */
     static void owe(RelayRig relay, PlayerId player, RelayKey key) {
-        relay.plays.debts().owe(player, key,
-            new RecoveryGate.Cause(relay.plays.mark(), false, relay.rig.time.ticker().getAsLong()), 0,
-            Set.of(player));
+        RelayRoom.Owed debt = debt(relay, key, 0);
+        relay.plays.debts().owe(player, key, debt.cause(), 0, Set.of(player));
     }
 
     /** A pause arrives for the room. */

@@ -134,6 +134,16 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
+    public Undelivered arm(PlayerId coordinator, RelayKey key, boolean collected) {
+        return hook.arm(coordinator, key, collected);
+    }
+
+    @Override
+    public boolean silent(PlayerId coordinator) {
+        return hook.silent(coordinator);
+    }
+
+    @Override
     public void checked(PlayerId coordinator) {
         hook.checked(coordinator);
     }

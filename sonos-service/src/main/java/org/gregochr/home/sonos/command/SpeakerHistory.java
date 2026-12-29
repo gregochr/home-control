@@ -73,14 +73,22 @@ final class SpeakerHistory {
     private Mark playedAt;
     /** The address the last report or read of playing showed. */
     private String playedOn;
-    /** The last report or read of paused. */
+    /** The last report or read of paused, and the address it showed. */
     private Mark pausedAt;
+    private String pausedOn;
     /** The load the last report of playing was the first of, soon after it, or zero. */
     private long firstOf;
     /** Whether the speaker has been out of reach since the last load was begun. */
     private boolean lost;
     /** What was known before the load under way. */
     private TransportState knownBefore;
+    /** The addresses as they were before the load under way, for one that never goes out. */
+    private Addresses heldBefore;
+
+    /** What was replaced, asked for and still awaited. */
+    private record Addresses(String replaced, String asked, String awaited) {
+    }
+
     /** A stop not yet judged. */
     private Mark doubt;
 
@@ -166,9 +174,19 @@ final class SpeakerHistory {
             ? Optional.of(Objects.toString(playedOn, "")) : Optional.empty();
     }
 
-    /** Whether it has been said or read to be paused since the mark. */
-    synchronized boolean pausedSince(Mark mark) {
-        return pausedAt != null && pausedAt.seq() > mark.seq();
+    /** The address it was last said or read to be paused on since the mark, as {@link #playedSince}. */
+    synchronized Optional<String> pausedSince(Mark mark) {
+        return pausedAt != null && pausedAt.seq() > mark.seq()
+            ? Optional.of(Objects.toString(pausedOn, "")) : Optional.empty();
+    }
+
+    /** A read made to judge a late stop found the room playing {@code uri}: seen, as a report would be. */
+    synchronized void readPlaying(Mark at, String uri) {
+        if (!stale(uri)) {
+            playing(at);
+            playedOn = uri;
+            seen = at;
+        }
     }
 
     /** The last report of playing, while the speaker was last known to be. */
@@ -228,6 +246,7 @@ final class SpeakerHistory {
         }
         if (state == TransportState.PAUSED && !old) {
             pausedAt = at;
+            pausedOn = uri;
         }
         known = state;
         knownOld = old;
@@ -288,6 +307,9 @@ final class SpeakerHistory {
             // Nothing was heard, and nothing was to change what the speaker does.
             known = knownBefore;
         }
+        if (took) {
+            heldBefore = null;
+        }
         // A load without a Play stops nothing that was playing, so no late stop of it is anyone's to judge.
         armed = took && played && !started && endsIn == null;
         awaited = took ? null : asked;
@@ -309,11 +331,22 @@ final class SpeakerHistory {
     synchronized void loading(Mark at) {
         before = loaded;
         loaded = at;
+        heldBefore = new Addresses(replaced, asked, awaited);
     }
 
-    /** The last stamp was of a load that never went out. */
+    /**
+     * The last stamp was of a load that never went out: the speaker holds what it held, so a report of that address is
+     * of now, and nothing is on its way to it.
+     */
     synchronized void unload() {
         loaded = before;
+        if (heldBefore != null) {
+            replaced = heldBefore.replaced();
+            asked = heldBefore.asked();
+            awaited = heldBefore.awaited();
+            known = known == null ? knownBefore : known;
+            heldBefore = null;
+        }
     }
 
     /** The stamp of the last load. */

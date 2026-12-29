@@ -66,7 +66,8 @@ class RelayRecoveryTest {
             duringPlay(relay, () -> relay.rig.sonos.transportOf(1, found));
 
             assertThat(sends(relay)).containsExactly("load(1,own,play)", "play(1)");
-            assertThat(relay.plays.rooms().of(ONE).owed).isNull();
+            // Paused is seen, and pays; opening is not yet its audio, so the debt waits.
+            assertThat(relay.plays.rooms().of(ONE).owed == null).isEqualTo(found == TransportState.PAUSED);
         }
     }
 
@@ -77,6 +78,8 @@ class RelayRecoveryTest {
             relay.rig.sonos.failAfterApplying(Step.PLAY, 1, timedOut(Step.PLAY));
 
             relay.tick();
+            // The speaker says what it does, as its event would.
+            relay.reportsBack(1);
 
             assertThat(relay.plays.rooms().of(ONE).owed).isNull();
             assertThat(relay.rig.sonos.transportNow(1)).isEqualTo(TransportState.PLAYING);
@@ -357,7 +360,12 @@ class RelayRecoveryTest {
             relay.tick();
 
             assertThat(sends(relay)).containsExactly("load(1,own,play)", "play(1)", "play(1)");
-            // Playing its own it needs nothing; playing something else it is someone else's. Neither is owed.
+            // Playing its own it needs nothing; playing something else it is someone else's: reports are waited for,
+            // and then it is owed nothing.
+            relay.advance(Duration.ofSeconds(61));
+            relay.tick();
+            relay.advance(Duration.ofSeconds(61));
+            relay.tick();
             assertThat(relay.plays.rooms().of(ONE).owed).isNull();
             assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(ours ? RelayRig.URI : "x-rincon-queue:1");
         }

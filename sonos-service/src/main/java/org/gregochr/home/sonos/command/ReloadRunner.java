@@ -205,8 +205,8 @@ final class ReloadRunner {
     private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, boolean play,
                          ReloadOnce done) {
         ReloadSend.Sent sent;
-        Runnable disarm = play && favourite != null
-            ? spec.gate().arm(spec.coordinator(), spec.favourite().key(), spec.move().resume()) : () -> { };
+        RelayGate.Undelivered armed = play && favourite != null
+            ? spec.gate().arm(spec.coordinator(), spec.favourite().key(), spec.move().resume()) : missing -> { };
         spec.windows().begin(rooms);
         try {
             sent = favourite == null ? sends.clear(run, spec.coordinator())
@@ -218,9 +218,9 @@ final class ReloadRunner {
         if (sent.loaded()) {
             states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
         }
-        // Only a load that certainly never reached the speaker ends so after a Play was meant to follow.
-        if (sent.result() == ReloadSpec.Result.FAILED) {
-            disarm.run();
+        // A move of a room that plays on leaves nothing owed; any other load of ours was to bring music back.
+        if (sent.undelivered()) {
+            armed.load(!spec.move().relayed());
         }
         done.accept(sent.result());
         Outcome.Executed outcome = sent.failure() == null ? new Outcome.Succeeded(false, null)

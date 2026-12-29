@@ -7,6 +7,7 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayUris;
 
@@ -30,6 +31,16 @@ final class ReloadSend {
      * @param loaded whether the room holds the favourite now
      */
     record Sent(ReloadSpec.Result result, CallResult.Failure<?> failure, boolean loaded) {
+
+        /**
+         * Whether the address certainly never reached the speaker, and nothing was sent after it: the connection was
+         * never made, or the speaker refused it. A timeout or a reset after the request went out is not certain.
+         */
+        boolean undelivered() {
+            return !loaded && failure != null && failure.step() == Step.SET_URI
+                && DeviceOutcomes.notDelivered(failure)
+                && (result == ReloadSpec.Result.FAILED || result == ReloadSpec.Result.OWED);
+        }
     }
 
     private final CoordinatorHold hold;
@@ -52,12 +63,17 @@ final class ReloadSend {
         // Taken before Play can go out: what is reported from here on is of this load.
         Mark stamp = spec.gate().loading(coordinator, relayUri == null ? favourite.uri() : relayUri);
         boolean took = false;
+        boolean never = false;
         try {
             Sent sent = send(run, spec, favourite, play, stamp);
             took = sent.loaded();
+            never = sent.undelivered();
             return sent;
         } finally {
             spec.gate().ended(coordinator, took, play);
+            if (never) {
+                spec.gate().unstamp(coordinator);
+            }
         }
     }
 

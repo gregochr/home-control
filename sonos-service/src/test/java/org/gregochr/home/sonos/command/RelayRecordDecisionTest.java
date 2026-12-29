@@ -179,17 +179,18 @@ class RelayRecordDecisionTest {
     }
 
     @Test
-    void aReloadThatWasSentClearsTheBackOffAndPaysTheDebt() {
+    void aReloadThatWasSentClearsTheBackOffAndLeavesTheDebtToEvidence() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.room(1);
             room.failed(() -> true);
             room.failed(() -> true);
-            room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
+            RelayRoom.Owed debt = Debts.debt(script.relay, RelayKeys.listed(), 0);
+            room.owed = debt;
             script.answer(ReloadSpec.Result.SENT);
 
             send(script, nothing());
 
-            assertThat(room.owed).isNull();
+            assertThat(room.owed).isSameAs(debt);
             assertThat(room.backingOff()).isFalse();
             assertThat(waitsOnlyTheShortest(script, room)).isTrue();
         }

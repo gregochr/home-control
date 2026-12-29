@@ -117,7 +117,7 @@ public final class RelayPlays implements RelayHook {
     }
 
     @Override
-    public Runnable arm(PlayerId coordinator, RelayKey key, boolean collected) {
+    public Undelivered arm(PlayerId coordinator, RelayKey key, boolean collected) {
         return debts().arm(coordinator, key, counts.mark(), collected);
     }
 
@@ -248,7 +248,7 @@ public final class RelayPlays implements RelayHook {
 
     /** What the relay owes its rooms. */
     RelayDebts debts() {
-        return new RelayDebts(rooms, counts, ticker);
+        return new RelayDebts(rooms, directory, counts, ticker);
     }
 
     /** The next moment in the one order. */

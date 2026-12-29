@@ -342,10 +342,22 @@ final class RelayRoom {
         owed = debt;
     }
 
-    /** Takes back a debt armed for a load that never went out: what was owed before it is owed still. */
-    synchronized void disarm(RecoveryGate.Cause armed, Owed before) {
-        if (owed != null && owed.cause().equals(armed)) {
+    /**
+     * The load a debt was armed for certainly never reached the speaker, so no try is counted. A debt that was open
+     * before stands as it was, with its age and tries. Where none was and the room is still without music of ours, the
+     * new one stands, to be tried on the back-off; else nothing is owed. After silence nothing is put back.
+     */
+    synchronized void undelivered(RecoveryGate.Cause armed, Owed before, boolean missing, boolean silenced) {
+        if (owed == null || !owed.cause().equals(armed)) {
+            return;
+        }
+        if (silenced) {
+            owed = null;
+        } else if (!missing || before != null && before.key().equals(owed.key())) {
             owed = before;
+        }
+        if (missing) {
+            loadFailed();
         }
     }
 
