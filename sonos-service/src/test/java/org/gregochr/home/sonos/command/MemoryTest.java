@@ -364,6 +364,30 @@ class MemoryTest {
         assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, false, Rooms.OTHER_RELAY)).isEqualTo(RoomFacts.Last.MUSIC);
     }
 
+    /** A move's load, music pressed and the room seen going at these seconds, then found stopped by a read. */
+    private static RoomFacts.Last foundStopped(long pressedAt, long seenGoingAt) {
+        Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, DIRECT, false)), 1);
+        memory = tell(memory, told(2, 1, new RoomEvent.Answered(1, Restore.Delivery.ANSWERED, false)), 1);
+        RoomEvent press = new RoomEvent.Press(true, false, false);
+        RoomEvent going = report(DIRECT, Doing.TRANSITIONING);
+        boolean pressFirst = pressedAt <= seenGoingAt;
+        memory = tell(memory, told(3, Math.min(pressedAt, seenGoingAt), pressFirst ? press : going),
+            Math.min(pressedAt, seenGoingAt));
+        memory = tell(memory, told(4, Math.max(pressedAt, seenGoingAt), pressFirst ? going : press),
+            Math.max(pressedAt, seenGoingAt));
+        return tell(memory, told(5, 30, Rooms.look(Rooms.seen(DIRECT, Doing.STOPPED))), 30).of(ROOM).wish().last();
+    }
+
+    @Test
+    void aStopFoundByAReadIsAPersonsIfNoMusicWasPressedSinceTheRoomWasSeenGoing() {
+        assertThat(foundStopped(10, 20)).isEqualTo(RoomFacts.Last.SILENCE);
+    }
+
+    @Test
+    void aStopFoundByAReadMayBeOlderThanMusicPressedSinceTheRoomWasSeenGoing() {
+        assertThat(foundStopped(20, 10)).isEqualTo(RoomFacts.Last.MUSIC);
+    }
+
     /** Tells these in turn, one a second from the first second, each with its place as its number. */
     private static RoomFacts after(RoomEvent... events) {
         Memory memory = Memory.empty();

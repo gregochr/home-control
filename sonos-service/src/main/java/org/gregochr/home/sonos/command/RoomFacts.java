@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  *
  * @param wish the last intent
  * @param heardAt when the music was last heard
+ * @param movedAt when it was last seen playing or about to, or our audio was known to reach a listener of it
  * @param aliveAt when a press ran for music, a person started it, a late load landed or a new run heard it
  * @param stoppedAt when it was last seen stopped
  * @param quietAt when it was last seen stopped or paused
@@ -48,10 +49,11 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param loadedAt when a load last went out
  * @param lastKey the station last loaded, or null
  */
-record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long quietAt, Owed owed, Kept kept,
-                 boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince, int missed,
-                 long followsSince, long regroupedAt, boolean leads, int waiting, boolean judging, boolean closing,
-                 long resignedAt, String address, boolean awaitingWord, long wordAt, Map<Long, Sent> loads,
+record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stoppedAt, long quietAt, Owed owed,
+                 Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
+                 int missed, long followsSince, long regroupedAt, boolean leads, int waiting, boolean judging,
+                 boolean closing, long resignedAt, String address, boolean awaitingWord, long wordAt,
+                 Map<Long, Sent> loads,
                  Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
                  Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey) {
 
@@ -82,7 +84,7 @@ record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long qui
 
     /** A room of which nothing is known. */
     static RoomFacts fresh() {
-        return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
+        return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false,
             false, Map.of(), NEVER, NEVER, null);
     }
@@ -150,9 +152,15 @@ record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long qui
     }
 
     /**
-     * Whether music was pressed since it was last heard, the debt's own press (the one that made it) and any before
-     * that not counted: a stop found by a read may then be older than the press.
+     * Whether music was pressed since it was last known to be moving, the debt's own press and any before that not
+     * counted: a read can't say when a stop was, so it may then be older than the press.
      */
+    boolean otherPressSinceMoving(Owed debt) {
+        long pressed = wish.musicPressedAt();
+        return pressed != NEVER && pressed - Math.max(Math.max(heardAt, movedAt), debt.pressAt()) > 0;
+    }
+
+    /** As {@link #otherPressSinceMoving}, counted from when the music was last heard. */
     boolean otherPressSinceHeard(Owed debt) {
         long pressed = wish.musicPressedAt();
         return pressed != NEVER && pressed - Math.max(heardAt, debt.pressAt()) > 0;

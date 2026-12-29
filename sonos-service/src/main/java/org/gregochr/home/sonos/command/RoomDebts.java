@@ -222,6 +222,7 @@ final class RoomDebts {
         }
         Cause cause = verdict.cause();
         // A room a new run hears at its start is alive then; the others may have been quiet for hours.
+        room.movedAt = Math.max(room.movedAt, verdict.sound());
         long alive = cause == Cause.LEFT_OVER ? room.now : room.facts().lastAlive(verdict.sound());
         long due = dueNoEarlier(RoomFacts.firstDue(cause, verdict.loaded(), verdict.since()));
         if (owe(cause, alive, verdict.since(), due,
@@ -277,6 +278,7 @@ final class RoomDebts {
     private void offline(RoomEvent.Offline offline) {
         boolean ours = offline.address() != null
             && (offline.doing() == Doing.PLAYING || offline.doing() == Doing.TRANSITIONING);
+        room.movedAt = Math.max(room.movedAt, offline.sound());
         long alive = room.facts().lastAlive(offline.sound());
         // No first due until the first word.
         long due = room.now + Restore.OWED_FOR;
@@ -303,6 +305,7 @@ final class RoomDebts {
     private void closing(RoomEvent.Closing shut) {
         room.closing = true;
         boolean sounding = shut.address() != null && (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING);
+        room.movedAt = Math.max(room.movedAt, shut.sound());
         long alive = room.facts().lastAlive(shut.sound());
         if (room.owed == null && sounding && room.wish.last() != Last.SILENCE) {
             owe(Cause.HANDED_BACK, alive, room.now, room.now, fresh(shut.key(), Cause.HANDED_BACK, room.now,
@@ -342,6 +345,7 @@ final class RoomDebts {
             room.wish = theirs - mine > 0 || room.wish.press() == null ? room.wish.merged(from.wish()) : room.wish;
         }
         room.heardAt = Math.max(room.heardAt, from.heardAt());
+        room.movedAt = Math.max(room.movedAt, from.movedAt());
         room.aliveAt = Math.max(room.aliveAt, from.aliveAt());
         room.said = from.said();
         room.settled = from.settled();

@@ -24,6 +24,7 @@ final class RoomChange {
     final long number;
     Wish wish;
     long heardAt;
+    long movedAt;
     long aliveAt;
     long stoppedAt;
     long quietAt;
@@ -61,6 +62,7 @@ final class RoomChange {
         this.number = number;
         wish = facts.wish();
         heardAt = facts.heardAt();
+        movedAt = facts.movedAt();
         aliveAt = facts.aliveAt();
         stoppedAt = facts.stoppedAt();
         quietAt = facts.quietAt();
@@ -94,12 +96,10 @@ final class RoomChange {
     }
 
     RoomFacts facts() {
-        return new RoomFacts(wish, heardAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere,
-            elsewhere,
-            pausedSince,
-            missed, followsSince, regroupedAt, leads, waiting, judging, closing, resignedAt, address, awaitingWord,
-            wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, restoreUntil,
-            loadedAt, lastKey);
+        return new RoomFacts(wish, heardAt, movedAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere,
+            playedElsewhere, elsewhere, pausedSince, missed, followsSince, regroupedAt, leads, waiting, judging,
+            closing, resignedAt, address, awaitingWord, wordAt, loads, unanswered, said, settled, pauseExplains,
+            playExplains, judged, restoreUntil, loadedAt, lastKey);
     }
 
     void apply(RoomEvent what) {
@@ -244,6 +244,7 @@ final class RoomChange {
         paused(seen.doing(), now);
         looked(seen);
         movingElsewhere(seen, what.heard());
+        moving(seen, what.heard());
         heardAtStart(what);
         if (new RoomDebts(this).landed(seen)) {
             return;
@@ -293,7 +294,7 @@ final class RoomChange {
         wish = wish.silenceReached();
         boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !what.first();
         // A read can't say when: music pressed since it was last heard makes an old stop older than the press.
-        boolean older = what.from() == RoomEvent.From.READ && owed != null && facts().otherPressSinceHeard(owed);
+        boolean older = what.from() == RoomEvent.From.READ && owed != null && facts().otherPressSinceMoving(owed);
         if (stopping && !older) {
             wish = wish.did(Wish.Kind.STOP, now);
         }
@@ -321,6 +322,13 @@ final class RoomChange {
         }
         playExplains = false;
         pauseExplains = false;
+    }
+
+    /** Seen going, or our audio reaching it: what a stop found by a later read is compared with. */
+    private void moving(Observation seen, Evidence evidence) {
+        if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING || evidence.connectedSent()) {
+            movedAt = now;
+        }
     }
 
     /** Sound of the music: it pays a debt, and is what was last heard. */
