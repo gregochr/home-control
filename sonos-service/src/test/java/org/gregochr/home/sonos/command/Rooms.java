@@ -50,7 +50,7 @@ final class Rooms {
             return sound == NOW ? seconds(second) : sound;
         }
 
-        /** A restore written without its debt is of the one open, decided on a read made as it goes. */
+        /** A restore written without when its read began was decided on a read made as it goes. */
         private RoomEvent named(long second, RoomEvent event) {
             if (event instanceof RoomEvent.Offline offline) {
                 return new RoomEvent.Offline(offline.key(), offline.address(), offline.loaded(), offline.doing(),
@@ -59,10 +59,9 @@ final class Rooms {
             if (event instanceof RoomEvent.Closing shut) {
                 return new RoomEvent.Closing(shut.key(), shut.address(), shut.loaded(), sound(shut.sound(), second));
             }
-            if (event instanceof RoomEvent.LoadSent sent && sent.by() == RoomEvent.By.RESTORE && sent.debt() == 0
-                    && facts.owed() != null) {
+            if (event instanceof RoomEvent.LoadSent sent && sent.by() == RoomEvent.By.RESTORE && sent.readAt() == 0) {
                 return new RoomEvent.LoadSent(sent.by(), sent.key(), sent.address(), sent.loaded(), sent.replaced(),
-                    sent.replacedPlaying(), sent.pressedAt(), facts.owed().number(), seconds(second));
+                    sent.replacedPlaying(), sent.pressedAt(), seconds(second));
             }
             return event;
         }
@@ -111,8 +110,7 @@ final class Rooms {
 
         /** The debt ends. */
         Room left(long second, Restore.Why why, long readAt) {
-            return at(second, new RoomEvent.Left(why, facts.owed() == null ? 0 : facts.owed().number(),
-                seconds(readAt)));
+            return at(second, new RoomEvent.Left(why, seconds(readAt)));
         }
 
         /** A restore of the debt goes. */

@@ -106,8 +106,7 @@ final class Story {
     }
 
     private RoomEvent ofTheDebt(String room) {
-        long debt = 1 + random.nextInt((int) seq + 1);
-        return new RoomEvent.Left(one(Rooms.whys()), debt, seconds(second - 1));
+        return new RoomEvent.Left(one(Rooms.whys()), seconds(second - 1));
     }
 
     private RoomEvent ofTheService() {

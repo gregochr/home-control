@@ -183,7 +183,7 @@ class RoomDebtsTest {
     @Test
     void theAddressAndKeyAreNotedEvenWhenTheDebtWasPaidBeforeTheAnswer() {
         Room room = pressed().at(6, load(RoomEvent.By.RESTORE, DIRECT, false));
-        room.at(7, new RoomEvent.Left(Why.PAID, room.owed().number(), seconds(7)))
+        room.at(7, new RoomEvent.Left(Why.PAID, seconds(7)))
             .answered(8, Delivery.UNSURE, false);
 
         assertThat(room.facts().unanswered()).containsOnlyKeys(DIRECT);
@@ -251,9 +251,6 @@ class RoomDebtsTest {
         assertThat(moved().left(9, Why.STOPPED_BY_PERSON, 9).facts().last()).isEqualTo(Last.SILENCE);
         assertThat(moved().pressed(9, true).left(9, Why.PAUSED, 8).facts().last()).isEqualTo(Last.MUSIC);
         assertThat(moved().left(9, Why.CHOSEN_ELSE, 9).facts().last()).isEqualTo(Last.NONE);
-        Room named = moved();
-        assertThat(named.at(9, new RoomEvent.Left(Why.PAID, named.owed().number() + 1, seconds(9))).owed())
-            .isNotNull();
     }
 
     @Test
@@ -294,19 +291,17 @@ class RoomDebtsTest {
         assertThat(sounded.owed() == null ? null : sounded.owed().cause()).isEqualTo(Cause.STATION_FAILED);
     }
 
-    private static RoomEvent restoreOf(long debt, long readAt) {
+    private static RoomEvent restoreOf(long readAt) {
         return new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT, ALBUM, false,
-            RoomFacts.NEVER, debt, seconds(readAt));
+            RoomFacts.NEVER, seconds(readAt));
     }
 
     @Test
     void aDecisionAppliesToTheDebtAsItWasWhenItsReadBegan() {
         Room room = moved().at(10, judged(Cause.STATION_FAILED, 10));
-        long debt = room.owed().number();
 
-        assertThat(room.at(11, new RoomEvent.Left(Why.GAVE_UP, debt, seconds(9))).owed()).isNotNull();
-        assertThat(room.at(12, new RoomEvent.Left(Why.GAVE_UP, debt + 1, seconds(12))).owed()).isNotNull();
-        assertThat(room.at(13, new RoomEvent.Left(Why.GAVE_UP, debt, seconds(10))).owed()).isNull();
+        assertThat(room.at(11, new RoomEvent.Left(Why.GAVE_UP, seconds(9))).owed()).isNotNull();
+        assertThat(room.at(13, new RoomEvent.Left(Why.GAVE_UP, seconds(10))).owed()).isNull();
     }
 
     @Test
@@ -314,11 +309,10 @@ class RoomDebtsTest {
         Room renewed = moved().at(10, judged(Cause.STATION_FAILED, 10));
         Restore.Owed owed = renewed.owed();
 
-        assertThat(renewed.at(11, restoreOf(owed.number(), 9)).owed()).isEqualTo(owed);
-        assertThat(renewed.at(12, restoreOf(owed.number() + 1, 12)).owed()).isEqualTo(owed);
-        assertThat(renewed.facts().loads()).hasSize(2);
-        assertThat(renewed.at(13, restoreOf(owed.number(), 10)).owed().tries()).isEqualTo(1);
-        assertThat(room().at(1, restoreOf(7, 1)).owed()).isNull();
-        assertThat(room().at(1, restoreOf(7, 1)).facts().loads()).hasSize(1);
+        assertThat(renewed.at(11, restoreOf(9)).owed()).isEqualTo(owed);
+        assertThat(renewed.facts().loads()).hasSize(1);
+        assertThat(renewed.at(13, restoreOf(10)).owed().tries()).isEqualTo(1);
+        assertThat(room().at(1, restoreOf(1)).owed()).isNull();
+        assertThat(room().at(1, restoreOf(1)).facts().loads()).hasSize(1);
     }
 }

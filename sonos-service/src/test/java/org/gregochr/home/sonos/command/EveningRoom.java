@@ -180,7 +180,7 @@ final class EveningRoom {
         // A restore is decided on a read made as it goes.
         Restore.Owed owed = by == By.RESTORE ? facts().owed() : null;
         return tell(new RoomEvent.LoadSent(by, key(target), name(target), loaded(target), name(address),
-            doing == PLAYING, pressedAt, owed == null ? 0 : owed.number(), at(second)), second);
+            doing == PLAYING, pressedAt, at(second)), second);
     }
 
     void answered(long load, Restore.Delivery how, boolean failed, long second) {

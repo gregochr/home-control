@@ -57,6 +57,8 @@ final class RoomChange {
     String lastKey;
     String follows;
     boolean newLead;
+    long openedAt;
+    private final Restore.Owed was;
 
     RoomChange(RoomFacts facts, Mark at, long number) {
         this.at = at;
@@ -97,13 +99,23 @@ final class RoomChange {
         lastKey = facts.lastKey();
         follows = facts.follows();
         newLead = facts.newLead();
+        openedAt = facts.openedAt();
+        was = facts.owed();
+    }
+
+    /** When the debt open after this change was made or renewed: a new one, or one that counts from elsewhere. */
+    private long opened() {
+        if (owed == null) {
+            return RoomFacts.NEVER;
+        }
+        return was == null || was.number() != owed.number() || was.from() != owed.from() ? now : openedAt;
     }
 
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, movedAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere,
             playedElsewhere, elsewhere, pausedSince, missed, followsSince, regroupedAt, leads, waiting, judging,
             closing, resignedAt, address, awaitingWord, wordAt, loads, unanswered, said, settled, pauseExplains,
-            playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead);
+            playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened());
     }
 
     void apply(RoomEvent what) {

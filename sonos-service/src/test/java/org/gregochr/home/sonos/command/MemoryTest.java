@@ -201,7 +201,7 @@ class MemoryTest {
     @Test
     void whatIsKeptForAnHeirGoesToOneHeirOnly() {
         Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
-        memory = tell(memory, told(2, 2, new RoomEvent.Left(Restore.Why.CHOSEN_ELSE, 1, seconds(2))), 2);
+        memory = tell(memory, told(2, 2, new RoomEvent.Left(Restore.Why.CHOSEN_ELSE, seconds(2))), 2);
         memory = tell(memory, inherits(3), 3);
         memory = tell(memory, new Told(new Mark(4, seconds(4)), 4, "3", new RoomEvent.Inherit(ROOM)), 4);
 
@@ -271,9 +271,8 @@ class MemoryTest {
     @Test
     void aRestoresOwnLandingIsNoSignOfLife() {
         Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
-        long debt = memory.of(ROOM).owed().number();
         memory = tell(memory, told(2, 2, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT,
-            RELAY, false, RoomFacts.NEVER, debt, seconds(2))), 2);
+            RELAY, false, RoomFacts.NEVER, seconds(2))), 2);
         memory = tell(memory, told(3, 3, new RoomEvent.Answered(2, Restore.Delivery.UNSURE, false)), 3);
         memory = tell(memory, told(4, 4, report(DIRECT, Doing.STOPPED)), 4);
 
@@ -288,9 +287,8 @@ class MemoryTest {
         memory = tell(memory, told(3, 1, new RoomEvent.Answered(2, Restore.Delivery.ANSWERED, false)), 1);
         long seq = 4;
         for (long at : restores) {
-            long debt = memory.of(ROOM).owed().number();
             memory = tell(memory, told(seq, at, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT,
-                Loaded.DIRECT, RELAY, false, RoomFacts.NEVER, debt, seconds(at))), at);
+                Loaded.DIRECT, RELAY, false, RoomFacts.NEVER, seconds(at))), at);
             memory = tell(memory, told(seq + 1, at, new RoomEvent.Answered(seq, Restore.Delivery.ANSWERED, false)), at);
             seq += 2;
         }
@@ -321,9 +319,8 @@ class MemoryTest {
     void landingsOfRestoresCarryNoDebtPastTenMinutesFromTheLastSoundOrPress() {
         Memory memory = restoredAt();
         for (long at = 50, seq = 4; at < 550; at += 100, seq += 3) {
-            long debt = memory.of(ROOM).owed().number();
             memory = tell(memory, told(seq, at, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT,
-                Loaded.DIRECT, RELAY, false, RoomFacts.NEVER, debt, seconds(at))), at);
+                Loaded.DIRECT, RELAY, false, RoomFacts.NEVER, seconds(at))), at);
             memory = tell(memory, told(seq + 1, at, new RoomEvent.Answered(seq, Restore.Delivery.UNSURE, false)), at);
             memory = tell(memory, told(seq + 2, at + 1, report(DIRECT, Doing.STOPPED)), at + 1);
         }
@@ -482,5 +479,17 @@ class MemoryTest {
 
         assertThat(tell(sent, told(2, 31, neverArrived(1)), 31).of(ROOM).owed()).isNull();
         assertThat(tell(sent, told(2, 32, neverArrived(1)), 32).of(ROOM).owed()).isNotNull();
+    }
+
+    /** Section 3 (O-7): a restore is the debt's that was open when its read began, though a late event remakes it. */
+    @Test
+    void aRestoreStillCountsWhenALateEventBecomesTheOneThatMadeItsDebt() {
+        Memory memory = tell(Memory.empty(), told(10, 5, Rooms.judged(Restore.Cause.LISTENER_LOST, 5)), 5);
+        memory = tell(memory, told(11, 10, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT,
+            RELAY, false, RoomFacts.NEVER, seconds(10))), 10);
+
+        memory = tell(memory, told(9, 4, Rooms.judged(Restore.Cause.LISTENER_LOST, 4)), 11);
+
+        assertThat(memory.of(ROOM).owed().tries()).isEqualTo(1);
     }
 }

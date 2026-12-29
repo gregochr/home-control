@@ -79,7 +79,7 @@ final class RoomDebts {
 
     private void load(RoomEvent.LoadSent load) {
         boolean restore = load.by() == RoomEvent.By.RESTORE;
-        boolean own = restore && openWhen(load.debt(), load.readAt());
+        boolean own = restore && openWhen(load.readAt());
         if (own) {
             useUpTheStop();
             room.owed = restoreOf(room.owed, load);
@@ -95,9 +95,12 @@ final class RoomDebts {
         }
     }
 
-    /** Whether the debt of this number is open, and was as it is when a read that began at {@code readAt} did. */
-    private boolean openWhen(long debt, long readAt) {
-        return room.owed != null && room.owed.number() == debt && room.owed.from() - readAt <= 0;
+    /**
+     * Whether the debt open now is the one a read that began at {@code readAt} saw: by when it was made or last
+     * renewed, not by its number, which a late event that comes to be the one that made it changes.
+     */
+    private boolean openWhen(long readAt) {
+        return room.owed != null && room.openedAt - readAt <= 0;
     }
 
     /** A restore goes out: for a room seen stopped since the press, the one stop to undo is used up. */
@@ -320,7 +323,7 @@ final class RoomDebts {
     }
 
     private void left(RoomEvent.Left left) {
-        if (!openWhen(left.debt(), left.readAt())) {
+        if (!openWhen(left.readAt())) {
             return;
         }
         if (left.why() == Restore.Why.CHOSEN_ELSE) {

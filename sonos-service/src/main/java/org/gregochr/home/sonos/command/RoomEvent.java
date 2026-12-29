@@ -42,16 +42,16 @@ sealed interface RoomEvent {
     }
 
     /** A load with Play goes out; its number is the load's. {@code pressedAt} is its press's time, else NEVER. *
-     * <p>A restore names the debt it restores, by its number {@code debt}, and when the read it was decided on began:
-     * it is that debt's only while the debt has not been renewed since, and it never makes one.
+     * <p>A restore says when the read it was decided on began: it is the restore of the debt that was open then, only
+     * while that debt has not been renewed since, and it never makes one.
      */
     record LoadSent(By by, String key, String address, Loaded loaded, String replaced, boolean replacedPlaying,
-                    long pressedAt, long debt, long readAt) implements RoomEvent {
+                    long pressedAt, long readAt) implements RoomEvent {
 
-        /** A load that is no restore: it names no debt. */
+        /** A load that is no restore: it was decided on no read. */
         LoadSent(By by, String key, String address, Loaded loaded, String replaced, boolean replacedPlaying,
                  long pressedAt) {
-            this(by, key, address, loaded, replaced, replacedPlaying, pressedAt, 0, 0);
+            this(by, key, address, loaded, replaced, replacedPlaying, pressedAt, 0);
         }
     }
 
@@ -124,7 +124,7 @@ sealed interface RoomEvent {
     record Joined(String leader) implements RoomEvent {
     }
 
-    /** The debt numbered {@code debt} ends, decided on a read begun at {@code readAt}. */
-    record Left(Restore.Why why, long debt, long readAt) implements RoomEvent {
+    /** The debt open when a read begun at {@code readAt} was decided on ends. */
+    record Left(Restore.Why why, long readAt) implements RoomEvent {
     }
 }
