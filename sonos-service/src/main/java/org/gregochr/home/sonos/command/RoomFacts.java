@@ -50,9 +50,9 @@ import org.gregochr.home.sonos.command.Restore.Owed;
 record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long quietAt, Owed owed, Kept kept,
                  boolean playedThere, boolean playedElsewhere, long pausedSince, int missed, long followsSince,
                  long regroupedAt, boolean leads, int waiting, boolean judging, boolean closing, long resignedAt,
-                 String address, boolean awaitingWord, long wordAt, Map<Long, Sent> loads, Map<String, Sent> unanswered, Doing said,
-                 Doing settled, boolean pauseExplains, boolean playExplains, Map<Cause, Long> judged,
-                 long restoreUntil, long loadedAt, String lastKey) {
+                 String address, boolean awaitingWord, long wordAt, Map<Long, Sent> loads,
+                 Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
+                 Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
