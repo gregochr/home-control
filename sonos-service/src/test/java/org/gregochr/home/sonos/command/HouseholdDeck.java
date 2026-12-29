@@ -155,6 +155,9 @@ abstract class HouseholdDeck extends HouseholdWorld {
         if (!room.reachable || chance(Draw.ANSWERS, 5)) {
             return;
         }
+        if (!moving(room)) {
+            diaries.get(room.number).wantsNothing();
+        }
         pauseRuns(room, press);
     }
 
