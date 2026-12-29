@@ -28,31 +28,9 @@ final class Diary {
     /** What a person can do at the speaker. */
     enum Kind { PAUSE, STOP, START }
 
-    /** A music or silence press; {@code since} is when it ran, else when it was pressed. */
-    private static final class Press {
-        private final long at;
-        private long since;
-        private boolean music;
-        private boolean ran;
-        private boolean heard;
-        private boolean stopped;
-        private boolean used;
-        private int stops;
-        /** The address it loaded, or null for a play of what the room holds. */
-        private Address on;
-        /** Why a silence that never reached the speaker is one the service no longer has, or null. */
-        private String forgotten;
-
-        Press(long at, boolean music) {
-            this.at = at;
-            this.since = at;
-            this.music = music;
-        }
-    }
-
     private long allow;
     private int restores;
-    private Press press;
+    private DiaryPress press;
     private final List<Act> acts = new ArrayList<>();
     /** What happened since the room last sounded that makes a stop nobody's by design, or null. */
     String trouble;
@@ -239,7 +217,7 @@ final class Diary {
     /** Whether no music is waited for: none wanted, or too long ago, or quiet chosen, or tried often enough. */
     private boolean notAskedFor(long second) {
         return wanted == null || second - wantedAt > OWED_FOR || press != null && !press.music
-                || silence(latest(second)) || reached >= 5;
+                || DiaryPress.silence(press, latest(second)) || reached >= 5;
     }
 
     /** Whether the silence has not yet lasted: no long wait may hold back a first try, so with none gone out, 60 s. */
@@ -264,7 +242,7 @@ final class Diary {
 
     void pressed(long second, boolean music) {
         staleQuiet &= !music;
-        press = new Press(second, music);
+        press = new DiaryPress(second, music);
     }
 
     /** Whether our station of this key is still waited for: wanted, and not heard since it was. */
@@ -414,18 +392,6 @@ final class Diary {
         return last;
     }
 
-    private boolean silence(Act act) {
-        if (act != null && (press == null || act.at > press.since)) {
-            return act.kind != Kind.START && !act.undone;
-        }
-        return press != null && !press.music;
-    }
-
-    private boolean quickStop(Act act) {
-        return act != null && act.kind == Kind.STOP && press != null && press.music && press.ran && !press.heard
-            && !press.used && press.stops == 1 && act.at >= press.at && act.at - press.at <= 30;
-    }
-
     /**
      * A restore goes out: what is wrong with it, or null.
      *
@@ -438,7 +404,7 @@ final class Diary {
         String quiet = afterQuiet(second, playingUntold);
         // The one stop it undoes is no silence any more: this restore's own later tries are allowed too.
         for (Act undoing : new Act[] {latest(second), last(second, true)}) {
-            if (quickStop(undoing)) {
+            if (DiaryPress.quickStop(press, undoing)) {
                 undoing.undone = true;
             }
         }
@@ -464,7 +430,7 @@ final class Diary {
     /** Check 2: what is known says silence, and no excuse explains it; else what only the story knows. */
     private String afterQuiet(long second, boolean playingUntold) {
         Act act = latest(second);
-        if (silence(act) && !quickStop(act)) {
+        if (DiaryPress.silence(press, act) && !DiaryPress.quickStop(press, act)) {
             boolean pressed = act == null || press != null && act.at <= press.since;
             if (pressed && press.forgotten != null) {
                 excused.add(press.forgotten);
@@ -485,7 +451,7 @@ final class Diary {
     /** What only the story knows says silence: a fault unless there is a name for why it could not be known. */
     private String unseen(long second, Act known) {
         Act done = last(second, true);
-        if (done != known && silence(done) && !quickStop(done)) {
+        if (done != known && DiaryPress.silence(press, done) && !DiaryPress.quickStop(press, done)) {
             if (done.excuse == null) {
                 return "check 2: after a silence nothing has read";
             }

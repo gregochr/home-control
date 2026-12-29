@@ -1,0 +1,320 @@
+package org.gregochr.home.sonos.command;
+
+import org.gregochr.home.sonos.command.Restore.Doing;
+import org.gregochr.home.sonos.command.Restore.Ended;
+import org.gregochr.home.sonos.command.Restore.Evidence;
+import org.gregochr.home.sonos.command.Restore.Observation;
+import org.gregochr.home.sonos.command.RoomFacts.Last;
+import org.gregochr.home.sonos.command.RoomFacts.Sent;
+
+/** What a {@link RoomChange} makes of its speaker being seen, reported or read, and of the sound it makes. */
+final class RoomSight {
+
+    private final RoomChange room;
+    /** When what is being seen happened, for the intents: now, or the doubted report's time where a read agrees. */
+    private long told;
+
+    RoomSight(RoomChange room) {
+        this.room = room;
+        this.told = room.now;
+    }
+
+    /** The first thing a speaker says after it was out of reach: what an out of reach debt counts from. */
+    private boolean word() {
+        if (!room.awaitingWord) {
+            return false;
+        }
+        room.awaitingWord = false;
+        room.wordAt = room.now;
+        new RoomDebts(room).firstWord();
+        return true;
+    }
+
+    /** What any look at the speaker shows. */
+    private void looked(Observation seen) {
+        if (room.address != null && !room.address.equals(seen.address())) {
+            // Another address: what was given up on is no longer there.
+            room.resignedAt = RoomFacts.NEVER;
+        }
+        room.address = seen.address();
+        since(seen);
+        movedFromWhereItStood(seen);
+        if (seen.doing() == Doing.PLAYING) {
+            // Seen playing there: it has arrived.
+            room.unanswered.remove(seen.address());
+            room.loads.replaceAll((load, sent) -> sent.address().equals(seen.address())
+                ? sent.seenArrived() : sent);
+        }
+    }
+
+    /** A room seen anywhere but stopped at a load's address: stopped there again is a change, and a landing. */
+    private void movedFromWhereItStood(Observation seen) {
+        room.loads.replaceAll((load, sent) -> stands(sent, seen) ? sent : sent.seenOtherwise());
+        room.unanswered.replaceAll((where, sent) -> stands(sent, seen) ? sent : sent.seenOtherwise());
+    }
+
+    private static boolean stands(Sent sent, Observation seen) {
+        return seen.doing() == Doing.STOPPED && sent.address().equals(seen.address());
+    }
+
+    /** Since when it follows another player, and when it was last seen quiet. */
+    private void since(Observation seen) {
+        if (seen.address() == null || !seen.address().startsWith("x-rincon:")) {
+            room.followsSince = RoomFacts.NEVER;
+        } else if (room.followsSince == RoomFacts.NEVER) {
+            room.followsSince = room.now;
+        }
+        if (seen.doing() == Doing.STOPPED) {
+            room.stoppedAt = room.now;
+        }
+        if (seen.doing() == Doing.STOPPED || seen.doing() == Doing.PAUSED) {
+            room.quietAt = room.now;
+        }
+    }
+
+    /** Whether a read was answered; one that was not says nothing. */
+    private boolean answered(Observation seen) {
+        if (seen.address() == null) {
+            room.missed++;
+            return false;
+        }
+        room.missed = 0;
+        room.judging = false;
+        return true;
+    }
+
+    /**
+     * The speaker, reported or read: one and the same, and what a stop was is found here and nowhere else. A report
+     * that may be old news is not seen at all until a read has said ({@link News}).
+     */
+    void seen(RoomEvent.Seen what) {
+        if (what.from() == RoomEvent.From.REPORT) {
+            report(what);
+        } else {
+            read(what);
+        }
+    }
+
+    private void report(RoomEvent.Seen what) {
+        switch (room.news.of(what.seen(), room.now)) {
+            case OLD -> {
+                // About older music: no word about now.
+            }
+            case DOUBTED ->
+                room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.first()));
+            case COUNTS -> {
+                room.news = room.news.settled();
+                look(what);
+            }
+        }
+    }
+
+    /**
+     * A read, which is never old news. The one a doubted report asked for is begun after the call ended: where it
+     * agrees, the report dates what it found; where it failed, a stop or pause reported is someone's.
+     */
+    private void read(RoomEvent.Seen what) {
+        News.Report doubted = room.loads.isEmpty() ? room.news.doubted() : null;
+        if (doubted != null) {
+            room.news = room.news.settled();
+        }
+        if (!answered(what.seen())) {
+            if (doubted != null) {
+                takenAsTold(doubted);
+            }
+            return;
+        }
+        room.news = room.news.found(what.seen().address());
+        if (doubted != null && doubted.seen().doing() == what.seen().doing()
+                && doubted.seen().address().equals(what.seen().address())) {
+            told = doubted.at();
+            look(new RoomEvent.Seen(what.seen(), what.heard(), RoomEvent.From.REPORT, doubted.first()));
+        } else {
+            look(what);
+        }
+    }
+
+    /** The read failed: a stop or pause reported stands, and a report that it played said nothing. */
+    private void takenAsTold(News.Report doubted) {
+        Doing doing = doubted.seen().doing();
+        if (doing == Doing.STOPPED || doing == Doing.PAUSED) {
+            told = doubted.at();
+            look(new RoomEvent.Seen(doubted.seen(), doubted.heard(), RoomEvent.From.REPORT, doubted.first()));
+        }
+    }
+
+    private void look(RoomEvent.Seen what) {
+        Observation seen = what.seen();
+        // The first word of a new subscription, or of a member come to lead, is a state and no change.
+        final boolean first = what.first() || room.newLead;
+        room.newLead = false;
+        final boolean spellWord = word();
+        final Doing was = room.said;
+        final Doing wasSettled = room.settled;
+        room.said = seen.doing();
+        if (seen.doing() != Doing.TRANSITIONING) {
+            room.settled = seen.doing();
+        }
+        paused(seen.doing(), room.now);
+        looked(seen);
+        movingElsewhere(seen, what.heard());
+        moving(seen, what.heard());
+        heardAtStart(what);
+        if (new RoomDebts(room).landed(seen)) {
+            return;
+        }
+        switch (seen.doing()) {
+            case PLAYING -> playingSeen(what, first, wasSettled, spellWord);
+            case PAUSED -> pausedSeen(first, was);
+            case STOPPED -> stoppedSeen(what, first, was, spellWord);
+            case TRANSITIONING -> {
+                // Opening says nothing of anyone's doing.
+            }
+        }
+    }
+
+    /** A new run that hears the room playing, or about to, at its start: it is alive. */
+    private void heardAtStart(RoomEvent.Seen what) {
+        if (what.first() && (what.seen().doing() == Doing.PLAYING || what.seen().doing() == Doing.TRANSITIONING)) {
+            room.aliveAt = room.now;
+        }
+    }
+
+    private void pausedSeen(boolean first, Doing was) {
+        if (room.pauseExplains) {
+            room.pauseExplains = false;
+            return;
+        }
+        room.playExplains = false;
+        room.wish = room.wish.silenceReached();
+        if (was != Doing.PAUSED && !first) {
+            room.wish = room.wish.did(Wish.Kind.PAUSE, told);
+        }
+    }
+
+    /**
+     * A stop is ours (our pause, our load not yet answered, or one the debt's cause excuses until a restore of it has
+     * been answered), or it is no change, or it is a person's.
+     */
+    private void stoppedSeen(RoomEvent.Seen what, boolean first, Doing was, boolean spellWord) {
+        if (room.pauseExplains) {
+            room.pauseExplains = false;
+            return;
+        }
+        if (!room.loads.isEmpty() || exempt(what.seen(), what.heard())) {
+            return;
+        }
+        room.playExplains = false;
+        room.wish = room.wish.silenceReached();
+        boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !first;
+        // A read can't say when: music pressed since it was last heard makes an old stop older than the press.
+        boolean older = what.from() == RoomEvent.From.READ && room.owed != null
+            && room.facts().otherPressSinceMoving(room.owed);
+        if (stopping && !older) {
+            room.wish = room.wish.did(Wish.Kind.STOP, told);
+        }
+    }
+
+    /** Whether PLAYING from what it did before is a person's start: see 3.5 and version 3. */
+    private boolean aStart(Doing wasSettled, boolean first) {
+        boolean fromQuiet = wasSettled == Doing.STOPPED || wasSettled == Doing.PAUSED;
+        boolean oursIsOpen = room.waiting > 0 || room.playExplains;
+        return room.wish.last() == Last.SILENCE && fromQuiet && !oursIsOpen
+            && (room.wish.actGoverns() || afterAPress(first));
+    }
+
+    /** After a silence pressed here: not the first word, and after one that ran, only once seen quiet since. */
+    private boolean afterAPress(boolean first) {
+        Wish.Press press = room.wish.press();
+        return !first && (press.ranAt() == RoomFacts.NEVER || room.quietAt - press.ranAt() >= 0);
+    }
+
+    private void playingSeen(RoomEvent.Seen what, boolean first, Doing wasSettled, boolean spellWord) {
+        playing(what.seen());
+        pay(what.seen(), what.heard());
+        if (!first && aStart(wasSettled, spellWord)) {
+            room.wish = room.wish.did(Wish.Kind.START, told);
+            room.aliveAt = room.now;
+        }
+        room.playExplains = false;
+        room.pauseExplains = false;
+    }
+
+    /** Seen going, or our audio reaching it: what a stop found by a later read is compared with. */
+    private void moving(Observation seen, Evidence evidence) {
+        if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING || evidence.connectedSent()) {
+            room.movedAt = room.now;
+        }
+    }
+
+    /** Sound of the music: it pays a debt, and is what was last heard. */
+    void pay(Observation seen, Evidence evidence) {
+        boolean sounds;
+        if (room.owed == null) {
+            sounds = RoomFacts.heard(seen, evidence);
+        } else {
+            // A room that no longer leads this music is not where it would sound, and the relay's dies with shutdown.
+            // Nor is what the load was to replace, still playing: its load has not been seen (section 1).
+            sounds = room.leads && !(room.closing && seen.relayed()) && !Restore.wasThere(seen, room.owed)
+                && Restore.sound(room.owed, seen, evidence, room.now);
+            if (sounds) {
+                room.owed = null;
+                room.restoreUntil = RoomFacts.NEVER;
+            }
+        }
+        if (sounds) {
+            room.heardAt = room.now;
+        }
+    }
+
+    private void playing(Observation seen) {
+        if (room.owed != null) {
+            room.playedThere |= seen.address().equals(room.owed.replaced());
+            room.playedElsewhere |= notOurs(seen);
+        }
+    }
+
+    /** Neither of the debt's addresses, nor empty. */
+    private static boolean notOurs(Observation seen) {
+        return seen.address() != null && !seen.relayed() && !seen.direct() && !seen.address().isEmpty();
+    }
+
+    /**
+     * Notes the address of a speaker seen going somewhere that is not ours: what follows there is a person's. Ours
+     * are any relay address of ours that no audio goes to, as a dead connection may be running out, and the debt's
+     * own station's own address; another station's own address needs no relay, so it was chosen.
+     */
+    private void movingElsewhere(Observation seen, Evidence evidence) {
+        boolean moving = seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING;
+        if (!moving || room.owed == null || seen.address() == null || seen.address().isEmpty() || seen.direct()) {
+            return;
+        }
+        if (!seen.anyRelay() || Restore.counted(room.owed, evidence).connectedSent()) {
+            room.elsewhere = seen.address();
+        }
+    }
+
+    private void paused(Doing doing, long since) {
+        if (doing != Doing.PAUSED) {
+            room.pausedSince = RoomFacts.NEVER;
+        } else if (room.pausedSince == RoomFacts.NEVER) {
+            room.pausedSince = since;
+        }
+    }
+
+    /** The stops that are nobody's doing: the row decides at the next read. */
+    private boolean exempt(Observation seen, Evidence evidence) {
+        if (room.owed == null || room.owed.restored()) {
+            return false;
+        }
+        Evidence counted = Restore.counted(room.owed, evidence);
+        return switch (room.owed.cause()) {
+            case STATION_FAILED, LEFT_OVER -> true;
+            // Back and seen going elsewhere, what follows there is a person's; on ours it can't be told (W8).
+            case OUT_OF_REACH -> !seen.address().equals(room.elsewhere);
+            case LISTENER_LOST -> counted.ending() != Ended.BY_SPEAKER;
+            case LOADED -> room.owed.by() == RoomEvent.By.MOVE && seen.relayed() && !counted.joined();
+            case PRESSED, HANDED_BACK -> false;
+        };
+    }
+}

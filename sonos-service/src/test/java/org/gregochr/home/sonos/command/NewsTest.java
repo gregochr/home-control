@@ -217,4 +217,27 @@ class NewsTest {
             assertThat(room.facts().news()).isEqualTo(News.none());
         }
     }
+
+    /**
+     * A load is answered, the speaker is reported stopped just after, and a read finds it moving: the read's doing,
+     * address and delay as given.
+     */
+    private static Last afterAStopJustAfterTheAnswer(long stopped, RoomEvent then) {
+        return room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, RELAY, true))
+            .answered(1, Delivery.ANSWERED, false)
+            .at(2, report(RELAY, Doing.TRANSITIONING)).at(stopped, report(RELAY, Doing.STOPPED))
+            .at(stopped + 1, then).facts().last();
+    }
+
+    @Test
+    void aStopReportedJustAfterOurLoadIsNotTakenUntilSomethingSaysSo() {
+        assertThat(afterAStopJustAfterTheAnswer(30, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
+        assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.PLAYING))).isEqualTo(Last.MUSIC);
+        assertThat(afterAStopJustAfterTheAnswer(3, read(ALBUM, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
+        assertThat(afterAStopJustAfterTheAnswer(3, report(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
+        // A read that finds it stopped, or one that fails: someone's. Later than 30 s it counts at once.
+        assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.STOPPED))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(3, look(Observation.none()))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(31, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
+    }
 }

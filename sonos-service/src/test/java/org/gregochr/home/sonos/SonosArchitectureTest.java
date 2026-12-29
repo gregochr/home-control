@@ -56,7 +56,7 @@ class SonosArchitectureTest {
 
     /** Whether music comes back is decided in one pure function (docs/STEP-11.md 3.5). */
     private static final String PURE = ".*\\.command\\."
-        + "(Restore|RoomFacts|RoomEvent|RoomChange|RoomDebts|Wish|News|Memory|Told|Mark)(\\$.*)?";
+        + "(Restore|RoomFacts|RoomEvent|RoomChange|RoomSight|RoomDebts|Wish|News|Memory|Told|Mark)(\\$.*)?";
 
     @ArchTest
     static final ArchRule THE_DECISION_TO_RESTORE_IS_PURE = classes()

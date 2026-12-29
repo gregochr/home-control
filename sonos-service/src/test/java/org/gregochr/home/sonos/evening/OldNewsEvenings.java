@@ -28,7 +28,8 @@ final class OldNewsEvenings {
             .at(11, What.LATE_REPORT, "RADIO_RELAY PLAYING").hears(300, 1, Sound.SECOND_STATION);
         new Night("V7", "as V3, the late STOPPED names no address")
             .room(Address.RADIO_RELAY, State.STOPPED).at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED")
-            .at(11, What.LATE_REPORT, "RADIO_RELAY STOPPED UNNAMED").at(13, What.MUSIC_HEARD).hears(300, 0, Sound.SECOND_STATION);
+            .at(11, What.LATE_REPORT, "RADIO_RELAY STOPPED UNNAMED")
+            .at(13, What.MUSIC_HEARD).hears(300, 0, Sound.SECOND_STATION);
         new Night("V8", "a second favourite opening, something else picked in the app within 10 s")
             .sounding().at(9, What.STATION_SLOW, "1000").at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED")
             .at(12, What.SPEAKER_CONNECTS).at(18, What.APP_PLAY, "ALBUM").hears(300, 0, Sound.ALBUM);

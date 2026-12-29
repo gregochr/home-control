@@ -111,10 +111,6 @@ final class EveningPlayer implements ShellWorld {
         }
     }
 
-    private void report(EveningRoom room) {
-        room.report(alive, t);
-    }
-
     private long tell(EveningRoom room, RoomEvent event) {
         return room.tell(event, t);
     }
@@ -137,7 +133,7 @@ final class EveningPlayer implements ShellWorld {
             room.doing = TRANSITIONING;
             room.opening = false;
         }
-        report(room);
+        room.report(alive, t);
     }
 
     @Override
@@ -266,12 +262,12 @@ final class EveningPlayer implements ShellWorld {
                 leader.connect(alive, t);
                 leader.doing = PLAYING;
                 leader.opening = false;
-                report(leader);
+                leader.report(alive, t);
             }
             case SAYS_PLAYING -> {
                 Restore.Doing is = leader.doing;
                 leader.doing = PLAYING;
-                report(leader);
+                leader.report(alive, t);
                 leader.doing = is;
             }
             case GIVES_UP, APP_STOP -> {
@@ -282,9 +278,9 @@ final class EveningPlayer implements ShellWorld {
             case APP_PLAY -> appPlay(leader, step, Address.valueOf(words[0]));
             case REBUFFERS -> {
                 leader.doing = TRANSITIONING;
-                report(leader);
+                leader.report(alive, t);
                 leader.doing = PLAYING;
-                report(leader);
+                leader.report(alive, t);
             }
             case AWAY -> { // The relay writes into the dead connection for a while before it gives it up.
                 leader.offline(alive, t, words[0].equals("UNTOLD") ? Long.parseLong(words[1]) : 0);
@@ -307,7 +303,7 @@ final class EveningPlayer implements ShellWorld {
         leader.doing = PLAYING;
         leader.connect(alive, t);
         if (!step.reportLost()) {
-            report(leader);
+            leader.report(alive, t);
         }
     }
 
@@ -352,7 +348,7 @@ final class EveningPlayer implements ShellWorld {
         room.doing = doing;
         room.opening = false;
         if (!step.reportLost()) {
-            report(room);
+            room.report(alive, t);
         }
     }
 
@@ -375,7 +371,7 @@ final class EveningPlayer implements ShellWorld {
         room.opening = false;
         room.doing = answer.equals("ANSWERED") ? TRANSITIONING : STOPPED;
         room.answered(load, answer.equals("ANSWERED") ? Restore.Delivery.ANSWERED : Restore.Delivery.UNSURE, false, t);
-        report(room);
+        room.report(alive, t);
     }
 
     private void move(EveningRoom room, String answer) {
@@ -388,7 +384,7 @@ final class EveningPlayer implements ShellWorld {
         room.address = Address.RADIO_RELAY;
         room.doing = TRANSITIONING;
         room.answered(load, Restore.Delivery.ANSWERED, false, t);
-        report(room);
+        room.report(alive, t);
     }
 
     private void back(EveningRoom room, String[] words) {
@@ -398,7 +394,7 @@ final class EveningPlayer implements ShellWorld {
             room.address = Address.valueOf(words[1]);
         }
         // As a real speaker does: it says it plays, and only then fetches.
-        report(room);
+        room.report(alive, t);
         // One that only says so, on the connection it had, fetches nothing.
         if (room.doing == PLAYING && !(words.length > 1 && words[1].equals("STALE"))) {
             room.connect(alive, t);
@@ -447,8 +443,8 @@ final class EveningPlayer implements ShellWorld {
         } else {
             told.run();
         }
-        report(leaver);
-        report(next);
+        leaver.report(alive, t);
+        next.report(alive, t);
     }
 
     /** What happens with no one's doing. */
@@ -474,7 +470,7 @@ final class EveningPlayer implements ShellWorld {
         if (!EveningRoom.relay(room.address) || !room.cantReach) {
             room.connect(alive, t);
             room.doing = PLAYING;
-            report(room);
+            room.report(alive, t);
         }
     }
 

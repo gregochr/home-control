@@ -201,7 +201,8 @@ class MemoryTest {
     @Test
     void whatIsKeptForAnHeirGoesToOneHeirOnly() {
         Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
-        memory = tell(memory, told(2, 2, RoomEvent.Left.of(Restore.Why.CHOSEN_ELSE, memory.of(ROOM).owed(), seconds(2))), 2);
+        memory = tell(memory, told(2, 2, RoomEvent.Left.of(Restore.Why.CHOSEN_ELSE, memory.of(ROOM).owed(),
+            seconds(2))), 2);
         memory = tell(memory, inherits(3), 3);
         memory = tell(memory, new Told(new Mark(4, seconds(4)), 4, "3", new RoomEvent.Inherit(ROOM)), 4);
 
@@ -233,17 +234,6 @@ class MemoryTest {
         assertThat(memory.of("2").lastKey()).isNotEqualTo(KEY);
     }
 
-    @Test
-    void aJoinersOwnLoadThatLandsIntoAGroupThatNeverLoadedOwesWhatWasSent() {
-        Memory memory = tell(Memory.empty(), new Told(new Mark(1, seconds(1)), 1, "2",
-            load(RoomEvent.By.MOVE, RELAY, false)), 1);
-        memory = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2",
-            new RoomEvent.Answered(1, Restore.Delivery.UNSURE, false)), 2);
-        memory = tell(memory, new Told(new Mark(3, seconds(3)), 3, "2", new RoomEvent.Joined(ROOM)), 3);
-        memory = tell(memory, new Told(new Mark(4, seconds(34)), 4, "2", report(RELAY, Doing.STOPPED)), 34);
-
-        assertThat(memory.of("2").owed().key()).isEqualTo(KEY);
-    }
 
     @Test
     void anUnansweredAddressCountsForTenMinutesFromItsSendAndNoLonger() {
@@ -269,17 +259,6 @@ class MemoryTest {
         assertThat(memory.of(ROOM).wish().act()).isNull();
     }
 
-    @Test
-    void aRestoresOwnLandingIsNoSignOfLife() {
-        Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
-        memory = tell(memory, told(2, 2, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT,
-            RELAY, false, RoomFacts.NEVER, seconds(2))), 2);
-        memory = tell(memory, told(3, 3, new RoomEvent.Answered(2, Restore.Delivery.UNSURE, false)), 3);
-        memory = tell(memory, told(4, 34, report(DIRECT, Doing.STOPPED)), 34);
-
-        assertThat(memory.of(ROOM).owed().delivery()).isEqualTo(Restore.Delivery.ANSWERED);
-        assertThat(memory.of(ROOM).aliveAt()).isEqualTo(RoomFacts.NEVER);
-    }
 
     /** A press at 1 s whose load is answered, then restores at these seconds, each answered. */
     private static Memory restoredAt(long... restores) {

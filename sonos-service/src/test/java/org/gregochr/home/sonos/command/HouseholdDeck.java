@@ -12,7 +12,7 @@ import org.gregochr.home.sonos.command.RoomEvent.By;
 import org.gregochr.home.sonos.evening.Evening.Address;
 
 /** What is asked of the service in a random story: presses on the deck, and the loads they bring. */
-abstract class HouseholdDeck extends HouseholdWorld {
+abstract class HouseholdDeck extends HouseholdSpeakers {
 
     HouseholdDeck(long seed, Set<String> excused, StringBuilder log) {
         super(seed, excused, log);

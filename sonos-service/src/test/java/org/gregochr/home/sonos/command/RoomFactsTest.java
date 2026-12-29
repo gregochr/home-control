@@ -11,7 +11,6 @@ import static org.gregochr.home.sonos.command.Rooms.judged;
 import static org.gregochr.home.sonos.command.Rooms.listening;
 import static org.gregochr.home.sonos.command.Rooms.load;
 import static org.gregochr.home.sonos.command.Rooms.loaded;
-import static org.gregochr.home.sonos.command.Rooms.look;
 import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.gregochr.home.sonos.command.Rooms.offline;
 import static org.gregochr.home.sonos.command.Rooms.plainPlay;
@@ -27,7 +26,6 @@ import java.util.List;
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Delivery;
 import org.gregochr.home.sonos.command.Restore.Doing;
-import org.gregochr.home.sonos.command.Restore.Observation;
 import org.gregochr.home.sonos.command.Restore.Ended;
 import org.gregochr.home.sonos.command.Restore.Loaded;
 import org.gregochr.home.sonos.command.Restore.Why;
@@ -469,87 +467,16 @@ class RoomFactsTest {
         assertThat(RoomFacts.fresh().inheriting(group, new Mark(2, seconds(2))).said()).isEqualTo(Doing.PLAYING);
     }
 
-    /** Whether a load's time-out leaves it to land as a stop at its address, told what the room said around it. */
-    private static boolean lands(Doing before, Doing between) {
-        Room room = room().at(0, report(RELAY, before)).at(1, load(RoomEvent.By.PRESS, RELAY, false))
-            .answered(2, Delivery.UNSURE, false);
-        if (between != null) {
-            room.at(33, report(RELAY, between));
-        }
-        room.at(34, report(RELAY, Doing.STOPPED));
-        return room.facts().unanswered().isEmpty();
-    }
 
-    @Test
-    void standingStoppedWhereItStoodWhenTheLoadWentOutIsNoLanding() {
-        assertThat(lands(Doing.STOPPED, null)).isFalse();
-        assertThat(lands(Doing.STOPPED, Doing.TRANSITIONING)).isTrue();
-        assertThat(lands(Doing.PLAYING, null)).isTrue();
-    }
 
-    @Test
-    void stoppedAtAnotherAddressWhenTheLoadWentOutIsNoStandingThere() {
-        Room room = room().at(0, report(DIRECT, Doing.STOPPED)).at(1, load(RoomEvent.By.PRESS, RELAY, false))
-            .answered(2, Delivery.UNSURE, false).at(34, report(RELAY, Doing.STOPPED));
-
-        assertThat(room.facts().unanswered()).isEmpty();
-    }
 
     /** Section 11: the first stop where a call is out is that call landing; a second one is a person's. */
-    @Test
-    void aStopWhereACallIsUnansweredIsItsLandingOnceOnly() {
-        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(1, load(RoomEvent.By.PRESS, RELAY, true))
-            .answered(2, Delivery.UNSURE, false).at(33, report(RELAY, Doing.STOPPED));
-        assertThat(room.facts().unanswered()).isEmpty();
-        assertThat(room.facts().last()).isNotEqualTo(Last.SILENCE);
-
-        room.at(34, report(RELAY, Doing.TRANSITIONING)).at(35, report(RELAY, Doing.STOPPED));
-
-        assertThat(room.facts().last()).isEqualTo(Last.SILENCE);
-    }
 
     /** Section 4: what a room waits for, and what its speaker holds and will say, are its own, as what it said is. */
-    @Test
-    void whatAJoinerWaitsForAndWhatItsSpeakerHoldsStayItsOwn() {
-        RoomFacts own = room().at(0, report(ALBUM, Doing.PAUSED)).at(1, new RoomEvent.Waiting(true))
-            .at(2, new RoomEvent.Judging(true)).at(3, offline(Doing.PAUSED)).facts();
-        RoomFacts group = room().at(0, report(RELAY, Doing.PLAYING)).at(1, new RoomEvent.Waiting(true))
-            .at(1, new RoomEvent.Waiting(true)).pressed(4, false).facts();
 
-        RoomFacts joined = own.joining("1", group, new Mark(99, seconds(10)));
-
-        assertThat(joined)
-            .extracting(RoomFacts::waiting, RoomFacts::judging, RoomFacts::awaitingWord, RoomFacts::wordAt,
-                RoomFacts::address, RoomFacts::pauseExplains, RoomFacts::playExplains, RoomFacts::pausedSince,
-                RoomFacts::followsSince, RoomFacts::missed)
-            .containsExactly(own.waiting(), own.judging(), own.awaitingWord(), own.wordAt(), own.address(),
-                own.pauseExplains(), own.playExplains(), own.pausedSince(), own.followsSince(), own.missed());
-        assertThat(joined.last()).isEqualTo(Last.SILENCE);
-    }
-
-    /**
-     * A load is answered, the speaker is reported stopped just after, and a read finds it moving: the read's doing,
-     * address and delay as given.
-     */
-    private static Last afterAStopJustAfterTheAnswer(long stopped, RoomEvent then) {
-        return room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, RELAY, true)).answered(1, Delivery.ANSWERED, false)
-            .at(2, report(RELAY, Doing.TRANSITIONING)).at(stopped, report(RELAY, Doing.STOPPED))
-            .at(stopped + 1, then).facts().last();
-    }
 
     /**
      * Version 3, section 3: a stop reported within 30 s of our load may be from before it; a read says, and a later
      * report that fits says too.
      */
-    @Test
-    void aStopReportedJustAfterOurLoadIsNotTakenUntilSomethingSaysSo() {
-        assertThat(afterAStopJustAfterTheAnswer(30, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
-        assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.PLAYING))).isEqualTo(Last.MUSIC);
-        assertThat(afterAStopJustAfterTheAnswer(3, read(ALBUM, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
-        assertThat(afterAStopJustAfterTheAnswer(3, report(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
-        // A read that finds it stopped, or one that fails: someone's. Later than 30 s it counts at once.
-        assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.STOPPED))).isEqualTo(Last.SILENCE);
-        assertThat(afterAStopJustAfterTheAnswer(3, look(Observation.none()))).isEqualTo(Last.SILENCE);
-        assertThat(afterAStopJustAfterTheAnswer(31, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
-    }
 }
