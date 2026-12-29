@@ -264,11 +264,13 @@ abstract class HouseholdWorld implements ShellWorld {
         landings.add(new Landing(room, address, t + 1 + random.nextInt(chance(4) ? 500 : 60)));
     }
 
-    /** A speaker fetching a dead station itself plays its buffer out, then stops. */
+    /** A speaker fetching a dead station itself plays its buffer out, or gives up opening it, then stops. */
     void starves(EveningRoom room) {
-        if (room.reachable && EveningRoom.direct(room.address) && room.doing == PLAYING && !stationAlive(room)
+        if (room.reachable && EveningRoom.direct(room.address)
+                && (room.doing == PLAYING || room.doing == TRANSITIONING) && !stationAlive(room)
                 && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER) {
             room.doing = STOPPED;
+            room.opening = false;
             room.report(false, t);
         }
     }

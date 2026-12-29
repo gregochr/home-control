@@ -91,6 +91,20 @@ final class Diary {
         restores = 0;
     }
 
+    /** What is wanted, to give back if the play that changed it never arrives. */
+    record Wanted(long at, String key, int reached) {
+    }
+
+    Wanted asWanted() {
+        return new Wanted(wantedAt, wanted, reached);
+    }
+
+    void wantsAsBefore(Wanted was) {
+        wantedAt = was.at();
+        wanted = was.key();
+        reached = was.reached();
+    }
+
     /** Our station of this key sounds, or is asked for. */
     void wants(long second, String key) {
         wantedAt = second;
@@ -217,6 +231,11 @@ final class Diary {
         if (doing == Doing.PLAYING || doing == Doing.TRANSITIONING) {
             movingSeen = true;
         }
+    }
+
+    /** Whether the room was paused by a person whose report was lost and that no read has found. */
+    boolean pausedUnseen() {
+        return acts.stream().anyMatch(act -> act.kind == Kind.PAUSE && act.knownAt == UNKNOWN);
     }
 
     private Act latest(long now) {

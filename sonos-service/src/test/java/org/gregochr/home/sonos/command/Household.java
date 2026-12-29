@@ -64,6 +64,15 @@ final class Household extends HouseholdDeck {
 
     // --- The steps.
 
+    @Override
+    void meanwhile(EveningRoom room) {
+        if (chance(2)) {
+            spell(room);
+        } else {
+            group(room);
+        }
+    }
+
     private void step() {
         EveningRoom any = rooms.get(1 + random.nextInt(2));
         EveningRoom room = rooms.get(any.leader);
@@ -240,7 +249,7 @@ final class Household extends HouseholdDeck {
     /** The quiet swap of version 3, section 7. */
     private void swap(EveningRoom room) {
         boolean quiet = room.facts().last() == RoomFacts.Last.SILENCE || !moving(room);
-        if (!room.reachable || !EveningRoom.relay(room.address) || room.facts().owed() != null || !quiet) {
+        if (room.facts().owed() != null || !quiet) {
             return;
         }
         trace(room, "quiet swap");
