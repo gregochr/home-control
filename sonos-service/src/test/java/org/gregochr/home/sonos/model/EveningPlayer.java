@@ -275,7 +275,7 @@ final class EveningPlayer {
             playHeld(speaker, group);
         } else if (arg.equals("TIMES_OUT") && pressedCounts(speaker)) {
             truth.armedByPress(group, stage.world.now(), false);
-            service.lookAfresh(speaker.number, DUE_ALONE);
+            service.lookAfresh(speaker.number, speaker.onRelay() ? DUE_ALONE : DUE);
         }
     }
 
@@ -302,6 +302,8 @@ final class EveningPlayer {
                 truth.armedByPress(group, stage.world.now(), false);
             }
             speaker.state = TransportState.TRANSITIONING;
+            // The press replaces whatever was still opening: one that cannot open does not open later by itself.
+            stage.extra(speaker.number).opensAt = -1;
             if (opensNow()) {
                 stage.opening(speaker);
             }

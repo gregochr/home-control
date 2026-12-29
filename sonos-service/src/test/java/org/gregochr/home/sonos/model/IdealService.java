@@ -14,8 +14,8 @@ import org.gregochr.home.sonos.device.TransportState;
  */
 final class IdealService {
 
-    /** Seconds from a debt made "at once" to the read that collects it. */
-    static final int AT_ONCE = 2;
+    /** A debt made "at once" is collected at the next look, within a second: the same second here. */
+    static final int AT_ONCE = 0;
     private static final int TRIES = 5;
     private static final int[] BACK_OFF = {10, 20, 40, 80, 160, 200};
     /** A direct load, answered and still TRANSITIONING, is given at least this. */
