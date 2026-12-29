@@ -1,12 +1,12 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Set;
 import static org.gregochr.home.sonos.command.Restore.Doing.PAUSED;
 import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
 import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
 import java.util.List;
-import java.util.Map;
 
 import org.gregochr.home.sonos.command.RoomEvent.By;
 import org.gregochr.home.sonos.evening.Evening.Address;
@@ -14,8 +14,8 @@ import org.gregochr.home.sonos.evening.Evening.Address;
 /** What is asked of the service in a random story: presses on the deck, and the loads they bring. */
 abstract class HouseholdDeck extends HouseholdWorld {
 
-    HouseholdDeck(long seed, Map<String, Integer> counted, StringBuilder log) {
-        super(seed, counted, log);
+    HouseholdDeck(long seed, Set<String> excused, StringBuilder log) {
+        super(seed, excused, log);
     }
 
     long press(EveningRoom room, boolean music) {
@@ -47,8 +47,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
     private void overUnseenPause(EveningRoom room) {
         Diary diary = diaries.get(room.number);
         if (room.doing == PAUSED && diary.pausedUnseen()) {
-            diary.count("unknowable: a lost pause, found after a play that never arrived");
-            diary.wantsNothing();
+            diary.excuseSilence("unknowable: a lost pause, found after a play that never arrived");
         }
     }
 

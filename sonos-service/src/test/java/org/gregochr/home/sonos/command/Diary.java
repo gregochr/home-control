@@ -2,8 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
 
 import org.gregochr.home.sonos.command.Restore.Doing;
 import org.gregochr.home.sonos.evening.Evening.Address;
@@ -48,6 +47,8 @@ final class Diary {
         private long knownAt;
         private final Address address;
         private final Doing doing;
+        /** Why this stop, should it make a verdict, is one no service could be held to; or null. */
+        private String excuse;
 
         Act(Kind kind, long at, long knownAt, Address address, Doing doing) {
             this.kind = kind;
@@ -74,15 +75,18 @@ final class Diary {
     /** Whether the room has been seen moving since the last answer to a load. */
     boolean movingSeen;
     long answerSeq;
-    private final Map<String, Integer> counted;
+    /** What the story was excused, by name: each name is one verdict a check did not give. */
+    private final Set<String> excused;
+    /** Why silence now, should check 4 find it, is not to be held against the service; or null. */
+    private String silenceExcuse;
 
-    Diary(Map<String, Integer> counted) {
-        this.counted = counted;
+    Diary(Set<String> excused) {
+        this.excused = excused;
     }
 
-    /** What falls outside a check is counted by name. */
-    void count(String what) {
-        counted.merge(what, 1, Integer::sum);
+    /** From here until our station is next heard or asked for, check 4's verdict has this explanation. */
+    void excuseSilence(String why) {
+        silenceExcuse = why;
     }
 
     /** One of the three things check 1 names. */
@@ -110,11 +114,13 @@ final class Diary {
         wantedAt = second;
         wanted = key;
         reached = 0;
+        silenceExcuse = null;
     }
 
     /** A person stopped it or chose something else, or nothing was ever wanted. */
     void wantsNothing() {
         wanted = null;
+        silenceExcuse = null;
     }
 
     /** A restore that really reached the speaker. */
@@ -133,7 +139,22 @@ final class Diary {
             wantedAt = other.wantedAt;
             wanted = other.wanted;
             reached = other.reached;
+            silenceExcuse = other.silenceExcuse;
         }
+    }
+
+    /** Keeps the present stretch of silence the world had no part in; whether one is running. */
+    private boolean silentAndAble(long second, boolean running, long opening) {
+        if (!running) {
+            ableSince = UNKNOWN;
+            return false;
+        }
+        if (ableSince == UNKNOWN) {
+            ableSince = second;
+            slowest = 0;
+        }
+        slowest = Math.max(slowest, opening);
+        return true;
     }
 
     /**
@@ -142,19 +163,18 @@ final class Diary {
      */
     String forgotten(long second, boolean able, boolean audible, long opening) {
         // The stretch is of silence the world had no part in.
-        if (!able || audible) {
-            ableSince = UNKNOWN;
+        if (!silentAndAble(second, able && !audible, opening)) {
             return null;
         }
-        if (ableSince == UNKNOWN) {
-            ableSince = second;
-            slowest = 0;
-        }
-        slowest = Math.max(slowest, opening);
         // No long wait may hold back a first try: with none gone out, a minute is all it has.
         long patience = restores == 0 ? 60 : 210;
         if (wanted == null || second - wantedAt > OWED_FOR || press != null && !press.music || silence(latest(second))
                 || reached >= 5 || second - Math.max(ableSince, wantedAt) < patience + slowest) {
+            return null;
+        }
+        if (silenceExcuse != null) {
+            excused.add(silenceExcuse);
+            wantsNothing();
             return null;
         }
         String found = "check 4: forgotten, silent " + (second - wantedAt) + " s after it sounded or was asked for";
@@ -187,23 +207,24 @@ final class Diary {
         }
     }
 
-    void acted(Kind kind, long second, long knownAt, Address address, Doing doing) {
-        acts.add(new Act(kind, second, knownAt, address, doing));
+    void acted(Kind kind, long second, long knownAt, Address address, Doing doing, String excuse) {
+        Act act = new Act(kind, second, knownAt, address, doing);
+        act.excuse = excuse;
+        acts.add(act);
         if (kind == Kind.STOP && press != null) {
             press.stops++;
         }
     }
 
-    void lost(Kind kind, long second, Address address, Doing doing) {
-        acted(kind, second, UNKNOWN, address, doing);
+    void lost(Kind kind, long second, Address address, Doing doing, String excuse) {
+        acted(kind, second, UNKNOWN, address, doing, excuse);
     }
 
     /** A speaker that no longer shows what was done at it can't be read for it any more. */
     void shows(Address address, Doing doing) {
-        for (Act act : List.copyOf(acts)) {
-            if (act.knownAt == UNKNOWN && (act.address != address || act.doing != doing)) {
-                acts.remove(act);
-                count("unknowable: gone before it was seen");
+        for (Act act : acts) {
+            if (act.knownAt == UNKNOWN && act.excuse == null && (act.address != address || act.doing != doing)) {
+                act.excuse = "unknowable: a lost act, gone before it was seen";
             }
         }
         if (doing == Doing.STOPPED && press != null) {
@@ -214,18 +235,20 @@ final class Diary {
     /** A read found the room like this. */
     void read(long second, Doing doing) {
         for (Act act : acts) {
-            if (act.knownAt != UNKNOWN || act.doing != doing) {
+            boolean unfound = act.knownAt == UNKNOWN && act.doing == doing
+                && (act.excuse == null || doing != Doing.STOPPED);
+            if (!unfound) {
                 continue;
             }
             if (doing == Doing.STOPPED && trouble != null) {
                 // To a read this could as well be what the trouble does to a speaker: it can't tell.
-                count("unknowable: a stop read after " + trouble);
-                act.knownAt = UNKNOWN - 1;
-            } else if (doing != Doing.STOPPED || movingSeen) {
+                act.excuse = "unknowable: a stop read after " + trouble;
+                act.knownAt = second;
+            } else if (doing == Doing.STOPPED && !movingSeen) {
+                act.excuse = "unknowable: a stop never seen moving since the answer";
                 act.knownAt = second;
             } else {
-                count("unknowable: stop never seen moving since the answer");
-                act.knownAt = UNKNOWN - 1;
+                act.knownAt = second;
             }
         }
         if (doing == Doing.PLAYING || doing == Doing.TRANSITIONING) {
@@ -239,9 +262,14 @@ final class Diary {
     }
 
     private Act latest(long now) {
+        return last(now, false);
+    }
+
+    /** The last thing done at the speaker that is known of, or with {@code untold} the last that was done. */
+    private Act last(long now, boolean untold) {
         Act last = null;
         for (Act act : acts) {
-            if (act.knownAt <= now && (last == null || act.at >= last.at)) {
+            if ((untold || act.knownAt <= now) && (last == null || act.at >= last.at)) {
                 last = act;
             }
         }
@@ -289,18 +317,32 @@ final class Diary {
         return "check 1: " + (second - allow) + " s since anything allowed a load";
     }
 
-    /** Check 2. */
+    /** Check 2: what is known says silence, and no excuse explains it; else what only the story knows. */
     private String afterQuiet(long second, boolean playingUntold) {
         Act act = latest(second);
-        if (!silence(act) || quickStop(act)) {
+        if (silence(act) && !quickStop(act)) {
+            if (act != null && act.excuse != null) {
+                excused.add(act.excuse);
+                acts.remove(act);
+            } else if (playingUntold) {
+                excused.add("unknowable: the report that it played is still on its way");
+            } else {
+                return "check 2: after " + (act != null && (press == null || act.at > press.since)
+                    ? act.kind + " at the speaker" : "a silence pressed");
+            }
             return null;
         }
-        if (playingUntold) {
-            count("unknowable: the report that it played is still on its way");
-            return null;
+        unseen(second, act);
+        return null;
+    }
+
+    /** What only the story knows says silence: no fault, and counted by why it could not be known. */
+    private void unseen(long second, Act known) {
+        Act done = last(second, true);
+        if (done != known && silence(done) && !quickStop(done)) {
+            excused.add(done.excuse == null ? "unknowable: a lost act that nothing has read yet" : done.excuse);
+            acts.remove(done);
         }
-        return "check 2: after " + (act != null && (press == null || act.at > press.since)
-            ? act.kind + " at the speaker" : "a silence pressed");
     }
 
     /** This room takes over from another, which leaves: of each, the later. */
@@ -327,7 +369,4 @@ final class Diary {
         heirOf(group);
     }
 
-    static Map<String, Integer> counts() {
-        return new TreeMap<>();
-    }
 }

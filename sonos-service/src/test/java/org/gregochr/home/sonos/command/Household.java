@@ -1,12 +1,12 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Set;
 import static org.gregochr.home.sonos.command.Restore.Doing.PAUSED;
 import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
 import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
 import java.util.List;
-import java.util.Map;
 
 import org.gregochr.home.sonos.evening.Evening.Address;
 
@@ -20,8 +20,8 @@ final class Household extends HouseholdDeck {
 
     private static final int STEPS = 60;
 
-    private Household(long seed, Map<String, Integer> counted, StringBuilder log) {
-        super(seed, counted, log);
+    private Household(long seed, Set<String> excused, StringBuilder log) {
+        super(seed, excused, log);
     }
 
     /**
@@ -29,8 +29,8 @@ final class Household extends HouseholdDeck {
      *
      * @return the first thing a check found wrong, or null
      */
-    static String live(long seed, Map<String, Integer> counted, StringBuilder log) {
-        Household household = new Household(seed, counted, log);
+    static String live(long seed, Set<String> excused, StringBuilder log) {
+        Household household = new Household(seed, excused, log);
         household.play();
         return household.wrong;
     }
@@ -42,7 +42,7 @@ final class Household extends HouseholdDeck {
             EveningRoom room = new EveningRoom(number, book);
             room.leader = number;
             rooms.put(number, room);
-            diaries.put(number, new Diary(counted));
+            diaries.put(number, new Diary(excused));
             room.address = one(List.of(Address.RADIO_RELAY, Address.RADIO_RELAY, Address.RADIO_DIRECT,
                 Address.SECOND_RELAY, Address.ALBUM, Address.EMPTY));
             room.doing = room.address == Address.EMPTY ? STOPPED : PLAYING;
@@ -88,7 +88,7 @@ final class Household extends HouseholdDeck {
     private void person(EveningRoom room, Diary.Kind kind) {
         Diary diary = diaries.get(room.number);
         boolean lost = chance(3);
-        String excused = kind != Diary.Kind.STOP ? null : excused(room, diary);
+        String byRule = kind != Diary.Kind.STOP ? null : excused(room, diary);
         forced = chance(5) ? 1 + random.nextInt(20) : 0;
         int by = forced;
         report(room, lost);
@@ -97,13 +97,12 @@ final class Household extends HouseholdDeck {
             diary.wantsNothing();
         }
         trace(room, "the person: " + kind + (lost ? " (report lost)" : " told after " + by)
-            + (excused == null ? "" : " excused: " + excused));
-        if (excused != null) {
-            diary.count("excused stop: " + excused);
-        } else if (lost) {
-            diary.lost(kind, t, room.address, room.doing);
+            + (byRule == null ? "" : " excused: " + byRule));
+        String why = byRule == null ? null : "not someone's by section 3: " + byRule;
+        if (lost) {
+            diary.lost(kind, t, room.address, room.doing, why);
         } else {
-            diary.acted(kind, t, t + by, room.address, room.doing);
+            diary.acted(kind, t, t + by, room.address, room.doing, why);
         }
     }
 
@@ -262,8 +261,7 @@ final class Household extends HouseholdDeck {
         }
         if (room.doing == TRANSITIONING) {
             trace(room, "the speaker gives up");
-            diaries.get(room.number).count("a station that opens and stops by itself with a report");
-            diaries.get(room.number).wantsNothing();
+            diaries.get(room.number).excuseSilence("a station that opens and stops by itself with a report");
             room.drop(Restore.Ended.BY_SPEAKER);
             room.doing = STOPPED;
             room.opening = false;

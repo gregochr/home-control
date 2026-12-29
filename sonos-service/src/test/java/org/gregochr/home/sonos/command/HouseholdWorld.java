@@ -39,7 +39,7 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<EveningRoom, Long> judgedDeath = new HashMap<>();
     private final Set<Landing> overtaken = new HashSet<>();
     final List<Landing> landings = new ArrayList<>();
-    final Map<String, Integer> counted;
+    final Set<String> excused;
     long t;
     int slow = 3;
     long judgements;
@@ -49,10 +49,10 @@ abstract class HouseholdWorld implements ShellWorld {
     String wrong;
     final StringBuilder log;
 
-    HouseholdWorld(long seed, Map<String, Integer> counted, StringBuilder log) {
+    HouseholdWorld(long seed, Set<String> excused, StringBuilder log) {
         this.seed = seed;
         this.random = new Random(seed);
-        this.counted = counted;
+        this.excused = excused;
         this.log = log;
     }
 
@@ -244,15 +244,19 @@ abstract class HouseholdWorld implements ShellWorld {
     void land(Landing landing) {
         EveningRoom room = landing.room();
         trace(room, "a timed-out call lands " + landing.address());
+        // A call that a later one has passed is mostly lost, not merely late.
+        if (overtaken.contains(landing) && !chance(4)) {
+            overtaken.remove(landing);
+            return;
+        }
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = landing.address();
         room.doing = STOPPED;
         room.opening = false;
         diaries.get(room.leader).allowed(t);
         if (overtaken.remove(landing)) {
-            diaries.get(room.leader).count(
+            diaries.get(room.leader).excuseSilence(
                 "a timed-out call lands that nothing could know for ours: its address used up, or a new run");
-            diaries.get(room.leader).wantsNothing();
         }
         room.report(stationAlive(room), t);
     }
@@ -261,7 +265,11 @@ abstract class HouseholdWorld implements ShellWorld {
         if (chance(3)) {
             return;
         }
-        landings.add(new Landing(room, address, t + 1 + random.nextInt(chance(4) ? 500 : 60)));
+        // As they would really be: nine in ten within 15 s, one in ten within 2 min, one in a hundred later.
+        int kind = random.nextInt(100);
+        long after = kind < 90 ? 1 + random.nextInt(15) : kind < 99 ? 16 + random.nextInt(105)
+            : 121 + random.nextInt(540);
+        landings.add(new Landing(room, address, t + after));
     }
 
     /** A speaker fetching a dead station itself plays its buffer out, or gives up opening it, then stops. */
