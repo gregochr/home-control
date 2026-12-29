@@ -225,6 +225,7 @@ final class Household extends HouseholdDeck {
             diaries.get(room.number).wantsNothing(Excuses.BACK_PAUSED, t);
         }
         room.report(stationAlive(room), t);
+        book.voidedByWord(room.name());
         if (doing == PLAYING && chance(Weights.BACK_AND_CONNECTS) && holds) {
             room.connect(stationAlive(room), t);
         }

@@ -35,7 +35,7 @@ final class Book {
     private final Map<String, Long> toldDue = new HashMap<>();
 
     /** An event on its way there, made when it arrives; its number is its own, or 0 for that of its mark. */
-    private record Coming(long due, String room, long number, Supplier<RoomEvent> event) {
+    private record Coming(long due, String room, long number, Class<?> kind, Supplier<RoomEvent> event) {
     }
 
     /** A stamped event on its way to the memory. */
@@ -78,6 +78,22 @@ final class Book {
                 i++;
             }
         }
+    }
+
+    /**
+     * After a return, whose first report is on its way or already told: a silence noticed at or after it is never told,
+     * as PlayerHealth voids one begun before a sign of life.
+     */
+    void voidedByWord(String room) {
+        long word = Long.MIN_VALUE;
+        for (Coming event : coming) {
+            if (event.room().equals(room) && event.kind() == RoomEvent.Seen.class) {
+                word = Math.max(word, event.due());
+            }
+        }
+        long by = word;
+        coming.removeIf(event -> event.room().equals(room) && event.kind() == RoomEvent.Offline.class
+            && event.due() >= by);
     }
 
     /** Whether a report that the room plays is still on its way. */
@@ -155,7 +171,7 @@ final class Book {
             reportsDue.put(room, due);
         }
         if (due > second) {
-            coming.add(new Coming(due, room, number, made));
+            coming.add(new Coming(due, room, number, event.getClass(), made));
             return 0;
         }
         return stamp(room, number, event, second, false);
