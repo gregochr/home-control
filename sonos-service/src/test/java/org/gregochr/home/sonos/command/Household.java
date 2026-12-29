@@ -88,8 +88,29 @@ final class Household extends HouseholdDeck {
             () -> pause(room), () -> play(room), () -> toggle(room), () -> move(room), () -> appStop(room),
             () -> appStop(room), () -> appOther(room), () -> spell(room), () -> listener(room), this::station,
             () -> flags(room), () -> swap(room), () -> swap(room), () -> group(any), this::restart,
-            () -> speaker(room), () -> spell(room));
+            () -> speaker(room), () -> spell(room), () -> dies(room));
         one(steps).run();
+    }
+
+    /** A speaker dies with a call of ours out: the call fails and it is out of reach in the same seconds. */
+    private void dies(EveningRoom room) {
+        if (!room.reachable) {
+            return;
+        }
+        Address target = one(RADIO);
+        trace(room, "favourite " + target + " as the speaker dies");
+        long press = press(room, true);
+        ran(room, press, RoomEvent.Did.PLAYED);
+        Diary.Wanted before = diaries.get(room.number).asWanted();
+        long load = room.sent(RoomEvent.By.PRESS, target, EveningRoom.at(t), t);
+        spell(room);
+        advance(1 + next(5));
+        room.answered(load, null, false, t);
+        diaries.get(room.number).wantsAsBefore(before);
+        advance(5 + next(120));
+        if (!room.reachable) {
+            spell(room);
+        }
     }
 
     /** A person's act, told now, late, or never. */
