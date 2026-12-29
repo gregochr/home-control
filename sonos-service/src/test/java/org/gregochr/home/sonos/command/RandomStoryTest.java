@@ -96,6 +96,9 @@ class RandomStoryTest {
             touched += excused.stream().anyMatch(name -> name.startsWith(Diary.STALE)) ? 1 : 0;
         }
         System.out.println("targeted 400, red " + found.size() + ", excused by the stale call " + touched);
+        long outside = found.stream().filter(wrong -> wrong.endsWith("past 10 min]")).count();
+        System.out.println("targeted: red inside the 10 minutes " + (found.size() - outside) + ", after a landing past them "
+            + outside);
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(wrong -> System.out.println("stale " + wrong));
         }

@@ -27,7 +27,7 @@ abstract class HouseholdWorld implements ShellWorld {
         Address.RADIO_DIRECT, Address.SECOND_DIRECT);
 
     /** A timed-out call that may still arrive. */
-    record Landing(EveningRoom room, Address address, long due) {
+    record Landing(EveningRoom room, Address address, long due, long sent) {
     }
 
     final long seed;
@@ -70,6 +70,8 @@ abstract class HouseholdWorld implements ShellWorld {
     /** How late the next person's act is told, or null for as late as chance has it. */
     Integer forced;
     String wrong;
+    /** Whether a call has landed later than it counts for. */
+    private boolean landedLate;
     final StringBuilder log;
 
     HouseholdWorld(long seed, Set<String> excused, StringBuilder log) {
@@ -255,7 +257,7 @@ abstract class HouseholdWorld implements ShellWorld {
     private void fail(EveningRoom room, String found) {
         if (wrong == null) {
             wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
-                : room.facts().owed().cause()) + "): " + found;
+                : room.facts().owed().cause()) + "): " + found + (landedLate ? " [a call landed past 10 min]" : "");
         }
     }
 
@@ -279,7 +281,7 @@ abstract class HouseholdWorld implements ShellWorld {
         for (Landing landing : List.copyOf(landings)) {
             if (which.test(landing) && !overtaken.contains(landing)) {
                 Landing now = aim != Aim.STALE_CALL ? landing
-                    : new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15));
+                    : new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15), landing.sent());
                 landings.set(landings.indexOf(landing), now);
                 overtaken.add(now);
             }
@@ -312,7 +314,11 @@ abstract class HouseholdWorld implements ShellWorld {
         room.doing = STOPPED;
         room.opening = false;
         diaries.get(room.leader).allowed(t);
-        if (overtaken.remove(landing)) {
+        boolean passedBy = overtaken.remove(landing);
+        if (t - landing.sent() >= Diary.OWED_FOR) {
+            landedLate = true;
+            diaries.get(room.leader).excuseSilence("a timed-out call that lands more than 10 minutes after its send");
+        } else if (passedBy) {
             diaries.get(room.leader).excuseSilence(
                 Diary.STALE + " that nothing could know for ours: its address used up, or a new run");
         }
@@ -321,8 +327,11 @@ abstract class HouseholdWorld implements ShellWorld {
 
     void lands(EveningRoom room, Address address) {
         if (aim == Aim.STALE_CALL) {
-            // Held until something has passed it.
-            landings.add(new Landing(room, address, t + 660));
+            // Spread over both sides of the 10 minutes it counts, unless something passes it first.
+            int where = next(Draw.LANDINGS, 4);
+            long after = where == 0 ? 590 + next(Draw.LANDINGS, 10)
+                : where == 1 ? 600 + next(Draw.LANDINGS, 10) : 5 + next(Draw.LANDINGS, 656);
+            landings.add(new Landing(room, address, t + after, t));
             return;
         }
         if (chance(Draw.LANDINGS, 3)) {
@@ -332,7 +341,7 @@ abstract class HouseholdWorld implements ShellWorld {
         int kind = next(Draw.LANDINGS, 100);
         long after = kind < 90 ? 1 + next(Draw.LANDINGS, 15) : kind < 99 ? 16 + next(Draw.LANDINGS, 105)
             : 121 + next(Draw.LANDINGS, 540);
-        landings.add(new Landing(room, address, t + after));
+        landings.add(new Landing(room, address, t + after, t));
     }
 
     /** A speaker fetching a dead station itself plays its buffer out, or gives up opening it, then stops. */
