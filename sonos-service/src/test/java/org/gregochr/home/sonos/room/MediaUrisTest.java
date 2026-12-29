@@ -116,4 +116,16 @@ class MediaUrisTest {
         assertThat(MediaUris.key(null)).isNull();
         assertThat(MediaUris.key(" ")).isNull();
     }
+
+    @Test
+    void theNormalFormIsEqualExactlyWhenTheMediaIsTheSame() {
+        String listed = "x-sonosapi-stream:s1?sid=254&flags=8292&sn=1";
+        String reported = "x-sonosapi-stream:s1?sn=2&flags=40&sid=254";
+
+        assertThat(RelayUris.normal(listed)).isEqualTo(RelayUris.normal(reported));
+        assertThat(RelayUris.normal("x-sonosapi-stream:s1?sid=255&flags=8292")).isNotEqualTo(RelayUris.normal(listed));
+        assertThat(RelayUris.normal("x-rincon-queue:1#0")).isEqualTo("x-rincon-queue:1#0");
+        assertThat(RelayUris.normal("")).isEmpty();
+        assertThat(RelayUris.normal(" ")).isEqualTo(" ");
+    }
 }

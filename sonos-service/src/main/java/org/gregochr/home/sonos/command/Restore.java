@@ -10,6 +10,18 @@ import java.util.List;
  * right before the send. Nothing outside it decides whether music comes back. No I/O, no locks, no clock, no logger
  * and no state; every input has exactly one answer.
  *
+ * <p>What the shell around it owes the memory ({@link Memory}), which no code here can see to:
+ * <ul>
+ * <li>a read is told ({@code Read}) before it is asked with;</li>
+ * <li>{@code Restoring} is told only after the second asking answers that the room is to be sent to;</li>
+ * <li>{@code Left} is told with the time the read began, so that a press made since is the later;</li>
+ * <li>after a send that failed, the room is left for the sender's own back-off before it is asked again;</li>
+ * <li>every address is told in its one normal form (RelayUris.normal);</li>
+ * <li>evidence is counted from the {@code from} the debt has at the time, and says so;</li>
+ * <li>each load is answered once, and a press's run is told only if it reached the speaker;</li>
+ * <li>a debt let go of as {@code CHOSEN_ELSE} is handed to an heir whom a group change turns up within 10 s.</li>
+ * </ul>
+ *
  * <p>Two things the words of 3.5 allow for have no code here, as they can never be true of a debt still open: a debt
  * whose music has been heard is paid at once, so no open debt is one that "has been heard", and an out of reach room
  * has no "sound since" to make a later stop a person's.

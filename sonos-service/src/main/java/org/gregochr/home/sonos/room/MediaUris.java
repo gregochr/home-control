@@ -46,6 +46,16 @@ final class MediaUris {
     }
 
     /**
+     * A URI in its one normal form: two have the same one exactly when {@link #same} says they are the same media.
+     *
+     * @param uri a URI, not null
+     * @return the form
+     */
+    static String normal(String uri) {
+        return canonical(uri);
+    }
+
+    /**
      * The media a URI names, as a short digest: two URIs have the same key exactly when {@link #same} says they are
      * the same media. It lets a state carry what is playing without carrying the URI, which may hold a secret.
      *

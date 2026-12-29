@@ -97,6 +97,17 @@ public final class RelayUris {
     }
 
     /**
+     * A media URI in the one form it is compared in from then on: what a speaker rewrites is left out, so that two
+     * equal forms are the same media ({@link #sameMedia}). Made where an address enters the memory of a room.
+     *
+     * @param uri a URI, not null
+     * @return the form; an empty or blank URI as it is
+     */
+    public static String normal(String uri) {
+        return uri.isBlank() ? uri : MediaUris.normal(uri);
+    }
+
+    /**
      * The URI state works with: a relay address is the favourite's own URI, from the copy of that version kept when
      * the relay took the room, else from the catalogue.
      */

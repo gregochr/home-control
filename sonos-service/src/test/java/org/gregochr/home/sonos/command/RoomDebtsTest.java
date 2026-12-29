@@ -235,6 +235,17 @@ class RoomDebtsTest {
     }
 
     @Test
+    void aRestoreToldOfAnotherDebtChangesNothing() {
+        Room room = moved();
+        RoomFacts before = room.facts();
+
+        room.at(9, new RoomEvent.Restoring(room.owed().number() + 1));
+
+        assertThat(room.facts().before()).isEqualTo(before.before());
+        assertThat(room.restoring(10).facts().before().load()).isZero();
+    }
+
+    @Test
     void endingADebtWritesDownOnlyWhatItShould() {
         assertThat(moved().left(9, Why.PAID, 9).owed()).isNull();
         assertThat(moved().left(9, Why.STOPPED_BY_PERSON, 9).facts().last()).isEqualTo(Last.SILENCE);
