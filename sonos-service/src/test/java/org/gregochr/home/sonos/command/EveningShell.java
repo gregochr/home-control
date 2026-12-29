@@ -102,7 +102,7 @@ final class EveningShell {
         tell(room, new RoomEvent.Left(why, at(world.second())));
         boolean atRest = room.doing == STOPPED || room.doing == PAUSED;
         if (owed.loaded() == Restore.Loaded.RELAY && !joined && atRest && room.reachable
-                && room.address == Address.RADIO_RELAY && why != Restore.Why.UNREACHABLE) {
+                && EveningRoom.relay(room.address) && why != Restore.Why.UNREACHABLE) {
             swap(room);
         }
     }
@@ -110,15 +110,24 @@ final class EveningShell {
     /** The quiet swap: the station's own address, without Play. */
     private void swap(EveningRoom room) {
         room.drop(Restore.Ended.BY_SPEAKER);
-        room.address = Address.RADIO_DIRECT;
+        room.address = EveningRoom.ownOf(EveningRoom.key(room.address));
         room.doing = STOPPED;
         room.opening = false;
     }
 
     private void send(EveningRoom room) {
         restores++;
-        room.sent(By.RESTORE, Address.RADIO_DIRECT, world.second());
-        if (room.refuses) {
+        Address own = EveningRoom.ownOf(room.facts.owed().key());
+        room.sent(By.RESTORE, own, world.second());
+        if (room.sendsTimeOutTaken) {
+            room.drop(Restore.Ended.BY_SPEAKER);
+            room.address = own;
+            room.doing = STOPPED;
+            room.opening = false;
+            room.report(world.stationAlive(), world.second());
+            tell(room, new RoomEvent.Answered(Restore.Delivery.UNSURE, false));
+            backOff(room);
+        } else if (room.refuses) {
             tell(room, new RoomEvent.Answered(Restore.Delivery.ANSWERED, true));
             backOff(room);
         } else if (room.sendFails) {
@@ -132,7 +141,7 @@ final class EveningShell {
         } else {
             room.failures = 0;
             room.drop(Restore.Ended.BY_SPEAKER);
-            room.address = Address.RADIO_DIRECT;
+            room.address = own;
             room.doing = TRANSITIONING;
             room.opening = true;
             room.openFrom = world.second();
@@ -151,7 +160,7 @@ final class EveningShell {
             room.closing(world.second());
             tick(room);
             // A quiet swap, or nothing: the relay's address dies with the service.
-            if (room.address == Address.RADIO_RELAY && room.reachable) {
+            if (EveningRoom.relay(room.address) && room.reachable) {
                 swap(room);
             }
         });

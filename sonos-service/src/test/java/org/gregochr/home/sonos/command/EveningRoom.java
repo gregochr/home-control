@@ -31,6 +31,8 @@ final class EveningRoom {
     boolean refuses;
     boolean sendFails;
     boolean sendTimesOut;
+    boolean sendsTimeOutTaken;
+    Long lingerUntil;
     Address landing;
     Restore.Ended ending = Restore.Ended.NONE;
     Long deafSince;
@@ -50,21 +52,39 @@ final class EveningRoom {
         return Duration.ofSeconds(second).toNanos();
     }
 
+    static boolean relay(Address address) {
+        return address == Address.RADIO_RELAY || address == Address.SECOND_RELAY;
+    }
+
+    static boolean direct(Address address) {
+        return address == Address.RADIO_DIRECT || address == Address.SECOND_DIRECT;
+    }
+
+    static String key(Address address) {
+        return address == Address.SECOND_RELAY || address == Address.SECOND_DIRECT ? "second" : KEY;
+    }
+
+    static Address ownOf(String key) {
+        return "second".equals(key) ? Address.SECOND_DIRECT : Address.RADIO_DIRECT;
+    }
+
     private static String name(Address address) {
         return address == Address.EMPTY ? "" : address.name();
     }
 
     private static Restore.Loaded loaded(Address address) {
-        return address == Address.RADIO_DIRECT ? Restore.Loaded.DIRECT : Restore.Loaded.RELAY;
+        return direct(address) ? Restore.Loaded.DIRECT : Restore.Loaded.RELAY;
     }
 
     static boolean radio(Address address) {
-        return address == Address.RADIO_RELAY || address == Address.RADIO_DIRECT;
+        return relay(address) || direct(address);
     }
 
     Restore.Observation observation() {
-        return reachable ? new Restore.Observation(name(address), address == Address.RADIO_RELAY,
-            address == Address.RADIO_DIRECT, doing) : Restore.Observation.none();
+        boolean same = facts.owed() == null || facts.owed().key().isEmpty()
+            || key(address).equals(facts.owed().key());
+        return reachable ? new Restore.Observation(name(address), same && relay(address), same && direct(address),
+            doing) : Restore.Observation.none();
     }
 
     /** What the relay has seen since the debt's {@code from}. */
@@ -95,7 +115,7 @@ final class EveningRoom {
     }
 
     void connect(boolean stationAlive, long second) {
-        if (!cantReach && address == Address.RADIO_RELAY) {
+        if (!cantReach && relay(address)) {
             listener = true;
             connectedAt = second;
             lastAudio = stationAlive ? second : lastAudio;
@@ -103,22 +123,22 @@ final class EveningRoom {
     }
 
     void plainPlay(long second) {
-        tell(new RoomEvent.PlainPlay(KEY, name(address), loaded(address)), second);
+        tell(new RoomEvent.PlainPlay(key(address), name(address), loaded(address)), second);
     }
 
     void judge(Restore.Cause cause, long judgement, long second) {
-        tell(new RoomEvent.Judged(cause, judgement, KEY, name(address), loaded(address)), second);
+        tell(new RoomEvent.Judged(cause, judgement, key(address), name(address), loaded(address)), second);
     }
 
     void sent(By by, Address target, long second) {
-        tell(new RoomEvent.LoadSent(by, KEY, name(target), loaded(target), name(address), doing == PLAYING), second);
+        tell(new RoomEvent.LoadSent(by, key(target), name(target), loaded(target), name(address), doing == PLAYING), second);
     }
 
     void offline(long second) {
-        tell(new RoomEvent.Offline(KEY, radio(address) ? name(address) : null, loaded(address), said), second);
+        tell(new RoomEvent.Offline(key(address), radio(address) ? name(address) : null, loaded(address), said), second);
     }
 
     void closing(long second) {
-        tell(new RoomEvent.Closing(KEY, radio(address) ? name(address) : null, loaded(address)), second);
+        tell(new RoomEvent.Closing(key(address), radio(address) ? name(address) : null, loaded(address)), second);
     }
 }

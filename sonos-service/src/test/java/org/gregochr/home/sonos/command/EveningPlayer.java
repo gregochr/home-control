@@ -36,6 +36,8 @@ final class EveningPlayer {
     private final Evening evening;
     private final Map<Integer, EveningRoom> rooms = new TreeMap<>();
     private final EveningShell shell = new EveningShell(this);
+    /** What the service is told later than it happened. */
+    private final Map<Long, Runnable> later = new TreeMap<>();
     private long t;
     private boolean alive = true;
     private long diedAt;
@@ -66,6 +68,10 @@ final class EveningPlayer {
                     step(step);
                 }
             });
+            Runnable told = later.remove(t);
+            if (told != null) {
+                told.run();
+            }
             if (shell.closing() && !closed) {
                 shell.shutdown(leaders());
                 rooms.values().forEach(room -> room.listener = false);
@@ -92,7 +98,7 @@ final class EveningPlayer {
         room.address = start.address();
         room.doing = Restore.Doing.valueOf(start.state().name());
         rooms.put(room.number, room);
-        if (room.address == Address.RADIO_RELAY && room.doing == PLAYING) {
+        if (EveningRoom.relay(room.address) && room.doing == PLAYING) {
             room.listener = true;
         }
         if (room.leader == room.number && room.doing != STOPPED) {
@@ -116,7 +122,7 @@ final class EveningPlayer {
     /** A speaker told to play what it holds. */
     private void startPlaying(EveningRoom room) {
         boolean opens = !EveningRoom.radio(room.address) || alive && slow <= OPENS_IN && !room.refuses;
-        if (room.address == Address.RADIO_RELAY) {
+        if (EveningRoom.relay(room.address)) {
             opens &= !room.cantReach;
         }
         if (opens) {
@@ -142,15 +148,16 @@ final class EveningPlayer {
         EveningRoom leader = rooms.get(room.leader);
         String[] words = step.arg().split(" ");
         switch (step.what()) {
-            case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS -> asked(leader, step,
-                words);
+            case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS, PAUSE_QUEUED,
+                QUEUED_PAUSE_RUNS -> asked(leader, step, words);
             case SPEAKER_CONNECTS, MUSIC_HEARD, SAYS_PLAYING, GIVES_UP, APP_PLAY, APP_PAUSE, APP_STOP, AWAY, BACK,
-                SEND_LANDS -> speaker(leader, step, words);
+                SEND_LANDS, REBUFFERS -> speaker(leader, step, words);
             case AUDIO_ONCE, CANT_REACH_RELAY, LISTENER_LOST -> listener(leader, step, words);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS -> station(step, words);
             case NEXT_SEND_FAILS -> leader.sendFails = true;
             case NEXT_SEND_TIMES_OUT -> leader.sendTimesOut = true;
             case REFUSES_ADDRESS -> leader.refuses = true;
+            case SENDS_TIME_OUT_TAKEN -> leader.sendsTimeOutTaken = true;
             case SHUTDOWN -> shell.close();
             case NEW_RUN -> newRun(leader);
             case JOIN -> room.leader = Integer.parseInt(words[0]);
@@ -161,15 +168,27 @@ final class EveningPlayer {
     /** What is asked of the service. */
     private void asked(EveningRoom leader, Step step, String[] words) {
         switch (step.what()) {
-            case PLAY_FAVOURITE -> press(leader, words[0].equals("RADIO") ? Address.RADIO_RELAY : Address.RADIO_DIRECT,
-                words[1]);
+            case PLAY_FAVOURITE -> press(leader, switch (words[0]) {
+                case "RADIO" -> Address.RADIO_RELAY;
+                case "SECOND" -> Address.SECOND_RELAY;
+                default -> Address.RADIO_DIRECT;
+            }, words[1]);
             case MOVE -> move(leader, words[0]);
             case DECK_PAUSE -> {
-                boolean reaches = words[0].equals("REACHES");
+                boolean reaches = !words[0].equals("NEVER_REACHES");
                 tell(leader, new RoomEvent.Press(false, reaches));
                 if (reaches) {
-                    become(leader, PAUSED, step);
+                    become(leader, words[0].equals("REACHES") ? PAUSED : STOPPED, step);
                 }
+            }
+            case PAUSE_QUEUED -> {
+                tell(leader, new RoomEvent.Press(false, false));
+                tell(leader, new RoomEvent.Waiting(true));
+            }
+            case QUEUED_PAUSE_RUNS -> {
+                tell(leader, new RoomEvent.Waiting(false));
+                tell(leader, new RoomEvent.Press(false, true));
+                become(leader, words[0].equals("REACHES") ? PAUSED : STOPPED, step);
             }
             case DECK_PLAY -> deckPlay(leader, words[0]);
             case TOGGLE_QUEUED -> {
@@ -220,10 +239,20 @@ final class EveningPlayer {
             }
             case APP_PAUSE -> become(leader, PAUSED, step);
             case APP_PLAY -> appPlay(leader, step, Address.valueOf(words[0]));
+            case REBUFFERS -> {
+                leader.doing = TRANSITIONING;
+                report(leader);
+                leader.doing = PLAYING;
+                report(leader);
+            }
             case AWAY -> {
                 leader.offline(t);
                 leader.reachable = false;
-                leader.drop(Restore.Ended.STUCK);
+                if (words[0].equals("LINGERS")) {
+                    leader.lingerUntil = t + Long.parseLong(words[1]);
+                } else {
+                    leader.drop(Restore.Ended.STUCK);
+                }
             }
             case BACK -> back(leader, words);
             default -> {
@@ -323,10 +352,11 @@ final class EveningPlayer {
         if (words.length > 1) {
             room.address = Address.valueOf(words[1]);
         }
+        // As a real speaker does: it says it plays, and only then fetches.
+        report(room);
         if (room.doing == PLAYING) {
             room.connect(alive, t);
         }
-        report(room);
     }
 
     private void newRun(EveningRoom room) {
@@ -339,6 +369,7 @@ final class EveningPlayer {
     }
 
     private void leave(EveningRoom leaver, String[] words) {
+        boolean late = words.length > 2 && words[2].equals("LATE");
         List<EveningRoom> rest = rooms.values().stream()
             .filter(room -> room != leaver && room.leader == leaver.leader).toList();
         EveningRoom next = rest.getFirst();
@@ -355,8 +386,15 @@ final class EveningPlayer {
         // The debt goes to whoever leads the rest, but that a pair split in two on our address keeps it where it was.
         boolean stays = rest.size() == 1 && EveningRoom.radio(leaver.address) && EveningRoom.radio(next.address);
         leaver.heir = next;
-        tell(leaver, new RoomEvent.Regrouped(stays));
-        tell(next, new RoomEvent.Regrouped(true));
+        Runnable told = () -> {
+            tell(leaver, new RoomEvent.Regrouped(stays));
+            tell(next, new RoomEvent.Regrouped(true));
+        };
+        if (late) {
+            later.put(t + 1, told);
+        } else {
+            told.run();
+        }
         report(leaver);
         report(next);
     }
@@ -364,9 +402,13 @@ final class EveningPlayer {
     /** What happens with no one's doing. */
     private void world() {
         rooms.values().forEach(room -> {
+            if (room.lingerUntil != null && t >= room.lingerUntil) {
+                room.lingerUntil = null;
+                room.drop(Restore.Ended.STUCK);
+            }
             if (room.opening && room.reachable && alive && !room.refuses && t - room.openFrom >= slow) {
                 room.opening = false;
-                if (room.address != Address.RADIO_RELAY || !room.cantReach) {
+                if (!EveningRoom.relay(room.address) || !room.cantReach) {
                     room.connect(alive, t);
                     room.doing = PLAYING;
                     report(room);
@@ -383,7 +425,7 @@ final class EveningPlayer {
 
     /** What the service's tick judges of a room on the relay. */
     private void watch(EveningRoom room) {
-        boolean relayed = room.reachable && room.address == Address.RADIO_RELAY;
+        boolean relayed = room.reachable && EveningRoom.relay(room.address);
         if (relayed && !alive && !judged && t - diedAt >= STATION_FAILS_AFTER
                 && (room.said == PLAYING || room.said == TRANSITIONING)) {
             judged = true;
@@ -410,6 +452,8 @@ final class EveningPlayer {
             case EMPTY -> Sound.SILENT;
             case RADIO_DIRECT -> alive || t - diedAt < BUFFER ? Sound.RADIO : Sound.SILENT;
             case RADIO_RELAY -> t - leader.lastAudio < BUFFER ? Sound.RADIO : Sound.SILENT;
+            case SECOND_DIRECT -> alive || t - diedAt < BUFFER ? Sound.SECOND_STATION : Sound.SILENT;
+            case SECOND_RELAY -> t - leader.lastAudio < BUFFER ? Sound.SECOND_STATION : Sound.SILENT;
         };
     }
 }
