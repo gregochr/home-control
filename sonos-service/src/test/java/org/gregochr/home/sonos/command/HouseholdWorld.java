@@ -85,10 +85,8 @@ abstract class HouseholdWorld implements ShellWorld {
             : room.facts().owed().cause()));
         String found = diary.restore(t, fate != Fate.NEVER_ARRIVED, shell.closing(),
             book.playingOnItsWay(room.name()));
-        if (found != null && wrong == null) {
-            // The cause is for whoever reads the failure: no check looks at it.
-            wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
-                : room.facts().owed().cause()) + "): " + found;
+        if (found != null) {
+            fail(room, found);
         }
         if (fate == Fate.ANSWERED) {
             diary.trouble = null;
@@ -179,19 +177,7 @@ abstract class HouseholdWorld implements ShellWorld {
         for (EveningRoom room : leaders()) {
             watch(room);
             diaries.get(room.number).shows(room.address, room.doing);
-            Diary diary = diaries.get(room.number);
-            if (room.doing == PLAYING) {
-                overtake(room, room.address);
-            }
-            if (sounding(room)) {
-                diary.sounds(t);
-                diary.wants(t, EveningRoom.key(room.address));
-            }
-            String found = diary.forgotten(t, able(room, diary), audible(room), slow);
-            if (found != null && wrong == null) {
-                wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
-                    : room.facts().owed().cause()) + "): " + found;
-            }
+            listenTo(room);
         }
     }
 
@@ -200,6 +186,30 @@ abstract class HouseholdWorld implements ShellWorld {
         boolean taking = !room.refuses && !room.sendFails && !room.sendTimesOut && !room.sendsTimeOutTaken;
         return room.reachable && taking && t - regroupedAt > 0
             && (diary.wanted() == null || alive.get(diary.wanted()));
+    }
+
+    /** What a room that leads sounds, and whether it has been left silent too long. */
+    private void listenTo(EveningRoom room) {
+        Diary diary = diaries.get(room.number);
+        if (room.doing == PLAYING) {
+            overtake(room, room.address);
+        }
+        if (sounding(room)) {
+            diary.sounds(t);
+            diary.wants(t, EveningRoom.key(room.address));
+        }
+        String found = diary.forgotten(t, able(room, diary), audible(room), slow);
+        if (found != null) {
+            fail(room, found);
+        }
+    }
+
+    /** The story's first fault. The cause is for whoever reads it: no check looks at it. */
+    private void fail(EveningRoom room, String found) {
+        if (wrong == null) {
+            wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
+                : room.facts().owed().cause()) + "): " + found;
+        }
     }
 
     /** Whether anything at all comes out of the room. */
@@ -240,7 +250,8 @@ abstract class HouseholdWorld implements ShellWorld {
         room.opening = false;
         diaries.get(room.leader).allowed(t);
         if (overtaken.remove(landing)) {
-            diaries.get(room.leader).count("a timed-out call lands that nothing could know for ours: its address used up, or a new run");
+            diaries.get(room.leader).count(
+                "a timed-out call lands that nothing could know for ours: its address used up, or a new run");
             diaries.get(room.leader).wantsNothing();
         }
         room.report(stationAlive(room), t);
