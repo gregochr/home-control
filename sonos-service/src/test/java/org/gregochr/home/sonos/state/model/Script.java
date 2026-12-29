@@ -1,0 +1,68 @@
+package org.gregochr.home.sonos.state.model;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/** A run's steps, drawn from its seed. Each step carries its own seed, so leaving one out keeps the rest. */
+final class Script {
+
+    enum Kind {
+        APP_MEDIA, APP_PAUSE, VOLUME, MUTE, FAVOURITES_EDIT,
+        DELIVER, DELIVER_ALL, LOSE, GARBLE,
+        ADVANCE, RUN, DRAIN,
+        ANSWER, SPEAKER, GROUP, UNGROUP, LEAVE, RETURN, REBOOT,
+        FAIL_BROWSE, FAIL_TOPOLOGY, FAIL_READ, RESTART
+    }
+
+    private static final int[] WEIGHTS = {
+        4, 3, 4, 2, 2,
+        6, 5, 4, 1,
+        14, 3, 4,
+        12, 9, 4, 3, 2, 3, 3,
+        3, 4, 3, 1
+    };
+
+    /** {@code drain}: whether what is queued is run before the next step, or left for it to fall among. */
+    record Step(Kind kind, int player, int value, long seed, boolean drain) {
+
+        @Override
+        public String toString() {
+            return "new Step(Kind." + kind + ", " + player + ", " + value + ", " + seed + "L, " + drain + ")";
+        }
+    }
+
+    private Script() {
+    }
+
+    static List<Step> of(long seed) {
+        Random random = new Random(seed * 0x9E3779B97F4A7C15L + 17);
+        int length = 8 + random.nextInt(40);
+        List<Step> steps = new ArrayList<>();
+        int sum = java.util.Arrays.stream(WEIGHTS).sum();
+        while (steps.size() < length) {
+            int pick = random.nextInt(sum);
+            int k = 0;
+            while (pick >= WEIGHTS[k]) {
+                pick -= WEIGHTS[k++];
+            }
+            Kind kind = Kind.values()[k];
+            steps.add(step(random, kind));
+            // trouble falls just after a change of anchor or group, and inside the recovery from it
+            if ((kind == Kind.SPEAKER || kind == Kind.GROUP || kind == Kind.LEAVE || kind == Kind.REBOOT)
+                    && random.nextBoolean()) {
+                Kind[] after = {Kind.ADVANCE, Kind.ANSWER, Kind.FAIL_TOPOLOGY, Kind.FAIL_BROWSE, Kind.SPEAKER,
+                    Kind.LOSE, Kind.ADVANCE, Kind.DELIVER, Kind.FAIL_READ};
+                for (int i = 1 + random.nextInt(4); i > 0; i--) {
+                    steps.add(step(random, after[random.nextInt(after.length)]));
+                }
+            }
+        }
+        return steps;
+    }
+
+    private static Step step(Random random, Kind kind) {
+        return new Step(kind, 1 + random.nextInt(World.PLAYERS), random.nextInt(1000), random.nextInt(1_000_000),
+            random.nextInt(4) != 0);
+    }
+}

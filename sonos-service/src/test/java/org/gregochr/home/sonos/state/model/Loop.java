@@ -1,0 +1,140 @@
+package org.gregochr.home.sonos.state.model;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+
+import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
+
+/**
+ * The service's executor and scheduler with no thread: a task handed to the executor waits until the run draws it,
+ * in any order; a timer fires when the clock is advanced over it, and what it hands to the executor waits again.
+ * That wait is "a timer task that has started and not yet taken the lock".
+ */
+final class Loop implements Executor, Scheduler {
+
+    private static final class Timer implements ScheduledHandle {
+        private final Runnable task;
+        private final Duration period;
+        private final long order;
+        private Instant due;
+        private boolean cancelled;
+
+        private Timer(Runnable task, Instant due, Duration period, long order) {
+            this.task = task;
+            this.due = due;
+            this.period = period;
+            this.order = order;
+        }
+
+        @Override
+        public void cancel() {
+            cancelled = true;
+        }
+    }
+
+    final ManualClock clock = new ManualClock();
+    private final List<Runnable> ready = new ArrayList<>();
+    private final List<Timer> timers = new ArrayList<>();
+    private long order;
+    /** A dead service's tasks are dropped: the process is gone. */
+    boolean dead;
+
+    @Override
+    public void execute(Runnable task) {
+        if (dead) {
+            return;
+        }
+        if (joined(task)) {
+            task.run();
+        } else {
+            ready.add(task);
+        }
+    }
+
+    /** The probe waits for its checks, and a check for its three calls: with one thread those must run at once. */
+    private static boolean joined(Runnable task) {
+        String name = task.getClass().getName();
+        return name.contains("AsyncSupply") || name.contains("SpeakerChecks$$")
+            && StackWalker.getInstance().walk(frames -> frames.anyMatch(f -> f.getMethodName().equals("probeAll")));
+    }
+
+    int ready() {
+        return ready.size();
+    }
+
+    /** Runs the task the number picks. */
+    void run(int pick) {
+        if (!ready.isEmpty()) {
+            ready.remove(Math.floorMod(pick, ready.size())).run();
+        }
+    }
+
+    long nanos() {
+        return Duration.between(ManualClock.DEFAULT_START, clock.instant()).toNanos();
+    }
+
+    @Override
+    public ScheduledHandle schedule(Runnable task, Duration delay) {
+        Timer timer = new Timer(task, clock.instant().plus(delay), null, order++);
+        timers.add(timer);
+        return timer;
+    }
+
+    @Override
+    public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+        Timer timer = new Timer(task, clock.instant().plus(initialDelay), period, order++);
+        timers.add(timer);
+        return timer;
+    }
+
+    /** Moves the clock, firing what falls due, in time order. What the timers hand on is left waiting. */
+    void advance(Duration amount) {
+        Instant target = clock.instant().plus(amount);
+        while (true) {
+            Timer next = null;
+            for (int i = timers.size() - 1; i >= 0; i--) {
+                Timer timer = timers.get(i);
+                if (timer.cancelled) {
+                    timers.remove(i);
+                } else if (!timer.due.isAfter(target) && (next == null || timer.due.isBefore(next.due)
+                        || timer.due.equals(next.due) && timer.order < next.order)) {
+                    next = timer;
+                }
+            }
+            if (next == null) {
+                break;
+            }
+            if (next.due.isAfter(clock.instant())) {
+                clock.advance(Duration.between(clock.instant(), next.due));
+            }
+            if (next.period == null) {
+                timers.remove(next);
+            } else {
+                next.due = next.due.plus(next.period);
+            }
+            if (!dead) {
+                next.task.run();
+            }
+        }
+        if (target.isAfter(clock.instant())) {
+            clock.advance(Duration.between(clock.instant(), target));
+        }
+    }
+
+    /** The process ends: nothing of it runs again. */
+    void kill() {
+        dead = true;
+        ready.clear();
+        timers.clear();
+    }
+
+    /** The next process, on the same clock. */
+    void revive() {
+        dead = false;
+    }
+}

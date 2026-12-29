@@ -1,0 +1,72 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import java.lang.reflect.Field;
+import java.net.http.HttpClient;
+import java.util.function.Supplier;
+
+import org.gregochr.home.platform.core.http.DeadlineExchange;
+
+/**
+ * The few things a model run needs of the link that no other caller does: the two HTTP clients swapped for one of
+ * the test's own (the only network), a NOTIFY handed in as the listener hands it, and a listener queue small enough
+ * to overflow. Reflection, so that production code has no seam for it, and nothing here names a class that main lacks.
+ */
+public final class ModelSeams {
+
+    private static final long MAX_BODY = 2L * 1024 * 1024;
+
+    private final SonosLink link;
+
+    private ModelSeams(SonosLink link) {
+        this.link = link;
+    }
+
+    /** Puts {@code network} where the link's SOAP and GENA clients were; call before {@code start()}. */
+    public static ModelSeams over(SonosLink link, Supplier<HttpClient> network) {
+        ModelSeams seams = new ModelSeams(link);
+        Object core = get(link, "core");
+        Object eventing = get(link, "eventing");
+        swap(get(core, "speaker"), network.get());
+        swap(get(eventing, "gena"), network.get());
+        return seams;
+    }
+
+    /** A NOTIFY that has passed the listener's checks. */
+    public void deliver(String token, String sid, long seq, String body) {
+        ((SubscriptionManager) get(get(link, "eventing"), "subscriptions")).deliver(token,
+            new Lane.Event(sid, seq, body));
+    }
+
+    /** Lets the listener hub hold this many calls before it drops one. */
+    public void hubCapacity(int capacity) {
+        set(get(get(get(link, "core"), "hub"), "queue"), "capacity", capacity);
+    }
+
+    private static void swap(Object client, HttpClient network) {
+        ((HttpClient) get(client, "http")).close();
+        set(client, "http", network);
+        set(client, "exchange", new DeadlineExchange(network, MAX_BODY));
+    }
+
+    private static Field field(Object owner, String name) throws NoSuchFieldException {
+        Field field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private static Object get(Object owner, String name) {
+        try {
+            return field(owner, name).get(owner);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void set(Object owner, String name, Object value) {
+        try {
+            field(owner, name).set(owner, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

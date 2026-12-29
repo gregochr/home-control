@@ -1,0 +1,77 @@
+package org.gregochr.home.sonos.state.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.junit.jupiter.api.Test;
+
+/** ADR-0045's table as a model, against the real link over random runs. */
+class SonosUnknownModelTest {
+
+    /** For long runs without the build: {@code java -Dmodel.seeds=20000 ... SonosUnknownModelTest}. */
+    public static void main(String[] args) {
+        new SonosUnknownModelTest().everyLabelIsTheTables();
+        System.exit(0);
+    }
+
+    /** Longer runs: {@code -Dmodel.seeds=20000}, {@code -Dmodel.base}, {@code -Dmodel.trace=<seed>}. */
+    @Test
+    void everyLabelIsTheTables() {
+        long base = Long.getLong("model.base", 1L);
+        int seeds = Integer.getInteger("model.seeds", 200);
+        Long trace = Long.getLong("model.trace");
+        if (trace != null) {
+            show(trace, Shrinker.shrink(trace, Script.of(trace)));
+            return;
+        }
+        Map<String, List<Long>> broken = new LinkedHashMap<>();
+        Map<String, Long> ambiguous = new TreeMap<>();
+        long judged = 0;
+        long started = System.nanoTime();
+        for (long seed = base; seed < base + seeds; seed++) {
+            Run run = Run.play(seed, Script.of(seed), true, false);
+            judged += run.judged;
+            run.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
+            if (run.fault != null) {
+                broken.computeIfAbsent(run.fault.kind(), k -> new ArrayList<>()).add(seed);
+            }
+            if ((seed - base) % 1000 == 999) {
+                System.out.println("... " + (seed - base + 1) + " seeds, " + broken.size() + " kinds, "
+                    + (System.nanoTime() - started) / 1_000_000_000 + " s");
+                broken.forEach((kind, list) -> System.out.println("    " + kind + " x" + list.size() + " first "
+                    + list.subList(0, Math.min(5, list.size()))));
+            }
+        }
+        System.out.println("seeds " + base + ".." + (base + seeds - 1) + ", members judged " + judged + ", took "
+            + (System.nanoTime() - started) / 1_000_000 + " ms");
+        for (Map.Entry<String, Long> entry : ambiguous.entrySet()) {
+            System.out.printf("  either: %s %d (%.2f%%)%n", entry.getKey(), entry.getValue(),
+                100.0 * entry.getValue() / Math.max(1, judged));
+        }
+        broken.forEach((kind, list) -> {
+            System.out.println("KIND " + kind + ": " + list.size() + " seed(s) "
+                + list.subList(0, Math.min(10, list.size())));
+        });
+        int shrunk = Integer.getInteger("model.shrink", 12);
+        broken.entrySet().stream().limit(shrunk).forEach(entry -> {
+            long seed = entry.getValue().stream()
+                .min(java.util.Comparator.comparingInt(s -> Script.of(s).size())).orElseThrow();
+            show(seed, Shrinker.shrink(seed, Script.of(seed)));
+        });
+        assertThat(broken.keySet()).isEmpty();
+    }
+
+    private static void show(long seed, List<Script.Step> steps) {
+        Run run = Run.play(seed, steps, true, true);
+        System.out.println("SEED " + seed + (run.fault == null ? " no fault" : " " + run.fault.kind() + " at step "
+            + run.fault.step() + ": " + run.fault.detail()));
+        steps.forEach(step -> System.out.println("    " + step + ","));
+        int from = Math.max(0, run.log().size() - Integer.getInteger("model.tail", 80));
+        run.log().subList(from, run.log().size()).forEach(line -> System.out.println("      " + line));
+    }
+}

@@ -1,0 +1,442 @@
+package org.gregochr.home.sonos.state.model;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.LongSupplier;
+
+/**
+ * The reference model, written from the table of ADR-0045 (and the planning rulings of 2026-12-29), not from the
+ * code. It is fed only with what happens at the network and in the world, and answers, for a member of a resource,
+ * whether it must be known, must be unknown, or whether the table allows either.
+ */
+final class Oracle {
+
+    enum Label { KNOWN, UNKNOWN, EITHER }
+
+    /** A verdict with the reason it is "either", so that ambiguous cases can be counted by kind. */
+    record Verdict(Label label, String why) {
+
+        static final Verdict KNOWN = new Verdict(Label.KNOWN, "");
+        static final Verdict UNKNOWN = new Verdict(Label.UNKNOWN, "");
+
+        static Verdict either(String why) {
+            return new Verdict(Label.EITHER, why);
+        }
+
+        /** "A member worked out from several sources is known only when all of them are." */
+        Verdict and(Verdict other) {
+            if (label == Label.UNKNOWN || other.label == Label.UNKNOWN) {
+                return UNKNOWN;
+            }
+            return label == Label.EITHER ? this : other;
+        }
+    }
+
+    enum Svc { AV, RC, ZGT, CD }
+
+    record Key(int player, Svc svc) {
+    }
+
+    /** A source of the table's: a player's transport or rendering, the grouping, the favourites. */
+    static final class Source {
+        final String name;
+        /** "from a successful read or event, until ... that would have told of a change is lost". */
+        long lostAt;
+        long restoredAt = -1;
+        long lostNanos;
+        String doubt;
+        String lossWhy = "never heard";
+        /** Failures in a row of full reads of it (ruling 5), and when the last read of it was answered. */
+        int failures;
+        long lastReadNanos;
+        int inFlight;
+
+        Source(String name) {
+            this.name = name;
+        }
+
+        boolean heard() {
+            return restoredAt > lostAt;
+        }
+    }
+
+    /** What the service holds of a subscription, as the speaker saw it granted. */
+    static final class Sub {
+        String token;
+        String sid;
+        long leaseEnd;
+        long grantedAt;
+        long grantedStamp;
+        long nextSeq;
+        boolean heard;
+    }
+
+    /** One full read under way. */
+    static final class Read {
+        final Key key;
+        final long startStamp;
+        final Verdict liveAtStart;
+        final long delivered;
+        final Integer anchor;
+        boolean failed;
+
+        private Read(Key key, long startStamp, Verdict liveAtStart, long delivered, Integer anchor) {
+            this.key = key;
+            this.startStamp = startStamp;
+            this.liveAtStart = liveAtStart;
+            this.delivered = delivered;
+            this.anchor = anchor;
+        }
+    }
+
+    private static final long SECOND = 1_000_000_000L;
+    /** Row "Sonos AVTransport": a run-out lease is not live; it is noticed by the next probe (60 s) at the latest. */
+    private static final long EXPIRY_NOTICED = 61 * SECOND;
+    /** How long a granted subscription may send nothing before it is silent. */
+    private static final long INITIAL_WAIT = 10 * SECOND;
+    private static final long SWEEP = 300 * SECOND;
+
+    private final LongSupplier now;
+    private long stamp = 1;
+    final Map<Key, Sub> subs = new HashMap<>();
+    private final Map<String, Source> sources = new HashMap<>();
+    private final Map<Key, Long> delivered = new HashMap<>();
+    /** NOTIFYs that reached the service before the grant of their SID did. */
+    private final Map<String, List<Runnable>> early = new HashMap<>();
+    final Set<Integer> offline = new java.util.HashSet<>();
+    final Set<Integer> refusing = new java.util.HashSet<>();
+    final Set<Integer> contacted = new java.util.HashSet<>();
+    final Set<Integer> apiAnswered = new java.util.HashSet<>();
+    private final Map<Integer, Long> silentSince = new HashMap<>();
+    /** What the service has been told a player is loaded with, and by what the queue was filled. */
+    final Map<Integer, String> heardUri = new HashMap<>();
+    final Map<Integer, Boolean> originHeard = new HashMap<>();
+    final Set<Integer> originLost = new java.util.HashSet<>();
+    boolean favouritesRead;
+
+    Oracle(LongSupplier now) {
+        this.now = now;
+    }
+
+    long stamp() {
+        return ++stamp;
+    }
+
+    Source source(Svc svc, int player) {
+        String name = switch (svc) {
+            case AV -> "av" + player;
+            case RC -> "rc" + player;
+            case ZGT -> "topology";
+            case CD -> "favourites";
+        };
+        return sources.computeIfAbsent(name, Source::new);
+    }
+
+    /** The anchor is whoever's topology (or content) subscription was granted last and is still held. */
+    Integer anchor(Svc svc) {
+        Integer anchor = null;
+        long latest = -1;
+        for (Map.Entry<Key, Sub> entry : subs.entrySet()) {
+            if (entry.getKey().svc() == svc && entry.getValue().grantedStamp > latest) {
+                latest = entry.getValue().grantedStamp;
+                anchor = entry.getKey().player();
+            }
+        }
+        return anchor;
+    }
+
+    private boolean household(Svc svc) {
+        return svc == Svc.ZGT || svc == Svc.CD;
+    }
+
+    /** A loss on a key: "on the anchor's subscription" for the two household sources. */
+    void lose(Key key, String why) {
+        if (household(key.svc()) && anchor(key.svc()) != null && anchor(key.svc()) != key.player()) {
+            return;
+        }
+        lose(source(key.svc(), key.player()), why);
+        if (key.svc() == Svc.AV) {
+            originLost.add(key.player());
+        }
+    }
+
+    void lose(Source source, String why) {
+        source.lostAt = stamp();
+        source.lostNanos = now.getAsLong();
+        source.lossWhy = why;
+        source.doubt = null;
+    }
+
+    private void restore(Source source, long at) {
+        if (at > source.lostAt) {
+            source.restoredAt = at;
+            source.doubt = null;
+        }
+    }
+
+    /** "A subscription is live: granted, renewed in time, and not one that was granted and then sent nothing." */
+    Verdict live(Key key) {
+        Sub sub = subs.get(key);
+        if (sub == null || offline.contains(key.player()) || refusing.contains(key.player())) {
+            return Verdict.UNKNOWN;
+        }
+        long time = now.getAsLong();
+        if (time > sub.leaseEnd) {
+            return time > sub.leaseEnd + EXPIRY_NOTICED ? Verdict.UNKNOWN
+                : Verdict.either("lease just run out, not yet noticed");
+        }
+        if (!sub.heard) {
+            return time > sub.grantedAt + INITIAL_WAIT ? Verdict.UNKNOWN
+                : Verdict.either("granted, first event still due");
+        }
+        return Verdict.KNOWN;
+    }
+
+    private Verdict liveHousehold(Svc svc) {
+        Integer anchor = anchor(svc);
+        return anchor == null ? Verdict.UNKNOWN : live(new Key(anchor, svc));
+    }
+
+    /** What the table says of a source now. */
+    Verdict of(Svc svc, int player) {
+        Verdict live = household(svc) ? liveHousehold(svc) : live(new Key(player, svc));
+        Source source = source(svc, player);
+        if (live.label() == Label.UNKNOWN) {
+            return Verdict.UNKNOWN;
+        }
+        if (source.doubt != null) {
+            return Verdict.either(source.doubt);
+        }
+        if (!source.heard()) {
+            return Verdict.UNKNOWN;
+        }
+        return live;
+    }
+
+    // ---- subscriptions -------------------------------------------------------
+
+    /** A SUBSCRIBE's grant has reached the service. */
+    void granted(Key key, String token, String sid, long leaseSeconds, long sentAt) {
+        Sub sub = new Sub();
+        sub.token = token;
+        sub.sid = sid;
+        sub.grantedAt = now.getAsLong();
+        sub.leaseEnd = sentAt + leaseSeconds * SECOND;
+        subs.put(key, sub);
+        sub.grantedStamp = stamp();
+        lose(key, "new subscription");
+        replay(sid);
+    }
+
+    /** A renewal's grant: rulings 1 (in time, same SID: no loss) and the table's "after the expiry", "a new SID". */
+    void renewed(Key key, String oldSid, String sid, long leaseSeconds, long sentAt) {
+        Sub sub = subs.get(key);
+        if (sub == null || !sub.sid.equals(oldSid)) {
+            return;
+        }
+        boolean late = now.getAsLong() > sub.leaseEnd;
+        sub.leaseEnd = sentAt + leaseSeconds * SECOND;
+        if (late) {
+            lose(key, "renewed after the lease's end");
+        }
+        if (!sid.equals(oldSid)) {
+            sub.sid = sid;
+            sub.nextSeq = 0;
+            sub.heard = false;
+            sub.grantedAt = now.getAsLong();
+            lose(key, "new SID");
+            replay(sid);
+        }
+    }
+
+    private void replay(String sid) {
+        List<Runnable> waiting = early.remove(sid);
+        if (waiting != null) {
+            waiting.forEach(Runnable::run);
+        }
+    }
+
+    /** The subscription is no more: renewal given up, unsubscribed, or dropped with the player. */
+    void ended(Key key, String why) {
+        if (subs.containsKey(key)) {
+            lose(key, why);
+            subs.remove(key);
+        }
+    }
+
+    /** A NOTIFY reached the service's listener. */
+    void notified(Key key, String token, String sid, long seq, World.Event event) {
+        Sub sub = subs.get(key);
+        if (sub == null || !sub.token.equals(token)) {
+            early.computeIfAbsent(sid, s -> new ArrayList<>()).add(() -> notified(key, token, sid, seq, event));
+            return;
+        }
+        if (!sub.sid.equals(sid)) {
+            early.computeIfAbsent(sid, s -> new ArrayList<>()).add(() -> notified(key, token, sid, seq, event));
+            return;
+        }
+        sub.heard = true;
+        if (seq < sub.nextSeq) {
+            return;
+        }
+        boolean gap = seq > sub.nextSeq;
+        sub.nextSeq = seq + 1;
+        delivered.merge(key, 1L, Long::sum);
+        if (gap || event.garbled()) {
+            lose(key, gap ? "SEQ gap" : "unreadable NOTIFY");
+            return;
+        }
+        if (key.svc() == Svc.AV) {
+            loaded(key.player(), event);
+        }
+        // "the first event of a new subscription (SEQ 0) that arrived after the loss; not an ordinary event"
+        if (seq == 0 && (key.svc() == Svc.AV || key.svc() == Svc.RC) && live(key).label() == Label.KNOWN) {
+            restore(source(key.svc(), key.player()), stamp());
+        }
+    }
+
+    /** What an event or a read says a player is loaded with. */
+    private void loaded(int player, World.Event event) {
+        if (event.uri() != null) {
+            heardUri.put(player, event.uri());
+        }
+        if (event.enqueued() != null) {
+            originHeard.put(player, true);
+            originLost.remove(player);
+        }
+    }
+
+    // ---- reads ---------------------------------------------------------------
+
+    Read readStarts(Key key) {
+        Source source = source(key.svc(), key.player());
+        source.inFlight++;
+        Verdict live = household(key.svc()) ? liveHousehold(key.svc()) : live(key);
+        return new Read(key, stamp(), live, delivered.getOrDefault(key, 0L), anchor(key.svc()));
+    }
+
+    /**
+     * The read is answered. "A successful read begun after the loss, with the subscription live before and after it."
+     * A failed read of the topology or the favourites is itself a loss.
+     */
+    void readEnds(Read read, boolean ok, World.Event said) {
+        Source source = source(read.key.svc(), read.key.player());
+        source.inFlight--;
+        source.lastReadNanos = now.getAsLong();
+        if (!ok) {
+            source.failures++;
+            if (household(read.key.svc())) {
+                lose(source, "read failed");
+            }
+            return;
+        }
+        source.failures = 0;
+        if (read.key.svc() == Svc.CD) {
+            favouritesRead = true;
+        }
+        boolean overtaken = !household(read.key.svc()) && delivered.getOrDefault(read.key, 0L) != read.delivered;
+        if (overtaken) {
+            if (!source.heard()) {
+                source.doubt = "read overtaken by an event";
+            }
+            return;
+        }
+        if (read.key.svc() == Svc.AV) {
+            loaded(read.key.player(), said);
+        }
+        Verdict after = household(read.key.svc()) ? liveHousehold(read.key.svc()) : live(read.key);
+        if (read.liveAtStart.label() == Label.KNOWN && after.label() == Label.KNOWN
+            && (!household(read.key.svc()) || java.util.Objects.equals(read.anchor, anchor(read.key.svc())))) {
+            restore(source, read.startStamp);
+        } else if (!source.heard() && read.liveAtStart.label() != Label.UNKNOWN
+            && after.label() != Label.UNKNOWN) {
+            source.doubt = "read while the subscription was not yet sure";
+        }
+    }
+
+    // ---- players -------------------------------------------------------------
+
+    /** A call was answered: the player is there (the table's "online" rows). */
+    void answered(int player, boolean apiRefused) {
+        contacted.add(player);
+        apiAnswered.add(player);
+        silentSince.remove(player);
+        offline.remove(player);
+        if (apiRefused) {
+            if (refusing.add(player)) {
+                silenced(player, "refusing");
+            }
+        } else {
+            refusing.remove(player);
+        }
+    }
+
+    /** Connection refused or no route: offline at once. */
+    void unreachable(int player) {
+        contacted.add(player);
+        silentSince.remove(player);
+        if (offline.add(player)) {
+            silenced(player, "unreachable");
+        }
+    }
+
+    /** Ruling 6: known until the second silent check in a row (10 s apart), unknown from it on. */
+    void silentCheck(int player, long startedAt) {
+        Long since = silentSince.get(player);
+        if (since == null) {
+            silentSince.put(player, startedAt);
+        } else if (startedAt - since >= 10 * SECOND) {
+            contacted.add(player);
+            if (offline.add(player)) {
+                silenced(player, "silent to two checks");
+            }
+        }
+    }
+
+    private void silenced(int player, String why) {
+        for (Svc svc : Svc.values()) {
+            if (!household(svc) || Integer.valueOf(player).equals(anchor(svc))) {
+                lose(source(svc, player), why);
+            }
+        }
+        originLost.add(player);
+    }
+
+    /** The player is no longer in the household's topology: "asleep or gone". */
+    void gone(int player) {
+        for (Svc svc : Svc.values()) {
+            ended(new Key(player, svc), "player gone");
+        }
+        lose(source(Svc.AV, player), "player gone");
+        lose(source(Svc.RC, player), "player gone");
+        originLost.add(player);
+        contacted.remove(player);
+        apiAnswered.remove(player);
+        offline.remove(player);
+        refusing.remove(player);
+        silentSince.remove(player);
+    }
+
+    // ---- the bound -------------------------------------------------------------
+
+    /**
+     * A source whose subscription is live and whose player answers, but that no read or event has restored within the
+     * retry waits (ruling 5): min(2^(n-1), sweep) after the n-th failure, and a little for the call itself.
+     */
+    String overdue(Svc svc, int player) {
+        Source source = source(svc, player);
+        Verdict live = household(svc) ? liveHousehold(svc) : live(new Key(player, svc));
+        if (live.label() != Label.KNOWN || source.heard() || source.inFlight > 0) {
+            return null;
+        }
+        Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);
+        long since = Math.max(source.lostNanos, Math.max(source.lastReadNanos, subs.get(new Key(owner, svc)).grantedAt));
+        long wait = source.failures == 0 ? 15 * SECOND
+            : Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND;
+        return now.getAsLong() - since > wait ? source.name + " lost by " + source.lossWhy + ", failures="
+            + source.failures : null;
+    }
+}
