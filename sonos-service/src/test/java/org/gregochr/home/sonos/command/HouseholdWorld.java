@@ -363,20 +363,24 @@ abstract class HouseholdWorld implements ShellWorld {
         if (room.reachable && EveningRoom.direct(room.address)
                 && (room.doing == PLAYING || room.doing == TRANSITIONING) && !stationAlive(room)
                 && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER) {
-            // Seen opening after a restore, this stop can't be told from a person's (N4).
-            Diary diary = diaries.get(room.number);
-            if (room.restored && !diary.movingSeen && diary.quickStopGone(t)) {
-                diary.excuseSilence("a station dead after a press whose quick stop is used up, nothing seen moving");
-            } else if (room.restored && room.said != STOPPED) {
-                diary.excuseSilence("a station dead under a restore that was seen opening");
-            }
-            if (diary.theirs(room.address)) {
-                // Something chosen that stops by itself is their silence, after a spell (section 3).
-                diary.wantsNothing();
-            }
+            starvesInTheDiary(room, diaries.get(room.number));
             room.doing = STOPPED;
             room.opening = false;
             room.report(false, t);
+        }
+    }
+
+    /** What a station dying under a speaker is, to the story. */
+    private void starvesInTheDiary(EveningRoom room, Diary diary) {
+        // Seen opening after a restore, this stop can't be told from a person's (N4).
+        if (room.restored && !diary.movingSeen && diary.quickStopGone(t)) {
+            diary.excuseSilence("a station dead after a press whose quick stop is used up, nothing seen moving");
+        } else if (room.restored && room.said != STOPPED) {
+            diary.excuseSilence("a station dead under a restore that was seen opening");
+        }
+        if (diary.theirs(room.address)) {
+            // Something chosen that stops by itself is their silence, after a spell (section 3).
+            diary.wantsNothing();
         }
     }
 

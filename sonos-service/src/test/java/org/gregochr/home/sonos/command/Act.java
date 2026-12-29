@@ -1,0 +1,26 @@
+package org.gregochr.home.sonos.command;
+
+import org.gregochr.home.sonos.command.Restore.Doing;
+import org.gregochr.home.sonos.evening.Evening.Address;
+
+/** A thing done at the speaker, and from when the service could know of it. */
+final class Act {
+
+    final Diary.Kind kind;
+    final long at;
+    long knownAt;
+    final Address address;
+    final Doing doing;
+    /** Why this stop, should it make a verdict, is one no service could be held to; or null. */
+    String excuse;
+    /** Whether a restore has undone it, when it is no silence any more (section 11, check 2). */
+    boolean undone;
+
+    Act(Diary.Kind kind, long at, long knownAt, Address address, Doing doing) {
+        this.kind = kind;
+        this.at = at;
+        this.knownAt = knownAt;
+        this.address = address;
+        this.doing = doing;
+    }
+}

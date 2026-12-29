@@ -46,27 +46,6 @@ final class Diary {
         }
     }
 
-    /** A thing done at the speaker, and from when the service could know of it. */
-    private static final class Act {
-        private final Kind kind;
-        private final long at;
-        private long knownAt;
-        private final Address address;
-        private final Doing doing;
-        /** Why this stop, should it make a verdict, is one no service could be held to; or null. */
-        private String excuse;
-        /** Whether a restore has undone it, when it is no silence any more (section 11, check 2). */
-        private boolean undone;
-
-        Act(Kind kind, long at, long knownAt, Address address, Doing doing) {
-            this.kind = kind;
-            this.at = at;
-            this.knownAt = knownAt;
-            this.address = address;
-            this.doing = doing;
-        }
-    }
-
     private long allow;
     private int restores;
     private Press press;
