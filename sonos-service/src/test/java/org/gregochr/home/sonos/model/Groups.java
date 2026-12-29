@@ -194,8 +194,10 @@ final class Groups {
         }
         speaker.reachable = false;
         status(number);
-        if (speaker.moving() && Household.ourStation(speaker.uri)) {
+        if (speaker.moving() && household.stations.test(speaker.uri)) {
             world.truth.outOfReach(of(number), world.now());
+        } else {
+            world.truth.goesWithItsDebt(of(number));
         }
         household.losesStream(speaker);
         world.in(millis, () -> {
@@ -203,7 +205,7 @@ final class Groups {
             world.log("speaker " + number + " is reachable again");
             status(number);
             // Heard again as it is reached: SOUND pays.
-            if (speaker.audible() && Household.ourStation(speaker.uri) && !speaker.holdsReplaced()) {
+            if (speaker.audible() && household.stations.test(speaker.uri) && !speaker.holdsReplaced()) {
                 of(number).forEach(world.truth::playing);
             }
             world.truth.backAndSilent(of(number));

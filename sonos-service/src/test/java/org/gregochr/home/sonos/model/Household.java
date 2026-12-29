@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -20,6 +21,8 @@ final class Household {
     static final String FAVOURITE_URI = "x-sonosapi-stream:s1?sid=254";
     static final String TRACK = "aac://" + "https://stream.example.com/one";
     static final String OTHER_URI = "x-sonosapi-stream:s2?sid=254";
+    /** Which addresses are a favourite station's: the evenings have their own, the second station's apart. */
+    Predicate<String> stations = Household::ourStation;
     static final String OTHER_TRACK = "aac://" + "https://stream.example.com/two";
     static final String ITEM_URI = "x-sonos-http:track:0.mp4?sid=204";
     static final String STREAM = "http://" + "stream.example.com/three.mp3";
@@ -196,7 +199,7 @@ final class Household {
         speaker.leftOver = false;
         speaker.sounding = world.truth.room(speaker.number).play;
         speaker.loading = false;
-        if (ourStation(speaker.uri) && !speaker.holdsReplaced()) {
+        if (stations.test(speaker.uri) && !speaker.holdsReplaced()) {
             groups.of(speaker.number).forEach(world.truth::playing);
         }
         world.log("speaker " + speaker.number + " plays");
@@ -221,7 +224,7 @@ final class Household {
 
     /** 3.5: a relayed speaker stopped or given up while out of reach is given its music within the ten minutes. */
     void stoppedOutOfReach(Speaker speaker) {
-        if (ourStation(speaker.uri)) {
+        if (stations.test(speaker.uri)) {
             world.truth.outOfReach(groups.of(speaker.number), world.now());
         } else {
             world.truth.either(groups.of(speaker.number), "stopped-while-unreachable");
@@ -450,6 +453,9 @@ final class Household {
                     world.truth.shownPlaying(member);
                 }
                 world.truth.shownMoving(member);
+                world.truth.knownMoving(List.of(member));
+            } else if (state == TransportState.TRANSITIONING) {
+                world.truth.knownMoving(List.of(member));
             } else if (state == TransportState.PAUSED || state == TransportState.STOPPED) {
                 world.truth.shownStill(member);
             }

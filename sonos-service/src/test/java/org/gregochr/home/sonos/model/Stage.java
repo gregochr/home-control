@@ -56,6 +56,7 @@ final class Stage {
     boolean relayUnreachable;
 
     Stage(Evening evening) {
+        household.stations = uri -> Household.isRelayAddress(uri) || Stage.direct(uri);
         household.scripted = true;
         world.quiet = true;
         for (Evening.Start start : evening.start()) {

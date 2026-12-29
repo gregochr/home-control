@@ -28,6 +28,9 @@ final class Diary {
     static final String MOVE_UNCONNECTED = "stop-on-a-move-nobody-had-connected-to";
     static final String UNSEEN_SOUND = "sounded-on-its-own-address-while-out-of-reach";
     static final String ACROSS_A_RESTART = "owed-across-a-restart";
+    static final String UNDELIVERED = "debt-a-shutdown-could-not-deliver";
+    static final String AFTER_THE_RUN = "call-of-a-run-that-landed-after-it-ended";
+    static final String LANDED_LATE = "call-that-landed-over-10-min-after-its-send";
     static final String SILENCE_FORGOTTEN = "silence-that-never-reached-forgotten-by-a-killed-run";
     /**
      * Not an excuse of section 11: a question for the text, counted apart. Section 2's PRESSED makes no debt for a play
@@ -98,6 +101,7 @@ final class Diary {
         for (int room : group) {
             DiaryPage page = page(room);
             page.askedAt = now;
+            page.failedUnanswered = false;
             page.choseElse = false;
             page.forgotten = false;
             page.directPlay = false;
@@ -138,7 +142,7 @@ final class Diary {
             page.actStop = stop;
             page.actLost = lost;
             page.actAway = away;
-            page.actTroubled = page.judgedBy != NEVER && now - page.judgedBy <= 0;
+            page.actTroubled = page.failedUnanswered;
             page.actMoved = page.moveUnheard;
             page.actReplaced = false;
             page.quietedWas = page.quietedAt;
@@ -156,12 +160,24 @@ final class Diary {
     /** A check 1 event that is no press: a start in the app, a late landing, a new run hearing the room moving. */
     void good(List<Integer> group, long now) {
         group.forEach(room -> good(page(room), now));
+        recovered(group);
+    }
+
+    /** The rooms play again where the service can see it, or are asked for again: no failure is pending. */
+    void recovered(List<Integer> group) {
+        group.forEach(room -> page(room).failedUnanswered = false);
     }
 
     private static void good(DiaryPage page, long now) {
         page.goodAt = now;
         page.restores = 0;
         page.reached = 0;
+    }
+
+    /** Whether a press for music in the last 10 min has not been heard. */
+    boolean unheardPress(int room, long now) {
+        DiaryPage page = page(room);
+        return page.pressMusic && now - page.pressedAt <= TEN_MINUTES && page.heardAt - page.pressCounts() < 0;
     }
 
     /** When the room's last press was. */
@@ -185,6 +201,21 @@ final class Diary {
         }
     }
 
+    /** A shutdown that could not hand the rooms what they were owed. */
+    void undelivered(List<Integer> group, long now) {
+        group.forEach(room -> page(room).undeliveredAt = now);
+    }
+
+    /** A call of a run that had ended landed and stopped the rooms. */
+    void landedAfterTheRun(List<Integer> group, long now) {
+        group.forEach(room -> page(room).afterTheRunAt = now);
+    }
+
+    /** A call landed more than 10 min after its send and stopped the rooms. */
+    void landedLate(List<Integer> group, long now) {
+        group.forEach(room -> page(room).landedLateAt = now);
+    }
+
     /** The stop is as if it never was. */
     private static void undo(DiaryPage page) {
         page.actAt = page.actWas;
@@ -204,9 +235,12 @@ final class Diary {
         group.forEach(room -> page(room).staleLandedAt = now);
     }
 
-    /** A failure of ours, judged at {@code judgedBy}: until then, and only until then, a stop may be it. */
-    void failed(List<Integer> group, long judgedBy) {
-        group.forEach(room -> page(room).judgedBy = judgedBy);
+    /**
+     * A failure of ours. Until the first restore for it is answered, or the room sounds or is asked for again, a
+     * person's stop cannot be told from the one the failure was about to bring.
+     */
+    void failed(List<Integer> group) {
+        group.forEach(room -> page(room).failedUnanswered = true);
     }
 
     /** The station fails, the listener is lost, the speaker goes out of reach or a new run begins. */
@@ -290,6 +324,7 @@ final class Diary {
         if (quick && arrives) {
             undo(page);
         }
+        page.failedUnanswered &= !taken;
         // A newer load than a move's: what stops now is not a move nobody had connected to.
         page.moveUnheard &= !taken;
         if (arrives) {
@@ -329,7 +364,8 @@ final class Diary {
         if (page.actAway) {
             return OUT_OF_REACH_ACT;
         }
-        // Section 3: under these causes a STOPPED is nobody's silence, until a restore is answered. A pause is.
+        // Section 11: stopped by a person "between a failure of ours and the first answered restore for it, the speaker
+        // not yet STOPPED by the failure itself"; a pause there is still a pause.
         if (page.actStop && page.actTroubled) {
             return STOP_AS_OURS_ENDS;
         }
@@ -383,12 +419,28 @@ final class Diary {
             excuseForSilence(page)));
     }
 
+    /** A debt or a call that ended with its run, or came too late to be anything but silence. */
+    private static String excuseForWhatWasLost(DiaryPage page) {
+        long since = page.askedOrSounded();
+        if (page.undeliveredAt - since >= 0) {
+            return UNDELIVERED;
+        }
+        if (page.afterTheRunAt - since >= 0) {
+            return AFTER_THE_RUN;
+        }
+        return page.landedLateAt - since >= 0 ? LANDED_LATE : null;
+    }
+
     private static String excuseForSilence(DiaryPage page) {
         if (page.gaveUpAt - page.askedOrSounded() >= 0) {
             return STOPPED_BY_ITSELF;
         }
         if (page.staleLandedAt - page.askedOrSounded() >= 0) {
             return LATE_LANDING;
+        }
+        String lost = excuseForWhatWasLost(page);
+        if (lost != null) {
+            return lost;
         }
         if (page.soundUnseen) {
             return UNSEEN_SOUND;

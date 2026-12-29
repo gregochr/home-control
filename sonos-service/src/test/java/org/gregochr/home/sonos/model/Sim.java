@@ -120,6 +120,7 @@ final class Sim {
             if (household.groups.head(speaker.number) == speaker && speaker.audible()
                     && Household.ourStation(speaker.uri)) {
                 world.truth.alive(household.groups.of(speaker.number), world.now());
+                world.truth.knownMoving(household.groups.of(speaker.number));
             }
         }
     }

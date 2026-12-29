@@ -131,6 +131,7 @@ final class EveningPlayer {
             if (stage.household.groups.head(speaker.number) == speaker && sent
                     && (sound == Sound.RADIO || sound == Sound.SECOND_STATION)) {
                 truth.alive(stage.household.groups.of(speaker.number), stage.world.now());
+                truth.knownMoving(stage.household.groups.of(speaker.number));
                 stage.answered(speaker.number, speaker.uri);
             }
         }
@@ -323,6 +324,8 @@ final class EveningPlayer {
         // Section 2, OUT_OF_REACH: "while PLAYING or TRANSITIONING one of our stations".
         if (speaker.moving() && Stage.ours(speaker.uri)) {
             truth.outOfReach(stage.household.groups.of(room), stage.world.now());
+        } else {
+            truth.goesWithItsDebt(stage.household.groups.of(room));
         }
     }
 

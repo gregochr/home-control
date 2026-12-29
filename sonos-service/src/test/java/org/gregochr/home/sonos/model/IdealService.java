@@ -204,6 +204,9 @@ final class IdealService {
         // The speaker is read first; what happens meanwhile is in what the rows are then asked with.
         if (speaker.reachable) {
             watcher.read(number);
+            if (speaker.moving()) {
+                stage.world.truth.knownMoving(stage.household.groups.of(number));
+            }
             afterRead.run();
         }
         if (waits(speaker, watch) || leftByAddress(speaker, watch)) {

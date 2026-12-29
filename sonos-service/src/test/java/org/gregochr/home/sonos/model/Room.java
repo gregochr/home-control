@@ -82,9 +82,8 @@ final class Room {
     boolean stopReported;
     /** Sound has come out of the room since the last press for music. */
     boolean heard;
-    /** Presses for music since sound last came out of it, and whether one of them made the debt. */
-    int pressesSinceHeard;
-    boolean debtByPress;
+    /** Presses for music since the room was last known to be moving, the debt's own and those before it apart. */
+    int pressesSinceMoving;
     /** Music pressed since {@code from} of the open debt: row 16's "no music pressed since". */
     int pressesSinceFrom;
     /** Until when a debt ended because something else was chosen is kept for an heir, and when it was made. */
@@ -139,8 +138,7 @@ final class Room {
         underDebt = old.underDebt;
         stopReported = old.stopReported;
         heard = old.heard;
-        pressesSinceHeard = old.pressesSinceHeard;
-        debtByPress = old.debtByPress;
+        pressesSinceMoving = old.pressesSinceMoving;
         pressesSinceFrom = old.pressesSinceFrom;
         keptUntil = old.keptUntil;
         keptDebtAt = old.keptDebtAt;

@@ -33,10 +33,18 @@ final class EveningDiary implements Watcher {
     /** The rooms playing our relay that a new run has not heard yet. */
     private final Set<Integer> unheard = new HashSet<>();
     /** The run that is ending did so by a shutdown. */
+    private long shutDownAt;
     private boolean shutDown;
     /** How often a station stopped by itself on its own address, and an old call landed after a newer load. */
     int stoppedByItself;
     int oldCalls;
+    /** Restores taken onto a dead station that stands stopped, after a press not yet heard and with none. */
+    int deadAfterPress;
+    int deadWithout;
+    private boolean deadStands;
+    /** Speakers that went away with a call unanswered, and sends refused because the speaker was away. */
+    int diedWithACallOut;
+    int refusedAsAway;
     /** The favourite whose call is out, by the speaker it went to. */
     private final Map<Integer, Long> out = new HashMap<>();
     /** The press that waits, by room. */
@@ -44,7 +52,9 @@ final class EveningDiary implements Watcher {
     /** When the group of a room last changed. */
     private final Map<Integer, Long> regrouped = new HashMap<>();
     /** The address of a call that timed out and may yet land, and whether it has been made stale. */
+    private static final long LANDS_LATE = Duration.ofMinutes(10).toNanos();
     private final Map<Integer, String> inFlight = new HashMap<>();
+    private final Map<Integer, Long> sentAt = new HashMap<>();
     private final Map<Integer, Boolean> stale = new HashMap<>();
     private boolean nextFails;
     private boolean refuses;
@@ -115,8 +125,18 @@ final class EveningDiary implements Watcher {
             }
             default -> trouble(step, group, speaker, now);
         }
+        dies(step, speaker);
         if (!step.reportLost() && speaker.reachable) {
             diary.read(room, now);
+        }
+    }
+
+    private void dies(Step step, Speaker speaker) {
+        if (step.what() == What.AWAY && inFlight.containsKey(speaker.number)) {
+            diedWithACallOut++;
+        }
+        if (step.what() == What.SEND_NEVER_ARRIVED && !speaker.reachable) {
+            refusedAsAway++;
         }
     }
 
@@ -168,6 +188,7 @@ final class EveningDiary implements Watcher {
             : words[0].equals("RADIO") ? Stage.RELAY_URI : Household.FAVOURITE_URI;
         if (words[1].equals("TIMES_OUT")) {
             inFlight.put(number, uri);
+            sentAt.put(number, now);
             stale.put(number, false);
         } else if (words[1].equals("ANSWERED") && uri.equals(inFlight.get(number))) {
             stale.put(number, true);
@@ -209,12 +230,16 @@ final class EveningDiary implements Watcher {
             case STATION_DIES -> stationDies(now);
             case MOVE, SPEAKER_CONNECTS -> move(step, group, speaker);
             case BACK -> back(group, speaker, now);
-            case AWAY -> diary.trouble(group, now);
-            case LISTENER_LOST -> listenerLost(step, group, now);
-            case SHUTDOWN -> shutDown = true;
+            case AWAY -> {
+                diary.trouble(group, now);
+                diary.failed(group);
+            }
+            case LISTENER_LOST -> listenerLost(group, now);
+            case SHUTDOWN -> shutDown();
             case NEW_RUN -> newRun(now);
             case SEND_LANDS -> lands(group, speaker, now);
-            case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, SENDS_TIME_OUT_TAKEN, TAKES_LOADS ->
+            case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, SENDS_TIME_OUT_TAKEN, TAKES_LOADS,
+                DEAD_STANDS ->
                 sends(step.what());
             case JOIN -> {
                 diary.joined(step.room(), stage.household.groups.head(step.room()).number);
@@ -226,9 +251,20 @@ final class EveningDiary implements Watcher {
         }
     }
 
+    /** The run ends: a leader out of reach cannot be handed anything, whatever its group is owed. */
+    private void shutDown() {
+        shutDown = true;
+        shutDownAt = now();
+        stage.world.speakers.stream()
+            .filter(each -> stage.household.groups.head(each.number) == each && !each.reachable)
+            .forEach(each -> diary.undelivered(group(each.number), now()));
+    }
+
     /** What becomes of the loads from here on, as far as the world's being able to play goes. */
     private void sends(What what) {
-        if (what == What.NEXT_SEND_FAILS || what == What.NEXT_SEND_TIMES_OUT) {
+        if (what == What.DEAD_STANDS) {
+            deadStands = true;
+        } else if (what == What.NEXT_SEND_FAILS || what == What.NEXT_SEND_TIMES_OUT) {
             nextFails = true;
         } else {
             refuses = what != What.TAKES_LOADS;
@@ -237,8 +273,7 @@ final class EveningDiary implements Watcher {
 
     private void stationDies(long now) {
         everyRoom(now);
-        long judged = now + Duration.ofSeconds(EveningPlayer.STATION_JUDGED).toNanos();
-        stage.world.speakers.forEach(each -> diary.failed(List.of(each.number), judged));
+        stage.world.speakers.forEach(each -> diary.failed(List.of(each.number)));
     }
 
     /** The usual move, and whether anybody has since connected. */
@@ -246,13 +281,14 @@ final class EveningDiary implements Watcher {
         diary.moved(group, step.what() == What.SPEAKER_CONNECTS);
         if (step.arg().equals("TIMES_OUT")) {
             inFlight.put(speaker.number, Stage.RELAY_URI);
+            sentAt.put(speaker.number, now());
             stale.put(speaker.number, false);
         }
     }
 
-    private void listenerLost(Step step, List<Integer> group, long now) {
+    private void listenerLost(List<Integer> group, long now) {
         diary.trouble(group, now);
-        diary.failed(group, now + Duration.ofSeconds(EveningPlayer.judgedAfter(step.arg())).toNanos());
+        diary.failed(group);
     }
 
     private void everyRoom(long now) {
@@ -274,7 +310,7 @@ final class EveningDiary implements Watcher {
         // "A new run hearing the room PLAYING or TRANSITIONING at its start."
         if (heard) {
             diary.good(group(speaker.number), now);
-            diary.failed(group(speaker.number), now);
+            diary.failed(group(speaker.number));
         } else if (speaker.moving() && !speaker.reachable && speaker.onRelay()) {
             unheard.add(speaker.number);
         }
@@ -303,6 +339,15 @@ final class EveningDiary implements Watcher {
         } else {
             diary.good(group, now);
         }
+        // A call of a run that has ended (not one that lands while it is still shutting down) and leaves the room
+        // STOPPED: the new run swaps the address quietly and never plays.
+        if (shutDown && now - shutDownAt > 0 && speaker.state == TransportState.STOPPED) {
+            diary.landedAfterTheRun(group, now);
+        }
+        // "Lands more than 10 minutes after its send (the silence it brings, never music)".
+        if (now - sentAt.getOrDefault(speaker.number, now) > LANDS_LATE && speaker.state == TransportState.STOPPED) {
+            diary.landedLate(group, now);
+        }
         inFlight.remove(speaker.number);
     }
 
@@ -325,6 +370,15 @@ final class EveningDiary implements Watcher {
     public void restore(int room, IdealService.Delivery delivery, boolean handBack) {
         nextFails = false;
         sends.add("restore room " + room + " " + delivery + (handBack ? " (hand back)" : "") + " at " + second(now()));
+        // "Send failed or unanswered": the memory ends with the run.
+        if (handBack && delivery != IdealService.Delivery.DONE) {
+            diary.undelivered(group(room), now());
+        }
+        if (deadStands && !stage.stationAlive && delivery == IdealService.Delivery.DONE) {
+            boolean press = diary.unheardPress(room, now());
+            deadAfterPress += press ? 1 : 0;
+            deadWithout += press ? 0 : 1;
+        }
         diary.load(room, now(), delivery != IdealService.Delivery.NEVER_ARRIVED,
             delivery == IdealService.Delivery.DONE, handBack, stage.speaker(room).state == TransportState.STOPPED);
     }
@@ -358,10 +412,17 @@ final class EveningDiary implements Watcher {
         // A station that takes longer than any load is given to open cannot play it.
         boolean able = running && speaker.reachable && !refuses && !nextFails && stage.stationAlive && settled
             && stage.slow <= SLOWEST;
-        // "No other choice": what is not ours was chosen, but for what an unsure load of ours left standing.
-        boolean elsewhere = !Stage.ours(speaker.uri) && (speaker.moving() || !speaker.holdsReplaced());
-        diary.stretch(number, now, able, sounding, elsewhere,
+        diary.stretch(number, now, able, sounding, elsewhere(speaker),
             Duration.ofSeconds(Math.max(OPENS, stage.slow)).toNanos());
+    }
+
+    /**
+     * "No other choice": what is not ours was chosen, but for what an unsure load of ours left standing. A speaker that
+     * stands empty has forgotten what it held; nobody chose that.
+     */
+    private static boolean elsewhere(Speaker speaker) {
+        return !Stage.ours(speaker.uri)
+            && (speaker.moving() || !speaker.holdsReplaced() && !speaker.uri.isEmpty());
     }
 
     private void sounds(Speaker speaker, long now) {
@@ -369,6 +430,10 @@ final class EveningDiary implements Watcher {
         boolean loaded = !speaker.holdsReplaced() && (!speaker.onRelay() || speaker.station != null
             && speaker.station.connectedSince(speaker.address, diary.pressedAt(number)));
         diary.sounded(group(number), !speaker.reachable && !speaker.onRelay(), loaded, now);
+        // What sounds out of reach tells the service nothing: the failure is still pending for it.
+        if (speaker.reachable) {
+            diary.recovered(group(number));
+        }
         if (speaker.uri.equals(inFlight.get(number))) {
             stale.put(number, true);
         }

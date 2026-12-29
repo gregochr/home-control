@@ -83,7 +83,7 @@ final class EveningPresses {
         service.asked(speaker.number);
         if (!truth.silencePressedAfter(group, pressedAt.get(speaker.number))) {
             truth.pressedMusic(group, stage.world.now(), true);
-            truth.pressRan(group, stage.world.now());
+            plainPlayRan(speaker, group);
             heardAtThePress(speaker, group);
         }
         playHeld(speaker, group);
@@ -222,13 +222,29 @@ final class EveningPresses {
         truth.pressedMusic(group, stage.world.now(), true);
         heardAtThePress(speaker, group);
         if (!arg.equals("NEVER_REACHES")) {
-            truth.pressRan(group, stage.world.now());
+            plainPlayRan(speaker, group);
         }
         if (arg.equals("REACHES")) {
             playHeld(speaker, group);
         } else if (arg.equals("TIMES_OUT") && pressedCounts(speaker)) {
             truth.armedByPress(group, stage.world.now(), false);
             service.lookAfresh(speaker.number, speaker.onRelay() ? DUE_ALONE : DUE);
+        }
+    }
+
+    /**
+     * A plain play that ran. Section 2 makes it PRESSED only "on a room holding our relay's address, or the station's
+     * own while a debt for it is open": on any other, and on one out of reach, the debt's cause stays what it was.
+     */
+    private void plainPlayRan(Speaker speaker, List<Integer> group) {
+        boolean pressed = speaker.reachable && pressedCounts(speaker);
+        List<Room.Cause> causes = group.stream().map(number -> truth.room(number).cause).toList();
+        List<Integer> since = group.stream().map(number -> truth.room(number).pressesSinceFrom).toList();
+        truth.pressRan(group, stage.world.now());
+        // Neither cause nor from changes, so it is still music pressed since from.
+        for (int i = 0; i < group.size() && !pressed; i++) {
+            truth.room(group.get(i)).cause = causes.get(i);
+            truth.room(group.get(i)).pressesSinceFrom = since.get(i);
         }
     }
 

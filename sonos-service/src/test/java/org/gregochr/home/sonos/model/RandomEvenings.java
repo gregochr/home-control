@@ -47,7 +47,7 @@ final class RandomEvenings implements EveningPlayer.Script {
     private long orders;
     private int next;
     private boolean shut;
-    private boolean sent;
+    boolean sent;
     private final Map<Integer, Boolean> waiting = new HashMap<>();
     private final Evening evening;
     private final Set<Integer> onOwnAddress = new HashSet<>();
@@ -65,6 +65,7 @@ final class RandomEvenings implements EveningPlayer.Script {
         if (quietRoom > 0) {
             Scenes.quietSpell(this);
         }
+        Scenes.deadStations(this);
     }
 
     /**
@@ -144,7 +145,7 @@ final class RandomEvenings implements EveningPlayer.Script {
         laters.add(new Later(second, orders++, room, what, arg));
     }
 
-    private static Step step(int second, int room, What what, String arg, boolean lost) {
+    static Step step(int second, int room, What what, String arg, boolean lost) {
         return new Step(second, room, what, arg, lost, Anchor.AT_SECOND);
     }
 
@@ -167,7 +168,7 @@ final class RandomEvenings implements EveningPlayer.Script {
         if (!possible(later, stage, speaker)) {
             return Optional.empty();
         }
-        String arg = later.what() == What.BACK && later.arg().isEmpty() ? backAs(speaker) : later.arg();
+        String arg = later.what() == What.BACK && later.arg().isEmpty() ? Scenes.backAs(this, speaker) : later.arg();
         boolean unheard = later.what() == What.GIVES_UP && (!speaker.reachable || lost());
         happens(later);
         return Optional.of(step(second, later.room(), later.what(), arg, unheard));
@@ -226,15 +227,6 @@ final class RandomEvenings implements EveningPlayer.Script {
             default -> {
             }
         }
-    }
-
-    /** What a speaker says as it comes back: what a person made of it, else one of what it might. */
-    private String backAs(Speaker speaker) {
-        if (speaker.state == TransportState.STOPPED || speaker.state == TransportState.PAUSED) {
-            return speaker.state.name();
-        }
-        int roll = draw("back").nextInt(100);
-        return roll < 50 ? "STOPPED" : roll < 85 ? "PLAYING" : "TRANSITIONING";
     }
 
     /** One step drawn from what there is, or null if the one drawn cannot happen. */
@@ -436,8 +428,8 @@ final class RandomEvenings implements EveningPlayer.Script {
             later(second + (spell < 70 ? 5 + draw("away").nextInt(195) : 200 + draw("away").nextInt(600)),
                 speaker.number, What.BACK, "");
         }
-        return step(second, speaker.number, What.AWAY,
-            chance("away", 30) ? "LINGERS " + draw("away").nextInt(40) : "", false);
+        String lingers = chance("away", 30) ? "LINGERS " + draw("away").nextInt(40) : "";
+        return Scenes.goesAway(this, second, speaker.number, leads, lingers);
     }
 
     private Step move(int second, int number) {

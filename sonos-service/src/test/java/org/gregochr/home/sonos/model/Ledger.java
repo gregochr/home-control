@@ -37,13 +37,18 @@ abstract class Ledger {
 
     /**
      * Why the room is silent. Version 3, section 2: a person's stop found by a read "further needs: no music pressed,
-     * accepted or refused, since the music was last heard (evening P), the debt's OWN press (the one that made it) not
-     * counted". With such a press it is not one, and what was owed is owed.
+     * accepted or refused, since the room was last KNOWN TO BE MOVING (evening P)", the debt's OWN press (the one that
+     * made it) "and any before that not counted". With such a press it is not one, and what was owed is owed.
      */
     final Room.Why why(Room room) {
-        int presses = room.pressesSinceHeard - (room.debtByPress ? 1 : 0);
-        boolean voided = room.why == Room.Why.PERSON_STOPPED && !room.stopReported && room.underDebt && presses > 0;
+        boolean voided = room.why == Room.Why.PERSON_STOPPED && !room.stopReported && room.underDebt
+            && room.pressesSinceMoving > 0;
         return voided ? Room.Why.OURS : room.why;
+    }
+
+    /** Seen PLAYING or TRANSITIONING by a report or a read, or our audio going to a listener of the room. */
+    void knownMoving(List<Integer> group) {
+        group.forEach(number -> room(number).pressesSinceMoving = 0);
     }
 
     /** The room is alive now: see {@link Room#aliveAt}. */
@@ -290,4 +295,14 @@ abstract class Ledger {
     abstract void takeOver(int from, int to);
 
     abstract void cause(List<Integer> group, Room.Cause cause);
+
+    /**
+     * Version 3, section 2: "a room that goes out of reach with ANY debt open ... is OUT_OF_REACH from then on,
+     * whatever it last said", keeping the debt's age, tries and address.
+     */
+    final void goesWithItsDebt(List<Integer> group) {
+        if (group.stream().anyMatch(this::holdsDebt)) {
+            cause(group, Room.Cause.OUT_OF_REACH);
+        }
+    }
 }

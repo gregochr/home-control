@@ -25,7 +25,10 @@ final class DiaryPage {
     /** The last sound was one nobody could have heard of. */
     boolean soundUnseen;
     /** Until when the last failure of ours here still waits for its judgement. */
-    long judgedBy = NEVER;
+    boolean failedUnanswered;
+    long undeliveredAt = NEVER;
+    long afterTheRunAt = NEVER;
+    long landedLateAt = NEVER;
     /** A new run has begun that found nothing here to go on. */
     boolean forgotten;
     /** The last thing that asked for our station was a plain play on its own address. */
@@ -74,7 +77,10 @@ final class DiaryPage {
         copy.actReplaced = actReplaced;
         copy.moveUnheard = moveUnheard;
         copy.soundUnseen = soundUnseen;
-        copy.judgedBy = judgedBy;
+        copy.failedUnanswered = failedUnanswered;
+        copy.undeliveredAt = undeliveredAt;
+        copy.afterTheRunAt = afterTheRunAt;
+        copy.landedLateAt = landedLateAt;
         copy.forgotten = forgotten;
         copy.directPlay = directPlay;
         copy.quietedAt = quietedAt;

@@ -61,7 +61,7 @@ final class Truth extends Ledger {
             room.failedMoves = 0;
             room.unseenStart = false;
             // Counted against a person's stop no report has told of (see why); "a refused press never makes a debt".
-            room.pressesSinceHeard++;
+            room.pressesSinceMoving++;
             room.pressesSinceFrom++;
             if (room.why != Room.Why.OURS && room.why != Room.Why.PERSON_STOPPED) {
                 room.why = Room.Why.NEVER;
@@ -222,9 +222,8 @@ final class Truth extends Ledger {
         for (int i = 0; i < own.length; i++) {
             if (own[i]) {
                 Room room = room(group.get(i));
-                room.debtByPress = true;
                 // "the debt's OWN press (the one that made it) and any before that not counted".
-                room.pressesSinceHeard = 1;
+                room.pressesSinceMoving = 0;
                 room.pressesSinceFrom = 0;
             }
         }
@@ -319,7 +318,6 @@ final class Truth extends Ledger {
     /** A debt made now is no press's own until {@link #armedByPress} says so. */
     private static void newDebtIfNone(Room room) {
         if (!room.underDebt) {
-            room.debtByPress = false;
             room.underDebt = !silenceArrived(room) && room.play > 0;
         }
     }
@@ -335,8 +333,7 @@ final class Truth extends Ledger {
         // Section 1, HEARD: "SOUND at some time since from". Only what really sounds comes here.
         room(number).heard = true;
         room(number).resigned = false;
-        room(number).pressesSinceHeard = 0;
-        room(number).debtByPress = false;
+        room(number).pressesSinceMoving = 0;
         room(number).cause = Room.Cause.PERSON_CAN_STOP;
     }
 
@@ -396,6 +393,7 @@ final class Truth extends Ledger {
     }
 
     void connected(List<Integer> group) {
+        knownMoving(group);
         group.forEach(number -> room(number).connectedSinceMove = true);
     }
 
