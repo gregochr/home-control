@@ -74,6 +74,12 @@ final class Book {
         return mark.seq();
     }
 
+    /** Stamps something now, and holds it until {@code due}. */
+    void untold(String room, RoomEvent event, long second, long due) {
+        Mark mark = mark(second);
+        held.add(new Held(due, new Told(mark, mark.seq(), room, event)));
+    }
+
     /** Tells something with a number of its own. */
     void tell(String room, long number, RoomEvent event, long second) {
         send(new Told(mark(second), number, room, event), second);

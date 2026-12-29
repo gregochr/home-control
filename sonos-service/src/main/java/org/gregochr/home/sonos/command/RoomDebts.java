@@ -323,7 +323,7 @@ final class RoomDebts {
     }
 
     private void left(RoomEvent.Left left) {
-        if (!openWhen(left.readAt())) {
+        if (!openWhen(left.readAt()) || !left.decidedOn(room.owed)) {
             return;
         }
         if (left.why() == Restore.Why.CHOSEN_ELSE) {

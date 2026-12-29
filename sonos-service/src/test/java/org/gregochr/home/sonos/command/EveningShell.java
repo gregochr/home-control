@@ -80,7 +80,7 @@ final class EveningShell {
     }
 
     private void left(EveningRoom room, Restore.Why why) {
-        tell(room, new RoomEvent.Left(why, at(world.second())));
+        tell(room, RoomEvent.Left.of(why, room.facts().owed(), at(world.second())));
     }
 
     private void end(EveningRoom room, Restore.Why why) {

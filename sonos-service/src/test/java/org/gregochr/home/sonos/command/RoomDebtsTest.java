@@ -183,7 +183,7 @@ class RoomDebtsTest {
     @Test
     void theAddressAndKeyAreNotedEvenWhenTheDebtWasPaidBeforeTheAnswer() {
         Room room = pressed().at(6, load(RoomEvent.By.RESTORE, DIRECT, false));
-        room.at(7, new RoomEvent.Left(Why.PAID, seconds(7)))
+        room.at(7, RoomEvent.Left.of(Why.PAID, room.owed(), seconds(7)))
             .answered(8, Delivery.UNSURE, false);
 
         assertThat(room.facts().unanswered()).containsOnlyKeys(DIRECT);
@@ -300,8 +300,8 @@ class RoomDebtsTest {
     void aDecisionAppliesToTheDebtAsItWasWhenItsReadBegan() {
         Room room = moved().at(10, judged(Cause.STATION_FAILED, 10));
 
-        assertThat(room.at(11, new RoomEvent.Left(Why.GAVE_UP, seconds(9))).owed()).isNotNull();
-        assertThat(room.at(13, new RoomEvent.Left(Why.GAVE_UP, seconds(10))).owed()).isNull();
+        assertThat(room.at(11, RoomEvent.Left.of(Why.GAVE_UP, room.owed(), seconds(9))).owed()).isNotNull();
+        assertThat(room.at(13, RoomEvent.Left.of(Why.GAVE_UP, room.owed(), seconds(10))).owed()).isNull();
     }
 
     @Test
@@ -314,5 +314,21 @@ class RoomDebtsTest {
         assertThat(renewed.at(13, restoreOf(10)).owed().tries()).isEqualTo(1);
         assertThat(room().at(1, restoreOf(1)).owed()).isNull();
         assertThat(room().at(1, restoreOf(1)).facts().loads()).hasSize(1);
+    }
+
+    @Test
+    void aLeaveIsOfTheDebtOfItsNumberCauseFromAndTriesAndNoOther() {
+        Room room = moved().at(10, judged(Cause.STATION_FAILED, 10));
+        Restore.Owed owed = room.owed();
+        List<RoomEvent.Left> others = List.of(
+            new RoomEvent.Left(Why.GAVE_UP, owed.number() + 1, owed.cause(), owed.from(), owed.tries(), seconds(10)),
+            new RoomEvent.Left(Why.GAVE_UP, owed.number(), Cause.LOADED, owed.from(), owed.tries(), seconds(10)),
+            new RoomEvent.Left(Why.GAVE_UP, owed.number(), owed.cause(), owed.from() + 1, owed.tries(), seconds(10)),
+            new RoomEvent.Left(Why.GAVE_UP, owed.number(), owed.cause(), owed.from(), owed.tries() + 1,
+                seconds(10)));
+
+        for (RoomEvent.Left other : others) {
+            assertThat(room.copy().at(11, other).owed()).as("%s", other).isNotNull();
+        }
     }
 }

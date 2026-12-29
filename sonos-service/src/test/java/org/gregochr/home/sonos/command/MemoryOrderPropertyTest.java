@@ -74,6 +74,23 @@ class MemoryOrderPropertyTest {
         }
     }
 
+    /** The property says nothing of leaves unless the stories have some that are decided on a debt and end it. */
+    @Test
+    void theStoriesLetDebtsGo() {
+        long ended = 0;
+        for (long seed = 0; seed < SEEDS; seed++) {
+            Memory memory = Memory.empty();
+            for (Told event : story(seed, List.of("1")).events) {
+                boolean owed = memory.of("1").owed() != null;
+                memory = memory.tell(event, event.at().at());
+                if (event.what() instanceof RoomEvent.Left && owed && memory.of("1").owed() == null) {
+                    ended++;
+                }
+            }
+        }
+        assertThat(ended).isGreaterThan(SEEDS / 4);
+    }
+
     @Test
     void oneRoomsFactsAreTheSameInAnyOrder() {
         sameInAnyOrder(List.of("1"));

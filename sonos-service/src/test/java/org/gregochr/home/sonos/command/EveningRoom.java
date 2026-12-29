@@ -235,8 +235,18 @@ final class EveningRoom {
     }
 
     void offline(boolean stationAlive, long second) {
-        tell(new RoomEvent.Offline(key(address), radio(address) ? name(address) : null, loaded(address), said,
-            sound(stationAlive, second)), second);
+        offline(stationAlive, second, 0);
+    }
+
+    /** Stamped now, and told {@code untold} seconds later. */
+    void offline(boolean stationAlive, long second, long untold) {
+        RoomEvent lost = new RoomEvent.Offline(key(address), radio(address) ? name(address) : null, loaded(address),
+            said, sound(stationAlive, second));
+        if (untold == 0) {
+            tell(lost, second);
+        } else {
+            book.untold(name(), lost, second, second + untold);
+        }
     }
 
     void closing(boolean stationAlive, long second) {

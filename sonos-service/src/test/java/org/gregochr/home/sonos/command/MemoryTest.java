@@ -201,7 +201,7 @@ class MemoryTest {
     @Test
     void whatIsKeptForAnHeirGoesToOneHeirOnly() {
         Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
-        memory = tell(memory, told(2, 2, new RoomEvent.Left(Restore.Why.CHOSEN_ELSE, seconds(2))), 2);
+        memory = tell(memory, told(2, 2, RoomEvent.Left.of(Restore.Why.CHOSEN_ELSE, memory.of(ROOM).owed(), seconds(2))), 2);
         memory = tell(memory, inherits(3), 3);
         memory = tell(memory, new Told(new Mark(4, seconds(4)), 4, "3", new RoomEvent.Inherit(ROOM)), 4);
 
@@ -492,5 +492,21 @@ class MemoryTest {
         memory = tell(memory, told(9, 4, Rooms.judged(Restore.Cause.LISTENER_LOST, 4)), 11);
 
         assertThat(memory.of(ROOM).owed().tries()).isEqualTo(1);
+    }
+
+    /** Section 10: a leave holds for the debt it was decided on; earlier news that changes it undoes the leave. */
+    @Test
+    void aLeaveAndItsSilenceAreNothingOnceEarlierNewsHasChangedTheDebtItWasDecidedOn() {
+        Memory memory = tell(Memory.empty(), told(10, 5, Rooms.judged(Restore.Cause.LISTENER_LOST, 5)), 5);
+        Restore.Owed decidedOn = memory.of(ROOM).owed();
+        memory = tell(memory, told(12, 20, RoomEvent.Left.of(Restore.Why.STOPPED_BY_PERSON, decidedOn,
+            seconds(20))), 20);
+        assertThat(memory.of(ROOM).owed()).isNull();
+        assertThat(memory.of(ROOM).last()).isEqualTo(Last.SILENCE);
+
+        memory = tell(memory, told(11, 8, lostWithSoundAt(5)), 21);
+
+        assertThat(memory.of(ROOM).owed().cause()).isEqualTo(Restore.Cause.OUT_OF_REACH);
+        assertThat(memory.of(ROOM).last()).isEqualTo(Last.NONE);
     }
 }

@@ -80,6 +80,7 @@ final class EveningPlayer implements ShellWorld {
                 closed = true;
             }
             world();
+            book.deliver(t);
             if (!closed) {
                 leaders().forEach(shell::tick);
             }
@@ -282,10 +283,9 @@ final class EveningPlayer implements ShellWorld {
                 leader.doing = PLAYING;
                 report(leader);
             }
-            case AWAY -> {
-                leader.offline(alive, t);
+            case AWAY -> { // The relay writes into the dead connection for a while before it gives it up.
+                leader.offline(alive, t, words[0].equals("UNTOLD") ? Long.parseLong(words[1]) : 0);
                 leader.reachable = false;
-                // The relay writes into the dead connection for a while before it gives it up.
                 leader.lingerUntil = t + (words[0].equals("LINGERS") ? Long.parseLong(words[1]) : LINGERS);
             }
             case BACK -> back(leader, words);

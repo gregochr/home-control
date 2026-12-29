@@ -28,6 +28,8 @@ final class Story {
     private final List<Long> done = new ArrayList<>();
     long seq;
     long second;
+    /** What the memory makes of what has been told in order, for a leave to be decided on. */
+    private Memory sofar = Memory.empty();
 
     Story(long seed, List<String> rooms) {
         this.random = new Random(seed);
@@ -50,6 +52,7 @@ final class Story {
 
     void add(long number, String room, RoomEvent what) {
         events.add(new Told(new Mark(++seq, seconds(second)), number, room, what));
+        sofar = sofar.tell(events.getLast(), seconds(second));
     }
 
     void next() {
@@ -105,8 +108,11 @@ final class Story {
         }
     }
 
+    /** A leave of the debt the room has by now, as a decision made of it; one of no debt where it has none. */
     private RoomEvent ofTheDebt(String room) {
-        return new RoomEvent.Left(one(Rooms.whys()), seconds(second - 1));
+        Restore.Owed owed = sofar.of(room).owed();
+        return owed == null ? new RoomEvent.Left(one(Rooms.whys()), 0, Cause.LOADED, 0, 0, seconds(second - 1))
+            : RoomEvent.Left.of(one(Rooms.whys()), owed, seconds(second - 1));
     }
 
     private RoomEvent ofTheService() {

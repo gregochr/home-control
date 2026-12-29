@@ -124,7 +124,22 @@ sealed interface RoomEvent {
     record Joined(String leader) implements RoomEvent {
     }
 
-    /** The debt open when a read begun at {@code readAt} was decided on ends. */
-    record Left(Restore.Why why, long readAt) implements RoomEvent {
+    /**
+     * The debt is let go, decided on a read begun at {@code readAt}. It holds only for the debt it was decided on, the
+     * one of this number, cause, {@code from} and count of tries: where news stamped earlier changes that debt, this is
+     * nothing, and so is the silence it would have written.
+     */
+    record Left(Restore.Why why, long debt, Restore.Cause cause, long from, int tries, long readAt)
+            implements RoomEvent {
+
+        /** Lets go of this debt. */
+        static Left of(Restore.Why why, Restore.Owed debt, long readAt) {
+            return new Left(why, debt.number(), debt.cause(), debt.from(), debt.tries(), readAt);
+        }
+
+        /** Whether this is the debt it was decided on. */
+        boolean decidedOn(Restore.Owed open) {
+            return open.number() == debt && open.cause() == cause && open.from() == from && open.tries() == tries;
+        }
     }
 }

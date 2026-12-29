@@ -110,7 +110,9 @@ final class Rooms {
 
         /** The debt ends. */
         Room left(long second, Restore.Why why, long readAt) {
-            return at(second, new RoomEvent.Left(why, seconds(readAt)));
+            return at(second, facts.owed() == null
+                ? new RoomEvent.Left(why, 0, Restore.Cause.LOADED, 0, 0, seconds(readAt))
+                : RoomEvent.Left.of(why, facts.owed(), seconds(readAt)));
         }
 
         /** A restore of the debt goes. */
