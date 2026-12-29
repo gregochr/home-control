@@ -58,6 +58,7 @@ final class Household extends HouseholdDeck {
             room.listener = EveningRoom.relay(room.address);
             if (room.doing != STOPPED) {
                 room.report(true, -HOUR);
+                room.told = room.doing;
                 // It has sound as the story opens, though nothing has been said of it for an hour.
                 room.lastAudio = room.listener ? 0 : room.lastAudio;
                 room.seenPlaying = EveningRoom.direct(room.address) ? 0 : room.seenPlaying;
@@ -408,7 +409,7 @@ final class Household extends HouseholdDeck {
         other.doing = leaver.doing;
         other.opening = leaver.opening;
         other.openFrom = leaver.openFrom;
-        other.said = leaver.said;
+        other.takesWord(leaver);
         // The group's stream goes on to whoever leads it now.
         other.listener = leaver.listener;
         other.connectedAt = leaver.connectedAt;

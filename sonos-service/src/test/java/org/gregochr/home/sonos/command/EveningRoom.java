@@ -29,6 +29,8 @@ final class EveningRoom {
     Address address;
     Restore.Doing doing;
     Restore.Doing said;
+    /** What the service was last told it does (LastTold): by a report on its arrival, or a check's or gap's read. */
+    Restore.Doing told;
     boolean reachable = true;
     /** Back from a spell and not yet checked: the first check answered reads in full, whatever it finds. */
     boolean unreadSinceSpell;
@@ -340,6 +342,7 @@ final class EveningRoom {
         ending = Restore.Ended.NONE;
         lingerUntil = null;
         said = null;
+        told = null;
         seenPlaying = LONG_AGO;
         deafSince = null;
         failures = 0;
@@ -349,8 +352,15 @@ final class EveningRoom {
         heir = null;
     }
 
+    /** The group's stream goes on to whoever leads it now: what was said, and told, of it. */
+    void takesWord(EveningRoom leaver) {
+        said = leaver.said;
+        told = leaver.told;
+    }
+
     /** A read of the probe's found it so at {@code second}: that has now been told. */
     void probed(long second, Restore.Observation seen) {
+        told = seen.doing();
         said = seen.doing();
         if (seen.direct() && seen.doing() == PLAYING) {
             seenPlaying = second;

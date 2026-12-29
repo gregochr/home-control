@@ -170,6 +170,7 @@ abstract class HouseholdWorld implements ShellWorld {
             room.quickFrom = t;
         } else if (what instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
             signOfLife(room);
+            room.told = report.seen().doing();
         }
     }
 
@@ -279,7 +280,11 @@ abstract class HouseholdWorld implements ShellWorld {
             room.askNow = false;
             room.quickFrom = t;
         }
-        if (room.said == room.doing && !back) {
+        if (room.told == room.doing && !back) {
+            if (ordinary && room.said != room.doing) {
+                // A report of it is still on its way: the draw there was stays, thrown away.
+                draw(Draw.CHECK, Weights.CHECK_TOLD_AFTER);
+            }
             return;
         }
         // The checks there have always been keep their stream; what is new draws apart.
