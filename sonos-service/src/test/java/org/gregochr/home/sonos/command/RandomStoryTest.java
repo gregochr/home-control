@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -55,10 +56,14 @@ class RandomStoryTest {
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(System.out::println);
         }
-        assertThat(found).isEmpty();
-        if (SEEDS == 4_000) {
-            Excuses.assertWithin(SEEDS, touched, byName);
-        }
+        int withAny = touched;
+        SoftAssertions.assertSoftly(all -> {
+            all.assertThat(found).isEmpty();
+            // Asserted whether or not there are reds (section 15).
+            if (SEEDS == 4_000) {
+                Excuses.assertWithin(all, SEEDS, withAny, byName);
+            }
+        });
     }
 
     /**

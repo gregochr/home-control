@@ -1,10 +1,9 @@
 package org.gregochr.home.sonos.command;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 import java.util.Map;
 import java.util.Set;
 
+import org.assertj.core.api.SoftAssertions;
 import org.gregochr.home.sonos.command.Restore.Doing;
 import org.gregochr.home.sonos.evening.Evening.Address;
 
@@ -78,10 +77,11 @@ final class Excuses {
     }
 
     /** Of the main run: at most 5 in 100 stories with any excuse, no name not listed, none over its ceiling. */
-    static void assertWithin(int seeds, int touched, Map<String, Integer> byName) {
-        assertThat(touched).as("stories with any excuse: 5 in 100").isLessThanOrEqualTo(seeds / 20);
-        assertThat(byName.keySet()).as("what no service could know").isSubsetOf(CEILINGS.keySet());
-        byName.forEach((name, count) -> assertThat(count).as(name).isLessThanOrEqualTo(CEILINGS.get(name)));
+    static void assertWithin(SoftAssertions all, int seeds, int touched, Map<String, Integer> byName) {
+        all.assertThat(touched).as("stories with any excuse: 5 in 100").isLessThanOrEqualTo(seeds / 20);
+        all.assertThat(byName.keySet()).as("what no service could know").isSubsetOf(CEILINGS.keySet());
+        byName.forEach((name, count) -> all.assertThat(count).as(name)
+            .isLessThanOrEqualTo(CEILINGS.getOrDefault(name, 0)));
     }
 
     // --- When each applies.
