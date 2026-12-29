@@ -64,6 +64,7 @@ class RandomStoryTest {
             }
             touched += excused.isEmpty() ? 0 : 1;
             excused.forEach(name -> byName.merge(name, 1, Integer::sum));
+            report("main", seed, excused);
         }
         System.out.println("stories " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
         System.out.println("stories: with a release " + released);
@@ -91,6 +92,7 @@ class RandomStoryTest {
         for (long seed = 0; seed < 400; seed++) {
             Set<String> excused = new TreeSet<>();
             String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.STALE_CALL);
+            report("stale", seed, excused);
             if (wrong != null) {
                 found.add(wrong);
             }
@@ -118,6 +120,7 @@ class RandomStoryTest {
         for (long seed = 0; seed < 400; seed++) {
             Set<String> excused = new TreeSet<>();
             String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.RELEASE);
+            report("release", seed, excused);
             if (wrong != null) {
                 found.add(wrong);
             }
@@ -143,6 +146,7 @@ class RandomStoryTest {
         for (long seed = 0; seed < 400; seed++) {
             Set<String> excused = new TreeSet<>();
             String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.SELF_STOP);
+            report("self", seed, excused);
             if (wrong != null) {
                 found.add(wrong);
             }
@@ -153,5 +157,12 @@ class RandomStoryTest {
             found.forEach(wrong -> System.out.println("self " + wrong));
         }
         assertThat(found).isEmpty();
+    }
+
+    /** With {@code stories.report}, names each excused seed, so that two counts can be compared seed by seed. */
+    private static void report(String run, long seed, Set<String> excused) {
+        if (Boolean.getBoolean("stories.report")) {
+            excused.forEach(name -> System.out.println("excused-seed " + run + " " + seed + " " + name));
+        }
     }
 }
