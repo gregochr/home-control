@@ -99,15 +99,56 @@ final class RoomSight {
         Evidence heard = room.owed == null ? what.heard() : Restore.counted(room.owed, what.heard());
         boolean sounds = what.seen().relayed() && heard.joinedSent();
         switch (room.news.of(what.seen(), sounds, what.subscribed(), room.now)) {
-            case OLD -> {
-                // About older music: no word about now.
-            }
+            case OLD -> older(what);
             case DOUBTED -> doubted(what);
             case COUNTS -> {
                 room.news = room.news.settled();
                 look(what);
             }
         }
+    }
+
+    /**
+     * About the music our load replaced, or music before that: it says nothing of the load. It pays nothing, ends no
+     * debt and writes no intent, but it is still the speaker's: after a spell its first word, and movement. And a pause
+     * there is a person's, late or not, as no load of ours brings one.
+     */
+    private void older(RoomEvent.Seen what) {
+        Doing doing = what.seen().doing();
+        // Told after a spell: its first word, or about a load that the spell came after.
+        boolean sinceSpell = room.spellAt != RoomFacts.NEVER
+            && (room.awaitingWord || room.spellAt - room.news.sent() >= 0);
+        word();
+        if (doing == Doing.PAUSED) {
+            pausedThere(what);
+        } else if (doing != Doing.STOPPED && !room.news.beforeOurPause(doing, what.subscribed(), room.now)) {
+            room.news = room.news.movedBefore(room.spellAt);
+            if (sinceSpell) {
+                movedSinceSpell(what.seen(), doing);
+            }
+        }
+    }
+
+    private void movedSinceSpell(Observation seen, Doing doing) {
+        room.movedAt = room.now;
+        if (doing == Doing.PLAYING && room.owed != null) {
+            room.playedThere |= seen.address().equals(room.owed.replaced());
+        }
+    }
+
+    /**
+     * A pause at an address a load replaced, dated just before that load: so a press that made the load is newer, and
+     * a restore is not. Only where the room was seen moving before it, and no music press may have come between.
+     */
+    private void pausedThere(RoomEvent.Seen what) {
+        long moved = room.news.moved();
+        long pressed = room.wish.musicPressedAt();
+        long then = room.news.replacedAt() - 1;
+        if (what.first() || moved == RoomFacts.NEVER || pressed != RoomFacts.NEVER && pressed - moved >= 0
+                || room.wish.since() != RoomFacts.NEVER && room.wish.since() - then > 0) {
+            return;
+        }
+        room.wish = room.wish.silenceReached().did(Wish.Kind.PAUSE, then);
     }
 
     /**

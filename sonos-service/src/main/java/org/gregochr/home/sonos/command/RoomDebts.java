@@ -53,11 +53,17 @@ final class RoomDebts {
         boolean stood = room.said == Doing.STOPPED && address.equals(room.address);
         boolean playedThere = playing && address.equals(replaced)
             || room.said == Doing.PLAYING && address.equals(room.address);
-        room.news = room.news.sent(address, replaced, room.address, playedThere, room.now);
+        room.news = room.news.sent(address, replaced, room.address, playedThere, room.now, seenMoving());
         room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now, restore, stood));
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
+    }
+
+    /** When the room was last seen moving, or NEVER where nothing has been since a spell or a pause of ours. */
+    private long seenMoving() {
+        long since = Math.max(room.spellAt, room.news.paused());
+        return since == RoomFacts.NEVER || room.movedAt - since > 0 ? room.movedAt : RoomFacts.NEVER;
     }
 
     /** What the service and the relay say of a room's debt. */
@@ -320,6 +326,7 @@ final class RoomDebts {
         }
         room.awaitingWord = true;
         room.spellAt = room.now;
+        room.news = room.news.unmoved();
     }
 
     /** The first word after a spell: an out of reach debt counts from it. */

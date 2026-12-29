@@ -38,6 +38,7 @@ final class OldNewsEvenings {
             .sounding().at(9, What.STATION_SLOW, "1000").at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED")
             .at(12, What.SPEAKER_CONNECTS).at(20, What.APP_PLAY, "RADIO_RELAY").hears(300, 0, Sound.RADIO);
         theDoubtEnds();
+        replacedAddress();
         refused("CH7", "restore refused, the speaker gives up 6 s after play, no read gets through for 30 s")
             .at(16, What.NEXT_READ_FAILS).at(16, What.GIVES_UP).at(18, What.NEXT_READ_FAILS)
             .at(19, What.TAKES_LOADS).at(22, What.NEXT_READ_FAILS).at(30, What.NEXT_READ_FAILS)
@@ -50,6 +51,28 @@ final class OldNewsEvenings {
     private static Night refused(String id, String title) {
         return new Night(id, title).room(Address.RADIO_RELAY, State.STOPPED).at(8, What.CANT_REACH_RELAY)
             .at(9, What.REFUSES_ADDRESS).at(10, What.DECK_PLAY, "REACHES");
+    }
+
+    /** What a report naming the address a load replaced still says (section 3 (a)). */
+    private static void replacedAddress() {
+        new Night("CH11", "back from a spell playing what our load was to replace, then stopped by a person")
+            .sounding().at(10, What.PLAY_FAVOURITE, "SECOND TIMES_OUT").at(10, What.AWAY)
+            .at(130, What.BACK, "PLAYING").at(130, What.APP_STOP).hears(300, 0, Sound.SILENT);
+        new Night("TR11", "as CH11, but paused, that report lost, and a read finds it (seed 238)")
+            .sounding().at(10, What.PLAY_FAVOURITE, "SECOND TIMES_OUT").at(10, What.AWAY)
+            .at(130, What.BACK, "PLAYING STALE").unreported(130, What.APP_PAUSE, "").hears(300, 0, Sound.SILENT);
+        new Night("GP10b", "back paused, restored without an answer, then the old play and pause told (seed 1224)")
+            .sounding().at(10, What.AWAY).at(130, What.BACK, "PAUSED").at(139, What.NEXT_SEND_TIMES_OUT)
+            .at(145, What.LATE_REPORT, "RADIO_RELAY PLAYING").at(145, What.LATE_REPORT, "RADIO_RELAY PAUSED")
+            .hears(500, 1, Sound.SILENT);
+        new Night("GP10c", "as GP10b, but play was pressed on the deck while it was away: the press stands")
+            .sounding().at(10, What.AWAY).at(20, What.DECK_PLAY, "NEVER_REACHES").at(130, What.BACK, "PAUSED")
+            .at(139, What.NEXT_SEND_TIMES_OUT).at(145, What.LATE_REPORT, "RADIO_RELAY PLAYING")
+            .at(145, What.LATE_REPORT, "RADIO_RELAY PAUSED").hears(500, 2, Sound.RADIO);
+        new Night("GP11", "paused at the speaker, a second favourite pressed at once; the pause is told only then")
+            .sounding().unreported(10, What.APP_PAUSE, "").at(11, What.PLAY_FAVOURITE, "SECOND TIMES_OUT")
+            .at(12, What.LATE_REPORT, "RADIO_RELAY PAUSED").at(13, What.SEND_LANDS).at(14, What.MUSIC_HEARD)
+            .at(40, What.LISTENER_LOST, "WRITE_STUCK").hears(300, 1, Sound.SECOND_STATION);
     }
 
     /** The doubt ends with the first report of an address the room didn't hold, or with sound on the relay. */

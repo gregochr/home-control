@@ -19,9 +19,12 @@ import org.gregochr.home.sonos.command.Restore.Observation;
  * @param doubted a report that waits for a read to say whether it is so, or null
  * @param held whether the room already held the load's address when it was sent, or what it held is not known
  * @param paused when a pause of ours last ran, with no load or Play of ours since
+ * @param replacedAt when the first load that replaced one of the former addresses was sent
+ * @param moved if the room is known to have moved at a former address, or before it was replaced, a moment that it
+ *     was moving no earlier than; else NEVER
  */
 record News(String load, long sent, boolean wasPlaying, Set<String> former, Report doubted, boolean held,
-        long paused) {
+        long paused, long replacedAt, long moved) {
 
     /** A report held back: what it said, what the relay had seen then, and when it was stamped. */
     record Report(Observation seen, Evidence heard, long at, long subscribed) {
@@ -35,14 +38,16 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
     }
 
     static News none() {
-        return new News(null, RoomFacts.NEVER, false, Set.of(), null, false, RoomFacts.NEVER);
+        return new News(null, RoomFacts.NEVER, false, Set.of(), null, false, RoomFacts.NEVER,
+            RoomFacts.NEVER, RoomFacts.NEVER);
     }
 
     /**
      * A load or Play went out for {@code address}, the room then holding {@code held}; {@code replaced} is what the
-     * sender says it replaces. Either may be null.
+     * sender says it replaces. Either may be null. {@code seenMoving} is when the room was last seen moving, or NEVER
+     * where nothing has been seen since a spell or a pause of ours.
      */
-    News sent(String address, String replaced, String had, boolean playing, long at) {
+    News sent(String address, String replaced, String had, boolean playing, long at, long seenMoving) {
         Set<String> before = new HashSet<>(former);
         if (replaced != null) {
             before.add(replaced);
@@ -51,17 +56,34 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
             before.add(had);
         }
         before.remove(address);
-        return new News(address, at, playing, before, doubted, had == null || had.equals(address), RoomFacts.NEVER);
+        boolean stillThere = !former.isEmpty();
+        return new News(address, at, playing, before, doubted, had == null || had.equals(address), RoomFacts.NEVER,
+            stillThere ? replacedAt : at, stillThere ? moved : seenMoving);
     }
 
-    /** A pause of ours ran: what says it plays may be from before it. */
+    /** A pause of ours ran: what says it plays may be from before it, and movement before it counts no more. */
     News pausedByUs(long at) {
-        return new News(load, sent, wasPlaying, former, doubted, held, at);
+        return new News(load, sent, wasPlaying, former, doubted, held, at, replacedAt, RoomFacts.NEVER);
+    }
+
+    /** The room went out of reach: movement before that counts no more. */
+    News unmoved() {
+        return new News(load, sent, wasPlaying, former, doubted, held, paused, replacedAt, RoomFacts.NEVER);
+    }
+
+    /**
+     * A report that the room moves at a former address: it moved, no earlier than {@code since}, when that is after
+     * what was known; when it was sent otherwise can't be known.
+     */
+    News movedBefore(long since) {
+        long from = since == RoomFacts.NEVER ? RoomFacts.NEVER + 1 : since;
+        return new News(load, sent, wasPlaying, former, doubted, held, paused, replacedAt,
+            moved != RoomFacts.NEVER && moved - from >= 0 ? moved : from);
     }
 
     /** Our play ran: no pause of ours stands any more. */
     News playedByUs() {
-        return new News(load, sent, wasPlaying, former, doubted, held, RoomFacts.NEVER);
+        return new News(load, sent, wasPlaying, former, doubted, held, RoomFacts.NEVER, replacedAt, moved);
     }
 
     Word of(Observation seen, boolean sounds, long subscribed, long now) {
@@ -110,12 +132,13 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
     News doubting(Report report) {
         boolean again = doubted != null && doubted.seen().doing() == report.seen().doing()
             && doubted.seen().address().equals(report.seen().address());
-        return new News(load, sent, wasPlaying, former, again ? doubted : report, held, paused);
+        return new News(load, sent, wasPlaying, former, again ? doubted : report, held, paused, replacedAt, moved);
     }
 
     /** Nothing waits for a read any more. */
     News settled() {
-        return doubted == null ? this : new News(load, sent, wasPlaying, former, null, held, paused);
+        return doubted == null ? this
+            : new News(load, sent, wasPlaying, former, null, held, paused, replacedAt, moved);
     }
 
     /** A read found the room at this address: what it reports of it from now is about now. */
@@ -125,6 +148,6 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
         }
         Set<String> before = new HashSet<>(former);
         before.remove(address);
-        return new News(load, sent, wasPlaying, before, doubted, held, paused);
+        return new News(load, sent, wasPlaying, before, doubted, held, paused, replacedAt, moved);
     }
 }
