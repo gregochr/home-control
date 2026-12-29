@@ -44,8 +44,8 @@ final class RelayFallbacks {
     private static final Set<TransportState> SILENT = Set.of(TransportState.PAUSED, TransportState.STOPPED);
     private static final Set<TransportState> STOPPED = Set.of(TransportState.STOPPED);
     private static final Set<TransportState> ANY = Set.of(TransportState.values());
-    /** Where a debt's room on the relay may be taken from: it is silent whatever it says. */
-    private static final Set<TransportState> TRIED_OR_QUIET =
+    /** Where a room only just loaded on the relay is collected from. */
+    private static final Set<TransportState> STOPPED_OR_PLAYING =
         Set.of(TransportState.PLAYING, TransportState.STOPPED);
     /** A speaker that could not connect may already show it has stopped. */
     private static final Set<TransportState> TRIED =
@@ -379,8 +379,9 @@ final class RelayFallbacks {
     }
 
     /**
-     * Collects a debt: the one place. It is never collected blind: the runner reads the speaker under its lock before
-     * anything is sent, and one found playing its station's own address is left alone.
+     * Collects a debt: the one place. It is never collected blind, nor on what was last heard of the room, which may be
+     * from before the load: the runner reads the speaker under its lock before anything is sent, and one found playing
+     * its station's own address is left alone.
      *
      * @return whether the room is to be left alone this tick
      */
@@ -404,11 +405,6 @@ final class RelayFallbacks {
         if (answer.refused() || answer == Recovery.Answer.WAIT) {
             return answer == Recovery.Answer.WAIT;
         }
-        // On the relay a speaker may say it plays with no audio reaching it; on the station's own its word stands.
-        boolean relayed = RelayUris.key(room.media).isPresent();
-        if (!relayed && room.transport == TransportState.PLAYING) {
-            return false;
-        }
         return owed.tries() >= OWED_TRIES ? giveUp(coordinator, room, owed) : tryAgain(coordinator, room, owed, may);
     }
 
@@ -417,8 +413,12 @@ final class RelayFallbacks {
      * the room stopped waits for nothing but the back-off.
      */
     private boolean notYet(RelayRoom room, RelayRoom.Owed owed) {
-        return room.check != null
-            || !room.failedLoad(owed.cause()) && ticker.getAsLong() - owed.cause().since().at() < HEARD_WITHIN_NANOS;
+        return room.check != null || !room.failedLoad(owed.cause()) && young(owed);
+    }
+
+    /** Whether the debt's load has not yet had the time it is given to be heard. */
+    private boolean young(RelayRoom.Owed owed) {
+        return ticker.getAsLong() - owed.cause().since().at() < HEARD_WITHIN_NANOS;
     }
 
     private Stream<RelayStation> stations(RelayRoom room, RelayKey key) {
@@ -427,14 +427,12 @@ final class RelayFallbacks {
 
     /** One more try at a debt. */
     private boolean tryAgain(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed, Recovery may) {
-        // A room on the relay that says it plays and takes nothing is given its station's own too.
-        Set<TransportState> from = RelayUris.key(room.media).isPresent() ? TRIED_OR_QUIET : STOPPED;
+        // One still opening when its load has had its time is collected too; so is one on the relay that says it plays
+        // and takes nothing. On the station's own address the speaker's word that it plays stands.
+        boolean relayed = RelayUris.key(room.media).isPresent();
+        Set<TransportState> from = young(owed) ? relayed ? STOPPED_OR_PLAYING : STOPPED : relayed ? TRIED : QUIET;
         reloads.send(coordinator, reloads.stationTarget(owed.key()), new ReloadSpec.Move(null, from, from, true), may,
-            result -> {
-                if (result == ReloadSpec.Result.MOVED_ON) {
-                    room.foundGone();
-                }
-            });
+            result -> { });
         return true;
     }
 

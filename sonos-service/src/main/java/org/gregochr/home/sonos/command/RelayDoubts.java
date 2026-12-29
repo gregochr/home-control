@@ -52,7 +52,7 @@ final class RelayDoubts {
                     instanceof CallResult.Ok<Playing> ok && HEARD.contains(ok.value().transport())) {
                 moving = true;
                 if (ok.value().transport() == TransportState.PLAYING) {
-                    rooms.notes.readPlaying(player);
+                    rooms.notes.readPlaying(player, ok.value().mediaUri());
                 }
             }
         } finally {

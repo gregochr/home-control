@@ -91,7 +91,9 @@ final class RecoveryGate {
         if (told(holder)) {
             return Recovery.Answer.SILENCED;
         }
-        return cause.unheard() && over(holder, cause) ? Recovery.Answer.NO : Recovery.Answer.START;
+        // A debt ends when it is too old; a load not yet heard is over too once it has been seen.
+        boolean done = cause.unheard() ? over(holder, cause) : expired(holder, cause);
+        return done ? Recovery.Answer.NO : Recovery.Answer.START;
     }
 
     /** The last time music was asked of the player after the mark numbered {@code after}. */

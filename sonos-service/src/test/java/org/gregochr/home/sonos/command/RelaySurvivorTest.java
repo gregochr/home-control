@@ -150,8 +150,6 @@ class RelaySurvivorTest {
             relay.rig.sonos.loadedOf(1, "x-rincon-queue:1", null);
 
             relay.tick();
-            relay.advance(Duration.ofSeconds(10));
-            relay.tick();
             // Found gone, and waited for once, in case its reports are late.
             assertThat(room.owed).isNotNull();
             relay.advance(Duration.ofSeconds(10));

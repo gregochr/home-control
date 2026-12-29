@@ -52,8 +52,9 @@ final class RelayNotes {
     }
 
     /** A direct read found the coordinator playing what it holds: that is heard, as a report would be. */
-    void readPlaying(PlayerId coordinator) {
+    void readPlaying(PlayerId coordinator, String uri) {
         RelayRoom room = rooms.of(coordinator);
+        room.speaker.readPlaying(counts.mark(), uri);
         RelayUris.key(room.media).ifPresent(key -> room.heard(key, counts.mark()));
     }
 

@@ -248,7 +248,7 @@ public final class RelayPlays implements RelayHook {
 
     /** What the relay owes its rooms. */
     RelayDebts debts() {
-        return new RelayDebts(rooms, counts, ticker);
+        return new RelayDebts(rooms, directory, counts, ticker);
     }
 
     /** The next moment in the one order. */

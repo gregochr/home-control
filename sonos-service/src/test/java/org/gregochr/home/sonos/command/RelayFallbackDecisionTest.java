@@ -15,11 +15,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** What the fallbacks ask to have reloaded, and what they keep owing (docs/STEP-11.md 3.5). */
 class RelayFallbackDecisionTest {
 
     private static final Set<TransportState> STOPPED = Set.of(TransportState.STOPPED);
+    private static final Set<TransportState> QUIET =
+        Set.of(TransportState.STOPPED, TransportState.TRANSITIONING);
     private static final Set<TransportState> TRIED =
         Set.of(TransportState.PLAYING, TransportState.TRANSITIONING, TransportState.STOPPED);
 
@@ -94,24 +97,22 @@ class RelayFallbackDecisionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"SENT, false", "HEARD, false", "MOVED_ON, true", "FAILED, true", "SKIPPED, true", "FELL_BACK, true",
-        "OWED, true", "RAMP, true"})
-    void aTryEndsTheDebtOnlyIfTheRoomWasSentItsMusicOrFoundToNeedNothing(ReloadSpec.Result result, boolean stillOwed) {
+    @EnumSource(ReloadSpec.Result.class)
+    void noEndOfATryPaysTheDebtOrCountsOneThatSentNothing(ReloadSpec.Result result) {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, RelayRig.URI, TransportState.STOPPED);
             script.answer(result);
 
             script.fallbacks.watch(RelayScript.player(1));
 
-            assertThat(room.owed == null).isNotEqualTo(stillOwed);
-            if (stillOwed) {
-                assertThat(room.owed.tries()).isEqualTo(1);
-            }
+            // Only evidence that its audio arrives pays it, and a try is counted when a load goes out.
+            assertThat(room.owed).isNotNull();
+            assertThat(room.owed.tries()).isZero();
         }
     }
 
     @Test
-    void anOwedRoomIsStartedOnlyFromStoppedUnlessItIsStillHeardOnAFailedStation() {
+    void anOwedRoomOnItsStationIsStartedOnlyIfStoppedOrStillOpeningAndOneOnTheRelayAlsoIfItSaysItPlays() {
         try (RelayScript script = new RelayScript(1)) {
             learned(script, RelayRig.TRACK).silence = Duration.ofMinutes(1);
             owing(script, RelayRig.URI, TransportState.STOPPED);
@@ -121,7 +122,7 @@ class RelayFallbackDecisionTest {
             script.room(1).release();
             script.fallbacks.watch(RelayScript.player(1));
 
-            assertThat(script.sent).extracting(spec -> spec.move().from()).containsExactly(STOPPED, TRIED);
+            assertThat(script.sent).extracting(spec -> spec.move().from()).containsExactly(QUIET, TRIED);
         }
     }
 

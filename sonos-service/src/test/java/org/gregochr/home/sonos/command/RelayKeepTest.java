@@ -99,11 +99,15 @@ class RelayKeepTest {
             relay.tick();
             assertThat(relay.reloads()).hasSize(2);
 
+            // The move's debt is looked at once more, by a read, and is then over; no report said what the room holds.
+            relay.advance(Duration.ofMinutes(2));
+            relay.tick();
             relay.advance(Duration.ofMinutes(2));
             relay.tick();
 
-            assertThat(relay.reloads()).hasSize(2);
+            assertThat(relay.reloads()).hasSize(3);
             assertThat(relay.loads()).isEmpty();
+            assertThat(relay.plays.rooms().of(RelayScript.player(1)).owed).isNull();
         }
     }
 

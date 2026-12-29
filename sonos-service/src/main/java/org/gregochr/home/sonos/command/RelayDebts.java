@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.net.InetAddress;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
@@ -9,6 +10,7 @@ import java.util.stream.Stream;
 
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.relay.RelayStation;
+import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
 
@@ -16,11 +18,13 @@ import org.gregochr.home.sonos.room.RelayUris;
 final class RelayDebts {
 
     private final RelayRooms rooms;
+    private final RelayDirectory directory;
     private final CommandCounts counts;
     private final LongSupplier ticker;
 
-    RelayDebts(RelayRooms rooms, CommandCounts counts, LongSupplier ticker) {
+    RelayDebts(RelayRooms rooms, RelayDirectory directory, CommandCounts counts, LongSupplier ticker) {
         this.rooms = rooms;
+        this.directory = directory;
         this.counts = counts;
         this.ticker = ticker;
     }
@@ -36,19 +40,25 @@ final class RelayDebts {
         RelayRoom room = rooms.of(coordinator);
         RelayRoom.Owed open = room.owed;
         Set<PlayerId> group = groupOf(coordinator);
-        RelayRoom.Owed armed = collected && open != null && open.key().equals(key)
+        // The players a debt of this station's has known stay known: one of them may yet take the stream over.
+        boolean same = open != null && open.key().equals(key);
+        Set<PlayerId> known = new HashSet<>(group);
+        if (same) {
+            known.addAll(open.standing().known());
+        }
+        RelayRoom.Owed armed = collected && same
             ? new RelayRoom.Owed(key, new RecoveryGate.Cause(load, false, open.cause().made()), open.tries() + 1,
                 open.standing())
             : new RelayRoom.Owed(key, new RecoveryGate.Cause(load, false, load.at()), 0,
-                new RelayRoom.Standing(group, group, null, false, false));
+                new RelayRoom.Standing(group, Set.copyOf(known), null, false, false));
         room.arm(armed);
         return () -> room.disarm(armed.cause(), open);
     }
 
     /**
-     * Clears the debt if its load is seen to have reached the speaker: it has been paused since, or has played since
-     * and, on a relay address, a listener that may be the room's has been sent audio. On the station's own address its
-     * word is all there is.
+     * Clears the debt if its load is seen to have reached the speaker: it has been paused on that load's address since,
+     * or has played it since and, on a relay address, a listener that may be the room's has been sent audio. On the
+     * station's own address its word is all there is. Something else playing or paused there says nothing of the load.
      */
     boolean paid(PlayerId coordinator, Predicate<InetAddress> speakers, Stream<RelayStation> stations) {
         RelayRoom room = rooms.of(coordinator);
@@ -57,14 +67,21 @@ final class RelayDebts {
             return false;
         }
         Mark load = owed.cause().since();
-        boolean heard = room.speaker.pausedSince(load) || room.speaker.playedSince(load)
-            .filter(address -> RelayUris.key(address).isEmpty()
-                || stations.anyMatch(station -> station.tookSince(speakers, load.at())))
-            .isPresent();
+        boolean heard = room.speaker.pausedSince(load).filter(address -> of(owed.key(), address)).isPresent()
+            || room.speaker.playedSince(load).filter(address -> of(owed.key(), address))
+                .filter(address -> RelayUris.key(address).isEmpty()
+                    || stations.anyMatch(station -> station.tookSince(speakers, load.at())))
+                .isPresent();
         if (heard) {
             room.swapOwed(owed, null);
         }
         return heard;
+    }
+
+    /** Whether the address is the key's: its relay address, or its station's own, taken to be if that is unknown. */
+    private boolean of(RelayKey key, String address) {
+        return RelayUris.key(address).map(key::equals).orElseGet(() -> directory.copyHeld(key)
+            .map(held -> RelayUris.sameMedia(held.favourite().uri(), address)).orElse(true));
     }
 
     /** Clears the debt on what the speaker's own word is enough for, with no listener to ask about. */

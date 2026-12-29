@@ -73,8 +73,9 @@ final class SpeakerHistory {
     private Mark playedAt;
     /** The address the last report or read of playing showed. */
     private String playedOn;
-    /** The last report or read of paused. */
+    /** The last report or read of paused, and the address it showed. */
     private Mark pausedAt;
+    private String pausedOn;
     /** The load the last report of playing was the first of, soon after it, or zero. */
     private long firstOf;
     /** Whether the speaker has been out of reach since the last load was begun. */
@@ -166,9 +167,19 @@ final class SpeakerHistory {
             ? Optional.of(Objects.toString(playedOn, "")) : Optional.empty();
     }
 
-    /** Whether it has been said or read to be paused since the mark. */
-    synchronized boolean pausedSince(Mark mark) {
-        return pausedAt != null && pausedAt.seq() > mark.seq();
+    /** The address it was last said or read to be paused on since the mark, as {@link #playedSince}. */
+    synchronized Optional<String> pausedSince(Mark mark) {
+        return pausedAt != null && pausedAt.seq() > mark.seq()
+            ? Optional.of(Objects.toString(pausedOn, "")) : Optional.empty();
+    }
+
+    /** A read made to judge a late stop found the room playing {@code uri}: seen, as a report would be. */
+    synchronized void readPlaying(Mark at, String uri) {
+        if (!stale(uri)) {
+            playing(at);
+            playedOn = uri;
+            seen = at;
+        }
     }
 
     /** The last report of playing, while the speaker was last known to be. */
@@ -228,6 +239,7 @@ final class SpeakerHistory {
         }
         if (state == TransportState.PAUSED && !old) {
             pausedAt = at;
+            pausedOn = uri;
         }
         known = state;
         knownOld = old;

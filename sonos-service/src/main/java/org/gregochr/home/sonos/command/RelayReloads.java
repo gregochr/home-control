@@ -164,9 +164,15 @@ final class RelayReloads {
                 // As good as reported: nothing is owed it, and a later stop is someone's own. It waits as after any
                 // reload that sent nothing, or a report that never comes would have it asked at every tick.
                 room.heard(favourite.key(), plays.mark());
-                room.failed(unchanged);
+                if (!move.resume() || room.owed != null) {
+                    room.failed(unchanged);
+                }
             }
-            case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
+            case SKIPPED, FAILED, FELL_BACK -> room.failed(unchanged);
+            case MOVED_ON -> {
+                room.failed(unchanged);
+                room.foundGone();
+            }
             case OWED -> {
                 room.failed(unchanged);
                 room.loadFailed();
