@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -77,11 +79,28 @@ final class Excuses {
     }
 
     /** Of the main run: at most 5 in 100 stories with any excuse, no name not listed, none over its ceiling. */
-    static void assertWithin(SoftAssertions all, int seeds, int touched, Map<String, Integer> byName) {
-        all.assertThat(touched).as("stories with any excuse: 5 in 100").isLessThanOrEqualTo(seeds / 20);
-        all.assertThat(byName.keySet()).as("what no service could know").isSubsetOf(CEILINGS.keySet());
-        byName.forEach((name, count) -> all.assertThat(count).as(name)
-            .isLessThanOrEqualTo(CEILINGS.getOrDefault(name, 0)));
+    static void assertWithin(SoftAssertions all, List<String> over) {
+        all.assertThat(over).as("excuses over their limits").isEmpty();
+    }
+
+    /** What of those limits is broken, each by name. */
+    static List<String> over(int seeds, int touched, Map<String, Integer> byName) {
+        List<String> over = new ArrayList<>();
+        if (touched > seeds / 20) {
+            over.add("stories with any excuse: " + touched + ", at most 5 in 100 (" + seeds / 20 + ")");
+        }
+        byName.forEach((name, count) -> {
+            if (!CEILINGS.containsKey(name)) {
+                over.add("an excuse not listed: " + name + " (" + count + ")");
+            } else if (count > CEILINGS.get(name)) {
+                over.add("over its ceiling: " + name + " " + count + " > " + CEILINGS.get(name));
+            }
+        });
+        return over;
+    }
+
+    static Map<String, Integer> ceilings() {
+        return CEILINGS;
     }
 
     // --- When each applies.

@@ -2,11 +2,8 @@ package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 import org.assertj.core.api.SoftAssertions;
@@ -31,38 +28,17 @@ class RandomStoryTest {
             assertThat(found).isNull();
             return;
         }
-        Map<String, Integer> byName = new TreeMap<>();
-        int touched = 0;
-        List<String> found = new ArrayList<>();
-        int plainOnOwn = 0;
-        int released = 0;
-        for (long seed = 0; seed < SEEDS; seed++) {
-            Set<String> excused = new TreeSet<>();
-            Household.Lived lived = Household.lived(seed, excused, null, HouseholdWorld.Aim.NONE);
-            plainOnOwn += lived.plainOnOwn();
-            released += lived.releases() == 0 ? 0 : 1;
-            String wrong = lived.wrong();
-            if (wrong != null) {
-                found.add(wrong);
-            }
-            touched += excused.isEmpty() ? 0 : 1;
-            excused.forEach(name -> byName.merge(name, 1, Integer::sum));
-            report("main", seed, excused);
-        }
-        System.out.println("stories " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
-        System.out.println("stories: with a release " + released);
-        System.out.println("stories: plain plays on the own address with no debt, not asked: " + plainOnOwn);
-        printByName(byName);
-        if (Boolean.getBoolean("stories.report")) {
-            found.forEach(System.out::println);
-        }
-        int withAny = touched;
+        StoryRun run = new StoryRun("main", SEEDS, HouseholdWorld.Aim.NONE).live(_ -> true);
+        System.out.println("stories " + SEEDS + ", red " + run.found.size() + ", with an excuse " + run.touched);
+        System.out.println("stories: with a release " + run.released);
+        System.out.println("stories: plain plays on the own address with no debt, not asked: " + run.plainOnOwn);
+        printByName(run.byName);
+        // Asserted whether or not there are reds (section 15).
+        List<String> over = SEEDS == 4_000 ? Excuses.over(SEEDS, run.touched, run.byName) : List.of();
+        run.write(over);
         SoftAssertions.assertSoftly(all -> {
-            all.assertThat(found).isEmpty();
-            // Asserted whether or not there are reds (section 15).
-            if (SEEDS == 4_000) {
-                Excuses.assertWithin(all, SEEDS, withAny, byName);
-            }
+            all.assertThat(run.found).isEmpty();
+            Excuses.assertWithin(all, over);
         });
     }
 
@@ -72,25 +48,14 @@ class RandomStoryTest {
      */
     @Test
     void noStoryOfAStaleCallBreaksTheFourChecks() {
-        int touched = 0;
-        List<String> found = new ArrayList<>();
-        for (long seed = 0; seed < 400; seed++) {
-            Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.STALE_CALL);
-            report("stale", seed, excused);
-            if (wrong != null) {
-                found.add(wrong);
-            }
-            touched += excused.stream().anyMatch(name -> name.startsWith(Excuses.STALE)) ? 1 : 0;
-        }
-        System.out.println("targeted 400, red " + found.size() + ", excused by the stale call " + touched);
-        long outside = found.stream().filter(wrong -> wrong.endsWith("past 10 min]")).count();
-        long inside = found.size() - outside;
-        System.out.println("targeted: red inside the 10 minutes " + inside + ", after a landing past them " + outside);
-        if (Boolean.getBoolean("stories.report")) {
-            found.forEach(wrong -> System.out.println("stale " + wrong));
-        }
-        assertThat(found).isEmpty();
+        StoryRun run = new StoryRun("stale", 400, HouseholdWorld.Aim.STALE_CALL)
+            .live(name -> name.startsWith(Excuses.STALE));
+        System.out.println("targeted 400, red " + run.found.size() + ", excused by the stale call " + run.touched);
+        long outside = run.found.stream().filter(wrong -> wrong.endsWith("past 10 min]")).count();
+        System.out.println("targeted: red inside the 10 minutes " + (run.found.size() - outside)
+            + ", after a landing past them " + outside);
+        run.write(List.of());
+        assertThat(run.found).isEmpty();
     }
 
     /**
@@ -99,25 +64,11 @@ class RandomStoryTest {
      */
     @Test
     void noStoryFullOfReleasesBreaksTheFourChecks() {
-        int touched = 0;
-        List<String> found = new ArrayList<>();
-        Map<String, Integer> byName = new TreeMap<>();
-        for (long seed = 0; seed < SEEDS; seed++) {
-            Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.RELEASE);
-            report("release", seed, excused);
-            if (wrong != null) {
-                found.add(wrong);
-            }
-            touched += excused.isEmpty() ? 0 : 1;
-            excused.forEach(name -> byName.merge(name, 1, Integer::sum));
-        }
-        System.out.println("release " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
-        byName.forEach((name, count) -> System.out.println("release excused " + count + " " + name));
-        if (Boolean.getBoolean("stories.report")) {
-            found.forEach(wrong -> System.out.println("release " + wrong));
-        }
-        assertThat(found).isEmpty();
+        StoryRun run = new StoryRun("release", SEEDS, HouseholdWorld.Aim.RELEASE).live(_ -> true);
+        System.out.println("release " + SEEDS + ", red " + run.found.size() + ", with an excuse " + run.touched);
+        run.byName.forEach((name, count) -> System.out.println("release excused " + count + " " + name));
+        run.write(List.of());
+        assertThat(run.found).isEmpty();
     }
 
     /**
@@ -126,22 +77,11 @@ class RandomStoryTest {
      */
     @Test
     void noStoryOfAStationThatStopsByItselfBreaksTheFourChecks() {
-        int touched = 0;
-        List<String> found = new ArrayList<>();
-        for (long seed = 0; seed < 400; seed++) {
-            Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.SELF_STOP);
-            report("self", seed, excused);
-            if (wrong != null) {
-                found.add(wrong);
-            }
-            touched += excused.contains(Excuses.SELF_STOPPED) ? 1 : 0;
-        }
-        System.out.println("self-stop 400, red " + found.size() + ", excused by the station " + touched);
-        if (Boolean.getBoolean("stories.report")) {
-            found.forEach(wrong -> System.out.println("self " + wrong));
-        }
-        assertThat(found).isEmpty();
+        StoryRun run = new StoryRun("self", 400, HouseholdWorld.Aim.SELF_STOP)
+            .live(Excuses.SELF_STOPPED::equals);
+        System.out.println("self-stop 400, red " + run.found.size() + ", excused by the station " + run.touched);
+        run.write(List.of());
+        assertThat(run.found).isEmpty();
     }
 
     /** What no service could know first, then, under their own heading, the limits we chose (section 11). */
@@ -165,31 +105,10 @@ class RandomStoryTest {
      */
     @Test
     void noStoryOfLateStampsBreaksTheFourChecks() {
-        int touched = 0;
-        List<String> found = new ArrayList<>();
-        Map<String, Integer> byName = new TreeMap<>();
-        for (long seed = 0; seed < 400; seed++) {
-            Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null, HouseholdWorld.Aim.INSIDE);
-            report("inside", seed, excused);
-            if (wrong != null) {
-                found.add(wrong);
-            }
-            touched += excused.isEmpty() ? 0 : 1;
-            excused.forEach(name -> byName.merge(name, 1, Integer::sum));
-        }
-        System.out.println("inside 400, red " + found.size() + ", with an excuse " + touched);
-        byName.forEach((name, count) -> System.out.println("inside excused " + count + " " + name));
-        if (Boolean.getBoolean("stories.report")) {
-            found.forEach(wrong -> System.out.println("inside " + wrong));
-        }
-        assertThat(found).isEmpty();
-    }
-
-    /** With {@code stories.report}, names each excused seed, so that two counts can be compared seed by seed. */
-    private static void report(String run, long seed, Set<String> excused) {
-        if (Boolean.getBoolean("stories.report")) {
-            excused.forEach(name -> System.out.println("excused-seed " + run + " " + seed + " " + name));
-        }
+        StoryRun run = new StoryRun("inside", 400, HouseholdWorld.Aim.INSIDE).live(_ -> true);
+        System.out.println("inside 400, red " + run.found.size() + ", with an excuse " + run.touched);
+        run.byName.forEach((name, count) -> System.out.println("inside excused " + count + " " + name));
+        run.write(List.of());
+        assertThat(run.found).isEmpty();
     }
 }
