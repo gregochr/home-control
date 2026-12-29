@@ -65,6 +65,8 @@ abstract class HouseholdWorld implements ShellWorld {
     /** Plain plays of a station's own address with no debt, which check 4 is not asked of: counted apart. */
     int plainOnOwn;
     private final Map<EveningRoom, Stopping> stopping = new HashMap<>();
+    /** When a speaker that came back still opening is through with it. */
+    final Map<EveningRoom, Long> settling = new HashMap<>();
     long judgements;
     long regroupedAt = -HOUR;
     /** How late the next person's act is told, or null for as late as chance has it. */
@@ -218,6 +220,7 @@ abstract class HouseholdWorld implements ShellWorld {
             }
             opens(room);
             stops(room);
+            settles(room);
             starves(room);
             if (room.listener && stationAlive(room)) {
                 room.lastAudio = t;
@@ -385,6 +388,28 @@ abstract class HouseholdWorld implements ShellWorld {
     private boolean drawsSelfStop(EveningRoom room) {
         return EveningRoom.direct(room.address)
             && (aim == Aim.SELF_STOP ? !chance(Draw.SELF_STOP, 10) : chance(Draw.SELF_STOP, 100));
+    }
+
+    /** One that came back still opening ends playing, stopped or holding nothing. */
+    private void settles(EveningRoom room) {
+        Long due = settling.get(room);
+        if (due == null || t < due || !room.reachable) {
+            return;
+        }
+        settling.remove(room);
+        if (room.doing != TRANSITIONING || room.opening) {
+            return;
+        }
+        int ends = next(3);
+        if (ends == 0 && (stationAlive(room) || !EveningRoom.radio(room.address))) {
+            room.doing = PLAYING;
+            room.connect(stationAlive(room), t);
+        } else {
+            room.doing = STOPPED;
+            room.address = ends == 2 ? Address.EMPTY : room.address;
+        }
+        trace(room, "settles " + room.doing + " " + room.address);
+        room.report(stationAlive(room), t);
     }
 
     /** A station that played for a moment stops by itself, if the speaker is still on it. */

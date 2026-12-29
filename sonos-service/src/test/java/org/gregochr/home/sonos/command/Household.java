@@ -217,6 +217,9 @@ final class Household extends HouseholdDeck {
             room.address = Address.EMPTY;
         }
         trace(room, "back " + doing + " " + room.address);
+        if (doing == TRANSITIONING) {
+            settling.put(room, t + 1 + next(60));
+        }
         if (doing == PAUSED) {
             diaries.get(room.number).wantsNothing();
         }
