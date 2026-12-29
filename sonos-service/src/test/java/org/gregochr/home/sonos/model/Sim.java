@@ -112,8 +112,11 @@ final class Sim {
                 continue;
             }
             Truth.Room room = world.truth.room(number);
+            // The first Play of a load already on its way when a pause was pressed, which then never reached the
+            // speaker, is no new start.
+            boolean newStart = speaker.setAt - room.silencedAt > 0 || room.reached;
             if (room.silenced && room.doubt == null && speaker.moving() && speaker.usStartedAt != Long.MIN_VALUE
-                    && speaker.usStartedAt - room.silencedAt > 0) {
+                    && speaker.usStartedAt - room.silencedAt > 0 && newStart) {
                 world.violated("R1: after quiet, room " + number + " plays by our doing, though silenced by "
                     + room.silencedBy);
             }

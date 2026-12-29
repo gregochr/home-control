@@ -69,6 +69,8 @@ final class Truth {
         Why why = Why.NEVER;
         /** A silence that reached the speaker has ended what was owed: only a new load or app start begins again. */
         boolean over;
+        /** A pause asked here has been carried out. */
+        boolean reached;
         /** The named ambiguity that leaves both answers open, while {@code why} is {@code EITHER}. */
         String either = "";
         /** Raised by each press for silence. */
@@ -108,6 +110,7 @@ final class Truth {
             boolean startUnheard = !room.silenced && !room.pressedHere && !room.seen && room.play > 0
                 && room.lastShownStill;
             room.silenced = true;
+            room.reached = false;
             room.silencedBy = what;
             room.silences++;
             room.silencedAt = now;
@@ -287,7 +290,10 @@ final class Truth {
      * press for music lets it be collected.
      */
     void silenceReached(List<Integer> group) {
-        group.forEach(number -> room(number).over = true);
+        group.forEach(number -> {
+            room(number).over = true;
+            room(number).reached = true;
+        });
     }
 
     /** A speaker back from out of reach with silence still the last intent: the suspended debt goes for good. */
@@ -359,6 +365,7 @@ final class Truth {
         next.undone = old.undone;
         next.why = old.why;
         next.over = old.over;
+        next.reached = old.reached;
         next.either = old.either;
         next.silences = old.silences;
         next.silencedAt = old.silencedAt;
