@@ -70,7 +70,7 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
     }
 
     /** Whether a report that the room moves may be from before the pause we ran a moment ago. */
-    private boolean beforeOurPause(Doing doing, long subscribed, long now) {
+    boolean beforeOurPause(Doing doing, long subscribed, long now) {
         boolean moving = doing == Doing.PLAYING || doing == Doing.TRANSITIONING;
         return moving && paused != RoomFacts.NEVER && now - paused <= RoomFacts.QUICK
             && !(subscribed != RoomFacts.NEVER && subscribed - paused > 0);

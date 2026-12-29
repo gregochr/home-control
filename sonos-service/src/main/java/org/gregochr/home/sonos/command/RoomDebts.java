@@ -319,6 +319,7 @@ final class RoomDebts {
                 offline.loaded(), offline.address(), alive));
         }
         room.awaitingWord = true;
+        room.spellAt = room.now;
     }
 
     /** The first word after a spell: an out of reach debt counts from it. */

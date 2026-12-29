@@ -107,4 +107,69 @@ class PausedBackTest {
 
         assertThat(facts().last()).isEqualTo(Last.SILENCE);
     }
+
+    /** Our restore's load goes out on the relay. */
+    private void loads(long second) {
+        tell(second, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, Rooms.KEY, RELAY, Restore.Loaded.RELAY, ALBUM, false,
+            RoomFacts.NEVER, seconds(second)));
+    }
+
+    /** A report that names no address, right after a load: one read is to say (section 3, (d)). */
+    private void reportsUnnamed(long second, Doing doing) {
+        Restore.Observation unnamed = new Restore.Observation(RELAY, true, false, true, doing, false);
+        tell(second, new RoomEvent.Seen(unnamed, nobody(), RoomEvent.From.REPORT, RoomFacts.NEVER));
+    }
+
+    @Test
+    void aDoubtedPlayingAfterASpellShowsThatTheRoomMovedSoAPauseIsAPersons() {
+        backStoppedAndLoaded();
+
+        reportsUnnamed(102, Doing.PLAYING);
+        assertThat(facts().unseenSinceSpell()).isFalse();
+        assertThat(facts().said()).isEqualTo(Doing.STOPPED);
+        reads(103, RELAY, Doing.PAUSED);
+
+        assertThat(facts().last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void asTheVeryFirstWordOfTheSpellItShowsItTooAndTheLaterWordTakesNothingBack() {
+        tell(1, report(RELAY, Doing.PLAYING));
+        loads(5);
+        tell(10, offline(10));
+
+        reportsUnnamed(20, Doing.PLAYING);
+        reads(21, RELAY, Doing.PAUSED);
+
+        assertThat(facts().unseenSinceSpell()).isFalse();
+        assertThat(facts().last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void aDoubtedStopShowsNoMovement() {
+        backStoppedAndLoaded();
+
+        reportsUnnamed(102, Doing.STOPPED);
+
+        assertThat(facts().unseenSinceSpell()).isTrue();
+    }
+
+    /** Seed 495: what may be from before our own pause moves nothing. */
+    @Test
+    void oneThatMayBeFromBeforeOurOwnPauseMovesNothing() {
+        backStoppedAndLoaded();
+        press(102, false);
+
+        reportsUnnamed(103, Doing.PLAYING);
+
+        assertThat(facts().unseenSinceSpell()).isTrue();
+    }
+
+    /** Back from a spell, the first word STOPPED, and a restore's load out. */
+    private void backStoppedAndLoaded() {
+        tell(1, report(RELAY, Doing.PLAYING));
+        tell(10, offline(10));
+        tell(100, report(RELAY, Doing.STOPPED));
+        loads(101);
+    }
 }

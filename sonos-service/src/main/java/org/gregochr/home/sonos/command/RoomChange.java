@@ -41,6 +41,7 @@ final class RoomChange {
     String address;
     boolean awaitingWord;
     long wordAt;
+    long spellAt;
     final Map<Long, Sent> loads;
     final Map<String, Sent> unanswered;
     Doing said;
@@ -84,6 +85,7 @@ final class RoomChange {
         address = facts.address();
         awaitingWord = facts.awaitingWord();
         wordAt = facts.wordAt();
+        spellAt = facts.spellAt();
         loads = new HashMap<>(facts.loads());
         unanswered = new HashMap<>(facts.unanswered());
         said = facts.said();
@@ -112,7 +114,8 @@ final class RoomChange {
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, movedAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere,
             playedElsewhere, elsewhere, pausedSince, missed, followsSince, regroupedAt, leads, waiting, judging,
-            closing, resignedAt, address, awaitingWord, wordAt, loads, unanswered, said, settled, pauseExplains,
+            closing, resignedAt, address, awaitingWord, wordAt, spellAt,
+            loads, unanswered, said, settled, pauseExplains,
             playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened(), news);
     }
 
@@ -190,6 +193,7 @@ final class RoomChange {
         judging = own.judging();
         awaitingWord = own.awaitingWord();
         wordAt = own.wordAt();
+        spellAt = own.spellAt();
         pauseExplains = own.pauseExplains();
         playExplains = own.playExplains();
         pausedSince = own.pausedSince();

@@ -102,13 +102,25 @@ final class RoomSight {
             case OLD -> {
                 // About older music: no word about now.
             }
-            case DOUBTED ->
-                room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.subscribed()));
+            case DOUBTED -> doubted(what);
             case COUNTS -> {
                 room.news = room.news.settled();
                 look(what);
             }
         }
+    }
+
+    /**
+     * Held back for a read to say. The doubt is about our load only (section 3): a report that the room plays still
+     * shows that it moved, unless it may be from before a pause of our own. It sets that and nothing else.
+     */
+    private void doubted(RoomEvent.Seen what) {
+        Doing doing = what.seen().doing();
+        if ((doing == Doing.PLAYING || doing == Doing.TRANSITIONING)
+                && !room.news.beforeOurPause(doing, what.subscribed(), room.now)) {
+            room.movedAt = room.now;
+        }
+        room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.subscribed()));
     }
 
     /**

@@ -38,6 +38,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param address the address it was last seen holding, or null
  * @param awaitingWord whether it has been out of reach and not yet heard from
  * @param wordAt when it was first heard from after the last spell
+ * @param spellAt when the last spell began
  * @param loads the loads sent and not answered, by their number
  * @param unanswered addresses sent without an answer, which may yet land, by address
  * @param said what it last reported
@@ -57,6 +58,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
                  int missed, long followsSince, long regroupedAt, boolean leads, int waiting, boolean judging,
                  boolean closing, long resignedAt, String address, boolean awaitingWord, long wordAt,
+                 long spellAt,
                  Map<Long, Sent> loads,
                  Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
                  Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey, String follows,
@@ -98,7 +100,8 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
     /** A room of which nothing is known. */
     static RoomFacts fresh() {
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
-            NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false,
+            NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, NEVER,
+            Map.of(), Map.of(), null, null, false,
             false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none());
     }
 
@@ -196,7 +199,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
 
     /** Whether it has been out of reach and nothing has been seen moving since it was heard from again. */
     boolean unseenSinceSpell() {
-        return wordAt != NEVER && movedAt - wordAt < 0;
+        return wordAt != NEVER && movedAt - wordAt < 0 && movedAt - spellAt <= 0;
     }
 
     /** When a debt first becomes due, by its cause and address. */

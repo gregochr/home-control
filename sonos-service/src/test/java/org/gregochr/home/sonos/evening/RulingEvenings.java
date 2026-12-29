@@ -35,6 +35,10 @@ final class RulingEvenings {
         unreportedPause("GP3", "as GP2, but the read fails and nothing more is told: the speaker check finds it paused")
             .at(18, What.NEXT_READ_FAILS).at(18, What.SAYS_PLAYING).at(40, What.SPEAKER_CHECK).at(50, What.AWAY)
             .at(80, What.BACK, "STOPPED").hears(300, 0, Sound.SILENT);
+        new Night("GP7", "back from a spell, our load out: a doubted PLAYING, then paused at the speaker").sounding()
+            .at(10, What.AWAY).at(60, What.BACK, "STOPPED").at(61, What.NEXT_SEND_TIMES_OUT)
+            .at(75, What.LATE_REPORT, "RADIO_RELAY PLAYING UNNAMED").unreported(78, What.APP_PAUSE, "")
+            .at(80, What.SPEAKER_CHECK).hears(300, 1, Sound.SILENT);
     }
 
     private static Night unreportedPause(String id, String title) {
