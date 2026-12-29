@@ -295,6 +295,8 @@ final class Diary extends Checks {
             trouble = leaver.trouble;
         }
         wasAway |= leaver.wasAway;
+        // What either was seen to do since the last answer to a load, the group did.
+        movingSeen |= leaver.movingSeen;
         wantsAs(leaver);
     }
 
