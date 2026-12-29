@@ -72,6 +72,7 @@ final class Diary {
     private String wanted;
     private long ableSince = UNKNOWN;
     private int reached;
+    private long reachedAt = UNKNOWN;
     /** When a station was last asked for by name, and since when the one that sounds has. */
     private long askedAt = UNKNOWN;
     private String sounding;
@@ -151,9 +152,10 @@ final class Diary {
         silenceExcuse = null;
     }
 
-    /** A restore that really reached the speaker. */
-    void reached() {
+    /** A restore that really reached the speaker: what it asked for has its time to open. */
+    void reached(long second) {
         reached++;
+        reachedAt = second;
     }
 
     /** The station check 4 waits to hear, or null. */
@@ -197,7 +199,8 @@ final class Diary {
         // No long wait may hold back a first try: with none gone out, a minute is all it has.
         long patience = restores == 0 ? 60 : 210;
         if (wanted == null || second - wantedAt > OWED_FOR || press != null && !press.music || silence(latest(second))
-                || reached >= 5 || second - Math.max(ableSince, wantedAt) < patience + slowest) {
+                || reached >= 5 || second - Math.max(ableSince, wantedAt) < patience + slowest
+                || reachedAt != UNKNOWN && second - reachedAt <= slowest) {
             return null;
         }
         if (silenceExcuse != null) {

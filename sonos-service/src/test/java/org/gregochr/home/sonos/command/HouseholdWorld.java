@@ -106,7 +106,7 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         if (fate == Fate.ANSWERED) {
             diary.trouble = null;
-            diary.reached();
+            diary.reached(t);
             overtake(room, EveningRoom.ownOf(EveningRoom.key(room.address)));
         }
         if (fate == Fate.TIMED_OUT && room.doing != STOPPED) {
