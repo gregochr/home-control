@@ -25,6 +25,7 @@ public final class Evenings {
         moreFromTheRecheck();
         lastAlive();
         heirOfAnAbsentLeader();
+        deadStation();
         fromTheCoreReview();
         fromTheSwap();
         siblingsOfX1();
@@ -308,6 +309,18 @@ public final class Evenings {
         return evening(id, title).room(1, Address.RADIO_RELAY, State.PLAYING, 1)
             .room(2, Address.RADIO_RELAY, State.PLAYING, 1).at(10, What.AWAY)
             .at(30, What.LEAVE_GROUP, "EMPTY STOPPED REST_STOPPED");
+    }
+
+    /** A restore onto a dead station: what the room says after it decides whose the stop is. */
+    private static void deadStation() {
+        evening("N3", "the listener lost, the station dead, the restored room never seen moving").sounding()
+            .at(1, What.DEAD_STANDS).at(2, What.REBUFFERS).at(5, What.STATION_DIES).at(6, What
+            .LISTENER_LOST, "WRITE_STUCK")
+            .at(66, What.STATION_RECOVERS).hears(600, ANY, Sound.RADIO);
+        evening("N4", "as N3, the restored room seen opening first").sounding().at(2, What.REBUFFERS).at(5, What
+            .STATION_DIES)
+            .at(6, What.LISTENER_LOST, "WRITE_STUCK").at(20, What.GIVES_UP).at(66, What.STATION_RECOVERS)
+            .hears(600, 1, Sound.SILENT);
     }
 
     private static void moreFromTheRecheck() {
