@@ -205,6 +205,18 @@ class MemoryTest {
         assertThat(memory.of("2").lastKey()).isNotEqualTo(KEY);
     }
 
+    @Test
+    void aJoinersOwnLoadThatLandsIntoAGroupThatNeverLoadedOwesWhatWasSent() {
+        Memory memory = tell(Memory.empty(), new Told(new Mark(1, seconds(1)), 1, "2",
+            load(RoomEvent.By.MOVE, RELAY, false)), 1);
+        memory = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2",
+            new RoomEvent.Answered(1, Restore.Delivery.UNSURE, false)), 2);
+        memory = tell(memory, new Told(new Mark(3, seconds(3)), 3, "2", new RoomEvent.Joined(ROOM)), 3);
+        memory = tell(memory, new Told(new Mark(4, seconds(4)), 4, "2", report(RELAY, Doing.STOPPED)), 4);
+
+        assertThat(memory.of("2").owed().key()).isEqualTo(KEY);
+    }
+
     /** Tells these in turn, one a second from the first second, each with its place as its number. */
     private static RoomFacts after(RoomEvent... events) {
         Memory memory = Memory.empty();

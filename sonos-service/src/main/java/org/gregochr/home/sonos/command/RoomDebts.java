@@ -195,7 +195,9 @@ final class RoomDebts {
 
     private Owed landedAsNew(Sent sent) {
         long due = dueNoEarlier(RoomFacts.firstDue(Cause.LOADED, sent.loaded(), room.now));
-        return new Owed(room.at.seq(), sent.load(), room.lastKey, Cause.LOADED, room.now, room.now, due, 0,
+        // A joiner has the group's last station, and a group that never loaded has none: then what was sent.
+        String key = room.lastKey == null ? sent.key() : room.lastKey;
+        return new Owed(room.at.seq(), sent.load(), key, Cause.LOADED, room.now, room.now, due, 0,
             sent.loaded(), Delivery.ANSWERED, null, RoomFacts.NEVER, false, sent.address(), null, false);
     }
 
