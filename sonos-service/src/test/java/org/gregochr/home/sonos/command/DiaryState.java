@@ -39,6 +39,8 @@ abstract class DiaryState {
     /** Whether the room has been seen moving since the last answer to a load. */
     boolean movingSeen;
     long answerSeq;
+    /** When the speaker check of this room was last answered; section 17's excuse for a lost pause asks it. */
+    long checkedAt = -UNKNOWN / 2;
     /** What the story was excused, by name: each name is one verdict a check did not give. */
     final Set<String> excused;
     /** Why silence now, should check 4 find it, is not to be held against the service; or null. */

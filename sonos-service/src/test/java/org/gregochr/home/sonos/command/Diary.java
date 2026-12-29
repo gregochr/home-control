@@ -227,9 +227,17 @@ final class Diary extends Checks {
 
     /** A read found the room like this. */
     void read(long second, Doing doing) {
+        read(second, second, doing, true);
+    }
+
+    /**
+     * A read that looked at {@code looked} and is told at {@code second} found the room like this; {@code fresh} says
+     * no load has been answered since the look.
+     */
+    void read(long second, long looked, Doing doing, boolean fresh) {
         for (Act act : acts) {
             // Its report may still be on its way: a read finds it before that.
-            boolean unfound = act.knownAt > second && act.doing == doing
+            boolean unfound = act.at <= looked && act.knownAt > second && act.doing == doing
                 && (act.excuse == null || doing != Doing.STOPPED);
             if (!unfound) {
                 continue;
@@ -239,9 +247,14 @@ final class Diary extends Checks {
             }
             act.knownAt = second;
         }
-        if (doing == Doing.PLAYING || doing == Doing.TRANSITIONING) {
+        if (fresh && (doing == Doing.PLAYING || doing == Doing.TRANSITIONING)) {
             movingSeen = true;
         }
+    }
+
+    /** The speaker check of this room was answered (section 17). */
+    void checked(long second) {
+        checkedAt = second;
     }
 
     /** Whether the room was paused by a person whose report was lost and that no read has found. */

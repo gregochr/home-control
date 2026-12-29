@@ -32,7 +32,13 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE }
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE, CHECK }
+
+    /** A speaker check's read on its way: what it saw at the look, and how many reports had come by then. */
+    private record Check(EveningRoom room, long due, long looked, Mark mark, long reports, RoomEvent.Seen seen) {
+    }
+
+    private final List<Check> checks = new ArrayList<>();
 
     /** What a targeted run draws thickly (section 13), or nothing. */
     enum Aim { NONE, STALE_CALL, SELF_STOP, RELEASE, INSIDE }
@@ -189,6 +195,7 @@ abstract class HouseholdWorld implements ShellWorld {
         for (int i = 0; i < seconds && wrong == null; i++) {
             t++;
             book.deliver(t);
+            checksArrive();
             world();
             leaders().forEach(shell::tick);
         }
@@ -237,16 +244,45 @@ abstract class HouseholdWorld implements ShellWorld {
 
 
     /**
-     * The probe (SpeakerCheck): a transport state that differs from the last told asks for a full read, which is told
-     * and becomes the last told.
+     * The probe (SpeakerCheck): a transport state that differs from the last told asks for a full read, whose news
+     * comes a little later, is dated at the look, and is dropped if a report came meanwhile. It then becomes the last
+     * told.
      */
     private void probe(EveningRoom room) {
-        if (t % Weights.PROBE_EVERY == probedAt.get(room.number)
-            && room.reachable && room.said != room.doing) {
-            trace(room, "the probe finds " + room.doing);
-            shell.newRead(room);
-            room.probed(t);
+        if (t % Weights.PROBE_EVERY != probedAt.get(room.number) || !room.reachable) {
+            return;
         }
+        diaries.get(room.number).checked(t);
+        if (room.said == room.doing) {
+            return;
+        }
+        trace(room, "the probe finds " + room.doing);
+        RoomEvent.Seen seen = new RoomEvent.Seen(room.observation(), room.heard(stationAlive(room)),
+            RoomEvent.From.READ, RoomFacts.NEVER);
+        checks.add(new Check(room, t + draw(Draw.CHECK, Weights.CHECK_TOLD_AFTER), t, book.mark(t),
+            book.reports(room.name()), seen));
+    }
+
+    private void checksArrive() {
+        for (Check check : List.copyOf(checks)) {
+            if (t < check.due()) {
+                continue;
+            }
+            checks.remove(check);
+            EveningRoom room = check.room();
+            if (book.reports(room.name()) != check.reports()) {
+                continue;
+            }
+            book.tellAsOf(check.mark(), room.name(), check.seen(), t);
+            Diary diary = diaries.get(room.number);
+            diary.read(t, check.looked(), check.seen().seen().doing(), check.mark().seq() > diary.answerSeq);
+            room.probed(check.looked(), check.seen().seen());
+        }
+    }
+
+    /** A new run has no read of the last one's on its way. */
+    void forgetChecks() {
+        checks.clear();
     }
 
     @Override

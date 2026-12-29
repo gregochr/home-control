@@ -28,6 +28,9 @@ final class Book {
     /** What has happened and not yet reached the service: it is stamped when it does. */
     private final List<Coming> coming = new ArrayList<>();
 
+    /** How many reports of each room's speaker the service has stamped. */
+    private final Map<String, Long> reported = new HashMap<>();
+
     /** When each room's last report reaches the service: the next one of that subscription can't come before it. */
     private final Map<String, Long> reportsDue = new HashMap<>();
 
@@ -179,6 +182,15 @@ final class Book {
         held.add(new Held(due, new Told(mark, mark.seq(), room, event)));
     }
 
+    long reports(String room) {
+        return reported.getOrDefault(room, 0L);
+    }
+
+    /** Tells now what was seen when {@code mark} was taken. */
+    void tellAsOf(Mark mark, String room, RoomEvent event, long second) {
+        tell(new Told(mark, mark.seq(), room, event), second);
+    }
+
     /** Tells something with a number of its own. */
     void tell(String room, long number, RoomEvent event, long second) {
         send(room, number, () -> event, second);
@@ -200,6 +212,9 @@ final class Book {
     }
 
     private long stamp(String room, long number, RoomEvent event, long second, boolean own) {
+        if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
+            reported.merge(room, 1L, Long::sum);
+        }
         Mark mark = mark(second);
         Told told = new Told(mark, number == 0 ? mark.seq() : number, room, event);
         String source = room + " " + source(event);

@@ -22,6 +22,8 @@ final class Weights {
     static final int STEPS = 60;
     /** Every speaker that leads and can be reached is asked its state this often (STEP-4, "The probe"). */
     static final int PROBE_EVERY = 60;
+    /** How long after the look the speaker check's news comes: a compare, then a read of three calls (assumed). */
+    static final Span CHECK_TOLD_AFTER = new Span(1, 5);
     static final int EITHER_ROOM = 2;
     /** One story in so many has a release, but for the run that draws them thickly, where one step in so many is. */
     static final int STORY_WITH_A_RELEASE = 10;

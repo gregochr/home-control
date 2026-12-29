@@ -318,10 +318,10 @@ final class EveningRoom {
         heir = null;
     }
 
-    /** A read of the probe's found it so: what it is doing has now been told. */
-    void probed(long second) {
-        said = doing;
-        if (direct(address) && doing == PLAYING) {
+    /** A read of the probe's found it so at {@code second}: that has now been told. */
+    void probed(long second, Restore.Observation seen) {
+        said = seen.doing();
+        if (seen.direct() && seen.doing() == PLAYING) {
             seenPlaying = second;
         }
     }

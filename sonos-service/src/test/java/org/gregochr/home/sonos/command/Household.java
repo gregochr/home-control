@@ -467,6 +467,7 @@ final class Household extends HouseholdDeck {
         judgedDeath.clear();
         t += 5;
         book.forget();
+        forgetChecks();
         shell.restart();
         overtakeAll();
         for (EveningRoom room : leaders()) {
