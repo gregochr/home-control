@@ -1,0 +1,159 @@
+package org.gregochr.home.sonos.command;
+
+import static org.gregochr.home.sonos.command.EveningRoom.at;
+import static org.gregochr.home.sonos.command.Restore.Doing.PAUSED;
+import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
+import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.gregochr.home.sonos.command.RoomEvent.By;
+import org.gregochr.home.sonos.evening.Evening.Address;
+
+/** The shell of an evening: it only reads, asks {@link Restore}, tells {@link RoomFacts} and sends. */
+final class EveningShell {
+
+    private final EveningPlayer world;
+    /** What is still to happen while the next read is out. */
+    private final List<Runnable> whileReading = new ArrayList<>();
+    private boolean closing;
+    private int restores;
+
+    EveningShell(EveningPlayer world) {
+        this.world = world;
+    }
+
+    int restores() {
+        return restores;
+    }
+
+    boolean closing() {
+        return closing;
+    }
+
+    void close() {
+        closing = true;
+    }
+
+    void whileReading(Runnable what) {
+        whileReading.add(what);
+    }
+
+    private void tell(EveningRoom room, RoomEvent event) {
+        room.tell(event, world.second());
+    }
+
+    void tick(EveningRoom room) {
+        boolean asleep = room.facts == room.asked && at(world.second()) - room.waitUntil < 0;
+        if (room.facts.owed() == null || !closing && (asleep || world.second() < room.notBefore)) {
+            return;
+        }
+        Restore.Observation seen = room.observation();
+        tell(room, new RoomEvent.Read(seen));
+        Restore.Decision decision = decide(room, seen);
+        if (!whileReading.isEmpty()) {
+            // The answer is applied only if the facts are still the same.
+            RoomFacts before = room.facts;
+            List<Runnable> due = List.copyOf(whileReading);
+            whileReading.clear();
+            due.forEach(Runnable::run);
+            if (decision instanceof Restore.Send || !room.facts.equals(before)) {
+                decision = decide(room, seen);
+            }
+        }
+        world.trace(room, seen.address() + " " + seen.doing() + " "
+            + (room.facts.owed() == null ? "-" : room.facts.owed().cause()) + " -> " + decision);
+        apply(room, decision);
+        room.asked = room.facts;
+    }
+
+    private Restore.Decision decide(EveningRoom room, Restore.Observation seen) {
+        return Restore.decide(room.facts, seen, room.heard(world.stationAlive()), at(world.second()));
+    }
+
+    private void apply(EveningRoom room, Restore.Decision decision) {
+        switch (decision) {
+            case Restore.Send _ -> {
+                tell(room, new RoomEvent.Restoring());
+                send(room);
+            }
+            case Restore.Wait wait -> room.waitUntil = wait.until();
+            case Restore.Leave leave -> end(room, leave.why());
+        }
+    }
+
+    private void end(EveningRoom room, Restore.Why why) {
+        Restore.Owed owed = room.facts.owed();
+        if (owed == null) {
+            // Paid while the read was out.
+            return;
+        }
+        if (why == Restore.Why.HANDED_ON) {
+            tell(room.heir, new RoomEvent.Inherit(room.facts));
+            tell(room, new RoomEvent.Left(why, at(world.second())));
+            tell(room, new RoomEvent.Regrouped(true));
+            if (closing) {
+                tick(room.heir);
+            }
+            return;
+        }
+        boolean joined = room.heard(world.stationAlive()).joined();
+        tell(room, new RoomEvent.Left(why, at(world.second())));
+        boolean atRest = room.doing == STOPPED || room.doing == PAUSED;
+        if (owed.loaded() == Restore.Loaded.RELAY && !joined && atRest && room.reachable
+                && room.address == Address.RADIO_RELAY && why != Restore.Why.UNREACHABLE) {
+            swap(room);
+        }
+    }
+
+    /** The quiet swap: the station's own address, without Play. */
+    private void swap(EveningRoom room) {
+        room.drop(Restore.Ended.BY_SPEAKER);
+        room.address = Address.RADIO_DIRECT;
+        room.doing = STOPPED;
+        room.opening = false;
+    }
+
+    private void send(EveningRoom room) {
+        restores++;
+        room.sent(By.RESTORE, Address.RADIO_DIRECT, world.second());
+        if (room.refuses) {
+            tell(room, new RoomEvent.Answered(Restore.Delivery.ANSWERED, true));
+            backOff(room);
+        } else if (room.sendFails) {
+            room.sendFails = false;
+            tell(room, new RoomEvent.Answered(null, false));
+            backOff(room);
+        } else if (room.sendTimesOut) {
+            room.sendTimesOut = false;
+            tell(room, new RoomEvent.Answered(Restore.Delivery.UNSURE, false));
+            backOff(room);
+        } else {
+            room.failures = 0;
+            room.drop(Restore.Ended.BY_SPEAKER);
+            room.address = Address.RADIO_DIRECT;
+            room.doing = TRANSITIONING;
+            room.opening = true;
+            room.openFrom = world.second();
+            tell(room, new RoomEvent.Answered(Restore.Delivery.ANSWERED, false));
+            room.report(world.stationAlive(), world.second());
+        }
+    }
+
+    private void backOff(EveningRoom room) {
+        room.notBefore = world.second() + Math.min(60, 5 << Math.min(room.failures, 4));
+        room.failures++;
+    }
+
+    void shutdown(List<EveningRoom> leaders) {
+        leaders.forEach(room -> {
+            room.closing(world.second());
+            tick(room);
+            // A quiet swap, or nothing: the relay's address dies with the service.
+            if (room.address == Address.RADIO_RELAY && room.reachable) {
+                swap(room);
+            }
+        });
+    }
+}

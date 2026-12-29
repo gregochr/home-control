@@ -16,12 +16,13 @@ class EveningsTest {
     @TestFactory
     Stream<DynamicTest> evenings() {
         String only = System.getProperty("evening");
-        return Evenings.all().stream().filter(evening -> only == null || List.of(only.split(",")).contains(evening.id()))
+        return Evenings.all().stream()
+            .filter(evening -> only == null || List.of(only.split(",")).contains(evening.id()))
             .map(evening -> DynamicTest.dynamicTest(evening.id() + " " + evening.title(), () -> check(evening)));
     }
 
     private static void check(Evening evening) {
-        EveningPlayer.Result result = new EveningPlayer(evening, EveningV1Brain::new).play();
+        EveningPlayer.Result result = new EveningPlayer(evening).play();
         assertThat(result.heard()).as("%s heard, after %d restores", evening.id(), result.restores())
             .containsExactlyInAnyOrderEntriesOf(evening.heard());
         if (evening.restores() != Evening.ANY) {

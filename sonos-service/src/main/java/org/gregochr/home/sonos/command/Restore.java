@@ -4,11 +4,11 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Whether a room's music comes back (docs/STEP-11.md 3.5): a pure function of what is wanted of the room, what it is
- * owed, what its speaker says now and what the relay has seen of its listeners. The shell around it takes the
- * coordinator's lock, reads the speaker and the relay, asks, applies the answer and sends, and asks again with the
- * same observation and a fresh intent right before the send. Nothing outside it decides whether music comes back.
- * No I/O, no locks, no clock, no logger and no state; every input has exactly one answer.
+ * Whether a room's music comes back (docs/STEP-11.md 3.5): a pure function of what is known of the room
+ * ({@link RoomFacts}), what its speaker says now and what the relay has seen of its listeners. The shell around it
+ * finds the leader, takes its lock, reads, asks, applies the answer and sends, and asks again with everything fresh
+ * right before the send. Nothing outside it decides whether music comes back. No I/O, no locks, no clock, no logger
+ * and no state; every input has exactly one answer.
  */
 final class Restore {
 
@@ -16,40 +16,42 @@ final class Restore {
     static final long OWED_FOR = Duration.ofMinutes(10).toNanos();
     /** The most tries at starting a room again. */
     static final int TRIES = 5;
+    /** How long a press for music, a group change and a followed speaker are given. */
+    static final long SETTLE = Duration.ofSeconds(10).toNanos();
+    /** How long a command still to run is waited for before asking again. */
+    static final long COMMAND = Duration.ofSeconds(1).toNanos();
+    /** How long a suspended debt sleeps before asking again. */
+    static final long SUSPENDED = Duration.ofSeconds(5).toNanos();
+    /** How long a room that plays the address a load was to replace is left asleep. */
+    static final long ASLEEP = Duration.ofSeconds(60).toNanos();
+    /** How long a direct load that was answered and is still opening is given at least. */
+    static final long OPENING = Duration.ofSeconds(30).toNanos();
 
     private static final List<Duration> WAITS = List.of(Duration.ofSeconds(10), Duration.ofSeconds(20),
         Duration.ofSeconds(40), Duration.ofSeconds(80), Duration.ofSeconds(160), Duration.ofSeconds(200));
+    private static final List<Duration> SILENT_WAITS = List.of(Duration.ofSeconds(5), Duration.ofSeconds(10),
+        Duration.ofSeconds(20), Duration.ofSeconds(40), Duration.ofSeconds(60));
 
     private Restore() {
     }
 
-    /** The last thing wanted of the room. */
-    enum Last { MUSIC, SILENCE, NONE }
-
-    /**
-     * What has been asked or seen of the room.
-     *
-     * @param last the last intent
-     * @param reachedSpeaker for silence: whether it reached the speaker
-     * @param byApp for silence: whether it was seen made in the Sonos app
-     * @param commandWaiting whether a command is accepted and not yet run, for any room of the group
-     * @param stopBeingJudged whether a stop seen is still to be judged
-     * @param musicJustAsked whether music was asked under 10 s ago with nothing loaded since
-     * @param quickStop whether the silence is a stop in the app that may be undone: within 30 s of a press whose music
-     *     was never seen, and not yet undone for that press
-     */
-    record Intent(Last last, boolean reachedSpeaker, boolean byApp, boolean commandWaiting, boolean stopBeingJudged,
-                  boolean musicJustAsked, boolean quickStop) {
-    }
-
     /** Why a room is owed. */
-    enum Cause { LOADED, STATION_FAILED, LEFT_OVER, OUT_OF_REACH, LISTENER_LOST }
+    enum Cause { LOADED, PRESSED, STATION_FAILED, LISTENER_LOST, OUT_OF_REACH, LEFT_OVER, HANDED_BACK }
 
-    /** Which of its two addresses a room was loaded with. */
+    /** Which of its two addresses a debt's room was loaded with, or holds. */
     enum Loaded { RELAY, DIRECT }
 
-    /** Whether the load had a sure answer, or timed out or was reset. */
-    enum Sureness { SURE, UNSURE }
+    /** Whether the load had an answer, or timed out or was reset. */
+    enum Delivery { ANSWERED, UNSURE }
+
+    /** What a speaker says it does. */
+    enum Doing { PLAYING, TRANSITIONING, PAUSED, STOPPED }
+
+    /** How the last connection of the room's listeners ended. */
+    enum Ended { BY_SPEAKER, STUCK, STATION, NONE }
+
+    /** What the address a speaker shows is to the debt. */
+    enum Shown { UNREADABLE, OWED_RELAY, OWN_DIRECT, FOLLOWS, EMPTY, REPLACED, OTHER }
 
     /**
      * Music a room is owed.
@@ -57,54 +59,91 @@ final class Restore {
      * @param key the favourite and its version
      * @param cause why
      * @param madeAt when the debt was made, as a ticker reading
+     * @param from the one moment every "since" counts from
      * @param due when the present wait is over
-     * @param tries the tries made
-     * @param loaded the address it was loaded with
-     * @param answer how that load was answered
-     * @param replacedIsDirect whether the address that load replaced is the station's own
+     * @param tries the restores made
+     * @param loaded the address it was loaded with, or holds
+     * @param delivery how that load was answered
+     * @param by who sent the load: a press, a move, or for a cause without a load of ours, null
+     * @param replacedPlaying whether the room played what the load replaced
+     * @param address the address loaded, or held
+     * @param replaced the address the load replaced, or null if not known
      */
-    record Owed(String key, Cause cause, long madeAt, long due, int tries, Loaded loaded, Sureness answer,
-                boolean replacedIsDirect) {
+    record Owed(String key, Cause cause, long madeAt, long from, long due, int tries, Loaded loaded,
+                Delivery delivery, RoomEvent.By by, boolean replacedPlaying, String address, String replaced) {
+
+        /** Whether it was a move of a room heard playing. */
+        boolean movedSounding() {
+            return by == RoomEvent.By.MOVE && replacedPlaying;
+        }
+
+        /** This debt with another cause, counted from another moment. */
+        Owed because(Cause why, long since, long next) {
+            return new Owed(key, why, madeAt, since, next, tries, loaded, delivery, by, replacedPlaying,
+                address, replaced);
+        }
+
+        /** This debt with its load's answer. */
+        Owed answered(Delivery how) {
+            return new Owed(key, cause, madeAt, from, due, tries, loaded, how, by, replacedPlaying,
+                address, replaced);
+        }
+
+        /** This debt with an age of its own, and tries. */
+        Owed aged(long made, int count) {
+            return new Owed(key, cause, made, from, due, count, loaded, delivery, by, replacedPlaying,
+                address, replaced);
+        }
     }
 
-    /** What the address a speaker shows is to the debt. */
-    enum Shown { NO_ANSWER, OWED_RELAY, OWN_DIRECT, REPLACED, OTHER, UNREADABLE }
-
-    /** What a speaker says it does. */
-    enum Doing { PLAYING, TRANSITIONING, PAUSED, STOPPED }
-
     /**
-     * A fresh read of the speaker.
+     * A read of a speaker.
      *
-     * @param shown the address; with {@code NO_ANSWER} the rest says nothing
-     * @param doing the transport state
-     * @param firstWordAfterSpell whether this is the first word after a spell out of reach
-     * @param musicSeenSinceLoad whether the music has been seen playing since the load
+     * @param address what it holds, or null if nothing answered or the field was not there
+     * @param relayed whether that is the debt's relay address
+     * @param direct whether that is the station's own address
+     * @param doing its transport state
      */
-    record Observation(Shown shown, Doing doing, boolean firstWordAfterSpell, boolean musicSeenSinceLoad) {
+    record Observation(String address, boolean relayed, boolean direct, Doing doing) {
+
+        /** A read that failed. */
+        static Observation none() {
+            return new Observation(null, false, false, Doing.STOPPED);
+        }
     }
 
-    /** How the last connection of the room's listeners ended. */
-    enum Ended { BY_SPEAKER, STUCK, STATION, NONE }
-
     /**
-     * What the relay has seen of listeners that may be the room's.
+     * What the relay has seen of listeners that may be the room's, since the debt's {@code from}.
      *
-     * @param connectedSinceLoad whether one has connected since the load
-     * @param audioSent whether audio has been sent since the load, or out of reach since the speaker's first word
-     * @param connectedNow whether one is connected now
-     * @param lastEnding how the last connection ended
+     * @param joined whether one has connected since
+     * @param joinedSent whether audio has gone since to one that connected since
+     * @param sent whether audio has gone since to any
+     * @param connected whether one is connected now
+     * @param connectedSent whether audio has gone since to one connected now
+     * @param stationFresh whether the station's audio has been fresh and sent on since
+     * @param ending how the last connection ended
      */
-    record Evidence(boolean connectedSinceLoad, boolean audioSent, boolean connectedNow, Ended lastEnding) {
+    record Evidence(boolean joined, boolean joinedSent, boolean sent, boolean connected, boolean connectedSent,
+                    boolean stationFresh, Ended ending) {
+
+        static Evidence none() {
+            return new Evidence(false, false, false, false, false, false, Ended.NONE);
+        }
     }
 
     /** Why a debt ends. */
     enum Why {
-        NOTHING_OWED, SILENCED, EXPIRED, CHOSEN_ELSE, PAUSED, STOPPED_BY_PERSON, PAID, GAVE_UP;
+        NOTHING_OWED, EXPIRED, SILENCED, HANDED_ON, UNREACHABLE, CHOSEN_ELSE, PAUSED, STOPPED_BY_PERSON, PAID,
+        GAVE_UP;
 
         /** Whether ending so also writes a silence down. */
         boolean silences() {
             return this == PAUSED || this == STOPPED_BY_PERSON;
+        }
+
+        /** Whether the room is then left alone until someone wants something of it. */
+        boolean resigns() {
+            return this == EXPIRED || this == GAVE_UP;
         }
     }
 
@@ -116,7 +155,7 @@ final class Restore {
     record Send() implements Decision {
     }
 
-    /** Nothing is sent and no try counted; ask again, at {@code until} at the latest. */
+    /** Nothing is sent and no try counted; ask again at {@code until} at the latest. */
     record Wait(long until) implements Decision {
     }
 
@@ -124,90 +163,250 @@ final class Restore {
     record Leave(Why why) implements Decision {
     }
 
-    /** How long the load made by the try numbered {@code tries} is given; the first load is numbered 0. */
+    /** How long the load made by the restore numbered {@code tries} is given; a first load is numbered 0. */
     static Duration waitAfter(int tries) {
         return WAITS.get(Math.min(tries, TRIES));
     }
 
+    /** How long to leave a speaker that has not answered {@code missed} times running. */
+    static Duration silentWait(int missed) {
+        return SILENT_WAITS.get(Math.min(Math.max(missed, 1), SILENT_WAITS.size()) - 1);
+    }
+
+    /** What the address is to the debt, in the order of the list. */
+    static Shown shown(Observation seen, Owed owed) {
+        String address = seen.address();
+        if (address == null) {
+            return Shown.UNREADABLE;
+        }
+        if (seen.relayed()) {
+            return Shown.OWED_RELAY;
+        }
+        if (seen.direct()) {
+            return Shown.OWN_DIRECT;
+        }
+        if (address.startsWith("x-rincon:")) {
+            return Shown.FOLLOWS;
+        }
+        if (address.isEmpty()) {
+            return Shown.EMPTY;
+        }
+        return address.equals(owed.replaced()) ? Shown.REPLACED : Shown.OTHER;
+    }
+
     /**
-     * Decides, by the first rule that fits.
+     * Whether the speaker shows what our last load was to replace, that load without an answer: then it is as before
+     * the load. Never the relay's address. Where what was replaced is not known, anything else counts.
+     */
+    static boolean wasThere(Observation seen, Owed owed) {
+        if (owed.delivery() != Delivery.UNSURE || seen.address() == null || seen.relayed()) {
+            return false;
+        }
+        return owed.replaced() == null ? shown(seen, owed) == Shown.OTHER : seen.address().equals(owed.replaced());
+    }
+
+    /**
+     * Whether the room sounds: the music is heard there (the words of 3.5). Off the relay's address that is the
+     * station's own: what else a room plays does not pay, so that a room left as it was is seen to be.
+     */
+    static boolean sound(Owed owed, Observation seen, Evidence heard, long now) {
+        if (seen.doing() != Doing.PLAYING) {
+            return false;
+        }
+        return switch (owed.cause()) {
+            case LEFT_OVER, HANDED_BACK -> false;
+            case STATION_FAILED -> heard.stationFresh();
+            case LOADED, PRESSED, LISTENER_LOST, OUT_OF_REACH -> seen.direct()
+                || seen.relayed() && soundOnRelay(owed, heard, now);
+        };
+    }
+
+    /** On the relay's address, what each cause takes for the room's own listener. */
+    private static boolean soundOnRelay(Owed owed, Evidence heard, long now) {
+        if (owed.cause() == Cause.LISTENER_LOST) {
+            return heard.connectedSent();
+        }
+        if (owed.cause() == Cause.OUT_OF_REACH) {
+            return heard.sent();
+        }
+        return heard.joinedSent() || now - owed.due() >= 0 && heard.connectedSent();
+    }
+
+    /** When the wait really ends: a listener, or a slow station, is given longer. */
+    static long due(Owed owed, Observation seen, Evidence heard) {
+        boolean first = owed.cause() == Cause.LOADED || owed.cause() == Cause.PRESSED;
+        long due = owed.due();
+        if (first && owed.loaded() == Loaded.RELAY && heard.joined()) {
+            due = later(due, owed.from() + SETTLE);
+        }
+        if (owed.loaded() == Loaded.DIRECT && owed.delivery() == Delivery.ANSWERED
+                && seen.doing() == Doing.TRANSITIONING) {
+            due = later(due, owed.from() + OPENING);
+        }
+        return due;
+    }
+
+    private static long later(long one, long other) {
+        return one - other >= 0 ? one : other;
+    }
+
+    /**
+     * Decides, by the first row that fits.
      *
-     * @param intent what is wanted
-     * @param owed what is owed, or null
-     * @param seen what the speaker says
-     * @param heard what the relay has seen
+     * @param facts what is known of the room
+     * @param seen what the speaker says, fresh
+     * @param heard what the relay has seen of its listeners
      * @param now the ticker reading
      * @return the answer
      */
-    static Decision decide(Intent intent, Owed owed, Observation seen, Evidence heard, long now) {
+    static Decision decide(RoomFacts facts, Observation seen, Evidence heard, long now) {
+        Owed owed = facts.owed();
         if (owed == null) {
             return new Leave(Why.NOTHING_OWED);
         }
         if (now - owed.madeAt() >= OWED_FOR) {
             return new Leave(Why.EXPIRED);
         }
-        Decision wanted = wanted(intent, owed, seen, now);
-        if (wanted != null) {
-            return wanted;
+        Decision answer = beforeTheRead(facts, now);
+        if (answer == null) {
+            answer = byTheRead(facts, owed, seen, heard, now);
         }
-        Decision address = address(owed, seen, now);
-        if (address != null) {
-            return address;
-        }
-        Why over = over(intent, owed, seen, heard);
-        if (over != null) {
-            return new Leave(over);
-        }
-        if (now - owed.due() < 0) {
-            return new Wait(owed.due());
-        }
-        return owed.tries() >= TRIES ? new Leave(Why.GAVE_UP) : new Send();
+        // No wait goes past the debt's own end.
+        return answer instanceof Wait wait && wait.until() - (owed.madeAt() + OWED_FOR) > 0
+            ? new Wait(owed.madeAt() + OWED_FOR) : answer;
     }
 
-    /** What the intent and the speaker's silence say, before anything of what it holds; null if nothing. */
-    private static Decision wanted(Intent intent, Owed owed, Observation seen, long now) {
-        boolean answered = seen.shown() != Shown.NO_ANSWER;
-        if (intent.last() == Last.SILENCE) {
-            if (intent.reachedSpeaker()) {
-                if (!intent.quickStop()) {
-                    return new Leave(Why.SILENCED);
-                }
-            } else {
-                return answered ? new Leave(Why.SILENCED) : new Wait(owed.madeAt() + OWED_FOR);
-            }
+    /** Rows 3 to 9: what is wanted, and whose the music is; null if none of them fits. */
+    private static Decision beforeTheRead(RoomFacts facts, long now) {
+        if (facts.commandWaiting() || facts.judging() && !facts.closing()) {
+            return new Wait(now + COMMAND);
         }
-        boolean waits = intent.commandWaiting() || intent.stopBeingJudged() || intent.musicJustAsked();
-        return waits || !answered || seen.shown() == Shown.UNREADABLE ? new Wait(now) : null;
+        Decision silent = silenced(facts, now);
+        if (silent != null) {
+            return silent;
+        }
+        if (!facts.leads()) {
+            return new Leave(Why.HANDED_ON);
+        }
+        return facts.closing() ? null : settling(facts, now);
     }
 
-    /** What the address shown says; null if it lets the load go on. */
-    private static Decision address(Owed owed, Observation seen, long now) {
-        boolean ownForRelay = seen.shown() == Shown.OWN_DIRECT && owed.loaded() == Loaded.RELAY;
-        if (seen.shown() == Shown.OTHER || ownForRelay && owed.answer() == Sureness.SURE) {
-            return new Leave(Why.CHOSEN_ELSE);
-        }
-        boolean before = seen.shown() == Shown.REPLACED || ownForRelay && owed.replacedIsDirect();
-        boolean atRest = seen.doing() == Doing.PLAYING || seen.doing() == Doing.PAUSED;
-        if (before && atRest && owed.answer() == Sureness.UNSURE) {
-            return now - owed.due() < 0 ? new Wait(owed.due()) : new Leave(Why.CHOSEN_ELSE);
-        }
-        return null;
-    }
-
-    /** Why the debt is over, by what the speaker does; null if it is not. */
-    private static Why over(Intent intent, Owed owed, Observation seen, Evidence heard) {
-        if (seen.doing() == Doing.PAUSED) {
-            return Why.PAUSED;
-        }
-        if (seen.doing() == Doing.PLAYING) {
-            boolean direct = seen.shown() == Shown.OWN_DIRECT && owed.loaded() == Loaded.DIRECT;
-            return direct || seen.shown() == Shown.OWED_RELAY && heard.audioSent() ? Why.PAID : null;
-        }
-        if (seen.doing() != Doing.STOPPED || seen.firstWordAfterSpell()) {
+    /** Rows 4 to 6: silence is wanted. */
+    private static Decision silenced(RoomFacts facts, long now) {
+        if (facts.last() != RoomFacts.Last.SILENCE) {
             return null;
         }
-        boolean heardAndStopped = seen.musicSeenSinceLoad() && heard.connectedSinceLoad() && !intent.quickStop();
-        boolean hungUp = owed.cause() == Cause.LISTENER_LOST && heard.lastEnding() == Ended.BY_SPEAKER;
-        return heardAndStopped || hungUp ? Why.STOPPED_BY_PERSON : null;
+        if (facts.reached()) {
+            return facts.quickStop() ? null : new Leave(Why.SILENCED);
+        }
+        return facts.wordSinceSilence() || facts.closing() ? new Leave(Why.SILENCED) : new Wait(now + SUSPENDED);
+    }
+
+    /** Rows 8 and 9: a group just changed, and music just asked for with nothing loaded, are given their time. */
+    private static Decision settling(RoomFacts facts, long now) {
+        if (facts.regroupedAt() != RoomFacts.NEVER && now - facts.regroupedAt() < SETTLE) {
+            return new Wait(facts.regroupedAt() + SETTLE);
+        }
+        return facts.asked() && now - facts.pressedAt() < SETTLE ? new Wait(facts.pressedAt() + SETTLE) : null;
+    }
+
+    /** Rows 10 to 14: what the address alone says. */
+    private static Decision byTheRead(RoomFacts facts, Owed owed, Observation seen, Evidence heard, long now) {
+        return switch (shown(seen, owed)) {
+            case UNREADABLE -> facts.closing() ? new Leave(Why.UNREACHABLE)
+                : new Wait(now + silentWait(facts.missed()).toNanos());
+            case FOLLOWS -> following(facts, now);
+            case EMPTY -> mayBeEmpty(facts, owed, seen) ? theLoad(facts, owed, seen, heard, now)
+                : new Leave(Why.CHOSEN_ELSE);
+            case OWED_RELAY, OWN_DIRECT, REPLACED, OTHER -> holding(facts, owed, seen, heard, now);
+        };
+    }
+
+    private static Decision following(RoomFacts facts, long now) {
+        long since = facts.followsSince() == RoomFacts.NEVER ? now : facts.followsSince();
+        return facts.closing() || now - since >= SETTLE ? new Leave(Why.CHOSEN_ELSE) : new Wait(since + SETTLE);
+    }
+
+    /** Rows 12 and 13: a speaker back from a spell with nothing, or left as it was before an unsure load. */
+    private static boolean mayBeEmpty(RoomFacts facts, Owed owed, Observation seen) {
+        // Nothing is sent over a speaker that says it plays, even one that holds nothing.
+        return seen.doing() != Doing.PLAYING
+            && (owed.cause() == Cause.OUT_OF_REACH && !facts.playedElsewhere() || wasThere(seen, owed));
+    }
+
+    /** Rows 15 to 18. */
+    private static Decision holding(RoomFacts facts, Owed owed, Observation seen, Evidence heard, long now) {
+        if (wasThere(seen, owed)) {
+            return wasThereRows(facts, owed, seen, heard, now);
+        }
+        boolean ours = seen.relayed()
+            || seen.direct() && !(owed.loaded() == Loaded.RELAY && owed.delivery() == Delivery.ANSWERED);
+        return ours ? holdingOurs(facts, owed, seen, heard, now) : new Leave(Why.CHOSEN_ELSE);
+    }
+
+    /** Rows 15 to 17: the speaker is as it was before a load that had no answer. */
+    private static Decision wasThereRows(RoomFacts facts, Owed owed, Observation seen, Evidence heard, long now) {
+        if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING) {
+            return facts.closing() ? new Leave(Why.CHOSEN_ELSE) : new Wait(now + ASLEEP);
+        }
+        if (owed.replacedPlaying() || facts.playedThere()) {
+            return new Leave(seen.doing() == Doing.PAUSED ? Why.PAUSED : Why.STOPPED_BY_PERSON);
+        }
+        return theLoad(facts, owed, seen, heard, now);
+    }
+
+    /** Rows 19 to 21: the speaker holds one of our two addresses. */
+    private static Decision holdingOurs(RoomFacts facts, Owed owed, Observation seen, Evidence heard, long now) {
+        if (seen.doing() == Doing.PLAYING && (seen.direct()
+                || !facts.closing() && sound(owed, seen, heard, now))) {
+            return new Leave(Why.PAID);
+        }
+        if (seen.doing() == Doing.PAUSED && !facts.pausedBeforePress()) {
+            return new Leave(Why.PAUSED);
+        }
+        if (seen.doing() == Doing.STOPPED && !facts.quickStop() && personsStop(facts, owed, heard, now)) {
+            return new Leave(Why.STOPPED_BY_PERSON);
+        }
+        return theLoad(facts, owed, seen, heard, now);
+    }
+
+    /** Whether a stop found by a read is a person's, as the cause's column says. */
+    static boolean personsStop(RoomFacts facts, Owed owed, Evidence heard, long now) {
+        // Music pressed since it was last heard makes an old stop older than the press.
+        if (facts.otherPressSinceHeard(owed)) {
+            return false;
+        }
+        return owed.by() == RoomEvent.By.PRESS && quickStopGone(facts, owed, now) || byItsColumn(owed, heard);
+    }
+
+    private static boolean byItsColumn(Owed owed, Evidence heard) {
+        return switch (owed.cause()) {
+            case LOADED -> owed.movedSounding() && heard.joined();
+            case LISTENER_LOST -> heard.ending() == Ended.BY_SPEAKER;
+            case HANDED_BACK -> true;
+            // What was heard has paid its debt; a station that failed and a room left over never stop by a person.
+            case PRESSED, OUT_OF_REACH, STATION_FAILED, LEFT_OVER -> false;
+        };
+    }
+
+    /**
+     * Whether the one stop after a press that may be undone is no longer to be had: used up, or too late. Nothing
+     * pressed since the debt's load.
+     */
+    private static boolean quickStopGone(RoomFacts facts, Owed owed, long now) {
+        boolean pressedSince = facts.pressedAt() != RoomFacts.NEVER && facts.pressedAt() - owed.from() > 0;
+        return !pressedSince && (facts.undone() || now - facts.pressedAt() > RoomFacts.QUICK);
+    }
+
+    /** Rows 22 to 24: the wait, the limit and the load. */
+    private static Decision theLoad(RoomFacts facts, Owed owed, Observation seen, Evidence heard, long now) {
+        long due = due(owed, seen, heard);
+        if (!facts.closing() && now - due < 0) {
+            return new Wait(due);
+        }
+        if (!facts.closing() && owed.tries() >= TRIES) {
+            return new Leave(Why.GAVE_UP);
+        }
+        return new Send();
     }
 }

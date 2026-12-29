@@ -55,11 +55,13 @@ class SonosArchitectureTest {
     private static final String BASE = "org.gregochr.home.sonos";
 
     /** Whether music comes back is decided in one pure function (docs/STEP-11.md 3.5). */
+    private static final String PURE = ".*\\.command\\.(Restore|RoomFacts|RoomEvent|RoomChange)(\\$.*)?";
+
     @ArchTest
     static final ArchRule THE_DECISION_TO_RESTORE_IS_PURE = classes()
-        .that().haveNameMatching(".*\\.command\\.Restore(\\$.*)?")
-        .should().onlyDependOnClassesThat(DescribedPredicate.describe("its own records and plain values",
-            (JavaClass type) -> type.getName().matches(".*\\.command\\.Restore(\\$.*)?")
+        .that().haveNameMatching(PURE)
+        .should().onlyDependOnClassesThat(DescribedPredicate.describe("their own records and plain values",
+            (JavaClass type) -> type.getName().matches(PURE)
                 || type.getName().matches("java\\.(lang|util)\\.(?!System$|Thread$)[A-Za-z]+(\\$.*)?")
                 || type.getName().matches("java\\.lang\\.(invoke|runtime)\\..*")
                 || type.getName().equals("java.time.Duration") || type.isPrimitive() || type.isArray()));

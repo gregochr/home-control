@@ -1,341 +1,374 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
-
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
+import static org.gregochr.home.sonos.command.Rooms.ALBUM;
+import static org.gregochr.home.sonos.command.Rooms.DIRECT;
+import static org.gregochr.home.sonos.command.Rooms.RELAY;
+import static org.gregochr.home.sonos.command.Rooms.ended;
+import static org.gregochr.home.sonos.command.Rooms.joinedOnly;
+import static org.gregochr.home.sonos.command.Rooms.judged;
+import static org.gregochr.home.sonos.command.Rooms.listening;
+import static org.gregochr.home.sonos.command.Rooms.load;
+import static org.gregochr.home.sonos.command.Rooms.loaded;
+import static org.gregochr.home.sonos.command.Rooms.nobody;
+import static org.gregochr.home.sonos.command.Rooms.offline;
+import static org.gregochr.home.sonos.command.Rooms.oldListener;
+import static org.gregochr.home.sonos.command.Rooms.pressed;
+import static org.gregochr.home.sonos.command.Rooms.report;
+import static org.gregochr.home.sonos.command.Rooms.room;
+import static org.gregochr.home.sonos.command.Rooms.seconds;
+import static org.gregochr.home.sonos.command.Rooms.seen;
 
 import org.gregochr.home.sonos.command.Restore.Cause;
-import org.gregochr.home.sonos.command.Restore.Decision;
+import org.gregochr.home.sonos.command.Restore.Delivery;
 import org.gregochr.home.sonos.command.Restore.Doing;
 import org.gregochr.home.sonos.command.Restore.Ended;
-import org.gregochr.home.sonos.command.Restore.Evidence;
-import org.gregochr.home.sonos.command.Restore.Intent;
-import org.gregochr.home.sonos.command.Restore.Last;
 import org.gregochr.home.sonos.command.Restore.Leave;
-import org.gregochr.home.sonos.command.Restore.Loaded;
 import org.gregochr.home.sonos.command.Restore.Observation;
-import org.gregochr.home.sonos.command.Restore.Owed;
 import org.gregochr.home.sonos.command.Restore.Send;
 import org.gregochr.home.sonos.command.Restore.Shown;
-import org.gregochr.home.sonos.command.Restore.Sureness;
 import org.gregochr.home.sonos.command.Restore.Wait;
 import org.gregochr.home.sonos.command.Restore.Why;
+import org.gregochr.home.sonos.command.Rooms.Room;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
-/** The decision table of docs/STEP-11.md 3.5: a test per row, one per pair of neighbours, and a whole walk. */
+/** Every row of the decision, in its order, and both sides of each of its conditions. */
 class RestoreTest {
 
-    private static final long MADE = 1_000;
-    private static final long DUE = MADE + Duration.ofSeconds(10).toNanos();
-    private static final long NOW = DUE;
-    private static final long EXPIRY = MADE + Restore.OWED_FOR;
+    private static final Observation STOPPED_ON_RELAY = seen(RELAY, Doing.STOPPED);
 
-    private static final Intent NOTHING_ASKED = new Intent(Last.NONE, false, false, false, false, false, false);
-    private static final Intent SILENCE_REACHED = new Intent(Last.SILENCE, true, false, false, false, false, false);
-    private static final Intent SILENCE_UNREACHED =
-        new Intent(Last.SILENCE, false, false, false, false, false, false);
-    private static final Intent QUICK_STOP = new Intent(Last.SILENCE, true, true, false, false, false, true);
-    private static final Intent COMMAND_WAITS = new Intent(Last.MUSIC, false, false, true, false, false, false);
-    private static final Intent STOP_JUDGED = new Intent(Last.MUSIC, false, false, false, true, false, false);
-    private static final Intent JUST_ASKED = new Intent(Last.MUSIC, false, false, false, false, true, false);
-
-    private static final Evidence NOBODY = new Evidence(false, false, false, Ended.NONE);
-    private static final Evidence SENT_AUDIO = new Evidence(true, true, true, Ended.NONE);
-    private static final Evidence CONNECTED = new Evidence(true, false, true, Ended.NONE);
-    private static final Evidence HUNG_UP = new Evidence(false, false, false, Ended.BY_SPEAKER);
-
-    private static final Observation SILENT = new Observation(Shown.NO_ANSWER, Doing.STOPPED, false, false);
-
-    private static Owed owed() {
-        return owed(Cause.LOADED, Loaded.RELAY, Sureness.SURE, 0);
-    }
-
-    private static Owed owed(Cause cause, Loaded loaded, Sureness answer, int tries) {
-        return new Owed("key", cause, MADE, DUE, tries, loaded, answer, true);
-    }
-
-    private static Observation saw(Shown shown, Doing doing) {
-        return new Observation(shown, doing, false, false);
-    }
-
-    private static final Observation STOPPED_ON_OURS = saw(Shown.OWED_RELAY, Doing.STOPPED);
-
-    private static Decision decide(Intent intent, Owed owed, Observation seen, Evidence heard, long now) {
-        return Restore.decide(intent, owed, seen, heard, now);
-    }
-
-    private static Decision leave(Why why) {
+    private static Restore.Decision leave(Why why) {
         return new Leave(why);
     }
 
-    @Test
-    void row1NothingOwed() {
-        assertThat(decide(NOTHING_ASKED, null, STOPPED_ON_OURS, NOBODY, NOW)).isEqualTo(leave(Why.NOTHING_OWED));
-        // Before row 3: silence asked of a room owed nothing ends nothing.
-        assertThat(decide(SILENCE_REACHED, null, SILENT, NOBODY, EXPIRY)).isEqualTo(leave(Why.NOTHING_OWED));
+    private static Restore.Decision until(long second) {
+        return new Wait(seconds(second));
+    }
+
+    /** A move of a silent room, answered at 0 s: due at 5 s. */
+    private static Room moved() {
+        return loaded(RoomEvent.By.MOVE, RELAY, false);
+    }
+
+    private static Room unsure(RoomEvent.By by, boolean playing) {
+        return room().at(0, load(by, RELAY, playing)).at(0, new RoomEvent.Answered(Delivery.UNSURE, false));
     }
 
     @Test
-    void row2TenMinutesOld() {
-        assertThat(decide(NOTHING_ASKED, owed(), STOPPED_ON_OURS, NOBODY, EXPIRY)).isEqualTo(leave(Why.EXPIRED));
-        assertThat(decide(NOTHING_ASKED, owed(), STOPPED_ON_OURS, NOBODY, EXPIRY - 1)).isEqualTo(new Send());
-        // Before row 3, and before row 5's wait.
-        assertThat(decide(SILENCE_REACHED, owed(), STOPPED_ON_OURS, NOBODY, EXPIRY)).isEqualTo(leave(Why.EXPIRED));
-        assertThat(decide(SILENCE_UNREACHED, owed(), SILENT, NOBODY, EXPIRY)).isEqualTo(leave(Why.EXPIRED));
+    void rowOneNothingOwed() {
+        assertThat(room().decide(0, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.NOTHING_OWED));
     }
 
     @Test
-    void row3SilenceThatReachedTheSpeaker() {
-        assertThat(decide(SILENCE_REACHED, owed(), STOPPED_ON_OURS, NOBODY, NOW)).isEqualTo(leave(Why.SILENCED));
-        // Though nothing answers: before rows 5 and 7.
-        assertThat(decide(SILENCE_REACHED, owed(), SILENT, NOBODY, NOW)).isEqualTo(leave(Why.SILENCED));
-        // A quick stop is not that silence.
-        assertThat(decide(QUICK_STOP, owed(), STOPPED_ON_OURS, NOBODY, NOW)).isEqualTo(new Send());
+    void rowTwoTenMinutesFromWhenItWasMade() {
+        assertThat(moved().decide(599, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
+        assertThat(moved().decide(600, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.EXPIRED));
     }
 
     @Test
-    void row4SilenceNotReachedOfASpeakerThatAnswers() {
-        assertThat(decide(SILENCE_UNREACHED, owed(), STOPPED_ON_OURS, NOBODY, NOW))
-            .isEqualTo(leave(Why.SILENCED));
-        assertThat(decide(SILENCE_UNREACHED, owed(), saw(Shown.UNREADABLE, Doing.STOPPED), NOBODY, NOW))
-            .isEqualTo(leave(Why.SILENCED));
+    void noWaitGoesPastTheDebtsOwnEnd() {
+        Room room = moved().at(599, new RoomEvent.Waiting(true));
+
+        assertThat(room.decide(599, STOPPED_ON_RELAY, nobody())).isEqualTo(until(600));
+        assertThat(room.decide(598, STOPPED_ON_RELAY, nobody())).isEqualTo(until(599));
     }
 
     @Test
-    void row5SilenceNotReachedOfASpeakerThatDoesNot() {
-        assertThat(decide(SILENCE_UNREACHED, owed(), SILENT, NOBODY, NOW)).isEqualTo(new Wait(EXPIRY));
+    void rowThreeACommandStillToRunOrAStopBeingJudgedIsWaitedFor() {
+        assertThat(moved().at(1, new RoomEvent.Waiting(true)).decide(9, STOPPED_ON_RELAY, nobody()))
+            .isEqualTo(until(10));
+        assertThat(moved().at(1, new RoomEvent.Judging(true)).decide(9, STOPPED_ON_RELAY, nobody()))
+            .isEqualTo(until(10));
+        assertThat(moved().at(1, new RoomEvent.Judging(true)).at(2, new RoomEvent.Closing(Rooms.KEY, null,
+            Restore.Loaded.RELAY)).decide(9, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
     }
 
     @Test
-    void row6SomethingStillToRun() {
-        for (Intent intent : List.of(COMMAND_WAITS, STOP_JUDGED, JUST_ASKED)) {
-            assertThat(decide(intent, owed(), STOPPED_ON_OURS, NOBODY, NOW)).isEqualTo(new Wait(NOW));
-            // Before row 8: what is chosen now may be the command's doing.
-            assertThat(decide(intent, owed(), saw(Shown.OTHER, Doing.PLAYING), NOBODY, NOW))
-                .isEqualTo(new Wait(NOW));
-        }
+    void rowFourASilenceThatReachedTheSpeakerEndsIt() {
+        Room room = moved().at(20, new RoomEvent.Press(false, true));
+
+        assertThat(room.decide(21, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.SILENCED));
     }
 
     @Test
-    void row7NoAnswerOrUnreadable() {
-        assertThat(decide(NOTHING_ASKED, owed(), SILENT, NOBODY, NOW)).isEqualTo(new Wait(NOW));
-        assertThat(decide(NOTHING_ASKED, owed(), saw(Shown.UNREADABLE, Doing.PAUSED), NOBODY, NOW))
-            .isEqualTo(new Wait(NOW));
-    }
+    void rowFiveASuspendedSilenceGoesWithTheFirstWordAfterASpell() {
+        Room away = moved().at(10, offline(Doing.PLAYING)).at(20, new RoomEvent.Press(false, false));
+        Room back = moved().at(10, offline(Doing.PLAYING)).at(20, new RoomEvent.Press(false, false))
+            .at(30, report(RELAY, Doing.STOPPED));
 
-    @ParameterizedTest
-    @EnumSource(Doing.class)
-    void row8SomethingElseChosen(Doing doing) {
-        assertThat(decide(NOTHING_ASKED, owed(), saw(Shown.OTHER, doing), NOBODY, NOW))
-            .isEqualTo(leave(Why.CHOSEN_ELSE));
-    }
-
-    @ParameterizedTest
-    @EnumSource(Doing.class)
-    void row9TheStationsOwnAddressAfterASureLoadOfTheRelays(Doing doing) {
-        assertThat(decide(NOTHING_ASKED, owed(), saw(Shown.OWN_DIRECT, doing), NOBODY, NOW))
-            .isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(back.decide(31, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.SILENCED));
+        assertThat(away.at(21, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+            .decide(22, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.SILENCED));
     }
 
     @Test
-    void row10TheReplacedAddressAtRestAfterAnUnsureLoad() {
-        Owed unsure = owed(Cause.LOADED, Loaded.RELAY, Sureness.UNSURE, 0);
-        for (Shown shown : List.of(Shown.REPLACED, Shown.OWN_DIRECT)) {
-            for (Doing doing : List.of(Doing.PLAYING, Doing.PAUSED)) {
-                assertThat(decide(NOTHING_ASKED, unsure, saw(shown, doing), SENT_AUDIO, DUE - 1))
-                    .isEqualTo(new Wait(DUE));
-                assertThat(decide(NOTHING_ASKED, unsure, saw(shown, doing), SENT_AUDIO, DUE))
-                    .isEqualTo(leave(Why.CHOSEN_ELSE));
-            }
-            // At rest only: a speaker stopped or opening there is as before the load.
-            assertThat(decide(NOTHING_ASKED, unsure, saw(shown, Doing.STOPPED), NOBODY, NOW)).isEqualTo(new Send());
-            assertThat(decide(NOTHING_ASKED, unsure, saw(shown, Doing.TRANSITIONING), NOBODY, NOW))
-                .isEqualTo(new Send());
-        }
-        // Where the load replaced something else, the station's own address is not that.
-        Owed overAlbum = new Owed("key", Cause.LOADED, MADE, DUE, 0, Loaded.RELAY, Sureness.UNSURE, false);
-        assertThat(decide(NOTHING_ASKED, overAlbum, saw(Shown.OWN_DIRECT, Doing.PLAYING), NOBODY, DUE))
+    void rowSixASpeakerNeverAwayLeavesTheDebtSuspended() {
+        Room room = moved().at(20, new RoomEvent.Press(false, false)).at(30, report(RELAY, Doing.STOPPED));
+
+        assertThat(room.decide(31, STOPPED_ON_RELAY, nobody())).isEqualTo(until(36));
+    }
+
+    @Test
+    void rowSevenAnotherRoomLeadsThisMusic() {
+        assertThat(moved().at(1, new RoomEvent.Regrouped(false)).decide(2, STOPPED_ON_RELAY, nobody()))
+            .isEqualTo(leave(Why.HANDED_ON));
+    }
+
+    @Test
+    void rowEightAGroupJustChangedIsGivenTenSeconds() {
+        Room room = moved().at(20, new RoomEvent.Regrouped(true));
+
+        assertThat(room.decide(29, STOPPED_ON_RELAY, nobody())).isEqualTo(until(30));
+        assertThat(room.decide(30, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
+    }
+
+    @Test
+    void rowNineMusicJustAskedWithNothingLoadedSinceIsGivenTenSeconds() {
+        Room room = moved().at(20, new RoomEvent.Press(true, false));
+
+        assertThat(room.decide(29, STOPPED_ON_RELAY, nobody())).isEqualTo(until(30));
+        assertThat(room.decide(30, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
+    }
+
+    @Test
+    void rowTenASpeakerThatDoesNotAnswerIsAskedLessOften() {
+        Room room = moved().at(10, new RoomEvent.Read(Observation.none()))
+            .at(11, new RoomEvent.Read(Observation.none()));
+
+        assertThat(room.decide(11, Observation.none(), nobody())).isEqualTo(until(21));
+        assertThat(room.at(12, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+            .decide(12, Observation.none(), nobody())).isEqualTo(leave(Why.UNREACHABLE));
+    }
+
+    @Test
+    void rowElevenASpeakerThatFollowsIsGivenTenSecondsFromTheFirstReadSayingSo() {
+        Observation follows = seen("x-rincon:192.0.2.1", Doing.PLAYING);
+        Room room = moved().at(20, new RoomEvent.Read(follows)).at(25, new RoomEvent.Read(follows));
+
+        assertThat(room.decide(29, follows, nobody())).isEqualTo(until(30));
+        assertThat(room.decide(30, follows, nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(moved().decide(20, follows, nobody())).isEqualTo(until(30));
+    }
+
+    @Test
+    void rowsTwelveAndFourteenAnEmptySpeakerIsSentToOnlyAfterASpell() {
+        Observation empty = seen("", Doing.STOPPED);
+        Room back = moved().at(1, offline(Doing.PLAYING)).at(20, report("", Doing.STOPPED));
+        Room played = moved().at(1, offline(Doing.PLAYING)).at(20, report(ALBUM + "2", Doing.PLAYING));
+
+        assertThat(back.decide(30, empty, nobody())).isEqualTo(new Send());
+        assertThat(played.decide(30, empty, nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(moved().decide(30, empty, nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(back.decide(30, seen("", Doing.PLAYING), nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+    }
+
+    @Test
+    void rowThirteenAnEmptySpeakerAsItWasBeforeAnUnsureLoadIsSentTo() {
+        Room room = room().at(0, new RoomEvent.LoadSent(RoomEvent.By.MOVE, Rooms.KEY, RELAY, Restore.Loaded.RELAY, "",
+            false)).at(0, new RoomEvent.Answered(Delivery.UNSURE, false));
+
+        assertThat(room.decide(30, seen("", Doing.STOPPED), nobody())).isEqualTo(new Send());
+    }
+
+    @Test
+    void rowFifteenAsItWasAndPlayingIsLeftAsleep() {
+        Room room = unsure(RoomEvent.By.PRESS, false);
+
+        assertThat(room.decide(30, seen(ALBUM, Doing.PLAYING), nobody())).isEqualTo(until(90));
+        assertThat(room.decide(30, seen(ALBUM, Doing.TRANSITIONING), nobody())).isEqualTo(until(90));
+        assertThat(room.at(31, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+            .decide(31, seen(ALBUM, Doing.PLAYING), nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+    }
+
+    @Test
+    void rowSixteenAStopOrPauseOfWhatPlayedThereIsAPersons() {
+        Room playing = unsure(RoomEvent.By.MOVE, true);
+        Room seenPlaying = unsure(RoomEvent.By.MOVE, false).at(10, report(ALBUM, Doing.PLAYING));
+
+        assertThat(playing.decide(30, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+        assertThat(playing.decide(30, seen(ALBUM, Doing.PAUSED), nobody())).isEqualTo(leave(Why.PAUSED));
+        assertThat(seenPlaying.decide(30, seen(ALBUM, Doing.STOPPED), nobody()))
+            .isEqualTo(leave(Why.STOPPED_BY_PERSON));
+    }
+
+    @Test
+    void rowSeventeenAsItWasAndNeverPlayingIsSentTo() {
+        Room room = unsure(RoomEvent.By.MOVE, false);
+
+        assertThat(room.decide(30, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(new Send());
+        assertThat(room.decide(30, seen(ALBUM, Doing.PAUSED), nobody())).isEqualTo(new Send());
+    }
+
+    @Test
+    void rowEighteenSomethingElseChosenEndsIt() {
+        assertThat(moved().decide(30, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(moved().decide(30, seen("other", Doing.STOPPED), nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(moved().decide(30, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(unsure(RoomEvent.By.MOVE, false).decide(30, seen(DIRECT, Doing.STOPPED), nobody()))
             .isEqualTo(new Send());
-        // A sure load of the station's own address shows it: that is the load, not what was before.
-        assertThat(decide(NOTHING_ASKED, owed(Cause.LOADED, Loaded.DIRECT, Sureness.UNSURE, 0),
-            saw(Shown.OWN_DIRECT, Doing.PAUSED), NOBODY, NOW)).isEqualTo(leave(Why.PAUSED));
     }
 
     @Test
-    void row11Paused() {
-        assertThat(decide(NOTHING_ASKED, owed(), saw(Shown.OWED_RELAY, Doing.PAUSED), NOBODY, DUE - 1))
-            .isEqualTo(leave(Why.PAUSED));
-        assertThat(Why.PAUSED.silences()).isTrue();
-        assertThat(Why.STOPPED_BY_PERSON.silences()).isTrue();
-        assertThat(Why.PAID.silences()).isFalse();
-    }
-
-    @Test
-    void row12PlayingTheStationsOwnAddressAsLoaded() {
-        Owed direct = owed(Cause.LOADED, Loaded.DIRECT, Sureness.SURE, 0);
-        assertThat(decide(NOTHING_ASKED, direct, saw(Shown.OWN_DIRECT, Doing.PLAYING), NOBODY, DUE - 1))
+    void rowNineteenSoundOnOurAddressPaysButNotAsShutdownHandsBack() {
+        assertThat(moved().decide(30, seen(RELAY, Doing.PLAYING), listening())).isEqualTo(leave(Why.PAID));
+        assertThat(loaded(RoomEvent.By.MOVE, DIRECT, false).decide(30, seen(DIRECT, Doing.PLAYING), nobody()))
             .isEqualTo(leave(Why.PAID));
+        assertThat(moved().at(20, new RoomEvent.Closing(Rooms.KEY, RELAY, Restore.Loaded.RELAY))
+            .decide(30, seen(RELAY, Doing.PLAYING), listening())).isEqualTo(new Send());
     }
 
     @Test
-    void row13PlayingTheRelayWithAudioSent() {
-        Observation playing = saw(Shown.OWED_RELAY, Doing.PLAYING);
-        assertThat(decide(NOTHING_ASKED, owed(), playing, SENT_AUDIO, DUE - 1)).isEqualTo(leave(Why.PAID));
-        assertThat(decide(NOTHING_ASKED, owed(), playing, CONNECTED, DUE - 1)).isEqualTo(new Wait(DUE));
-        assertThat(decide(NOTHING_ASKED, owed(), playing, NOBODY, DUE)).isEqualTo(new Send());
-        // Audio of the relay pays nothing on an address that is not the one owed.
-        assertThat(decide(NOTHING_ASKED, owed(Cause.LOADED, Loaded.DIRECT, Sureness.SURE, 0),
-            saw(Shown.REPLACED, Doing.PLAYING), SENT_AUDIO, DUE)).isEqualTo(new Send());
+    void rowTwentyAPauseNotKnownFromBeforeThePressIsAPersons() {
+        Room before = room().at(0, report(RELAY, Doing.PAUSED)).at(5, new RoomEvent.Press(true, true))
+            .at(5, load(RoomEvent.By.PRESS, RELAY, false)).at(5, new RoomEvent.Answered(Delivery.ANSWERED, false));
+
+        assertThat(pressed().decide(30, seen(RELAY, Doing.PAUSED), nobody())).isEqualTo(leave(Why.PAUSED));
+        assertThat(before.decide(30, seen(RELAY, Doing.PAUSED), nobody())).isEqualTo(new Send());
     }
 
     @Test
-    void row14StoppedAfterTheMusicWasSeen() {
-        Observation seenBefore = new Observation(Shown.OWED_RELAY, Doing.STOPPED, false, true);
-        assertThat(decide(NOTHING_ASKED, owed(), seenBefore, CONNECTED, DUE - 1))
+    void rowTwentyOneAStopThatIsAPersonsByItsColumn() {
+        assertThat(loaded(RoomEvent.By.MOVE, RELAY, true).decide(30, STOPPED_ON_RELAY, listening()))
             .isEqualTo(leave(Why.STOPPED_BY_PERSON));
-        assertThat(decide(NOTHING_ASKED, owed(), seenBefore, NOBODY, NOW)).isEqualTo(new Send());
-        assertThat(decide(NOTHING_ASKED, owed(), STOPPED_ON_OURS, CONNECTED, NOW)).isEqualTo(new Send());
-        assertThat(decide(QUICK_STOP, owed(), seenBefore, CONNECTED, NOW)).isEqualTo(new Send());
-        Observation firstWord = new Observation(Shown.OWED_RELAY, Doing.STOPPED, true, true);
-        assertThat(decide(NOTHING_ASKED, owed(), firstWord, CONNECTED, NOW)).isEqualTo(new Send());
-        // Only a stop: one still opening is not anyone's doing.
-        assertThat(decide(NOTHING_ASKED, owed(),
-            new Observation(Shown.OWED_RELAY, Doing.TRANSITIONING, false, true), CONNECTED, NOW))
+        assertThat(loaded(RoomEvent.By.MOVE, RELAY, true).decide(30, STOPPED_ON_RELAY, nobody()))
             .isEqualTo(new Send());
+        assertThat(moved().decide(30, STOPPED_ON_RELAY, listening())).isEqualTo(new Send());
     }
 
     @Test
-    void row15ASpeakerThatHungUpByItself() {
-        Owed lost = owed(Cause.LISTENER_LOST, Loaded.RELAY, Sureness.SURE, 0);
-        assertThat(decide(NOTHING_ASKED, lost, STOPPED_ON_OURS, HUNG_UP, DUE - 1))
+    void aPressLoadsStopIsUndoneOnceWithinThirtySeconds() {
+        assertThat(pressed().decide(30, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
+        assertThat(pressed().decide(31, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+        Room used = pressed().at(10, new RoomEvent.Read(STOPPED_ON_RELAY)).at(10, new RoomEvent.Restoring());
+        assertThat(used.decide(11, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+    }
+
+    @Test
+    void theDebtsOwnPressIsNotCountedAsOneSinceTheMusicWasHeard() {
+        Room room = pressed().at(10, judged(Cause.LISTENER_LOST, 1));
+
+        assertThat(room.decide(11, STOPPED_ON_RELAY, ended(Ended.BY_SPEAKER)))
             .isEqualTo(leave(Why.STOPPED_BY_PERSON));
-        for (Ended ending : List.of(Ended.STUCK, Ended.STATION, Ended.NONE)) {
-            assertThat(decide(NOTHING_ASKED, lost, STOPPED_ON_OURS, new Evidence(false, false, false, ending), NOW))
-                .isEqualTo(new Send());
-        }
-        assertThat(decide(NOTHING_ASKED, lost, new Observation(Shown.OWED_RELAY, Doing.STOPPED, true, false),
-            HUNG_UP, NOW)).isEqualTo(new Send());
-        assertThat(decide(NOTHING_ASKED, owed(Cause.OUT_OF_REACH, Loaded.RELAY, Sureness.SURE, 0), STOPPED_ON_OURS,
-            HUNG_UP, NOW)).isEqualTo(new Send());
+        assertThat(room.decide(11, STOPPED_ON_RELAY, ended(Ended.STUCK))).isEqualTo(new Send());
+        room.at(20, new RoomEvent.Press(true, false));
+        assertThat(room.decide(30, STOPPED_ON_RELAY, ended(Ended.BY_SPEAKER))).isEqualTo(new Send());
     }
 
     @Test
-    void row16BeforeItIsDue() {
-        assertThat(decide(NOTHING_ASKED, owed(), STOPPED_ON_OURS, NOBODY, DUE - 1)).isEqualTo(new Wait(DUE));
-        // Before row 17: the last load has its time too.
-        assertThat(decide(NOTHING_ASKED, owed(Cause.LOADED, Loaded.RELAY, Sureness.SURE, Restore.TRIES),
-            STOPPED_ON_OURS, NOBODY, DUE - 1)).isEqualTo(new Wait(DUE));
+    void aPressBeforeAMoveThatWasNeverHeardMakesAStopOlderThanIt() {
+        Room room = room().at(0, new RoomEvent.Press(true, true)).at(1, load(RoomEvent.By.MOVE, RELAY, true));
+
+        assertThat(room.decide(30, STOPPED_ON_RELAY, listening())).isEqualTo(new Send());
     }
 
     @Test
-    void row17FiveTriesMade() {
-        assertThat(decide(NOTHING_ASKED, owed(Cause.LOADED, Loaded.RELAY, Sureness.SURE, Restore.TRIES),
-            STOPPED_ON_OURS, NOBODY, DUE)).isEqualTo(leave(Why.GAVE_UP));
-        assertThat(decide(NOTHING_ASKED, owed(Cause.LOADED, Loaded.RELAY, Sureness.SURE, Restore.TRIES - 1),
-            STOPPED_ON_OURS, NOBODY, DUE)).isEqualTo(new Send());
-    }
+    void aStopInTheSpellOfARoomOutOfReachIsNotAPersons() {
+        Room room = moved().at(1, offline(Doing.TRANSITIONING)).at(20, report(RELAY, Doing.STOPPED));
 
-    @ParameterizedTest
-    @EnumSource(value = Doing.class, names = {"STOPPED", "TRANSITIONING", "PLAYING"})
-    void row18AnythingElseIsRestored(Doing doing) {
-        assertThat(decide(NOTHING_ASKED, owed(), saw(Shown.OWED_RELAY, doing), NOBODY, NOW)).isEqualTo(new Send());
+        assertThat(room.decide(30, STOPPED_ON_RELAY, listening())).isEqualTo(new Send());
     }
 
     @Test
-    void eachLoadIsGivenLongerThanTheOneBefore() {
-        List<Long> waits = new ArrayList<>();
-        for (int tries = 0; tries <= Restore.TRIES + 1; tries++) {
-            waits.add(Restore.waitAfter(tries).toSeconds());
-        }
-        assertThat(waits).containsExactly(10L, 20L, 40L, 80L, 160L, 200L, 200L);
+    void anOutOfReachRoomOnTheStationsOwnAddressIsOwedToo() {
+        Room room = room().at(1, new RoomEvent.Offline(Rooms.KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING))
+            .at(20, report(DIRECT, Doing.STOPPED));
+
+        assertThat(room.decide(30, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(new Send());
     }
 
-    /** Every input of the finite ones, at the times that matter. */
     @Test
-    void theInvariantsHoldOverEveryInput() {
-        int restored = 0;
-        List<Owed> debts = debts();
-        for (Intent intent : intents()) {
-            for (Owed owed : debts) {
-                for (Observation seen : observations()) {
-                    for (Evidence heard : evidence()) {
-                        for (long now : List.of(DUE - 1, DUE, EXPIRY)) {
-                            Decision decision = decide(intent, owed, seen, heard, now);
-                            assertThat(decision).isNotNull();
-                            if (decision instanceof Send) {
-                                restored++;
-                                restorable(intent, owed, seen, heard, now);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        assertThat(restored).isPositive();
+    void rowTwentyTwoTheWaitAndWhatGivesItLonger() {
+        assertThat(moved().decide(4, STOPPED_ON_RELAY, nobody())).isEqualTo(until(5));
+        assertThat(moved().decide(5, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
+        assertThat(moved().decide(9, STOPPED_ON_RELAY, joinedOnly())).isEqualTo(until(10));
+        assertThat(moved().decide(10, STOPPED_ON_RELAY, joinedOnly())).isEqualTo(new Send());
+        Room direct = loaded(RoomEvent.By.MOVE, DIRECT, false);
+        assertThat(direct.decide(29, seen(DIRECT, Doing.TRANSITIONING), nobody())).isEqualTo(until(30));
+        assertThat(direct.decide(10, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(new Send());
     }
 
-    private static void restorable(Intent intent, Owed owed, Observation seen, Evidence heard, long now) {
-        String input = intent + " " + owed + " " + seen + " " + heard;
-        assertThat(intent.last() != Last.SILENCE || intent.quickStop() && intent.reachedSpeaker())
-            .as("silence %s", input).isTrue();
-        assertThat(intent.commandWaiting() || intent.stopBeingJudged() || intent.musicJustAsked()).as(input)
-            .isFalse();
-        assertThat(seen.shown()).as(input).isNotIn(Shown.NO_ANSWER, Shown.UNREADABLE, Shown.OTHER);
-        assertThat(seen.doing()).as(input).isNotEqualTo(Doing.PAUSED);
-        assertThat(seen.doing() == Doing.PLAYING && seen.shown() == Shown.OWED_RELAY && heard.audioSent()).as(input)
-            .isFalse();
-        assertThat(now - owed.due()).as(input).isNotNegative();
-        assertThat(now - owed.madeAt()).as(input).isLessThan(Restore.OWED_FOR);
-        assertThat(owed.tries()).as(input).isLessThan(Restore.TRIES);
+    @Test
+    void rowTwentyThreeFiveTriesAndNoMore() {
+        Room room = moved();
+        for (int restore = 0; restore < 5; restore++) {
+            room.at(restore + 1, load(RoomEvent.By.RESTORE, DIRECT, false))
+                .at(restore + 1, new RoomEvent.Answered(Delivery.ANSWERED, false));
+        }
+
+        assertThat(room.decide(300, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(leave(Why.GAVE_UP));
+        assertThat(room.at(301, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+            .decide(301, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(new Send());
     }
 
-    private static List<Intent> intents() {
-        List<Intent> all = new ArrayList<>();
-        for (Last last : Last.values()) {
-            for (int bits = 0; bits < 64; bits++) {
-                all.add(new Intent(last, (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0,
-                    (bits & 16) != 0, (bits & 32) != 0));
-            }
-        }
-        return all;
+    @Test
+    void rowTwentyFourShutdownDoesNotWait() {
+        Room room = moved().at(1, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY));
+
+        assertThat(room.decide(1, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
+        assertThat(room.decide(1, seen(RELAY, Doing.TRANSITIONING), nobody())).isEqualTo(new Send());
     }
 
-    private static List<Owed> debts() {
-        List<Owed> all = new ArrayList<>();
-        for (Cause cause : Cause.values()) {
-            for (Loaded loaded : Loaded.values()) {
-                for (Sureness answer : Sureness.values()) {
-                    all.add(owed(cause, loaded, answer, 0));
-                    all.add(owed(cause, loaded, answer, Restore.TRIES));
-                }
-            }
-        }
-        return all;
+    @Test
+    void theWaitsAfterEachRestoreAndForASilentSpeaker() {
+        assertThat(java.util.stream.IntStream.range(0, 7).mapToObj(tries -> Restore.waitAfter(tries).toSeconds()))
+            .containsExactly(10L, 20L, 40L, 80L, 160L, 200L, 200L);
+        assertThat(java.util.stream.IntStream.range(0, 7).mapToObj(missed -> Restore.silentWait(missed).toSeconds()))
+            .containsExactly(5L, 5L, 10L, 20L, 40L, 60L, 60L);
     }
 
-    private static List<Observation> observations() {
-        List<Observation> all = new ArrayList<>();
-        for (Shown shown : Shown.values()) {
-            for (Doing doing : Doing.values()) {
-                for (int bits = 0; bits < 4; bits++) {
-                    all.add(new Observation(shown, doing, (bits & 1) != 0, (bits & 2) != 0));
-                }
-            }
-        }
-        return all;
+    @Test
+    void whatTheAddressShownIs() {
+        Restore.Owed owed = moved().owed();
+
+        assertThat(Restore.shown(Observation.none(), owed)).isEqualTo(Shown.UNREADABLE);
+        assertThat(Restore.shown(seen(RELAY, Doing.STOPPED), owed)).isEqualTo(Shown.OWED_RELAY);
+        assertThat(Restore.shown(seen(DIRECT, Doing.STOPPED), owed)).isEqualTo(Shown.OWN_DIRECT);
+        assertThat(Restore.shown(seen("x-rincon:192.0.2.1", Doing.STOPPED), owed)).isEqualTo(Shown.FOLLOWS);
+        assertThat(Restore.shown(seen("", Doing.STOPPED), owed)).isEqualTo(Shown.EMPTY);
+        assertThat(Restore.shown(seen(ALBUM, Doing.STOPPED), owed)).isEqualTo(Shown.REPLACED);
+        assertThat(Restore.shown(seen("other", Doing.STOPPED), owed)).isEqualTo(Shown.OTHER);
     }
 
-    private static List<Evidence> evidence() {
-        List<Evidence> all = new ArrayList<>();
-        for (Ended ending : Ended.values()) {
-            for (int bits = 0; bits < 8; bits++) {
-                all.add(new Evidence((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, ending));
-            }
-        }
-        return all;
+    @Test
+    void wasThereNeedsAnUnsureLoadAndNeverMeansTheRelaysAddress() {
+        Restore.Owed unsure = unsure(RoomEvent.By.MOVE, false).owed();
+        Restore.Owed unknown = room().at(0, new RoomEvent.LoadSent(RoomEvent.By.MOVE, Rooms.KEY, RELAY,
+            Restore.Loaded.RELAY, null, false)).owed();
+
+        assertThat(Restore.wasThere(seen(ALBUM, Doing.STOPPED), unsure)).isTrue();
+        assertThat(Restore.wasThere(seen("other", Doing.STOPPED), unsure)).isFalse();
+        assertThat(Restore.wasThere(seen(ALBUM, Doing.STOPPED), moved().owed())).isFalse();
+        assertThat(Restore.wasThere(seen(RELAY, Doing.STOPPED), unsure)).isFalse();
+        assertThat(Restore.wasThere(Observation.none(), unsure)).isFalse();
+        assertThat(Restore.wasThere(seen("other", Doing.STOPPED), unknown)).isTrue();
+        assertThat(Restore.wasThere(seen(DIRECT, Doing.STOPPED), unknown)).isFalse();
+    }
+
+    @Test
+    void whatSoundsForEachCause() {
+        Observation relay = seen(RELAY, Doing.PLAYING);
+        Restore.Owed load = moved().owed();
+        Restore.Owed press = room().at(0, new RoomEvent.PlainPlay(Rooms.KEY, RELAY, Restore.Loaded.RELAY)).owed();
+        Restore.Owed station = room().at(0, judged(Cause.STATION_FAILED, 1)).owed();
+        Restore.Owed lost = room().at(0, judged(Cause.LISTENER_LOST, 1)).owed();
+        Restore.Owed away = room().at(0, offline(Doing.PLAYING)).owed();
+        Restore.Owed left = room().at(0, judged(Cause.LEFT_OVER, 1)).owed();
+        long early = seconds(1);
+        long late = seconds(5);
+
+        assertThat(Restore.sound(load, seen(RELAY, Doing.TRANSITIONING), listening(), late)).isFalse();
+        assertThat(Restore.sound(load, relay, listening(), early)).isTrue();
+        assertThat(Restore.sound(load, relay, oldListener(), early)).isFalse();
+        assertThat(Restore.sound(load, relay, oldListener(), late)).isTrue();
+        assertThat(Restore.sound(load, relay, joinedOnly(), late)).isFalse();
+        assertThat(Restore.sound(load, seen(DIRECT, Doing.PLAYING), nobody(), early)).isTrue();
+        assertThat(Restore.sound(press, relay, oldListener(), late)).isTrue();
+        assertThat(Restore.sound(station, relay, listening(), late)).isTrue();
+        assertThat(Restore.sound(station, relay, oldListener(), late)).isFalse();
+        assertThat(Restore.sound(lost, relay, oldListener(), early)).isTrue();
+        assertThat(Restore.sound(lost, relay, nobody(), early)).isFalse();
+        assertThat(Restore.sound(away, relay, oldListener(), early)).isTrue();
+        assertThat(Restore.sound(away, relay, nobody(), early)).isFalse();
+        assertThat(Restore.sound(left, relay, listening(), late)).isFalse();
     }
 }
