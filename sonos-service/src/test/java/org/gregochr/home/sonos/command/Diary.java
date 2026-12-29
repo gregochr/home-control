@@ -19,6 +19,8 @@ final class Diary {
     static final long OWED_FOR = 600;
     /** A lost listener is judged 30 s after it went, and the debt's age starts there. */
     static final long JUDGED_LATE = 30;
+    /** By when a load on the relay with a listener is due (section 2). */
+    private static final long DUE = 10;
     /** The start of the name of the one silence a stale call is excused. */
     static final String STALE = "a timed-out call lands";
     private static final long UNKNOWN = Long.MAX_VALUE;
@@ -247,11 +249,15 @@ final class Diary {
                 || reachedAt != UNKNOWN && second - reachedAt <= slowest;
     }
 
-    /** Our station sounds at this address; a load is HEARD only at the address it loaded. */
-    void sounds(long second, Address address) {
+    /**
+     * Our station sounds at this address; a load is HEARD only at the address it loaded, and on the relay only by a
+     * listener that connected since the press, or once the load is due (section 1, SOUND).
+     */
+    void sounds(long second, Address address, long connected) {
         allowed(second);
         trouble = null;
-        if (press != null && (press.on == null || press.on == address)) {
+        if (press != null && (press.on == null || press.on == address)
+                && (EveningRoom.direct(address) || connected >= press.at || second - press.at >= DUE)) {
             press.heard = true;
         }
     }

@@ -262,7 +262,7 @@ abstract class HouseholdWorld implements ShellWorld {
             overtake(room, room.address);
         }
         if (sounding(room)) {
-            diary.sounds(t, room.address);
+            diary.sounds(t, room.address, room.connectedAt);
             diary.hears(t, EveningRoom.key(room.address));
         }
         String found = diary.forgotten(t, able(room, diary), audible(room), slow);
