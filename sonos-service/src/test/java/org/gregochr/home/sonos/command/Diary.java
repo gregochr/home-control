@@ -240,6 +240,11 @@ final class Diary {
         press = new Press(second, music);
     }
 
+    /** Whether our station of this key is still waited for: wanted, and not heard since it was. */
+    boolean owes(String key, long second) {
+        return key.equals(wanted) && second - wantedAt <= OWED_FOR && (!key.equals(sounding) || soundedAt < wantedAt);
+    }
+
     /** The command of the last press ran. */
     void ran(long second, boolean music) {
         if (press == null) {

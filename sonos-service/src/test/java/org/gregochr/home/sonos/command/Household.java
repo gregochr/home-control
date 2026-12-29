@@ -34,10 +34,18 @@ final class Household extends HouseholdDeck {
     }
 
     static String live(long seed, Set<String> excused, StringBuilder log, Aim aim) {
+        return lived(seed, excused, log, aim).wrong();
+    }
+
+    /** A story's first fault, or null, and what it did not ask check 4 of. */
+    record Lived(String wrong, int plainOnOwn) {
+    }
+
+    static Lived lived(long seed, Set<String> excused, StringBuilder log, Aim aim) {
         Household household = new Household(seed, excused, log);
         household.aim = aim;
         household.play();
-        return household.wrong;
+        return new Lived(household.wrong, household.plainOnOwn);
     }
 
     // --- The story.

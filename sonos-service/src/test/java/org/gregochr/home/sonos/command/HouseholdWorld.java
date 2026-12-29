@@ -62,6 +62,8 @@ abstract class HouseholdWorld implements ShellWorld {
     long t;
     int slow = 3;
     Aim aim = Aim.NONE;
+    /** Plain plays of a station's own address with no debt, which check 4 is not asked of: counted apart. */
+    int plainOnOwn;
     private final Map<EveningRoom, Stopping> stopping = new HashMap<>();
     long judgements;
     long regroupedAt = -HOUR;

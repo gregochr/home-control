@@ -53,9 +53,12 @@ class RandomStoryTest {
         Map<String, Integer> byName = new TreeMap<>();
         int touched = 0;
         List<String> found = new ArrayList<>();
+        int plainOnOwn = 0;
         for (long seed = 0; seed < SEEDS; seed++) {
             Set<String> excused = new TreeSet<>();
-            String wrong = Household.live(seed, excused, null);
+            Household.Lived lived = Household.lived(seed, excused, null, HouseholdWorld.Aim.NONE);
+            plainOnOwn += lived.plainOnOwn();
+            String wrong = lived.wrong();
             if (wrong != null) {
                 found.add(wrong);
             }
@@ -63,6 +66,7 @@ class RandomStoryTest {
             excused.forEach(name -> byName.merge(name, 1, Integer::sum));
         }
         System.out.println("stories " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
+        System.out.println("stories: plain plays on the own address with no debt, not asked: " + plainOnOwn);
         byName.forEach((name, count) -> System.out.println("excused " + count + " " + name));
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(System.out::println);
