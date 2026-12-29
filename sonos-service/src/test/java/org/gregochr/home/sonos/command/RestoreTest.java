@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Delivery;
 import org.gregochr.home.sonos.command.Restore.Doing;
 import org.gregochr.home.sonos.command.Restore.Ended;
+import org.gregochr.home.sonos.command.Restore.Evidence;
 import org.gregochr.home.sonos.command.Restore.Leave;
 import org.gregochr.home.sonos.command.Restore.Observation;
 import org.gregochr.home.sonos.command.Restore.Send;
@@ -132,8 +133,8 @@ class RestoreTest {
 
     @Test
     void rowTenASpeakerThatDoesNotAnswerIsAskedLessOften() {
-        Room room = moved().at(10, new RoomEvent.Read(Observation.none(), 0))
-            .at(11, new RoomEvent.Read(Observation.none(), 0));
+        Room room = moved().at(10, Rooms.look(Observation.none()))
+            .at(11, Rooms.look(Observation.none()));
 
         assertThat(room.decide(11, Observation.none(), nobody())).isEqualTo(until(21));
         assertThat(room.at(12, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
@@ -143,8 +144,8 @@ class RestoreTest {
     @Test
     void rowElevenASpeakerThatFollowsIsGivenTenSecondsFromTheFirstReadSayingSo() {
         Observation follows = seen("x-rincon:192.0.2.1", Doing.PLAYING);
-        Room room = moved().at(20, new RoomEvent.Read(follows, seconds(20)))
-            .at(25, new RoomEvent.Read(follows, seconds(25)));
+        Room room = moved().at(20, Rooms.look(follows))
+            .at(25, Rooms.look(follows));
 
         assertThat(room.decide(29, follows, nobody())).isEqualTo(until(30));
         assertThat(room.decide(30, follows, nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
@@ -227,32 +228,45 @@ class RestoreTest {
         assertThat(before.decide(30, seen(RELAY, Doing.PAUSED), nobody())).isEqualTo(new Send());
     }
 
+    /** Reads the stop as the shell does, telling it first, and asks. */
+    private static Restore.Decision found(Room room, long second, Evidence heard) {
+        return room.reads(second, RELAY, Doing.STOPPED, heard).decide(second, STOPPED_ON_RELAY, heard);
+    }
+
+    private static Room opening(Room room) {
+        return room.at(1, report(RELAY, Doing.TRANSITIONING));
+    }
+
     @Test
-    void rowTwentyOneAStopThatIsAPersonsByItsColumn() {
-        assertThat(loaded(RoomEvent.By.MOVE, RELAY, true).decide(30, STOPPED_ON_RELAY, listening()))
-            .isEqualTo(leave(Why.STOPPED_BY_PERSON));
-        assertThat(loaded(RoomEvent.By.MOVE, RELAY, true).decide(30, STOPPED_ON_RELAY, nobody()))
-            .isEqualTo(new Send());
-        assertThat(moved().decide(30, STOPPED_ON_RELAY, listening())).isEqualTo(new Send());
+    void aStopThatIsAPersonsIsSilenceByTheLastIntent() {
+        assertThat(found(opening(loaded(RoomEvent.By.MOVE, RELAY, true)), 30, listening()))
+            .isEqualTo(leave(Why.SILENCED));
+        assertThat(found(opening(loaded(RoomEvent.By.MOVE, RELAY, true)), 30, nobody())).isEqualTo(new Send());
+        assertThat(found(opening(moved()), 30, listening())).isEqualTo(leave(Why.SILENCED));
+    }
+
+    @Test
+    void aStopFoundWhereNothingWasSeenMovingIsNoStop() {
+        assertThat(found(loaded(RoomEvent.By.MOVE, RELAY, true), 30, listening())).isEqualTo(new Send());
     }
 
     @Test
     void aPressLoadsStopIsUndoneOnceWithinThirtySeconds() {
-        assertThat(pressed().decide(30, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
-        assertThat(pressed().decide(31, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
-        Room used = pressed().at(10, new RoomEvent.Read(STOPPED_ON_RELAY, 0)).restoring(10);
-        assertThat(used.decide(11, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+        assertThat(found(opening(pressed()), 30, nobody())).isEqualTo(new Send());
+        assertThat(found(opening(pressed()), 31, nobody())).isEqualTo(leave(Why.SILENCED));
+        Room used = opening(pressed()).reads(10, RELAY, Doing.STOPPED, nobody()).restoring(10);
+        used.at(11, report(RELAY, Doing.TRANSITIONING));
+        assertThat(found(used, 12, nobody())).isEqualTo(leave(Why.SILENCED));
     }
 
     @Test
     void theDebtsOwnPressIsNotCountedAsOneSinceTheMusicWasHeard() {
-        Room room = pressed().at(10, judged(Cause.LISTENER_LOST, 10));
-
-        assertThat(room.decide(11, STOPPED_ON_RELAY, ended(Ended.BY_SPEAKER)))
-            .isEqualTo(leave(Why.STOPPED_BY_PERSON));
-        assertThat(room.decide(11, STOPPED_ON_RELAY, ended(Ended.STUCK))).isEqualTo(new Send());
-        room.refused(20, true);
-        assertThat(room.decide(30, STOPPED_ON_RELAY, ended(Ended.BY_SPEAKER))).isEqualTo(new Send());
+        assertThat(found(opening(pressed()).at(40, judged(Cause.LISTENER_LOST, 40)), 41, ended(Ended.BY_SPEAKER)))
+            .isEqualTo(leave(Why.SILENCED));
+        assertThat(found(opening(pressed()).at(40, judged(Cause.LISTENER_LOST, 40)), 41, ended(Ended.STUCK)))
+            .isEqualTo(new Send());
+        Room pressedSince = opening(pressed()).at(40, judged(Cause.LISTENER_LOST, 40)).refused(45, true);
+        assertThat(found(pressedSince, 56, ended(Ended.BY_SPEAKER))).isEqualTo(new Send());
     }
 
     @Test
@@ -280,9 +294,9 @@ class RestoreTest {
     @Test
     void theDebtsOwnPressSupersedesAnEarlierOneNeverHeard() {
         Room room = room().pressed(0, true).pressed(2, true).at(2, new RoomEvent.LoadSent(RoomEvent.By.PRESS,
-            Rooms.KEY, RELAY, Restore.Loaded.RELAY, ALBUM, false, seconds(2)));
+            Rooms.KEY, RELAY, Restore.Loaded.RELAY, ALBUM, false, seconds(2))).answered(2, Delivery.ANSWERED, false);
 
-        assertThat(room.decide(40, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+        assertThat(found(opening(room), 40, nobody())).isEqualTo(leave(Why.SILENCED));
     }
 
     @Test

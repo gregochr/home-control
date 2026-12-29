@@ -153,6 +153,15 @@ public final class Evenings {
             .at(20, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
         evening("1b", "paused on the deck, then the station dies").sounding().at(10, What.DECK_PAUSE, "REACHES")
             .at(20, What.STATION_DIES).hears(200, 0, Sound.SILENT);
+        evening("K3", "back from away, the restore fails, a pause finds the room silent").sounding()
+            .at(100, What.AWAY).at(105, What.NEXT_SEND_FAILS).at(110, What.BACK, "STOPPED")
+            .at(112, What.DECK_PAUSE, "REACHES").hears(400, 0, Sound.SILENT);
+        evening("O1", "a press still out as the speaker goes away, and it never arrived").sounding()
+            .at(100, What.PLAY_FAVOURITE, "SECOND SENT").at(103, What.AWAY).at(105, What.SEND_NEVER_ARRIVED)
+            .at(280, What.BACK, "STOPPED").hears(600, ANY, Sound.RADIO);
+        evening("O11", "away, an album pressed that never reaches the speaker, back stopped").sounding()
+            .at(100, What.AWAY).at(110, What.DECK_ALBUM_NEVER_REACHES).at(200, What.BACK, "STOPPED")
+            .hears(600, ANY, Sound.RADIO);
         evening("1c", "paused on the deck, then a release").sounding().at(10, What.DECK_PAUSE, "REACHES")
             .at(20, What.SHUTDOWN).hears(60, 0, Sound.SILENT);
         evening("2a", "paused in the app, then the station dies").sounding().at(10, What.APP_PAUSE)

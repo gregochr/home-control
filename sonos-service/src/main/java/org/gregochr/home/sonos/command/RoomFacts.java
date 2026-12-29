@@ -42,18 +42,16 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param pauseExplains whether a pause or stop it says next is our own command's doing
  * @param playExplains whether a start it says next is our own command's doing
  * @param judged the last judgement of each cause that made a debt, so that one makes it once
- * @param before what a send may change, as it was before the one now under way
  * @param restoreUntil when the last restore's wait ends
  * @param loadedAt when a load last went out
  * @param lastKey the station last loaded, or null
- * @param ownStop whether the stop the speaker stands in is our own load's doing, and so nobody's
  */
 record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owed, Kept kept, boolean playedThere,
                  boolean playedElsewhere, long pausedSince, int missed, long followsSince, long regroupedAt,
                  boolean leads, int waiting, boolean judging, boolean closing, long resignedAt, String address,
                  boolean awaitingWord, long wordAt, Map<Long, Sent> loads, Map<String, Sent> unanswered, Doing said,
-                 Doing settled, boolean pauseExplains, boolean playExplains, Map<Cause, Long> judged, Before before,
-                 long restoreUntil, long loadedAt, String lastKey, boolean ownStop) {
+                 Doing settled, boolean pauseExplains, boolean playExplains, Map<Cause, Long> judged,
+                 long restoreUntil, long loadedAt, String lastKey) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -75,32 +73,11 @@ record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owe
     record Kept(Owed owed, long until) {
     }
 
-    /**
-     * What a send may change, as it was before it, so that one that never arrived gives all of it back.
-     *
-     * @param load the load's number, 0 until it is sent
-     */
-    record Before(long load, Owed owed, Wish wish, boolean playedThere, boolean playedElsewhere, long followsSince,
-                  long restoreUntil, boolean ownStop, long at) {
-
-        /** This, now that the send it was kept for has its number. */
-        Before sentAs(long number, long when) {
-            return new Before(number, owed, wish, playedThere, playedElsewhere, followsSince, restoreUntil,
-            ownStop, when);
-        }
-    }
-
-    RoomFacts {
-        loads = Map.copyOf(loads);
-        unanswered = Map.copyOf(unanswered);
-        judged = Map.copyOf(judged);
-    }
-
     /** A room of which nothing is known. */
     static RoomFacts fresh() {
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, null, null, false, false, NEVER, 0, NEVER, NEVER, true,
-            0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false, false, Map.of(), null,
-            NEVER, NEVER, null, false);
+            0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false, false, Map.of(), NEVER,
+            NEVER, null);
     }
 
     Last last() {

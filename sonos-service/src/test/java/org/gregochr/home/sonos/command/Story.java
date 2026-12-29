@@ -60,7 +60,7 @@ final class Story {
             case 0 -> {
                 presses.add(number);
                 pressAt.add(second);
-                add(number, room, new RoomEvent.Press(coin(), coin()));
+                add(number, room, new RoomEvent.Press(coin(), coin(), coin()));
             }
             case 1 -> run(room);
             case 2 -> {
@@ -69,8 +69,8 @@ final class Story {
                     : new RoomEvent.PlainPlay(KEY, RELAY, Loaded.RELAY, seconds(second)));
             }
             case 3 -> answer(room);
-            case 4, 5 -> add(number, room, new RoomEvent.Report(Rooms.look(random), Rooms.counted(random, second)));
-            case 6 -> add(number, room, new RoomEvent.Read(Rooms.look(random), seconds(second + 1)));
+            case 4, 5, 6 -> add(number, room, new RoomEvent.Seen(Rooms.look(random), Rooms.counted(random, second),
+                one(List.of(RoomEvent.From.values())), random.nextInt(8) == 0));
             case 7 -> add(number, room, new RoomEvent.Judged(one(List.of(Cause.values())),
                 seconds(second - random.nextInt(20)), KEY, RELAY, Loaded.RELAY));
             case 8 -> add(number, room, ofTheDebt(room));
@@ -106,8 +106,7 @@ final class Story {
 
     private RoomEvent ofTheDebt(String room) {
         long debt = 1 + random.nextInt((int) seq + 1);
-        return coin() ? new RoomEvent.Left(one(Rooms.whys()), debt, seconds(second - 1))
-            : new RoomEvent.Restoring(debt);
+        return new RoomEvent.Left(one(Rooms.whys()), debt, seconds(second - 1));
     }
 
     private RoomEvent ofTheService() {

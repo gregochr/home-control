@@ -44,7 +44,8 @@ final class Book {
     /** Whether a report that the room plays is still on its way. */
     boolean playingOnItsWay(String room) {
         return held.stream().anyMatch(event -> event.told().room().equals(room)
-            && event.told().what() instanceof RoomEvent.Report report
+            && event.told().what() instanceof RoomEvent.Seen report
+            && report.from() == RoomEvent.From.REPORT
             && report.seen().doing() == Restore.Doing.PLAYING);
     }
 

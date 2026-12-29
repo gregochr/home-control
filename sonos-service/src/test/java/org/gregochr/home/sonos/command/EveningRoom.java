@@ -40,6 +40,8 @@ final class EveningRoom {
     boolean sendsTimeOutTaken;
     Long lingerUntil;
     Address landing;
+    /** The number of the load still out. */
+    long out;
     Restore.Ended ending = Restore.Ended.NONE;
     Long deafSince;
     final Book book;
@@ -125,9 +127,14 @@ final class EveningRoom {
     }
 
     void report(boolean stationAlive, long second) {
+        report(stationAlive, second, false);
+    }
+
+    /** A report; {@code first} says it is a new subscription's first. */
+    void report(boolean stationAlive, long second, boolean first) {
         if (reachable) {
             said = doing;
-            tell(new RoomEvent.Report(observation(), heard(stationAlive)), second);
+            tell(new RoomEvent.Seen(observation(), heard(stationAlive), RoomEvent.From.REPORT, first), second);
         }
     }
 
@@ -161,6 +168,19 @@ final class EveningRoom {
 
     void answered(long load, Restore.Delivery how, boolean failed, long second) {
         book.tell(name(), load, new RoomEvent.Answered(load, how, failed), second);
+    }
+
+    /** The connection a speaker that went away had lingers, and then is dropped. */
+    void lingers(long second) {
+        if (lingerUntil != null && second >= lingerUntil) {
+            lingerUntil = null;
+            drop(Restore.Ended.STUCK);
+        }
+    }
+
+    /** An album's load goes out, and certainly never reaches the speaker. */
+    void albumNeverReaches(long second) {
+        answered(tell(new RoomEvent.OtherPlayed(), second), null, false, second);
     }
 
     /** A plain play goes out: a load of the station it holds, or of what else it holds. */

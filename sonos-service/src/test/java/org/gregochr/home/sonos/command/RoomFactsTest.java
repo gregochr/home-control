@@ -161,17 +161,17 @@ class RoomFactsTest {
 
     @Test
     void theFirstWordAfterASpellDatesTheDebtAndTheNextDoesNot() {
-        Room room = room().at(1, offline(Doing.PLAYING)).at(100, read(RELAY, Doing.STOPPED, 100));
+        Room room = room().at(1, offline(Doing.PLAYING)).at(100, read(RELAY, Doing.STOPPED));
 
         assertThat(room.owed().from()).isEqualTo(seconds(100));
         assertThat(room.owed().due()).isEqualTo(seconds(110));
-        assertThat(room.at(120, read(RELAY, Doing.STOPPED, 120)).owed().from()).isEqualTo(seconds(100));
+        assertThat(room.at(120, read(RELAY, Doing.STOPPED)).owed().from()).isEqualTo(seconds(100));
     }
 
     @Test
     void evidenceCountedFromAnotherMomentIsNoEvidence() {
         Room room = room().at(1, offline(Doing.PLAYING))
-            .at(100, new RoomEvent.Report(seen(RELAY, Doing.PLAYING), listening()));
+            .at(100, new RoomEvent.Seen(seen(RELAY, Doing.PLAYING), listening(), RoomEvent.From.REPORT, false));
 
         assertThat(room.owed()).isNotNull();
         assertThat(room.reports(101, RELAY, Doing.PLAYING, listening()).owed()).isNull();
@@ -245,23 +245,24 @@ class RoomFactsTest {
 
     @Test
     void aPlayInARoomWithSoundIsHeardAtThePress() {
-        Room room = room().at(0, new RoomEvent.Press(true, true)).ran(0, RoomEvent.Did.PLAYED)
+        Room room = room().at(0, new RoomEvent.Press(true, true, false)).ran(0, RoomEvent.Did.PLAYED)
             .at(0, plainPlay(RELAY)).answered(0, Delivery.ANSWERED, false);
 
         assertThat(room.facts().heardAt()).isZero();
+        room.at(1, report(RELAY, Doing.TRANSITIONING)).at(14, read(RELAY, Doing.STOPPED));
         assertThat(room.decide(14, seen(RELAY, Doing.STOPPED), nobody()))
-            .isEqualTo(new Restore.Leave(Why.STOPPED_BY_PERSON));
+            .isEqualTo(new Restore.Leave(Why.SILENCED));
     }
 
     @Test
     void theLastPressIsTheLatestPressedAndItCountsFromWhenItRan() {
-        Room late = room().refused(0, false).at(1, new RoomEvent.Press(true, false));
+        Room late = room().refused(0, false).at(1, new RoomEvent.Press(true, false, false));
         long play = late.press();
         late.at(2, new RoomEvent.PressRan(1, RoomEvent.Did.PAUSED));
         assertThat(late.facts().last()).isEqualTo(Last.MUSIC);
 
         // A stop between the press and its run: the run is the later.
-        Room toggle = room().at(0, report(RELAY, Doing.PLAYING)).at(10, new RoomEvent.Press(false, false))
+        Room toggle = room().at(0, report(RELAY, Doing.PLAYING)).at(10, new RoomEvent.Press(false, false, false))
             .at(11, report(RELAY, Doing.STOPPED)).ran(12, RoomEvent.Did.PLAYED);
         assertThat(toggle.facts().last()).isEqualTo(Last.MUSIC);
         assertThat(play).isPositive();
@@ -269,7 +270,7 @@ class RoomFactsTest {
 
     @Test
     void threeCompeteAndThePauseIsTheLastPress() {
-        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(12, new RoomEvent.Press(false, false));
+        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(12, new RoomEvent.Press(false, false, false));
         long toggle = room.press();
         room.refused(13, false).at(14, report(RELAY, Doing.STOPPED))
             .at(15, new RoomEvent.PressRan(toggle, RoomEvent.Did.PLAYED)).at(16, report(RELAY, Doing.PLAYING));
@@ -300,7 +301,7 @@ class RoomFactsTest {
             .at(11, report(RELAY, Doing.TRANSITIONING)).at(12, report(RELAY, Doing.PLAYING));
         assertThat(playing.facts().last()).isEqualTo(Last.SILENCE);
         Room read = room().at(0, report(RELAY, Doing.PLAYING)).refused(10, false)
-            .at(11, read(RELAY, Doing.STOPPED, 11)).at(12, report(RELAY, Doing.PLAYING));
+            .at(11, read(RELAY, Doing.STOPPED)).at(12, report(RELAY, Doing.PLAYING));
         assertThat(read.facts().last()).isEqualTo(Last.MUSIC);
     }
 

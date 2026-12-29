@@ -1,12 +1,12 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Set;
 import static org.gregochr.home.sonos.command.Restore.Doing.PAUSED;
 import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
 import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
 import java.util.List;
-import java.util.Map;
 
 import org.gregochr.home.sonos.command.RoomEvent.By;
 import org.gregochr.home.sonos.evening.Evening.Address;
@@ -14,14 +14,18 @@ import org.gregochr.home.sonos.evening.Evening.Address;
 /** What is asked of the service in a random story: presses on the deck, and the loads they bring. */
 abstract class HouseholdDeck extends HouseholdWorld {
 
-    HouseholdDeck(long seed, Map<String, Integer> counted, StringBuilder log) {
-        super(seed, counted, log);
+    HouseholdDeck(long seed, Set<String> excused, StringBuilder log) {
+        super(seed, excused, log);
     }
 
     long press(EveningRoom room, boolean music) {
+        return press(room, music, false);
+    }
+
+    private long press(EveningRoom room, boolean music, boolean playOrPause) {
         Diary diary = diaries.get(room.number);
         boolean sounds = sounding(room);
-        long press = room.tell(new RoomEvent.Press(music, music && sounds), t);
+        long press = room.tell(new RoomEvent.Press(music, music && sounds, playOrPause), t);
         diary.pressed(t, music);
         return press;
     }
@@ -29,21 +33,47 @@ abstract class HouseholdDeck extends HouseholdWorld {
     void ran(EveningRoom room, long press, RoomEvent.Did did) {
         room.book.tell(room.name(), press, new RoomEvent.PressRan(press, did), t);
         if (did != RoomEvent.Did.NOTHING) {
-            diaries.get(room.number).ran(t, did == RoomEvent.Did.PLAYED);
+            Diary diary = diaries.get(room.number);
+            diary.ran(t, did == RoomEvent.Did.PLAYED);
+            // A play of the station's own address makes no debt (section 2): only its sound is then wanted.
+            if (did == RoomEvent.Did.PLAYED && EveningRoom.relay(room.address)) {
+                diary.wants(t, EveningRoom.key(room.address));
+            } else {
+                diary.wantsNothing();
+            }
+        }
+    }
+
+    /**
+     * A play that never arrived over a speaker paused unseen: what a read then finds is as likely a pause since the
+     * press, and row 20 takes it so.
+     */
+    private void overUnseenPause(EveningRoom room) {
+        Diary diary = diaries.get(room.number);
+        if (room.doing == PAUSED && diary.pausedUnseen()) {
+            diary.excuseSilence("unknowable: a lost pause, found after a play that never arrived");
         }
     }
 
     void favourite(EveningRoom room) {
         Address target = one(RADIO);
-        String answer = one(List.of("ANSWERED", "ANSWERED", "ANSWERED", "TIMES_OUT", "TIMES_OUT", "STOPPED"));
+        String answer = one(List.of("ANSWERED", "ANSWERED", "ANSWERED", "TIMES_OUT", "TIMES_OUT", "STOPPED",
+            "STOPS_AFTER", "NEVER_ARRIVES"));
         trace(room, "favourite " + target + " " + answer);
         long press = press(room, true);
         if (!room.reachable) {
             return;
         }
         ran(room, press, RoomEvent.Did.PLAYED);
+        Diary.Wanted before = diaries.get(room.number).asWanted();
+        diaries.get(room.number).wants(t, EveningRoom.key(target));
         long load = room.sent(By.PRESS, target, EveningRoom.at(t), t);
+        if (answer.equals("NEVER_ARRIVES")) {
+            neverArrives(room, load, before);
+            return;
+        }
         if (answer.equals("TIMES_OUT")) {
+            overUnseenPause(room);
             lands(room, target);
             room.answered(load, Restore.Delivery.UNSURE, false, t);
             return;
@@ -54,6 +84,41 @@ abstract class HouseholdDeck extends HouseholdWorld {
         room.openFrom = t;
         room.doing = answer.equals("STOPPED") ? STOPPED : TRANSITIONING;
         room.answered(load, answer.equals("STOPPED") ? Restore.Delivery.UNSURE : Restore.Delivery.ANSWERED, false, t);
+        if (!answer.equals("STOPPED")) {
+            overtake(room, target);
+        }
+        room.report(stationAlive(room), t);
+        if (answer.equals("STOPS_AFTER")) {
+            stopOfOurOwn(room);
+        }
+    }
+
+    /** The call is out for a while, the world going on, and then it is known never to have reached the speaker. */
+    private void neverArrives(EveningRoom room, long load, Diary.Wanted before) {
+        Diary.Wanted asked = diaries.get(room.number).asWanted();
+        if (chance(2)) {
+            meanwhile(room);
+        }
+        advance(1 + random.nextInt(5));
+        room.answered(load, null, false, t);
+        // Whoever leads by now was handed what was asked for: it was never asked.
+        diaries.values().stream().filter(diary -> diary.asWanted().equals(asked))
+            .forEach(diary -> diary.wantsAsBefore(before));
+    }
+
+    /** What may happen to a room while a call of ours is out. */
+    abstract void meanwhile(EveningRoom room);
+
+    /** The speaker reports the stop of what it replaced just after the answer, and then opens. */
+    private void stopOfOurOwn(EveningRoom room) {
+        Restore.Doing is = room.doing;
+        advance(random.nextInt(2));
+        if (room.doing != is || !room.reachable) {
+            return;
+        }
+        room.doing = STOPPED;
+        room.report(stationAlive(room), t);
+        room.doing = is;
         room.report(stationAlive(room), t);
     }
 
@@ -63,7 +128,13 @@ abstract class HouseholdDeck extends HouseholdWorld {
         }
         trace(room, "an album pressed");
         long press = press(room, true);
+        if (chance(10)) {
+            // The call never reaches the speaker: as though it had not been sent.
+            room.answered(room.tell(new RoomEvent.OtherPlayed(), t), null, false, t);
+            return;
+        }
         ran(room, press, RoomEvent.Did.PLAYED);
+        diaries.get(room.number).wantsNothing();
         room.tell(new RoomEvent.OtherPlayed(), t);
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = Address.ALBUM;
@@ -114,6 +185,9 @@ abstract class HouseholdDeck extends HouseholdWorld {
     void playRuns(EveningRoom room, long press, boolean timesOut) {
         ran(room, press, RoomEvent.Did.PLAYED);
         long load = room.plainPlay(EveningRoom.at(t), t);
+        if (timesOut) {
+            overUnseenPause(room);
+        }
         room.answered(load, timesOut ? Restore.Delivery.UNSURE : Restore.Delivery.ANSWERED, false, t);
         if (!timesOut && room.doing != PLAYING) {
             if (EveningRoom.radio(room.address)) {
@@ -130,7 +204,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
     void toggle(EveningRoom room) {
         boolean pauses = room.said == PLAYING || room.said == TRANSITIONING;
         trace(room, "play-or-pause, shown " + (pauses ? "playing" : "quiet"));
-        long press = press(room, !pauses);
+        long press = press(room, !pauses, true);
         room.tell(new RoomEvent.Waiting(true), t);
         advance(random.nextInt(5));
         room.tell(new RoomEvent.Waiting(false), t);
@@ -158,6 +232,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
             return;
         }
         diaries.get(room.number).trouble = "moved, nobody connected yet";
+        overtake(room, target);
         room.address = target;
         room.doing = TRANSITIONING;
         room.opening = true;

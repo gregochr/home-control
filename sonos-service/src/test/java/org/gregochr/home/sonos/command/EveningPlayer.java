@@ -159,6 +159,11 @@ final class EveningPlayer implements ShellWorld {
             case AUDIO_ONCE, CANT_REACH_RELAY, LISTENER_LOST -> listener(leader, step, words);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS -> station(step, words);
             case NEXT_SEND_FAILS -> leader.sendFails = true;
+            case SEND_NEVER_ARRIVED -> leader.answered(leader.out, null, false, t);
+            case DECK_ALBUM_NEVER_REACHES -> {
+                press(leader, true);
+                leader.albumNeverReaches(t);
+            }
             case NEXT_SEND_TIMES_OUT -> leader.sendTimesOut = true;
             case REFUSES_ADDRESS -> leader.refuses = true;
             case SENDS_TIME_OUT_TAKEN -> leader.sendsTimeOutTaken = true;
@@ -197,7 +202,7 @@ final class EveningPlayer implements ShellWorld {
             }
             case DECK_PLAY -> deckPlay(leader, words[0]);
             case PAUSE_QUEUED, TOGGLE_QUEUED -> {
-                leader.queued = press(leader, false);
+                leader.queued = press(leader, false, step.what() == Evening.What.TOGGLE_QUEUED);
                 tell(leader, new RoomEvent.Waiting(true));
             }
             case QUEUED_PAUSE_RUNS -> {
@@ -216,7 +221,11 @@ final class EveningPlayer implements ShellWorld {
 
     /** A transport press; a plain play of a room with sound is heard at once. */
     private long press(EveningRoom room, boolean music) {
-        return tell(room, new RoomEvent.Press(music, music && room.sounds(alive, t)));
+        return press(room, music, false);
+    }
+
+    private long press(EveningRoom room, boolean music, boolean playOrPause) {
+        return tell(room, new RoomEvent.Press(music, music && room.sounds(alive, t), playOrPause));
     }
 
     private void ran(EveningRoom room, long press, RoomEvent.Did did) {
@@ -224,6 +233,10 @@ final class EveningPlayer implements ShellWorld {
     }
 
     private void pauseRuns(EveningRoom room, long press, Step step, String how) {
+        if (room.doing != PLAYING && room.doing != TRANSITIONING) {
+            ran(room, press, RoomEvent.Did.NOTHING);
+            return;
+        }
         ran(room, press, RoomEvent.Did.PAUSED);
         become(room, how.equals("REACHES") ? PAUSED : STOPPED, step);
     }
@@ -340,10 +353,14 @@ final class EveningPlayer implements ShellWorld {
     }
 
     private void favourite(EveningRoom room, Address target, String answer) {
-        long press = tell(room, new RoomEvent.Press(true, false));
+        long press = tell(room, new RoomEvent.Press(true, false, false));
         ran(room, press, RoomEvent.Did.PLAYED);
         room.notBefore = 0;
         long load = room.sent(By.PRESS, target, EveningRoom.at(t), t);
+        if (answer.equals("SENT")) {
+            room.out = load;
+            return;
+        }
         if (answer.equals("TIMES_OUT")) {
             room.landing = target;
             room.answered(load, Restore.Delivery.UNSURE, false, t);
@@ -389,7 +406,7 @@ final class EveningPlayer implements ShellWorld {
         closed = false;
         shell.restart();
         room.listener = false;
-        report(room);
+        room.report(alive, t, true);
         if (room.address == Address.RADIO_RELAY && (room.doing == PLAYING || room.doing == TRANSITIONING)) {
             judge(room, Restore.Cause.LEFT_OVER, t);
         }
@@ -433,7 +450,7 @@ final class EveningPlayer implements ShellWorld {
     /** What happens with no one's doing. */
     private void world() {
         rooms.values().forEach(room -> {
-            lingers(room);
+            room.lingers(t);
             opens(room);
             if (room.listener && alive) {
                 room.lastAudio = t;
@@ -442,13 +459,6 @@ final class EveningPlayer implements ShellWorld {
                 watch(room);
             }
         });
-    }
-
-    private void lingers(EveningRoom room) {
-        if (room.lingerUntil != null && t >= room.lingerUntil) {
-            room.lingerUntil = null;
-            room.drop(Restore.Ended.STUCK);
-        }
     }
 
     private void opens(EveningRoom room) {

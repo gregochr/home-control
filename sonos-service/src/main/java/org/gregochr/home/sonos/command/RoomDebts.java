@@ -44,19 +44,11 @@ final class RoomDebts {
         return room.restoreUntil != RoomFacts.NEVER && room.restoreUntil - due > 0 ? room.restoreUntil : due;
     }
 
-    /** What the send may change, kept so that one that never arrived gives it all back. */
-    private void keepBefore(long load) {
-        room.before = new RoomFacts.Before(load, room.owed, room.wish, room.playedThere, room.playedElsewhere,
-            room.followsSince, room.restoreUntil, room.ownStop,
-            room.now);
-    }
-
     private void sent(String key, String address, Loaded loaded) {
         room.loads.put(room.number, new Sent(room.number, key, address, loaded, false));
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
-        room.ownStop = false;
     }
 
     /** What the service and the relay say of a room's debt. */
@@ -76,23 +68,32 @@ final class RoomDebts {
         switch (what) {
             case RoomEvent.Closing shut -> closing(shut);
             case RoomEvent.Left left -> left(left);
-            case RoomEvent.Restoring going -> restoring(going.debt());
             default -> throw new IllegalStateException("not of one room: " + what);
         }
     }
 
     private void load(RoomEvent.LoadSent load) {
         boolean own = load.by() == RoomEvent.By.RESTORE && room.owed != null;
-        if (own && room.before != null && room.before.load() == 0) {
-            // The restore told it was going: what was before that stands.
-            room.before = room.before.sentAs(room.number, room.now);
-        } else {
-            keepBefore(room.number);
+        if (own) {
+            useUpTheStop();
         }
         room.owed = own ? restoreOf(room.owed, load) : loadOf(load);
         room.restoreUntil = own ? room.owed.due() : RoomFacts.NEVER;
         sent(load.key(), load.address(), load.loaded());
         since();
+    }
+
+    /** A restore goes out: for a room seen stopped since the press, the one stop to undo is used up. */
+    private void useUpTheStop() {
+        boolean quick = room.facts().quickStop();
+        if (room.wish.press() != null && room.stoppedAt != RoomFacts.NEVER
+                && room.stoppedAt - room.wish.press().at() >= 0) {
+            room.wish = room.wish.usedUp();
+        }
+        // Only the stop being undone goes: a silence that arrived meanwhile stands.
+        if (quick) {
+            room.wish = room.wish.withoutAct();
+        }
     }
 
     /** A restore keeps the debt's age and cause, counts a try and waits longer. */
@@ -117,7 +118,8 @@ final class RoomDebts {
             return;
         }
         noteUnanswered(sent, answer.how());
-        if (room.owed != null && room.owed.load() == answer.load()) {
+        // One that never arrived was taken out before this; told too late for that, it stands as sent.
+        if (answer.how() != null && room.owed != null && room.owed.load() == answer.load()) {
             answeredDebt(answer);
         }
     }
@@ -132,13 +134,11 @@ final class RoomDebts {
     }
 
     private void answeredDebt(RoomEvent.Answered answer) {
-        if (answer.how() == null) {
-            giveBack(answer.load());
-            return;
-        }
         room.owed = room.owed.answered(answer.how());
         if (answer.how() == Delivery.ANSWERED && !answer.failed() && room.owed.tries() > 0) {
             room.owed = room.owed.restoreAnswered();
+            // From here a stop is someone's only once it has been seen moving since this answer.
+            room.said = null;
         }
         if (answer.failed()) {
             room.owed = room.owed.dueAt(room.now);
@@ -146,33 +146,10 @@ final class RoomDebts {
         }
     }
 
-    /** A send that certainly never arrived: the whole of what it changed is as it was. */
-    private void giveBack(long load) {
-        RoomFacts.Before was = room.before;
-        if (was == null || was.load() != load) {
-            return;
-        }
-        room.owed = was.owed();
-        room.playedThere = was.playedThere();
-        room.playedElsewhere = was.playedElsewhere();
-        room.followsSince = was.followsSince();
-        room.restoreUntil = was.restoreUntil();
-        room.ownStop = was.ownStop();
-        // What a person or a press has done since the send stands.
-        if (room.wish.act() == null) {
-            room.wish = room.wish.withAct(was.wish().act());
-        }
-        if (room.wish.pressedAt() == was.wish().pressedAt()) {
-            room.wish = new Wish(room.wish.press(), room.wish.act(), room.wish.musicPressedAt(), was.wish().undone());
-        }
-        room.before = null;
-    }
-
     private void plainPlay(RoomEvent.PlainPlay play) {
         if (play.loaded() != Loaded.RELAY && (room.owed == null || !room.owed.key().equals(play.key()))) {
             return;
         }
-        keepBefore(room.number);
         room.owed = new Owed(room.at.seq(), room.number, play.key(), Cause.PRESSED, room.now, room.now,
             RoomFacts.firstDue(Cause.PRESSED, play.loaded(), room.now), 0, play.loaded(), Delivery.ANSWERED,
             RoomEvent.By.PRESS, play.pressedAt(), false, play.address(), null, false);
@@ -184,7 +161,6 @@ final class RoomDebts {
     private void otherPlayed() {
         ended();
         room.kept = null;
-        room.before = null;
     }
 
     /** An address sent without an answer, found stopped on the speaker: the load has landed. */
@@ -199,7 +175,6 @@ final class RoomDebts {
         Owed was = room.owed;
         // The open debt's own load keeps the debt whole; another's makes a new one of what was loaded last.
         room.owed = was != null && was.address().equals(sent.address()) ? was.landed(room.now) : landedAsNew(sent);
-        room.ownStop = true;
         since();
         return true;
     }
@@ -291,23 +266,6 @@ final class RoomDebts {
             if (room.wish.act() == null || room.wish.act().at() - left.readAt() < 0) {
                 room.wish = room.wish.did(kind, left.readAt());
             }
-        }
-    }
-
-    /** A restore is going out: for a room seen stopped since the press, the one stop to undo is used up. */
-    void restoring(long debt) {
-        if (room.owed == null || room.owed.number() != debt) {
-            return;
-        }
-        keepBefore(0);
-        boolean quick = room.facts().quickStop();
-        if (room.wish.press() != null && room.stoppedAt != RoomFacts.NEVER
-                && room.stoppedAt - room.wish.press().at() >= 0) {
-            room.wish = room.wish.usedUp();
-        }
-        // Only the stop being undone goes: a silence that arrived meanwhile stands.
-        if (quick) {
-            room.wish = room.wish.withoutAct();
         }
     }
 

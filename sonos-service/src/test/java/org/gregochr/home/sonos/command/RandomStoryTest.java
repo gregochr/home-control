@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,27 +20,79 @@ class RandomStoryTest {
 
     private static final int SEEDS = Integer.getInteger("stories.seeds", 4_000);
 
+    /** What a check did not give a verdict on, by name, with the most of 4,000 stories it may touch. */
+    private static final Map<String, Integer> COULD_NOT_KNOW = Map.ofEntries(
+        Map.entry("a station that opens and stops by itself with a report", 19),
+        Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 25),
+        Map.entry("not someone's by section 3: a new run", 22),
+        Map.entry("not someone's by section 3: it reads as our own late load", 2),
+        Map.entry("not someone's by section 3: moved, nobody connected yet", 14),
+        Map.entry("not someone's by section 3: our relay dropped the listener", 5),
+        Map.entry("not someone's by section 3: our station failed", 16),
+        Map.entry("not someone's by section 3: out of reach, nothing sounded since", 22),
+        Map.entry("not someone's by section 3: within 10 s of a regrouping", 9),
+        Map.entry("unknowable: a lost act that nothing has read yet", 2),
+        Map.entry("unknowable: a lost act, gone before it was seen", 13),
+        Map.entry("unknowable: a lost pause, found after a play that never arrived", 3),
+        Map.entry("unknowable: a stop never seen moving since the answer", 2),
+        Map.entry("unknowable: a stop read after our station failed", 2),
+        Map.entry("unknowable: a stop read after out of reach, nothing sounded since", 8),
+        Map.entry("unknowable: the report that it played is still on its way", 10));
+
     @Test
     void noStoryBreaksTheThreeChecks() {
         Long one = Long.getLong("stories.seed");
         if (one != null) {
             StringBuilder log = new StringBuilder();
-            String found = Household.live(one, Diary.counts(), log);
+            String found = Household.live(one, new TreeSet<>(), log);
             System.out.println(log);
             assertThat(found).isNull();
             return;
         }
-        Map<String, Integer> counted = Diary.counts();
+        Map<String, Integer> byName = new TreeMap<>();
+        int touched = 0;
         List<String> found = new ArrayList<>();
         for (long seed = 0; seed < SEEDS; seed++) {
-            String wrong = Household.live(seed, counted, null);
+            Set<String> excused = new TreeSet<>();
+            String wrong = Household.live(seed, excused, null);
             if (wrong != null) {
                 found.add(wrong);
             }
+            touched += excused.isEmpty() ? 0 : 1;
+            excused.forEach(name -> byName.merge(name, 1, Integer::sum));
         }
+        System.out.println("stories " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
+        byName.forEach((name, count) -> System.out.println("excused " + count + " " + name));
         if (Boolean.getBoolean("stories.report")) {
-            System.out.println("counted: " + counted);
             found.forEach(System.out::println);
+        }
+        assertThat(found).isEmpty();
+        if (SEEDS == 4_000) {
+            assertThat(touched).as("stories with any excuse: 5 in 100").isLessThanOrEqualTo(SEEDS / 20);
+            assertThat(byName.keySet()).as("what no service could know").isSubsetOf(COULD_NOT_KNOW.keySet());
+            byName.forEach((name, count) -> assertThat(count).as(name).isLessThanOrEqualTo(COULD_NOT_KNOW.get(name)));
+        }
+    }
+
+    /**
+     * Section 13: a timed-out call that lands after a newer load of its address was answered, or in a new run, nearly
+     * always. What it excuses is counted apart from the 5 in 100; every other verdict passes.
+     */
+    @Test
+    void noStoryOfAStaleCallBreaksTheFourChecks() {
+        int touched = 0;
+        List<String> found = new ArrayList<>();
+        for (long seed = 0; seed < 400; seed++) {
+            Set<String> excused = new TreeSet<>();
+            String wrong = Household.live(seed, excused, null, true);
+            if (wrong != null) {
+                found.add(wrong);
+            }
+            touched += excused.stream().anyMatch(name -> name.startsWith(Diary.STALE)) ? 1 : 0;
+        }
+        System.out.println("targeted 400, red " + found.size() + ", excused by the stale call " + touched);
+        if (Boolean.getBoolean("stories.report")) {
+            found.forEach(wrong -> System.out.println("stale " + wrong));
         }
         assertThat(found).isEmpty();
     }

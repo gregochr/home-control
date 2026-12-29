@@ -50,7 +50,7 @@ final class EveningShell {
             return;
         }
         Restore.Observation seen = room.observation();
-        tell(room, new RoomEvent.Read(seen, at(world.second())));
+        tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)), RoomEvent.From.READ, false));
         world.read(room, seen.doing());
         Restore.Decision decision = decide(room, seen);
         if (!whileReading.isEmpty()) {
@@ -75,10 +75,7 @@ final class EveningShell {
 
     private void apply(EveningRoom room, Restore.Decision decision) {
         switch (decision) {
-            case Restore.Send _ -> {
-                tell(room, new RoomEvent.Restoring(room.facts().owed().number()));
-                send(room);
-            }
+            case Restore.Send _ -> send(room);
             case Restore.Wait wait -> room.waitUntil = wait.until();
             case Restore.Leave leave -> end(room, leave.why());
         }

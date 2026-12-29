@@ -64,7 +64,7 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
     public enum What {
         /** A favourite from the deck over what is there; arg: RADIO (by the relay), RADIO_DIRECTLY or SECOND (the
          * second favourite, by the relay), and ANSWERED, TIMES_OUT (the speaker did nothing yet) or
-         * TIMES_OUT_STOPPED (it took the address and stands stopped). */
+         * TIMES_OUT_STOPPED (it took the address and stands stopped), or SENT (the call is still out). */
         PLAY_FAVOURITE,
         /** By now the service has moved a directly sounding room to the relay; arg: ANSWERED or TIMES_OUT. */
         MOVE,
@@ -117,6 +117,10 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         BACK,
         /** The next load the service sends certainly never reaches the speaker. */
         NEXT_SEND_FAILS,
+        /** An album pressed on the deck that certainly never reaches the speaker. */
+        DECK_ALBUM_NEVER_REACHES,
+        /** The load of the last favourite answered SENT ends now: it certainly never reached the speaker. */
+        SEND_NEVER_ARRIVED,
         /** The next load the service sends times out, and the speaker does nothing with it. */
         NEXT_SEND_TIMES_OUT,
         /** The speaker refuses every load from now on. */

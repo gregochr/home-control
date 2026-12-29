@@ -78,8 +78,8 @@ class RestoreWalkTest {
             told(report(RELAY, Doing.TRANSITIONING)), told(report(DIRECT, Doing.PLAYING)),
             told(report(DIRECT, Doing.STOPPED)), told(report("", Doing.STOPPED)),
             told(report("x-rincon:192.0.2.1", Doing.PLAYING)), told(report(ALBUM, Doing.PLAYING))));
-        events.add((room, t) -> room.at(t, read(RELAY, Doing.STOPPED, t)));
-        events.add(told(new RoomEvent.Read(Observation.none(), 0)));
+        events.add((room, t) -> room.at(t, read(RELAY, Doing.STOPPED)));
+        events.add(told(Rooms.look(Observation.none())));
         events.add((room, t) -> room.at(t, judged(Cause.STATION_FAILED, t)));
         events.add((room, t) -> room.at(t, judged(Cause.LISTENER_LOST, t)));
         events.add((room, t) -> room.at(t, judged(Cause.LEFT_OVER, t)));
@@ -148,7 +148,9 @@ class RestoreWalkTest {
         });
         assertThat(broken).isEmpty();
         assertThat(rows).as("rows met")
-            .containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(1, 24).boxed().toList());
+            // Row 21 has no answer of its own: a stop that is a person's is the last intent, and row 4 says so.
+            .containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(1, 24).filter(row -> row != 21)
+                .boxed().toList());
     }
 
     private static void check(Room room, Observation seen, Evidence heard, long second, List<String> broken,
@@ -299,7 +301,7 @@ class RestoreWalkTest {
             case SILENCED -> facts.reached() ? 4 : 5;
             case CHOSEN_ELSE -> rowOfSomethingElse(facts, seen);
             case PAUSED -> ours(seen) ? 20 : 16;
-            case STOPPED_BY_PERSON -> ours(seen) ? 21 : 16;
+            case STOPPED_BY_PERSON -> 16;
             default -> ONE_ROW.get(why);
         };
     }

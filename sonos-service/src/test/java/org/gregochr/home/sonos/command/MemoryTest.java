@@ -1,5 +1,9 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.List;
+import java.util.ArrayList;
+import static org.gregochr.home.sonos.command.Rooms.DIRECT;
+import static org.gregochr.home.sonos.command.Rooms.plainPlay;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.command.Rooms.KEY;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
@@ -27,7 +31,11 @@ class MemoryTest {
     }
 
     private static Told press(long seq, long second, boolean music) {
-        return told(seq, second, new RoomEvent.Press(music, false));
+        return told(seq, second, new RoomEvent.Press(music, false, false));
+    }
+
+    private static Told toggle(long seq, long second, boolean music) {
+        return told(seq, second, new RoomEvent.Press(music, false, true));
     }
 
     private static Told ran(long seq, long second, long press, RoomEvent.Did did) {
@@ -62,7 +70,8 @@ class MemoryTest {
 
         Memory other = tell(memory, new Told(new Mark(2, seconds(2)), 1, ROOM, new RoomEvent.Waiting(true)), 2);
         assertThat(other.of(ROOM).commandWaiting()).isTrue();
-        Memory elsewhere = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2", new RoomEvent.Press(true, false)), 2);
+        Memory elsewhere = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2",
+            new RoomEvent.Press(true, false, false)), 2);
         assertThat(elsewhere.of("2").last()).isEqualTo(Last.MUSIC);
         Memory lost = tell(Memory.empty(), new Told(new Mark(3, seconds(3)), 1, ROOM, judged(Cause.LEFT_OVER, 3)), 3);
         Memory failed = tell(lost, new Told(new Mark(4, seconds(4)), 1, ROOM, judged(Cause.STATION_FAILED, 4)), 4);
@@ -84,34 +93,41 @@ class MemoryTest {
 
     @Test
     void whatIsOlderThanTheFactsFromBeforeTheEventsKeptCannotBePlaced() {
-        Memory memory = tell(tell(Memory.empty(), press(5, 1, false), 1), press(6, 60, true), 60);
+        Memory memory = tell(tell(Memory.empty(), press(5, 1, false), 1), press(6, 62, true), 62);
 
         assertThat(memory.recent()).hasSize(1);
         assertThat(memory.base()).containsKey(ROOM);
-        Memory before = tell(memory, press(4, 59, false), 60);
+        Memory before = tell(memory, press(4, 61, false), 62);
         assertThat(before.stale()).isEqualTo(1);
-        assertThat(tell(memory, press(7, 59, false), 60).stale()).isZero();
+        assertThat(tell(memory, press(7, 61, false), 62).stale()).isZero();
     }
 
     @Test
-    void eventsAreFoldedIntoTheFactsBeforeOnlyAfterFortySeconds() {
+    void eventsAreFoldedIntoTheFactsBeforeOnlyAfterSixtySeconds() {
         Memory memory = tell(Memory.empty(), press(1, 0, false), 0);
 
-        assertThat(tell(memory, press(2, 40, true), 40).recent()).hasSize(2);
-        assertThat(tell(memory, press(2, 41, true), 41).recent()).hasSize(1);
+        assertThat(tell(memory, press(2, 60, true), 60).recent()).hasSize(2);
+        assertThat(tell(memory, press(2, 61, true), 61).recent()).hasSize(1);
     }
 
     @Test
-    void aPressThatRanAndDidNothingIsAsThoughItHadNeverBeen() {
-        Memory music = tell(tell(Memory.empty(), press(1, 1, true), 1), press(2, 2, false), 2);
-        Memory silence = tell(tell(Memory.empty(), press(1, 1, false), 1), press(2, 2, true), 2);
+    void aPlayOrPauseThatRanAndDidNothingIsAsThoughItHadNeverBeen() {
+        Memory music = tell(tell(Memory.empty(), press(1, 1, true), 1), toggle(2, 2, false), 2);
+        Memory silence = tell(tell(Memory.empty(), press(1, 1, false), 1), toggle(2, 2, true), 2);
 
         assertThat(tell(music, ran(3, 3, 2, RoomEvent.Did.NOTHING), 3).of(ROOM).last()).isEqualTo(Last.MUSIC);
         assertThat(tell(silence, ran(3, 3, 2, RoomEvent.Did.NOTHING), 3).of(ROOM).last()).isEqualTo(Last.SILENCE);
         // Also when the run is told before the press it names.
         Memory early = tell(tell(Memory.empty(), press(1, 1, true), 1), ran(3, 3, 2, RoomEvent.Did.NOTHING), 3);
-        assertThat(tell(early, press(2, 2, false), 4).of(ROOM).last()).isEqualTo(Last.MUSIC);
+        assertThat(tell(early, toggle(2, 2, false), 4).of(ROOM).last()).isEqualTo(Last.MUSIC);
         assertThat(tell(music, ran(3, 3, 2, RoomEvent.Did.PLAYED), 3).of(ROOM).last()).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aPauseThatFindsTheRoomSilentIsStillAPause() {
+        Memory music = tell(tell(Memory.empty(), press(1, 1, true), 1), press(2, 2, false), 2);
+
+        assertThat(tell(music, ran(3, 3, 2, RoomEvent.Did.NOTHING), 3).of(ROOM).last()).isEqualTo(Last.SILENCE);
     }
 
     @Test
@@ -120,7 +136,7 @@ class MemoryTest {
         memory = tell(memory, told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
         memory = tell(memory, new Told(new Mark(3, seconds(3)), 3, "2", new RoomEvent.Inherit(ROOM)), 3);
         // Told after the hand-over, happened before it: the heir has it too.
-        memory = tell(memory, told(2, 2, new RoomEvent.Press(false, false)), 4);
+        memory = tell(memory, told(2, 2, new RoomEvent.Press(false, false, false)), 4);
 
         assertThat(memory.of("2").owed()).isNotNull();
         assertThat(memory.of("2").last()).isEqualTo(Last.SILENCE);
@@ -147,5 +163,76 @@ class MemoryTest {
         assertThat(memory.of("2").leads()).isFalse();
         assertThat(memory.of("2").address()).isEqualTo(RELAY);
         assertThat(memory.of("2").lastKey()).isNotEqualTo(KEY);
+    }
+
+    /** Tells these in turn, one a second from the first second, each with its place as its number. */
+    private static RoomFacts after(RoomEvent... events) {
+        Memory memory = Memory.empty();
+        for (int i = 0; i < events.length; i++) {
+            memory = tell(memory, told(i + 1, i + 1, events[i]), i + 1);
+        }
+        return memory.of(ROOM);
+    }
+
+    private static RoomEvent neverArrived(long load) {
+        return new RoomEvent.Answered(load, null, false);
+    }
+
+    private static RoomEvent playing() {
+        return report(RELAY, Doing.PLAYING);
+    }
+
+    @Test
+    void aRestoreThatNeverArrivedIsNoTryAndUsesUpNoStop() {
+        RoomEvent[] stopped = {new RoomEvent.Press(true, false, false), load(RoomEvent.By.PRESS, RELAY, false),
+            new RoomEvent.Answered(2, Restore.Delivery.ANSWERED, false), report(RELAY, Doing.TRANSITIONING),
+            report(RELAY, Doing.STOPPED)};
+        RoomFacts before = after(stopped);
+        assertThat(before.quickStop()).isTrue();
+
+        List<RoomEvent> sent = new ArrayList<>(List.of(stopped));
+        sent.add(load(RoomEvent.By.RESTORE, DIRECT, false));
+        sent.add(neverArrived(6));
+        RoomFacts now = after(sent.toArray(RoomEvent[]::new));
+
+        assertThat(now.owed()).isEqualTo(before.owed());
+        assertThat(now.wish()).isEqualTo(before.wish());
+        assertThat(now.loads()).isEmpty();
+    }
+
+    @Test
+    void aPlainPlayOrAnAlbumThatNeverArrivedLeavesTheDebt() {
+        RoomEvent move = load(RoomEvent.By.MOVE, RELAY, false);
+        Restore.Owed owed = after(move).owed();
+
+        assertThat(after(move, plainPlay(RELAY), neverArrived(2)).owed()).isEqualTo(owed);
+        assertThat(after(move, new RoomEvent.OtherPlayed(), neverArrived(2)).owed()).isEqualTo(owed);
+    }
+
+    @Test
+    void onlyASendThatCertainlyNeverArrivedIsTakenOut() {
+        RoomEvent move = load(RoomEvent.By.MOVE, RELAY, false);
+
+        assertThat(after(move, new RoomEvent.OtherPlayed(), new RoomEvent.Answered(2, Restore.Delivery.UNSURE, false))
+            .owed()).isNull();
+        assertThat(after(move, new RoomEvent.OtherPlayed(), neverArrived(9)).owed()).isNull();
+        assertThat(after(move, neverArrived(1)).owed()).isNull();
+    }
+
+    @Test
+    void whatElseHappenedWhileItWasOutStands() {
+        RoomFacts facts = after(playing(), load(RoomEvent.By.PRESS, DIRECT, true),
+            new RoomEvent.Offline(Rooms.KEY, RELAY, Restore.Loaded.RELAY, Doing.PLAYING), neverArrived(2));
+
+        assertThat(facts.owed().cause()).isEqualTo(Restore.Cause.OUT_OF_REACH);
+        assertThat(facts.owed().tries()).isZero();
+    }
+
+    @Test
+    void aSendFoundNeverToHaveArrivedMoreThanThirtySecondsOnStandsAsSent() {
+        Memory sent = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
+
+        assertThat(tell(sent, told(2, 31, neverArrived(1)), 31).of(ROOM).owed()).isNull();
+        assertThat(tell(sent, told(2, 32, neverArrived(1)), 32).of(ROOM).owed()).isNotNull();
     }
 }

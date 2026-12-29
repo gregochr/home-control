@@ -6,9 +6,12 @@ import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.function.Predicate;
 
 import org.gregochr.home.sonos.evening.Evening.Address;
 
@@ -35,10 +38,13 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<String, Boolean> alive = new HashMap<>(Map.of("radio", true, "second", true));
     final Map<String, Long> diedAt = new HashMap<>(Map.of("radio", 0L, "second", 0L));
     final Map<EveningRoom, Long> judgedDeath = new HashMap<>();
+    private final Set<Landing> overtaken = new HashSet<>();
     final List<Landing> landings = new ArrayList<>();
-    final Map<String, Integer> counted;
+    final Set<String> excused;
     long t;
     int slow = 3;
+    /** A targeted story (section 13): a timed-out call lands after a newer load of its address, nearly always. */
+    boolean targeted;
     long judgements;
     long regroupedAt = -HOUR;
     /** How late the next person's act is told, or null for as late as chance has it. */
@@ -46,10 +52,10 @@ abstract class HouseholdWorld implements ShellWorld {
     String wrong;
     final StringBuilder log;
 
-    HouseholdWorld(long seed, Map<String, Integer> counted, StringBuilder log) {
+    HouseholdWorld(long seed, Set<String> excused, StringBuilder log) {
         this.seed = seed;
         this.random = new Random(seed);
-        this.counted = counted;
+        this.excused = excused;
         this.log = log;
     }
 
@@ -82,13 +88,13 @@ abstract class HouseholdWorld implements ShellWorld {
             : room.facts().owed().cause()));
         String found = diary.restore(t, fate != Fate.NEVER_ARRIVED, shell.closing(),
             book.playingOnItsWay(room.name()));
-        if (found != null && wrong == null) {
-            // The cause is for whoever reads the failure: no check looks at it.
-            wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
-                : room.facts().owed().cause()) + "): " + found;
+        if (found != null) {
+            fail(room, found);
         }
         if (fate == Fate.ANSWERED) {
             diary.trouble = null;
+            diary.reached();
+            overtake(room, EveningRoom.ownOf(EveningRoom.key(room.address)));
         }
         if (fate == Fate.TIMED_OUT && room.doing != STOPPED) {
             lands(room, EveningRoom.ownOf(room.facts().owed() == null ? "radio" : room.facts().owed().key()));
@@ -99,7 +105,7 @@ abstract class HouseholdWorld implements ShellWorld {
         if (forced != null) {
             return forced;
         }
-        boolean fromOutside = event instanceof RoomEvent.Report || event instanceof RoomEvent.SoundBegins
+        boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.SoundBegins
             || event instanceof RoomEvent.Judged || event instanceof RoomEvent.Offline;
         return fromOutside && random.nextInt(6) == 0 ? 1 + random.nextInt(25) : 0;
     }
@@ -109,7 +115,7 @@ abstract class HouseholdWorld implements ShellWorld {
         if (told.what() instanceof RoomEvent.Answered answer && answer.how() != null) {
             diary.movingSeen = false;
             diary.answerSeq = told.at().seq();
-        } else if (told.what() instanceof RoomEvent.Report report && told.at().seq() > diary.answerSeq
+        } else if (told.what() instanceof RoomEvent.Seen report && told.at().seq() > diary.answerSeq
                 && (report.seen().doing() == PLAYING || report.seen().doing() == TRANSITIONING)) {
             diary.movingSeen = true;
         }
@@ -174,8 +180,64 @@ abstract class HouseholdWorld implements ShellWorld {
         for (EveningRoom room : leaders()) {
             watch(room);
             diaries.get(room.number).shows(room.address, room.doing);
-            if (sounding(room)) {
-                diaries.get(room.number).sounds(t);
+            listenTo(room);
+        }
+    }
+
+    /** Whether the world could play what check 4 waits for. */
+    boolean able(EveningRoom room, Diary diary) {
+        boolean taking = !room.refuses && !room.sendFails && !room.sendTimesOut && !room.sendsTimeOutTaken;
+        return room.reachable && taking && t - regroupedAt > 0
+            && (diary.wanted() == null || alive.get(diary.wanted()));
+    }
+
+    /** What a room that leads sounds, and whether it has been left silent too long. */
+    private void listenTo(EveningRoom room) {
+        Diary diary = diaries.get(room.number);
+        if (room.doing == PLAYING) {
+            overtake(room, room.address);
+        }
+        if (sounding(room)) {
+            diary.sounds(t);
+            diary.wants(t, EveningRoom.key(room.address));
+        }
+        String found = diary.forgotten(t, able(room, diary), audible(room), slow);
+        if (found != null) {
+            fail(room, found);
+        }
+    }
+
+    /** The story's first fault. The cause is for whoever reads it: no check looks at it. */
+    private void fail(EveningRoom room, String found) {
+        if (wrong == null) {
+            wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
+                : room.facts().owed().cause()) + "): " + found;
+        }
+    }
+
+    /** Whether anything at all comes out of the room. */
+    private boolean audible(EveningRoom room) {
+        return room.doing == PLAYING && (sounding(room) || !EveningRoom.radio(room.address)
+            && room.address != Address.EMPTY);
+    }
+
+    /** The address is used up (section 2): a landing of an earlier call now looks like anyone's stop. */
+    void overtake(EveningRoom room, Address address) {
+        passed(landing -> landing.room() == room && landing.address() == address);
+    }
+
+    /** A new run knows nothing of the last one's calls. */
+    void overtakeAll() {
+        passed(landing -> true);
+    }
+
+    private void passed(Predicate<Landing> which) {
+        for (Landing landing : List.copyOf(landings)) {
+            if (which.test(landing) && !overtaken.contains(landing)) {
+                Landing now = targeted ? new Landing(landing.room(), landing.address(), t + 1 + random.nextInt(15))
+                    : landing;
+                landings.set(landings.indexOf(landing), now);
+                overtaken.add(now);
             }
         }
     }
@@ -195,26 +257,46 @@ abstract class HouseholdWorld implements ShellWorld {
     void land(Landing landing) {
         EveningRoom room = landing.room();
         trace(room, "a timed-out call lands " + landing.address());
+        // A call that a later one has passed is mostly lost, not merely late.
+        if (overtaken.contains(landing) && (targeted ? chance(10) : !chance(4))) {
+            overtaken.remove(landing);
+            return;
+        }
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = landing.address();
         room.doing = STOPPED;
         room.opening = false;
         diaries.get(room.leader).allowed(t);
+        if (overtaken.remove(landing)) {
+            diaries.get(room.leader).excuseSilence(
+                Diary.STALE + " that nothing could know for ours: its address used up, or a new run");
+        }
         room.report(stationAlive(room), t);
     }
 
     void lands(EveningRoom room, Address address) {
+        if (targeted) {
+            // Held until something has passed it.
+            landings.add(new Landing(room, address, t + 660));
+            return;
+        }
         if (chance(3)) {
             return;
         }
-        landings.add(new Landing(room, address, t + 1 + random.nextInt(chance(4) ? 500 : 60)));
+        // As they would really be: nine in ten within 15 s, one in ten within 2 min, one in a hundred later.
+        int kind = random.nextInt(100);
+        long after = kind < 90 ? 1 + random.nextInt(15) : kind < 99 ? 16 + random.nextInt(105)
+            : 121 + random.nextInt(540);
+        landings.add(new Landing(room, address, t + after));
     }
 
-    /** A speaker fetching a dead station itself plays its buffer out, then stops. */
+    /** A speaker fetching a dead station itself plays its buffer out, or gives up opening it, then stops. */
     void starves(EveningRoom room) {
-        if (room.reachable && EveningRoom.direct(room.address) && room.doing == PLAYING && !stationAlive(room)
+        if (room.reachable && EveningRoom.direct(room.address)
+                && (room.doing == PLAYING || room.doing == TRANSITIONING) && !stationAlive(room)
                 && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER) {
             room.doing = STOPPED;
+            room.opening = false;
             room.report(false, t);
         }
     }
