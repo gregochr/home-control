@@ -103,14 +103,15 @@ final class Household extends HouseholdDeck {
         Address target = one(RADIO);
         trace(room, "favourite " + target + " as the speaker dies");
         long press = press(room, true);
-        // What was wanted before the press: a call that never arrives leaves it so.
-        Diary.Wanted before = diaries.get(room.number).asWanted();
         ran(room, press, RoomEvent.Did.PLAYED);
+        // It may have reached the speaker, so it was asked for (section 11): the call ends without an answer.
+        diaries.get(room.number).asks(t, EveningRoom.key(target));
         long load = room.sent(RoomEvent.By.PRESS, target, EveningRoom.at(t), t);
+        overUnseenPause(room);
+        lands(room, target);
         spell(room);
         advance(1 + next(5));
-        room.answered(load, null, false, t);
-        diaries.get(room.number).wantsAsBefore(before);
+        room.answered(load, Restore.Delivery.UNSURE, false, t);
         advance(5 + next(120));
         if (!room.reachable) {
             spell(room);

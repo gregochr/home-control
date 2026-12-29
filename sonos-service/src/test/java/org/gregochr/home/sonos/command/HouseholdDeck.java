@@ -48,7 +48,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
      * A play that never arrived over a speaker paused unseen: what a read then finds is as likely a pause since the
      * press, and row 20 takes it so.
      */
-    private void overUnseenPause(EveningRoom room) {
+    void overUnseenPause(EveningRoom room) {
         Diary diary = diaries.get(room.number);
         if (room.doing == PAUSED && diary.pausedUnseen()) {
             diary.excuseSilence("unknowable: a lost pause, found after a play that never arrived");
