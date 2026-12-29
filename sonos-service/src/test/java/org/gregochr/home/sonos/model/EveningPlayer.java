@@ -116,35 +116,49 @@ final class EveningPlayer {
     }
 
     private void apply(Step step) {
+        switch (step.what()) {
+            case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS -> press(step);
+            case APP_PLAY, APP_PAUSE, APP_STOP, GIVES_UP, SPEAKER_CONNECTS, MUSIC_HEARD -> atTheSpeaker(step);
+            case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS, CANT_REACH_RELAY, AUDIO_ONCE ->
+                atTheStation(step);
+            default -> trouble(step);
+        }
+    }
+
+    /** A press on the deck, or the usual move. */
+    private void press(Step step) {
         int room = step.room();
         Speaker speaker = stage.speaker(room);
         List<Integer> group = stage.household.groups.of(room);
         switch (step.what()) {
             case PLAY_FAVOURITE -> favourite(speaker, group, step.arg());
             case MOVE -> move(speaker, group, step.arg());
-            case SPEAKER_CONNECTS -> stage.connect(speaker);
-            case MUSIC_HEARD -> stage.heard(speaker);
             case DECK_PAUSE -> pause(speaker, group, step.arg());
             case DECK_PLAY -> deckPlay(speaker, group, step.arg());
             case TOGGLE_QUEUED -> {
                 pressedAt.put(room, stage.world.now());
                 truth.pressedSilence(group, stage.world.now(), "DECK_TOGGLE");
             }
-            case QUEUED_PLAY_RUNS -> {
+            default -> {
                 truth.pressedMusic(group, pressedAt.get(room), true);
                 playHeld(speaker, group);
             }
-            case APP_PLAY -> appPlay(speaker, group, Address.valueOf(step.arg()));
-            case APP_PAUSE -> appStop(step, TransportState.PAUSED);
-            case APP_STOP -> appStop(step, TransportState.STOPPED);
-            case GIVES_UP -> givesUp(step);
-            default -> trouble(step);
         }
     }
 
-    private void trouble(Step step) {
-        int room = step.room();
-        Speaker speaker = stage.speaker(room);
+    private void atTheSpeaker(Step step) {
+        Speaker speaker = stage.speaker(step.room());
+        switch (step.what()) {
+            case APP_PLAY -> appPlay(speaker, stage.household.groups.of(step.room()), Address.valueOf(step.arg()));
+            case APP_PAUSE -> appStop(step, TransportState.PAUSED);
+            case APP_STOP -> appStop(step, TransportState.STOPPED);
+            case GIVES_UP -> givesUp(step);
+            case SPEAKER_CONNECTS -> stage.connect(speaker);
+            default -> stage.heard(speaker);
+        }
+    }
+
+    private void atTheStation(Step step) {
         switch (step.what()) {
             case STATION_DIES -> {
                 stage.stationAlive = false;
@@ -154,9 +168,16 @@ final class EveningPlayer {
             case STATION_SLOW -> stage.slow = Integer.parseInt(step.arg());
             case STATION_OPENS -> stage.stationOpens();
             case CANT_REACH_RELAY -> stage.relayUnreachable = true;
-            case AUDIO_ONCE -> {
-                // One more buffer to a connection that is then closed: nothing anyone hears at the end.
-            }
+            // One more buffer to the connection there was, which is then closed.
+            default -> stage.cutOff(stage.speaker(step.room()), EndReason.CLIENT_CLOSED);
+        }
+    }
+
+    /** What happens to the network, the process and the grouping. */
+    private void trouble(Step step) {
+        int room = step.room();
+        Speaker speaker = stage.speaker(room);
+        switch (step.what()) {
             case AWAY -> stage.away(room);
             case BACK -> back(room, step.arg().split(" "));
             case NEXT_SEND_FAILS -> service.next = IdealService.Delivery.NEVER_ARRIVED;
@@ -236,15 +257,22 @@ final class EveningPlayer {
             stage.take(speaker, speaker.uri, TransportState.TRANSITIONING);
             truth.ourFailure(group, stage.world.now(), false);
             service.lookAfresh(speaker.number, DUE_ALONE);
-            if (!stage.relayUnreachable && stage.stationAlive) {
+            if (!stage.relayUnreachable && opensNow()) {
                 stage.opening(speaker);
             }
         } else if (speaker.uri.equals(Household.FAVOURITE_URI)) {
             speaker.state = TransportState.TRANSITIONING;
-            stage.opening(speaker);
+            if (opensNow()) {
+                stage.opening(speaker);
+            }
         } else {
             stage.heard(speaker);
         }
+    }
+
+    /** A press that the station cannot open at once does not open later by itself. */
+    private boolean opensNow() {
+        return stage.stationAlive && stage.slow == 0;
     }
 
     private void appPlay(Speaker speaker, List<Integer> group, Address address) {
