@@ -73,14 +73,26 @@ final class RoomDebts {
     }
 
     private void load(RoomEvent.LoadSent load) {
-        boolean own = load.by() == RoomEvent.By.RESTORE && room.owed != null;
+        boolean restore = load.by() == RoomEvent.By.RESTORE;
+        boolean own = restore && openWhen(load.debt(), load.readAt());
         if (own) {
             useUpTheStop();
+            room.owed = restoreOf(room.owed, load);
+            room.restoreUntil = room.owed.due();
+        } else if (!restore) {
+            room.owed = loadOf(load);
+            room.restoreUntil = RoomFacts.NEVER;
         }
-        room.owed = own ? restoreOf(room.owed, load) : loadOf(load);
-        room.restoreUntil = own ? room.owed.due() : RoomFacts.NEVER;
+        // A restore of a debt that has gone or moved on is still a load of ours, on its way to the speaker.
         sent(load.key(), load.address(), load.loaded());
-        since();
+        if (own || !restore) {
+            since();
+        }
+    }
+
+    /** Whether the debt of this number is open, and was as it is when a read that began at {@code readAt} did. */
+    private boolean openWhen(long debt, long readAt) {
+        return room.owed != null && room.owed.number() == debt && room.owed.from() - readAt <= 0;
     }
 
     /** A restore goes out: for a room seen stopped since the press, the one stop to undo is used up. */
@@ -256,7 +268,7 @@ final class RoomDebts {
     }
 
     private void left(RoomEvent.Left left) {
-        if (room.owed == null || room.owed.number() != left.debt()) {
+        if (!openWhen(left.debt(), left.readAt())) {
             return;
         }
         if (left.why() == Restore.Why.CHOSEN_ELSE) {

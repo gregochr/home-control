@@ -292,4 +292,32 @@ class RoomDebtsTest {
             .at(30, judged(Cause.STATION_FAILED, 30));
         assertThat(sounded.owed() == null ? null : sounded.owed().cause()).isEqualTo(Cause.STATION_FAILED);
     }
+
+    private static RoomEvent restoreOf(long debt, long readAt) {
+        return new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT, ALBUM, false,
+            RoomFacts.NEVER, debt, seconds(readAt));
+    }
+
+    @Test
+    void aDecisionAppliesToTheDebtAsItWasWhenItsReadBegan() {
+        Room room = moved().at(10, judged(Cause.STATION_FAILED, 10));
+        long debt = room.owed().number();
+
+        assertThat(room.at(11, new RoomEvent.Left(Why.GAVE_UP, debt, seconds(9))).owed()).isNotNull();
+        assertThat(room.at(12, new RoomEvent.Left(Why.GAVE_UP, debt + 1, seconds(12))).owed()).isNotNull();
+        assertThat(room.at(13, new RoomEvent.Left(Why.GAVE_UP, debt, seconds(10))).owed()).isNull();
+    }
+
+    @Test
+    void aRestoreCountsAgainstItsOwnDebtOnlyAndNeverMakesOne() {
+        Room renewed = moved().at(10, judged(Cause.STATION_FAILED, 10));
+        Restore.Owed owed = renewed.owed();
+
+        assertThat(renewed.at(11, restoreOf(owed.number(), 9)).owed()).isEqualTo(owed);
+        assertThat(renewed.at(12, restoreOf(owed.number() + 1, 12)).owed()).isEqualTo(owed);
+        assertThat(renewed.facts().loads()).hasSize(3);
+        assertThat(renewed.at(13, restoreOf(owed.number(), 10)).owed().tries()).isEqualTo(1);
+        assertThat(room().at(1, restoreOf(7, 1)).owed()).isNull();
+        assertThat(room().at(1, restoreOf(7, 1)).facts().loads()).hasSize(1);
+    }
 }

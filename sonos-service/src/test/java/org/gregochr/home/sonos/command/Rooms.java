@@ -39,7 +39,18 @@ final class Rooms {
             return at(second, ++seq, event);
         }
 
-        private Room at(long second, long number, RoomEvent event) {
+        /** A restore written without its debt is of the one open, decided on a read made as it goes. */
+        private RoomEvent named(long second, RoomEvent event) {
+            if (event instanceof RoomEvent.LoadSent sent && sent.by() == RoomEvent.By.RESTORE && sent.debt() == 0
+                    && facts.owed() != null) {
+                return new RoomEvent.LoadSent(sent.by(), sent.key(), sent.address(), sent.loaded(), sent.replaced(),
+                    sent.replacedPlaying(), sent.pressedAt(), facts.owed().number(), seconds(second));
+            }
+            return event;
+        }
+
+        private Room at(long second, long number, RoomEvent told) {
+            RoomEvent event = named(second, told);
             if (event instanceof RoomEvent.LoadSent || event instanceof RoomEvent.PlainPlay) {
                 load = number;
             } else if (event instanceof RoomEvent.Press) {
