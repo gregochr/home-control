@@ -301,7 +301,7 @@ abstract class HouseholdWorld implements ShellWorld {
 
     void drop(EveningRoom room, Restore.Ended how) {
         if (room.listener && how == Restore.Ended.STUCK) {
-            diaries.get(room.number).trouble = "our relay dropped the listener";
+            diaries.get(room.number).failed("our relay dropped the listener");
         }
         room.drop(how);
     }

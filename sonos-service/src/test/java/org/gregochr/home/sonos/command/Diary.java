@@ -73,6 +73,8 @@ final class Diary {
     private final List<Act> acts = new ArrayList<>();
     /** What happened since the room last sounded that makes a stop nobody's by design, or null. */
     String trouble;
+    /** When a trouble began that excuses only a lost stop from before it (section 11); else never. */
+    private long lostBefore = UNKNOWN;
     /** The music owed to the ear, for check 4: when our station last sounded or was asked for, and which. */
     private long wantedAt = -UNKNOWN / 2;
     private String wanted;
@@ -274,6 +276,23 @@ final class Diary {
         }
     }
 
+    /** A failure of ours: it excuses a stop from then until a restore is answered. */
+    void failed(String what) {
+        trouble = what;
+        lostBefore = UNKNOWN;
+    }
+
+    /** A spell out of reach or a new run: it excuses only a lost stop made before it that no read had found. */
+    void cutOff(String what, long second) {
+        trouble = what;
+        lostBefore = second;
+    }
+
+    /** Why a stop made and told now is nobody's by design, or null. */
+    String excuseNow() {
+        return lostBefore == UNKNOWN ? trouble : null;
+    }
+
     void lost(Kind kind, long second, Address address, Doing doing, String excuse) {
         acted(kind, second, UNKNOWN, address, doing, excuse);
     }
@@ -312,7 +331,7 @@ final class Diary {
             if (!unfound) {
                 continue;
             }
-            if (doing == Doing.STOPPED && trouble != null) {
+            if (doing == Doing.STOPPED && trouble != null && (lostBefore == UNKNOWN || act.at <= lostBefore)) {
                 // To a read this could as well be what the trouble does to a speaker: it can't tell.
                 act.excuse = "unknowable: a stop read after " + trouble;
                 act.knownAt = second;
@@ -436,7 +455,10 @@ final class Diary {
         if (leaver.press != null && (press == null || leaver.press.at > press.at)) {
             press = leaver.press;
         }
-        trouble = trouble == null ? leaver.trouble : trouble;
+        if (trouble == null) {
+            trouble = leaver.trouble;
+            lostBefore = leaver.lostBefore;
+        }
         wantsAs(leaver);
     }
 

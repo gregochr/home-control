@@ -166,7 +166,7 @@ final class Household extends HouseholdDeck {
         if (t - regroupedAt <= 10) {
             return "within 10 s of a regrouping";
         }
-        return diary.trouble;
+        return diary.excuseNow();
     }
 
     private void appStop(EveningRoom room) {
@@ -213,7 +213,7 @@ final class Household extends HouseholdDeck {
     private void spell(EveningRoom room) {
         if (room.reachable) {
             trace(room, "out of reach");
-            diaries.get(room.number).trouble = "out of reach, nothing sounded since";
+            diaries.get(room.number).cutOff("out of reach, nothing sounded since", t);
             room.offline(stationAlive(room), t);
             room.reachable = false;
             room.lingerUntil = t + one(List.of(5, 10, 40));
@@ -285,7 +285,7 @@ final class Household extends HouseholdDeck {
         if (dies) {
             diedAt.put(key, t);
             leaders().stream().filter(room -> EveningRoom.key(room.address).equals(key))
-                .forEach(room -> diaries.get(room.number).trouble = "our station failed");
+                .forEach(room -> diaries.get(room.number).failed("our station failed"));
         }
     }
 
@@ -437,7 +437,7 @@ final class Household extends HouseholdDeck {
     /** What the diary still asks for once a new run has started. */
     private void startsAnew(EveningRoom room, boolean clean) {
         Diary diary = diaries.get(room.number);
-        diary.trouble = "a new run";
+        diary.cutOff("a new run", t);
         if (!clean) {
             diary.killed(moving(room));
         }

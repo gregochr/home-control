@@ -246,7 +246,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
             room.answered(load, Restore.Delivery.UNSURE, false, t);
             return;
         }
-        diaries.get(room.number).trouble = "moved, nobody connected yet";
+        diaries.get(room.number).failed("moved, nobody connected yet");
         overtake(room, target);
         room.address = target;
         room.doing = TRANSITIONING;
