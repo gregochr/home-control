@@ -91,6 +91,7 @@ final class EveningPlayer {
                 if (stage.household.groups.head(speaker.number) == speaker && speaker.onRelay() && speaker.moving()) {
                     stage.cutOff(speaker, EndReason.CLIENT_CLOSED);
                     owed(speaker.number, IdealService.AT_ONCE);
+                    truth.cause(stage.household.groups.of(speaker.number), Room.Cause.STATION_FAILED);
                 }
             }
         }
@@ -112,6 +113,9 @@ final class EveningPlayer {
         Speaker speaker = stage.speaker(step.room());
         if (!step.reportLost()) {
             stage.household.shown(step.room(), speaker.state, speaker.sounding);
+            if (speaker.state == TransportState.STOPPED) {
+                service.reportedStopped(step.room());
+            }
         }
     }
 
@@ -141,6 +145,7 @@ final class EveningPlayer {
             }
             default -> {
                 truth.pressedMusic(group, pressedAt.get(room), true);
+                truth.pressRan(group, stage.world.now());
                 playHeld(speaker, group);
             }
         }
@@ -178,7 +183,13 @@ final class EveningPlayer {
         int room = step.room();
         Speaker speaker = stage.speaker(room);
         switch (step.what()) {
-            case AWAY -> stage.away(room);
+            case AWAY -> {
+                stage.away(room);
+                // "PLAYING or TRANSITIONING our station".
+                if (speaker.moving() && Stage.ours(speaker.uri)) {
+                    truth.outOfReach(stage.household.groups.of(room), stage.world.now());
+                }
+            }
             case BACK -> back(room, step.arg().split(" "));
             case NEXT_SEND_FAILS -> service.next = IdealService.Delivery.NEVER_ARRIVED;
             case NEXT_SEND_TIMES_OUT -> service.next = IdealService.Delivery.TIMED_OUT;
@@ -198,6 +209,9 @@ final class EveningPlayer {
         boolean relayed = words[0].equals("RADIO");
         String uri = relayed ? Stage.RELAY_URI : Household.FAVOURITE_URI;
         truth.pressedMusic(group, stage.world.now(), true);
+        truth.pressRan(group, stage.world.now());
+        // Section 5, wasThere: the address the load was to replace, that load unsure.
+        speaker.replacedByUs = words[1].equals("TIMES_OUT") && !speaker.uri.equals(uri);
         switch (words[1]) {
             case "ANSWERED" -> stage.take(speaker, uri, TransportState.TRANSITIONING);
             case "TIMES_OUT_STOPPED" -> stage.take(speaker, uri, TransportState.STOPPED);
@@ -240,6 +254,9 @@ final class EveningPlayer {
 
     private void deckPlay(Speaker speaker, List<Integer> group, String arg) {
         truth.pressedMusic(group, stage.world.now(), true);
+        if (!arg.equals("NEVER_REACHES")) {
+            truth.pressRan(group, stage.world.now());
+        }
         if (arg.equals("REACHES")) {
             playHeld(speaker, group);
         } else if (arg.equals("TIMES_OUT") && speaker.onRelay()) {
@@ -314,13 +331,13 @@ final class EveningPlayer {
     }
 
     private void listenerLost(Speaker speaker, EndReason reason) {
+        stage.household.lost(speaker, reason);
         stage.cutOff(speaker, reason);
         lostAt.put(speaker.number, stage.second + (reason == EndReason.WRITE_STUCK ? 0 : LOSS_JUDGED));
     }
 
     private void back(int room, String[] words) {
         Speaker speaker = stage.speaker(room);
-        Stage.Extra extra = stage.extra(room);
         speaker.reachable = true;
         TransportState state = TransportState.valueOf(words[0]);
         if (words.length > 1) {
@@ -329,10 +346,6 @@ final class EveningPlayer {
         truth.backAndSilent(stage.household.groups.of(room));
         if (state == TransportState.STOPPED) {
             stage.stop(speaker, state);
-            if (extra.movingWhenLost && Stage.ours(extra.addressWhenLost)) {
-                long lost = stage.world.now() - Duration.ofSeconds(stage.second - extra.awayAt).toNanos();
-                truth.owedAgain(stage.household.groups.of(room), lost);
-            }
         } else if (state == TransportState.PLAYING) {
             stage.heard(speaker);
         } else {
@@ -362,6 +375,7 @@ final class EveningPlayer {
             if (speaker.onRelay() && speaker.moving()) {
                 stage.cutOff(speaker, EndReason.CLIENT_CLOSED);
                 owed(speaker.number, 0);
+                truth.cause(stage.household.groups.of(speaker.number), Room.Cause.LEFT_OVER);
             }
         }
     }
@@ -380,6 +394,10 @@ final class EveningPlayer {
         Speaker speaker = stage.speaker(room);
         stage.stop(speaker, TransportState.valueOf(words[1]));
         speaker.uri = Stage.uri(Address.valueOf(words[0]));
+        if (led && before.size() == 2 && Stage.ours(speaker.uri) && Stage.ours(stage.speaker(before.get(1)).uri)) {
+            truth.pairSplit(room, before.get(1));
+            service.handOn(before.get(1), room);
+        }
         if (speaker.state == TransportState.PLAYING) {
             stage.heard(speaker);
         }

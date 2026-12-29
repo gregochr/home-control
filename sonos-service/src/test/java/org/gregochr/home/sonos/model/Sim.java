@@ -220,6 +220,9 @@ final class Sim {
 
     private void restart(boolean clean) throws InterruptedException {
         if (clean) {
+            // Version 3, section 2: a load with Play that has gone out is owed until heard, also 3 s before a release.
+            world.speakers.stream().filter(speaker -> speaker.loading && speaker.usStartedAt != Long.MIN_VALUE)
+                .forEach(speaker -> world.truth.ourFailure(household.groups.of(speaker.number), world.now(), false));
             transport.judge.shuttingDown = true;
             service.shutDown();
             transport.judge.shuttingDown = false;
@@ -240,6 +243,10 @@ final class Sim {
         presses.clear();
         pass(Duration.ofSeconds(3));
         for (Speaker speaker : world.speakers) {
+            // Version 3: LEFT_OVER is a new run first hearing PLAYING or TRANSITIONING on an address nothing serves.
+            if (speaker.onRelay() && speaker.moving()) {
+                world.truth.cause(household.groups.of(speaker.number), Room.Cause.LEFT_OVER);
+            }
             speaker.leftOver = speaker.onRelay();
             speaker.firstHeard = null;
             speaker.wantedSince = false;
@@ -268,6 +275,7 @@ final class Sim {
                     world.truth.either(household.groups.of(speaker.number), "speaker-gave-up-by-itself");
                 } else {
                     world.truth.ourFailure(household.groups.of(speaker.number), world.now(), true);
+                    world.truth.cause(household.groups.of(speaker.number), Room.Cause.STATION_FAILED);
                 }
                 household.stop(speaker, TransportState.STOPPED);
                 household.report(speaker);

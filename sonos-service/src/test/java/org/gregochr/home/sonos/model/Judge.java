@@ -1,11 +1,17 @@
 package org.gregochr.home.sonos.model;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.gregochr.home.sonos.device.TransportState;
+
 /** What a load of ours may not do to what a room holds, or to what is coming out of it. */
 final class Judge {
+
+    /** Row 8: "the group changed under 10 s ago" the service waits; until then it may not have seen it. */
+    private static final long GROUPING = Duration.ofSeconds(10).toNanos();
 
     /** The station's own address behind each relay address sent. */
     private final Map<String, String> behind = new HashMap<>();
@@ -30,6 +36,13 @@ final class Judge {
             world.violated("R1: a room first heard stopped after a restart is played, room " + speaker.number);
         }
         boolean usualMove = Household.isRelayAddress(target) && !speaker.onRelay();
+        // Version 3, section 8: RESTORE never "on PLAYING anywhere but OWED_RELAY" nor "for a room that doesn't lead".
+        if (play && speaker.state == TransportState.PLAYING && !speaker.onRelay() && !usualMove && !shuttingDown) {
+            world.violated("V3: restores over a speaker that says PLAYING off the relay, room " + speaker.number);
+        }
+        if (household.groups.head(speaker.number) != speaker && !household.groups.changedWithin(GROUPING)) {
+            world.violated("V3: a room that does not lead is loaded, room " + speaker.number);
+        }
         if (speaker.audible() && !usualMove && !shuttingDown) {
             world.violated("R9: recovery loads a room with sound coming out, room " + speaker.number);
         }

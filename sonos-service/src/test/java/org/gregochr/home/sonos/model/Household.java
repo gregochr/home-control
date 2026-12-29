@@ -90,8 +90,16 @@ final class Household {
 
     /** The relay gives up a listener whose writes make no progress (WRITE_STUCK). */
     private void giveUpWriting(Speaker speaker, int generation) {
-        later(speaker, generation, 20_000 + world.random.nextInt(20_000),
-            () -> speaker.disconnect(EndReason.WRITE_STUCK));
+        later(speaker, generation, 20_000 + world.random.nextInt(20_000), () -> {
+            lost(speaker, EndReason.WRITE_STUCK);
+            speaker.disconnect(EndReason.WRITE_STUCK);
+        });
+    }
+
+    /** Version 3: a listener dropped as STUCK is the relay's ending; one the speaker closed is not. */
+    void lost(Speaker speaker, EndReason reason) {
+        world.truth.cause(groups.of(speaker.number),
+            reason == EndReason.WRITE_STUCK ? Room.Cause.LOST_STUCK : Room.Cause.PERSON_CAN_STOP);
     }
 
     /** A room of ours with no sound is owed it, whatever its speaker says (R4). */
@@ -108,7 +116,9 @@ final class Household {
         if (value % 2 == 0 && speaker.audible() && speaker.station != null) {
             world.log("speaker " + speaker.number + " loses the relay and still says PLAYING");
             speaker.hollow = true;
-            speaker.disconnect(world.random.nextBoolean() ? EndReason.WRITE_STUCK : EndReason.CLIENT_CLOSED);
+            EndReason reason = world.random.nextBoolean() ? EndReason.WRITE_STUCK : EndReason.CLIENT_CLOSED;
+            lost(speaker, reason);
+            speaker.disconnect(reason);
             silentByUs(speaker, true);
         } else {
             speaker.armed = Speaker.Hollow.values()[1 + value % 3];
@@ -180,9 +190,12 @@ final class Household {
 
     private void failed(Speaker speaker, boolean ofAMove, String how) {
         world.log("speaker " + speaker.number + " stops: " + how);
-        // The relay's rules cover what the relay did: a direct play that never starts is as it always was.
-        if (speaker.onRelay()) {
+        // While the Play is unanswered the STOPPED is our load's; after that it is judged as any other (version 3,
+        // section 3: "until that load's Play is answered").
+        if (speaker.onRelay() && speaker.playAnsweredAt == Long.MIN_VALUE) {
             world.truth.ourFailure(groups.of(speaker.number), world.now(), ofAMove);
+        } else if (speaker.onRelay()) {
+            world.truth.appStopped(groups.of(speaker.number), world.now());
         } else if (ofAMove) {
             // Given its station's own address and giving up: to the service no different from a person's stop.
             world.truth.either(groups.of(speaker.number), "speaker-gave-up-by-itself");
@@ -226,6 +239,7 @@ final class Household {
             }
             world.log("speaker " + speaker.number + " takes no more of its stream");
             world.truth.owedAgain(groups.of(speaker.number), world.now());
+            lost(speaker, EndReason.WRITE_STUCK);
             speaker.disconnect(EndReason.WRITE_STUCK);
             speaker.hollow = true;
             if (world.random.nextBoolean()) {
@@ -315,16 +329,26 @@ final class Household {
         List<Integer> group = groups.of(speaker.number);
         if (!speaker.reachable) {
             stoppedOutOfReach(speaker);
-        } else if (speaker.loading && speaker.state == TransportState.TRANSITIONING) {
+        } else if (speaker.loading && speaker.state == TransportState.TRANSITIONING
+                && speaker.playAnsweredAt == Long.MIN_VALUE) {
             world.truth.either(group, "stop-during-load");
         } else if (speaker.leftOver && speaker.onRelay()) {
             // Before the next run has dealt with what was left over, a stop is no different from the relay's death.
             world.truth.either(group, "stop-before-left-over-recovery");
         } else {
-            world.truth.appStopped(group, world.now());
+            personActed(speaker, group, to);
         }
         stop(speaker, to);
         report(speaker);
+    }
+
+    private void personActed(Speaker speaker, List<Integer> group, TransportState to) {
+        // Row 16's wasThere: what an unsure load of ours was to replace.
+        if (to == TransportState.PAUSED || speaker.replacedByUs && !speaker.onRelay()) {
+            world.truth.appPaused(group, world.now());
+        } else {
+            world.truth.appStopped(group, world.now());
+        }
     }
 
     /** The speaker sends what it now is, which arrives later, in order, or not at all. */

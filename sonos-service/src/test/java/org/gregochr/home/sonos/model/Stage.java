@@ -32,9 +32,6 @@ final class Stage {
         int opensAt = -1;
         /** The address of a load that timed out and may yet land. */
         String inFlight;
-        int awayAt;
-        boolean movingWhenLost;
-        String addressWhenLost = "";
     }
 
     final World world = new World(0, 3);
@@ -151,6 +148,8 @@ final class Stage {
     /** A speaker takes an address and stands as said; whatever it was fed is over. */
     void take(Speaker speaker, String uri, TransportState state) {
         household.stop(speaker, state);
+        // A scripted load is answered at once, unless it timed out.
+        speaker.playAnsweredAt = state == TransportState.TRANSITIONING ? world.now() : Long.MIN_VALUE;
         speaker.uri = uri;
         speaker.loading = state == TransportState.TRANSITIONING;
         extra(speaker.number).fed = false;
@@ -193,10 +192,6 @@ final class Stage {
 
     void away(int number) {
         Speaker speaker = speaker(number);
-        Extra extra = extra(number);
         speaker.reachable = false;
-        extra.awayAt = second;
-        extra.movingWhenLost = speaker.moving();
-        extra.addressWhenLost = speaker.uri;
     }
 }

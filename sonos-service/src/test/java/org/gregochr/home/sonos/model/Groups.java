@@ -19,6 +19,7 @@ final class Groups {
     private final List<List<Integer>> groups = new ArrayList<>();
     private long readSeq;
     private long lastDelivery;
+    private long changedAt = Long.MIN_VALUE / 2;
 
     Groups(Household household) {
         this.household = household;
@@ -60,7 +61,13 @@ final class Groups {
         return new Topology(players, made, List.of(), List.of(), readSeq);
     }
 
+    /** Whether the grouping changed less than {@code nanos} ago. */
+    boolean changedWithin(long nanos) {
+        return world.now() - changedAt < nanos;
+    }
+
     private void tell() {
+        changedAt = world.now();
         readSeq++;
         Topology now = topology();
         long at = Math.max(lastDelivery, world.now() + world.reportDelay() * 1_000_000L);
@@ -187,11 +194,18 @@ final class Groups {
         }
         speaker.reachable = false;
         status(number);
+        if (speaker.moving() && speaker.onRelay()) {
+            world.truth.outOfReach(of(number), world.now());
+        }
         household.losesStream(speaker);
         world.in(millis, () -> {
             speaker.reachable = true;
             world.log("speaker " + number + " is reachable again");
             status(number);
+            // Heard again as it is reached: SOUND pays.
+            if (speaker.audible()) {
+                of(number).forEach(world.truth::playing);
+            }
             world.truth.backAndSilent(of(number));
             household.report(speaker);
         });

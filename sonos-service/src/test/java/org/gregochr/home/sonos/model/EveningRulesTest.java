@@ -12,13 +12,6 @@ import org.junit.jupiter.api.Test;
 /** The acceptance evenings, heard against the model's rules alone. */
 class EveningRulesTest {
 
-    /**
-     * Evenings the model hears differently, reported to the coordinator and awaiting an answer. Where a named
-     * ambiguity leaves both answers open, the one that holds back is what is compared.
-     */
-    private static final List<String> AWAITING =
-        List.of("4a", "H2", "K2", "N", "P", "W8", "W9", "W10", "W14");
-
     private static String heard(Evening evening, EveningPlayer.Outcome outcome) {
         boolean same = outcome.heard().equals(evening.heard())
             && (evening.restores() == Evening.ANY || outcome.restores() == evening.restores());
@@ -28,7 +21,7 @@ class EveningRulesTest {
     }
 
     @Test
-    void theEveningsTheModelHearsDifferentlyAreThoseAwaitingAnAnswer() {
+    void everyEveningIsHeardAsTheModelSays() {
         List<String> differs = new ArrayList<>();
         for (Evening evening : Evenings.all()) {
             String holding = heard(evening, EveningPlayer.play(evening, false));
@@ -41,6 +34,6 @@ class EveningRulesTest {
                 differs.add(evening.id());
             }
         }
-        assertThat(differs).containsExactlyElementsOf(AWAITING);
+        assertThat(differs).isEmpty();
     }
 }

@@ -70,9 +70,6 @@ final class ModelTransport extends QuietTransport {
         Speaker speaker = speaker(player);
         world.spend(world.latency());
         CallResult<T> done = !speaker.reachable || speaker.vanished ? notDone(step) : work.get();
-        if (reloading && done instanceof CallResult.Failure<T>) {
-            world.truth.giveBackNotDone(household.groups.of(speaker.number));
-        }
         return done;
     }
 
@@ -177,8 +174,23 @@ final class ModelTransport extends QuietTransport {
             judgeStart(coordinator);
         } else {
             sent.accept(true);
+            ran(coordinator);
+            // Section 2, PRESSED: "a plain play ... RAN on a room holding our relay's address".
+            if (speaker(coordinator).onRelay()) {
+                arm(coordinator);
+            }
         }
         return sendPlay(coordinator, reloading);
+    }
+
+    /** Version 3, section 2: a debt is "made when a load of ours with Play goes out". */
+    private void arm(PlayerId coordinator) {
+        world.truth.ourFailure(household.groups.of(number(coordinator)), world.now(), false);
+    }
+
+    /** A command's Play or load has gone out. */
+    private void ran(PlayerId coordinator) {
+        world.truth.pressRan(household.groups.of(number(coordinator)), world.now());
     }
 
     /** A start by the service's own doing, of a speaker that may or may not be playing. */
@@ -199,7 +211,14 @@ final class ModelTransport extends QuietTransport {
         if (relayUri != null) {
             judge.relayed(relayUri, favourite.uri());
         }
+        boolean move = relayUri != null && !speaker.onRelay() && speaker.audible();
         CallResult<Void> set = setUriJudged(coordinator, favourite, uri, play);
+        boolean arrived = !(set instanceof CallResult.Failure<Void> failed
+            && failed.equals(CallResult.noRoute(Step.SET_URI)));
+        // "A send that certainly never arrived" counts no try.
+        if (reloading && play && !move && !judge.shuttingDown && arrived) {
+            world.truth.tried(household.groups.of(speaker.number)).forEach(world::violated);
+        }
         if (play && relayUri == null && !reloading) {
             speaker(coordinator).directAt = world.now();
         }
@@ -241,6 +260,8 @@ final class ModelTransport extends QuietTransport {
     @Override
     public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
         String uri = favourite(favouriteId).uri();
+        ran(coordinator);
+        arm(coordinator);
         return setUri(coordinator, uri).flatMap(done -> sendPlay(coordinator, false))
             .map(done -> new FavouritePlay(FavouritePlay.Kind.PLAYED, uri));
     }
@@ -253,6 +274,8 @@ final class ModelTransport extends QuietTransport {
             return playFavourite(coordinator, favouriteId, deadlines);
         }
         judge.relayed(relay.relayUri(), favourite.uri());
+        ran(coordinator);
+        arm(coordinator);
         CallResult<Void> relayed = setUri(coordinator, relay.relayUri())
             .flatMap(done -> sendPlay(coordinator, false));
         if (relayed instanceof CallResult.Ok<Void>) {
@@ -318,11 +341,13 @@ final class ModelTransport extends QuietTransport {
 
     @Override
     public CallResult<Void> next(PlayerId coordinator, Deadline deadline) {
+        ran(coordinator);
         return write(coordinator, Step.NEXT, "Next", () -> new CallResult.Ok<>(null));
     }
 
     @Override
     public CallResult<Void> previous(PlayerId coordinator, Deadline deadline) {
+        ran(coordinator);
         return write(coordinator, Step.PREVIOUS, "Previous", () -> new CallResult.Ok<>(null));
     }
 
@@ -369,6 +394,7 @@ final class ModelTransport extends QuietTransport {
     }
 
     private CallResult<Void> content(PlayerId coordinator, String uri) {
+        ran(coordinator);
         return setUri(coordinator, uri).flatMap(done -> sendPlay(coordinator, false));
     }
 

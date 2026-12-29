@@ -29,6 +29,8 @@ final class IdealService {
     private static final class Watch {
         private int due;
         private int tries;
+        /** When a load known to have failed is due again. */
+        private int ifFailed = Integer.MAX_VALUE;
     }
 
     private final Stage stage;
@@ -58,6 +60,14 @@ final class IdealService {
     void lookAfresh(int number, int seconds) {
         watches.remove(number);
         look(number, seconds);
+    }
+
+    /** A report says the speaker stopped: version 3, "known to have failed: the back-off only". */
+    void reportedStopped(int number) {
+        Watch watch = watches.get(number);
+        if (watch != null) {
+            watch.due = Math.min(watch.due, Math.max(stage.second, watch.ifFailed));
+        }
     }
 
     void handOn(int from, int to) {
@@ -109,6 +119,7 @@ final class IdealService {
 
     /** At a clean stop: what plays on the relay is handed back, and what is owed is given now. */
     void handBack() {
+        stopped = true;
         for (Speaker speaker : stage.world.speakers) {
             if (stage.household.groups.head(speaker.number) != speaker || !speaker.reachable) {
                 continue;
@@ -121,7 +132,6 @@ final class IdealService {
                 send(speaker, new Watch());
             }
         }
-        stopped = true;
     }
 
     private void send(Speaker speaker, Watch watch) {
@@ -133,6 +143,9 @@ final class IdealService {
         next = Delivery.DONE;
         if (delivery != Delivery.NEVER_ARRIVED) {
             watch.tries++;
+            if (!stopped) {
+                judged.addAll(stage.world.truth.tried(group));
+            }
         }
         int wait = BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];
         if (delivery == Delivery.DONE) {
@@ -140,6 +153,7 @@ final class IdealService {
             stage.opening(speaker);
             wait = Math.max(wait, STILL_OPENING);
         }
+        watch.ifFailed = stage.second + BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];
         watch.due = stage.second + wait;
     }
 }
