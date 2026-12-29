@@ -297,6 +297,14 @@ final class EveningRoom {
         return direct(address) && seenPlaying != LONG_AGO ? at(seenPlaying) : RoomFacts.NEVER;
     }
 
+    /** A read of the probe's found it so: what it is doing has now been told. */
+    void probed(long second) {
+        said = doing;
+        if (direct(address) && doing == PLAYING) {
+            seenPlaying = second;
+        }
+    }
+
     void offline(boolean stationAlive, long second) {
         offline(stationAlive, second, 0);
     }

@@ -32,7 +32,7 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS }
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE }
 
     /** What a targeted run draws thickly (section 13), or nothing. */
     enum Aim { NONE, STALE_CALL, SELF_STOP, RELEASE, INSIDE }
@@ -41,6 +41,8 @@ abstract class HouseholdWorld implements ShellWorld {
     /** What the steps of the world draw from: the answers' own while a call of ours is out. */
     Draw scene = Draw.SCENARIO;
     final Map<Integer, EveningRoom> rooms = new HashMap<>();
+    /** When in each round of the probe a room is asked, by its number. */
+    private final Map<Integer, Integer> probedAt = new HashMap<>();
     final Map<Integer, Diary> diaries = new HashMap<>();
     final Book book = new Book();
     final EveningShell shell = new EveningShell(this);
@@ -217,6 +219,7 @@ abstract class HouseholdWorld implements ShellWorld {
                 room.lastAudio = t;
             }
         }
+        leaders().forEach(this::probe);
         for (EveningRoom room : leaders()) {
             watch(room);
             diaries.get(room.number).shows(t, room.address, room.doing);
@@ -226,6 +229,19 @@ abstract class HouseholdWorld implements ShellWorld {
         }
     }
 
+
+    /**
+     * The probe (SpeakerCheck): a transport state that differs from the last told asks for a full read, which is told
+     * and becomes the last told.
+     */
+    private void probe(EveningRoom room) {
+        int phase = probedAt.computeIfAbsent(room.number, _ -> next(Draw.PROBE, Weights.PROBE_EVERY));
+        if (t % Weights.PROBE_EVERY == phase && room.reachable && room.facts().said() != room.doing) {
+            trace(room, "the probe finds " + room.doing);
+            shell.read(room);
+            room.probed(t);
+        }
+    }
 
     /** What a room that leads sounds, and whether it has been left silent too long. */
     private void listenTo(EveningRoom room) {

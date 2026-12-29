@@ -20,6 +20,8 @@ final class Weights {
     // --- The story as a whole.
 
     static final int STEPS = 60;
+    /** Every speaker that leads and can be reached is asked its state this often (STEP-4, "The probe"). */
+    static final int PROBE_EVERY = 60;
     static final int EITHER_ROOM = 2;
     /** One story in so many has a release, but for the run that draws them thickly, where one step in so many is. */
     static final int STORY_WITH_A_RELEASE = 10;
