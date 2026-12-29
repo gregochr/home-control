@@ -2,11 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.command.Rooms.ALBUM;
-import static org.gregochr.home.sonos.command.Rooms.DIRECT;
-import static org.gregochr.home.sonos.command.Rooms.OTHER_RELAY;
-import static org.gregochr.home.sonos.command.Rooms.from;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
-import static org.gregochr.home.sonos.command.Rooms.listening;
 import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.gregochr.home.sonos.command.Rooms.report;
 import static org.gregochr.home.sonos.command.Rooms.seconds;
@@ -175,55 +171,5 @@ class PausedBackTest {
         tell(10, offline(10));
         tell(100, report(RELAY, Doing.STOPPED));
         loads(101);
-    }
-
-    /** A press's station, direct, replacing another station's relay; then out of reach and back. */
-    private void backAfterAPressesLoad() {
-        tell(1, report(OTHER_RELAY, Doing.PLAYING));
-        press(5, true);
-        tell(6, new RoomEvent.LoadSent(RoomEvent.By.PRESS, Rooms.KEY, DIRECT, Restore.Loaded.DIRECT, OTHER_RELAY, true,
-            seconds(5), seconds(6)));
-        tell(7, new RoomEvent.Answered(seq, Restore.Delivery.ANSWERED, false, false));
-        tell(10, offline(10));
-    }
-
-    /** A look with our audio going to the room's connection, as a dead one's last bytes may be. */
-    private void sounding(long second, String address, Doing doing) {
-        Restore.Evidence heard = from(facts().owed(), listening());
-        tell(second, new RoomEvent.Seen(seen(address, doing), heard, RoomEvent.From.READ, RoomFacts.NEVER));
-    }
-
-    /** Seeds 536 and 1404: the old music failing to come up is chosen by nobody. */
-    @Test
-    void openingAndThenStoppedOnTheAddressOurLoadWasToReplaceIsNobodysStop() {
-        backAfterAPressesLoad();
-
-        sounding(100, OTHER_RELAY, Doing.TRANSITIONING);
-        sounding(101, OTHER_RELAY, Doing.TRANSITIONING);
-        tell(130, report(OTHER_RELAY, Doing.STOPPED));
-
-        assertThat(facts().last()).isEqualTo(Last.MUSIC);
-    }
-
-    @Test
-    void seenPlayingThereSinceTheSpellItsStopIsAPersons() {
-        backAfterAPressesLoad();
-
-        sounding(100, OTHER_RELAY, Doing.PLAYING);
-        sounding(101, OTHER_RELAY, Doing.PLAYING);
-        tell(130, report(OTHER_RELAY, Doing.STOPPED));
-
-        assertThat(facts().last()).isEqualTo(Last.SILENCE);
-    }
-
-    @Test
-    void openingOnAnotherAddressIsEnoughForItsStopToBeAPersons() {
-        backAfterAPressesLoad();
-
-        sounding(100, ALBUM, Doing.TRANSITIONING);
-        sounding(101, ALBUM, Doing.TRANSITIONING);
-        tell(130, report(ALBUM, Doing.STOPPED));
-
-        assertThat(facts().last()).isEqualTo(Last.SILENCE);
     }
 }

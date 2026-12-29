@@ -307,10 +307,6 @@ final class RoomSight {
         if (!moving || room.owed == null || seen.address() == null || seen.address().isEmpty() || seen.direct()) {
             return;
         }
-        // Only opening where our load was to replace is the old music failing to come up, chosen by nobody.
-        if (seen.doing() == Doing.TRANSITIONING && seen.address().equals(room.owed.replaced())) {
-            return;
-        }
         if (!seen.anyRelay() || Restore.counted(room.owed, evidence).connectedSent()) {
             room.elsewhere = seen.address();
         }
