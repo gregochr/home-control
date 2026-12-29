@@ -60,6 +60,8 @@ final class Restore {
     /**
      * Music a room is owed.
      *
+     * @param number the debt's own number
+     * @param load the number of its last load, 0 if it has none
      * @param key the favourite and its version
      * @param cause why
      * @param madeAt when the debt was made, as a ticker reading
@@ -69,14 +71,15 @@ final class Restore {
      * @param loaded the address it was loaded with, or holds
      * @param delivery how that load was answered
      * @param by who sent the load: a press, a move, or for a cause without a load of ours, null
+     * @param pressAt when the press that made it was pressed, or NEVER
      * @param replacedPlaying whether the room played what the load replaced
      * @param address the address loaded, or held
      * @param replaced the address the load replaced, or null if not known
      * @param restored whether a restore of this debt has been answered: its cause then excuses no stop
      */
-    record Owed(String key, Cause cause, long madeAt, long from, long due, int tries, Loaded loaded,
-                Delivery delivery, RoomEvent.By by, boolean replacedPlaying, String address, String replaced,
-                boolean restored) {
+    record Owed(long number, long load, String key, Cause cause, long madeAt, long from, long due, int tries,
+                Loaded loaded, Delivery delivery, RoomEvent.By by, long pressAt, boolean replacedPlaying,
+                String address, String replaced, boolean restored) {
 
         /** Whether it was a move of a room heard playing. */
         boolean movedSounding() {
@@ -85,32 +88,32 @@ final class Restore {
 
         /** This debt with another cause, counted from another moment: an event of its own, not yet restored. */
         Owed because(Cause why, long since, long next) {
-            return new Owed(key, why, madeAt, since, next, tries, loaded, delivery, by, replacedPlaying,
-                address, replaced, false);
+            return new Owed(number, load, key, why, madeAt, since, next, tries, loaded, delivery, by, pressAt,
+                replacedPlaying, address, replaced, false);
         }
 
         /** This debt with its load's answer. */
         Owed answered(Delivery how) {
-            return new Owed(key, cause, madeAt, from, due, tries, loaded, how, by, replacedPlaying,
-                address, replaced, restored);
+            return new Owed(number, load, key, cause, madeAt, from, due, tries, loaded, how, by, pressAt,
+                replacedPlaying, address, replaced, restored);
         }
 
         /** This debt, its restore answered. */
         Owed restoreAnswered() {
-            return new Owed(key, cause, madeAt, from, due, tries, loaded, delivery, by, replacedPlaying, address,
-                replaced, true);
+            return new Owed(number, load, key, cause, madeAt, from, due, tries, loaded, delivery, by, pressAt,
+                replacedPlaying, address, replaced, true);
         }
 
         /** This debt due at another moment. */
         Owed dueAt(long next) {
-            return new Owed(key, cause, madeAt, from, next, tries, loaded, delivery, by, replacedPlaying, address,
-                replaced, restored);
+            return new Owed(number, load, key, cause, madeAt, from, next, tries, loaded, delivery, by, pressAt,
+                replacedPlaying, address, replaced, restored);
         }
 
         /** This debt with an age of its own, and tries. */
         Owed aged(long made, int count) {
-            return new Owed(key, cause, made, from, due, count, loaded, delivery, by, replacedPlaying,
-                address, replaced, restored);
+            return new Owed(number, load, key, cause, made, from, due, count, loaded, delivery, by, pressAt,
+                replacedPlaying, address, replaced, restored);
         }
     }
 
@@ -133,6 +136,7 @@ final class Restore {
     /**
      * What the relay has seen of listeners that may be the room's, since the debt's {@code from}.
      *
+     * @param from the moment it was counted from: counted from another, it is no evidence
      * @param joined whether one has connected since
      * @param joinedSent whether audio has gone since to one that connected since
      * @param sent whether audio has gone since to any
@@ -141,12 +145,17 @@ final class Restore {
      * @param stationFresh whether the station's audio has been fresh and sent on since
      * @param ending how the last connection ended
      */
-    record Evidence(boolean joined, boolean joinedSent, boolean sent, boolean connected, boolean connectedSent,
-                    boolean stationFresh, Ended ending) {
+    record Evidence(long from, boolean joined, boolean joinedSent, boolean sent, boolean connected,
+                    boolean connectedSent, boolean stationFresh, Ended ending) {
 
         static Evidence none() {
-            return new Evidence(false, false, false, false, false, false, Ended.NONE);
+            return new Evidence(RoomFacts.NEVER, false, false, false, false, false, false, Ended.NONE);
         }
+    }
+
+    /** The evidence, if it was counted from this debt's {@code from}; else none. */
+    static Evidence counted(Owed owed, Evidence heard) {
+        return heard.from() == owed.from() ? heard : Evidence.none();
     }
 
     /** Why a debt ends. */
@@ -203,6 +212,10 @@ final class Restore {
         if (seen.direct()) {
             return Shown.OWN_DIRECT;
         }
+        // What the debt's own address is, though it is another station's: a late load landed there.
+        if (address.equals(owed.address())) {
+            return owed.loaded() == Loaded.RELAY ? Shown.OWED_RELAY : Shown.OWN_DIRECT;
+        }
         if (address.startsWith("x-rincon:")) {
             return Shown.FOLLOWS;
         }
@@ -217,7 +230,9 @@ final class Restore {
      * the load. Never the relay's address. Where what was replaced is not known, anything else counts.
      */
     static boolean wasThere(Observation seen, Owed owed) {
-        if (owed.delivery() != Delivery.UNSURE || seen.address() == null || seen.relayed()) {
+        // Never the address that was loaded, whatever it replaced.
+        if (owed.delivery() != Delivery.UNSURE || seen.address() == null || seen.relayed()
+                || seen.address().equals(owed.address())) {
             return false;
         }
         return owed.replaced() == null ? shown(seen, owed) == Shown.OTHER : seen.address().equals(owed.replaced());
@@ -231,11 +246,18 @@ final class Restore {
         if (seen.doing() != Doing.PLAYING) {
             return false;
         }
+        // The station's own address is sound for every cause.
+        if (seen.direct()) {
+            return true;
+        }
+        if (!seen.relayed()) {
+            return false;
+        }
+        Evidence since = counted(owed, heard);
         return switch (owed.cause()) {
             case LEFT_OVER, HANDED_BACK -> false;
-            case STATION_FAILED -> heard.stationFresh();
-            case LOADED, PRESSED, LISTENER_LOST, OUT_OF_REACH -> seen.direct()
-                || seen.relayed() && soundOnRelay(owed, heard, now);
+            case STATION_FAILED -> since.stationFresh();
+            case LOADED, PRESSED, LISTENER_LOST, OUT_OF_REACH -> soundOnRelay(owed, since, now);
         };
     }
 
@@ -254,7 +276,7 @@ final class Restore {
     static long due(Owed owed, Observation seen, Evidence heard) {
         boolean first = owed.cause() == Cause.LOADED || owed.cause() == Cause.PRESSED;
         long due = owed.due();
-        if (first && owed.loaded() == Loaded.RELAY && heard.joined()) {
+        if (first && owed.loaded() == Loaded.RELAY && counted(owed, heard).joined()) {
             due = later(due, owed.from() + SETTLE);
         }
         if (owed.loaded() == Loaded.DIRECT && owed.delivery() == Delivery.ANSWERED
@@ -282,12 +304,13 @@ final class Restore {
         if (owed == null) {
             return new Leave(Why.NOTHING_OWED);
         }
+        Evidence since = counted(owed, heard);
         if (now - owed.madeAt() >= OWED_FOR) {
             return new Leave(Why.EXPIRED);
         }
         Decision answer = beforeTheRead(facts, now);
         if (answer == null) {
-            answer = byTheRead(facts, owed, seen, heard, now);
+            answer = byTheRead(facts, owed, seen, since, now);
         }
         // No wait goes past the debt's own end.
         return answer instanceof Wait wait && wait.until() - (owed.madeAt() + OWED_FOR) > 0
@@ -357,8 +380,9 @@ final class Restore {
         if (wasThere(seen, owed)) {
             return wasThereRows(facts, owed, seen, heard, now);
         }
-        boolean ours = seen.relayed()
-            || seen.direct() && !(owed.loaded() == Loaded.RELAY && owed.delivery() == Delivery.ANSWERED);
+        Shown shown = shown(seen, owed);
+        boolean ours = shown == Shown.OWED_RELAY
+            || shown == Shown.OWN_DIRECT && !(owed.loaded() == Loaded.RELAY && owed.delivery() == Delivery.ANSWERED);
         return ours ? holdingOurs(facts, owed, seen, heard, now) : new Leave(Why.CHOSEN_ELSE);
     }
 
@@ -368,7 +392,8 @@ final class Restore {
             return facts.closing() ? new Leave(Why.CHOSEN_ELSE) : new Wait(now + ASLEEP);
         }
         boolean playedThen = owed.replacedPlaying() || facts.playedThere();
-        if (playedThen && !facts.otherPressSinceHeard(owed)) {
+        // Never while the speaker has been out of reach and nothing has had sound since.
+        if (playedThen && owed.cause() != Cause.OUT_OF_REACH && !facts.otherPressSinceHeard(owed)) {
             return new Leave(seen.doing() == Doing.PAUSED ? Why.PAUSED : Why.STOPPED_BY_PERSON);
         }
         return theLoad(facts, owed, seen, heard, now);
@@ -395,7 +420,12 @@ final class Restore {
         if (facts.otherPressSinceHeard(owed)) {
             return false;
         }
-        return owed.by() == RoomEvent.By.PRESS && quickStopGone(facts, owed, now) || byItsColumn(owed, heard);
+        if (owed.by() != RoomEvent.By.PRESS) {
+            return byItsColumn(owed, heard);
+        }
+        // A press in a room with sound is heard at the press; else only a load or a press has the 30 s.
+        boolean thirty = owed.restored() || owed.cause() == Cause.LOADED || owed.cause() == Cause.PRESSED;
+        return facts.heardSincePress() || thirty && quickStopGone(facts, owed, now) || byItsColumn(owed, heard);
     }
 
     private static boolean byItsColumn(Owed owed, Evidence heard) {
@@ -418,7 +448,9 @@ final class Restore {
      */
     private static boolean quickStopGone(RoomFacts facts, Owed owed, long now) {
         boolean pressedSince = facts.pressedAt() != RoomFacts.NEVER && facts.pressedAt() - owed.from() > 0;
-        return !pressedSince && (facts.undone() || now - facts.pressedAt() > RoomFacts.QUICK);
+        Wish.Press press = facts.wish().press();
+        boolean undone = press != null && facts.wish().undone() == press.number();
+        return !pressedSince && (undone || now - facts.pressedAt() > RoomFacts.QUICK);
     }
 
     /** Rows 22 to 24: the wait, the limit and the load. */

@@ -45,37 +45,37 @@ final class EveningShell {
     }
 
     void tick(EveningRoom room) {
-        boolean asleep = room.facts == room.asked && at(world.second()) - room.waitUntil < 0;
-        if (room.facts.owed() == null || !closing && (asleep || world.second() < room.notBefore)) {
+        boolean asleep = room.book.version(room.name()) == room.asked && at(world.second()) - room.waitUntil < 0;
+        if (room.facts().owed() == null || !closing && (asleep || world.second() < room.notBefore)) {
             return;
         }
         Restore.Observation seen = room.observation();
-        tell(room, new RoomEvent.Read(seen));
+        tell(room, new RoomEvent.Read(seen, at(world.second())));
         Restore.Decision decision = decide(room, seen);
         if (!whileReading.isEmpty()) {
             // The answer is applied only if the facts are still the same.
-            RoomFacts before = room.facts;
+            RoomFacts before = room.facts();
             List<Runnable> due = List.copyOf(whileReading);
             whileReading.clear();
             due.forEach(Runnable::run);
-            if (decision instanceof Restore.Send || !room.facts.equals(before)) {
+            if (decision instanceof Restore.Send || !room.facts().equals(before)) {
                 decision = decide(room, seen);
             }
         }
         world.trace(room, seen.address() + " " + seen.doing() + " "
-            + (room.facts.owed() == null ? "-" : room.facts.owed().cause()) + " -> " + decision);
+            + (room.facts().owed() == null ? "-" : room.facts().owed().cause()) + " -> " + decision);
         apply(room, decision);
-        room.asked = room.facts;
+        room.asked = room.book.version(room.name());
     }
 
     private Restore.Decision decide(EveningRoom room, Restore.Observation seen) {
-        return Restore.decide(room.facts, seen, room.heard(world.stationAlive()), at(world.second()));
+        return Restore.decide(room.facts(), seen, room.heard(world.stationAlive()), at(world.second()));
     }
 
     private void apply(EveningRoom room, Restore.Decision decision) {
         switch (decision) {
             case Restore.Send _ -> {
-                tell(room, new RoomEvent.Restoring());
+                tell(room, new RoomEvent.Restoring(room.facts().owed().number()));
                 send(room);
             }
             case Restore.Wait wait -> room.waitUntil = wait.until();
@@ -83,15 +83,19 @@ final class EveningShell {
         }
     }
 
+    private void left(EveningRoom room, Restore.Why why) {
+        tell(room, new RoomEvent.Left(why, room.facts().owed().number(), at(world.second())));
+    }
+
     private void end(EveningRoom room, Restore.Why why) {
-        Restore.Owed owed = room.facts.owed();
+        Restore.Owed owed = room.facts().owed();
         if (owed == null) {
             // Paid while the read was out.
             return;
         }
         if (why == Restore.Why.HANDED_ON) {
-            tell(room.heir, new RoomEvent.Inherit(room.facts));
-            tell(room, new RoomEvent.Left(why, at(world.second())));
+            tell(room.heir, new RoomEvent.Inherit(room.name()));
+            left(room, why);
             tell(room, new RoomEvent.Regrouped(true));
             if (closing) {
                 tick(room.heir);
@@ -99,7 +103,7 @@ final class EveningShell {
             return;
         }
         boolean joined = room.heard(world.stationAlive()).joined();
-        tell(room, new RoomEvent.Left(why, at(world.second())));
+        left(room, why);
         boolean atRest = room.doing == STOPPED || room.doing == PAUSED;
         if (owed.loaded() == Restore.Loaded.RELAY && !joined && atRest && room.reachable
                 && EveningRoom.relay(room.address) && why != Restore.Why.UNREACHABLE) {
@@ -117,26 +121,26 @@ final class EveningShell {
 
     private void send(EveningRoom room) {
         restores++;
-        Address own = EveningRoom.ownOf(room.facts.owed().key());
-        room.sent(By.RESTORE, own, world.second());
+        Address own = EveningRoom.ownOf(room.facts().owed().key());
+        long load = room.sent(By.RESTORE, own, RoomFacts.NEVER, world.second());
         if (room.sendsTimeOutTaken) {
             room.drop(Restore.Ended.BY_SPEAKER);
             room.address = own;
             room.doing = STOPPED;
             room.opening = false;
             room.report(world.stationAlive(), world.second());
-            tell(room, new RoomEvent.Answered(Restore.Delivery.UNSURE, false));
+            room.answered(load, Restore.Delivery.UNSURE, false, world.second());
             backOff(room);
         } else if (room.refuses) {
-            tell(room, new RoomEvent.Answered(Restore.Delivery.ANSWERED, true));
+            room.answered(load, Restore.Delivery.ANSWERED, true, world.second());
             backOff(room);
         } else if (room.sendFails) {
             room.sendFails = false;
-            tell(room, new RoomEvent.Answered(null, false));
+            room.answered(load, null, false, world.second());
             backOff(room);
         } else if (room.sendTimesOut) {
             room.sendTimesOut = false;
-            tell(room, new RoomEvent.Answered(Restore.Delivery.UNSURE, false));
+            room.answered(load, Restore.Delivery.UNSURE, false, world.second());
             backOff(room);
         } else {
             room.failures = 0;
@@ -145,7 +149,7 @@ final class EveningShell {
             room.doing = TRANSITIONING;
             room.opening = true;
             room.openFrom = world.second();
-            tell(room, new RoomEvent.Answered(Restore.Delivery.ANSWERED, false));
+            room.answered(load, Restore.Delivery.ANSWERED, false, world.second());
             room.report(world.stationAlive(), world.second());
         }
     }

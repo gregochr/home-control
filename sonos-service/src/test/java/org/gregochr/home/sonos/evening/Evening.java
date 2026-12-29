@@ -112,7 +112,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         /** The speaker is unreachable; arg: empty, or LINGERS and the seconds the relay goes on writing into its
          * connection before it drops it as stuck. */
         AWAY,
-        /** It is back; arg: its state, and optionally its address. */
+        /** It is back; arg: its state, and optionally its address, or STALE: it says PLAYING on the connection it
+         * had and fetches nothing. */
         BACK,
         /** The next load the service sends certainly never reaches the speaker. */
         NEXT_SEND_FAILS,

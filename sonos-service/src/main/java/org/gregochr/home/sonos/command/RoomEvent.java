@@ -7,17 +7,32 @@ import org.gregochr.home.sonos.command.Restore.Evidence;
 import org.gregochr.home.sonos.command.Restore.Loaded;
 import org.gregochr.home.sonos.command.Restore.Observation;
 
-/** One thing learned of a room, which changes its {@link RoomFacts}. */
+/**
+ * One thing learned of a room, which changes its {@link RoomFacts}. It is told as a {@link Told}: with the moment it
+ * happened and the number its source gave it. Addresses are in their one normal form (RelayUris.normal), made where
+ * they enter.
+ */
 sealed interface RoomEvent {
 
     /** Who sends a load. */
     enum By { PRESS, MOVE, RESTORE }
 
-    /** A press here: music, or silence; for silence whether it reached the speaker. */
-    record Press(boolean music, boolean ran) implements RoomEvent {
+    /** What a command did to the speaker when it ran. */
+    enum Did { PAUSED, PLAYED, NOTHING }
+
+    /**
+     * A press here, told when it is accepted or refused: music, or silence. For play-or-pause, the opposite of what
+     * was shown, until its run says what it did. {@code sounding} says a plain play found the room with sound, when
+     * it is heard at the press (a play of something loaded is not). Its number is the press's.
+     */
+    record Press(boolean music, boolean sounding) implements RoomEvent {
     }
 
-    /** A command for the group waits to run, or none does. */
+    /** The command of the press numbered {@code press} ran, and did this; told only if it reached the speaker. */
+    record PressRan(long press, Did did) implements RoomEvent {
+    }
+
+    /** A command for the group is accepted and not run ({@code is}), or one of them has been. */
     record Waiting(boolean is) implements RoomEvent {
     }
 
@@ -25,32 +40,43 @@ sealed interface RoomEvent {
     record Judging(boolean is) implements RoomEvent {
     }
 
-    /** A load with Play goes out. */
-    record LoadSent(By by, String key, String address, Loaded loaded, String replaced,
-                    boolean replacedPlaying) implements RoomEvent {
+    /** A load with Play goes out; its number is the load's. {@code pressedAt} is its press's time, else NEVER. */
+    record LoadSent(By by, String key, String address, Loaded loaded, String replaced, boolean replacedPlaying,
+                    long pressedAt) implements RoomEvent {
     }
 
     /**
-     * How the load ended: {@code how} is null if it certainly never reached the speaker; {@code failed} says the
-     * speaker is known to have refused it, when only the sender's own back-off is waited.
+     * How the load numbered {@code load} ended: {@code how} is null if it certainly never reached the speaker;
+     * {@code failed} says the speaker is known to have refused it, when only the sender's own back-off is waited.
      */
-    record Answered(Delivery how, boolean failed) implements RoomEvent {
+    record Answered(long load, Delivery how, boolean failed) implements RoomEvent {
     }
 
-    /** A plain play, next or previous ran on a room holding this address. */
-    record PlainPlay(String key, String address, Loaded loaded) implements RoomEvent {
+    /** A plain play, next or previous goes out to a room holding this address; its number is the load's. */
+    record PlainPlay(String key, String address, Loaded loaded, long pressedAt) implements RoomEvent {
     }
 
-    /** The speaker reports; {@code ours} is a stop that is our own load's. */
-    record Report(Observation seen, Evidence heard, boolean ours) implements RoomEvent {
+    /** A play of something that makes no debt (an album, a playlist, a stream) went out. */
+    record OtherPlayed() implements RoomEvent {
     }
 
-    /** A read of the speaker, answered or not. */
-    record Read(Observation seen) implements RoomEvent {
+    /** The speaker reports; its number is the notify's. {@code heard} was counted when the report was taken. */
+    record Report(Observation seen, Evidence heard) implements RoomEvent {
     }
 
-    /** A station is judged failed, a listener lost, or a room found left over; {@code number} is the event's. */
-    record Judged(Cause cause, long number, String key, String address, Loaded loaded) implements RoomEvent {
+    /** A read of the speaker, answered or not: the Told's mark is when it began. */
+    record Read(Observation seen, long ended) implements RoomEvent {
+    }
+
+    /** Audio began to reach a listener of a room that says it plays. */
+    record SoundBegins(Observation seen, Evidence heard) implements RoomEvent {
+    }
+
+    /**
+     * A station is judged failed, a listener lost, or a room found left over. The Told's mark is when it was judged and
+     * its number this cause's own; {@code since} is when the thing judged happened.
+     */
+    record Judged(Cause cause, long since, String key, String address, Loaded loaded) implements RoomEvent {
     }
 
     /** The speaker has gone offline; {@code address} is the station's it last held, or null if it was not ours. */
@@ -65,15 +91,19 @@ sealed interface RoomEvent {
     record Regrouped(boolean leads) implements RoomEvent {
     }
 
-    /** The debt of the room that led this music before. */
-    record Inherit(RoomFacts from) implements RoomEvent {
+    /** It takes over from the room that led this music before (handled by {@link Memory}, which has both). */
+    record Inherit(String from) implements RoomEvent {
     }
 
-    /** The debt ends, decided on a read begun at {@code readAt}. */
-    record Left(Restore.Why why, long readAt) implements RoomEvent {
+    /** It joined the group led by {@code leader}, and takes over that group's record (handled by {@link Memory}). */
+    record Joined(String leader) implements RoomEvent {
     }
 
-    /** A restore is about to go. */
-    record Restoring() implements RoomEvent {
+    /** The debt numbered {@code debt} ends, decided on a read begun at {@code readAt}. */
+    record Left(Restore.Why why, long debt, long readAt) implements RoomEvent {
+    }
+
+    /** A restore of the debt numbered {@code debt} is about to go. */
+    record Restoring(long debt) implements RoomEvent {
     }
 }

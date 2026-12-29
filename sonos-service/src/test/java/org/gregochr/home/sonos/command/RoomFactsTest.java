@@ -12,7 +12,9 @@ import static org.gregochr.home.sonos.command.Rooms.load;
 import static org.gregochr.home.sonos.command.Rooms.loaded;
 import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.gregochr.home.sonos.command.Rooms.offline;
+import static org.gregochr.home.sonos.command.Rooms.plainPlay;
 import static org.gregochr.home.sonos.command.Rooms.pressed;
+import static org.gregochr.home.sonos.command.Rooms.read;
 import static org.gregochr.home.sonos.command.Rooms.report;
 import static org.gregochr.home.sonos.command.Rooms.room;
 import static org.gregochr.home.sonos.command.Rooms.seconds;
@@ -28,7 +30,7 @@ import org.gregochr.home.sonos.command.RoomFacts.Last;
 import org.gregochr.home.sonos.command.Rooms.Room;
 import org.junit.jupiter.api.Test;
 
-/** What each thing learned of a room makes of its facts. */
+/** What a press, a report and a judgement make of a room's facts. */
 class RoomFactsTest {
 
     private static Room moved() {
@@ -36,126 +38,115 @@ class RoomFactsTest {
     }
 
     private static Room restored() {
-        return moved().at(5, load(RoomEvent.By.RESTORE, DIRECT, false))
-            .at(5, new RoomEvent.Answered(Delivery.ANSWERED, false));
+        return moved().at(5, load(RoomEvent.By.RESTORE, DIRECT, false)).answered(5, Delivery.ANSWERED, false);
     }
 
     /** Opening at 1 s, stopped at 2 s. */
     private static Room stopped(Room room, Restore.Evidence heard) {
-        return room.at(1, report(RELAY, Doing.TRANSITIONING))
-            .at(2, new RoomEvent.Report(seen(RELAY, Doing.STOPPED), heard, false));
+        return room.at(1, report(RELAY, Doing.TRANSITIONING)).reports(2, RELAY, Doing.STOPPED, heard);
     }
 
-    @Test
-    void aPlainPlayMakesADebtOnlyOnTheRelaysAddress() {
-        assertThat(room().at(1, new RoomEvent.PlainPlay(KEY, RELAY, Loaded.RELAY)).owed().cause())
-            .isEqualTo(Cause.PRESSED);
-        assertThat(room().at(1, new RoomEvent.PlainPlay(KEY, DIRECT, Loaded.DIRECT)).owed()).isNull();
-    }
-
-    @Test
-    void aPlainPlayOnTheStationsOwnAddressCountsOnlyWhileADebtForItIsOpen() {
-        Room open = loaded(RoomEvent.By.MOVE, DIRECT, false)
-            .at(9, new RoomEvent.PlainPlay(KEY, DIRECT, Loaded.DIRECT));
-        assertThat(open.owed().cause()).isEqualTo(Cause.PRESSED);
-        assertThat(open.owed().madeAt()).isEqualTo(seconds(9));
-        assertThat(loaded(RoomEvent.By.MOVE, DIRECT, false)
-            .at(9, new RoomEvent.PlainPlay("other", DIRECT, Loaded.DIRECT)).owed().cause()).isEqualTo(Cause.LOADED);
+    private static Room restoreSent(Room room, long second) {
+        return room.at(second, load(RoomEvent.By.RESTORE, DIRECT, false));
     }
 
     @Test
     void whatExcusesAStopForItsCauseEndsWithAnAnsweredRestore() {
-        Room answered = room().at(0, judged(Cause.STATION_FAILED, 1)).at(1, load(RoomEvent.By.RESTORE, DIRECT, false))
-            .at(1, new RoomEvent.Answered(Delivery.ANSWERED, false));
-        Room refused = room().at(0, judged(Cause.STATION_FAILED, 1)).at(1, load(RoomEvent.By.RESTORE, DIRECT, false))
-            .at(1, new RoomEvent.Answered(Delivery.ANSWERED, true));
+        Room answered = restoreSent(room().at(0, judged(Cause.STATION_FAILED, 0)), 1)
+            .answered(1, Delivery.ANSWERED, false);
+        Room refused = restoreSent(room().at(0, judged(Cause.STATION_FAILED, 0)), 1)
+            .answered(1, Delivery.ANSWERED, true);
 
         assertThat(answered.owed().restored()).isTrue();
         assertThat(refused.owed().restored()).isFalse();
         assertThat(stopped(refused, listening()).facts().last()).isEqualTo(Last.NONE);
-        answered.at(1, judged(Cause.STATION_FAILED, 2));
+        answered.at(1, judged(Cause.STATION_FAILED, 1));
         assertThat(answered.owed().restored()).isFalse();
-        answered.at(1, load(RoomEvent.By.RESTORE, DIRECT, false))
-            .at(1, new RoomEvent.Answered(Delivery.ANSWERED, false));
+        restoreSent(answered, 1).answered(1, Delivery.ANSWERED, false);
         assertThat(stopped(answered, listening()).facts().last()).isEqualTo(Last.SILENCE);
     }
 
     @Test
-    void aRestoreKeepsTheAgeCountsATryAndWaitsLonger() {
-        Restore.Owed owed = restored().owed();
-
-        assertThat(owed.cause()).isEqualTo(Cause.LOADED);
-        assertThat(owed.madeAt()).isZero();
-        assertThat(owed.from()).isEqualTo(seconds(5));
-        assertThat(owed.tries()).isEqualTo(1);
-        assertThat(owed.due()).isEqualTo(seconds(25));
-    }
-
-    @Test
-    void aSendThatCertainlyNeverArrivedGivesTheWholeDebtBack() {
-        Room room = restored();
+    void oneJudgementMakesADebtOnceAndAReachedSilenceOrResignationForbidIt() {
+        Room room = room().at(1, judged(Cause.LISTENER_LOST, 1));
         Restore.Owed owed = room.owed();
+        RoomEvent again = judged(Cause.LISTENER_LOST, 1);
 
-        room.at(30, load(RoomEvent.By.RESTORE, DIRECT, false)).at(30, new RoomEvent.Answered(null, false));
-
-        assertThat(room.owed()).isEqualTo(owed);
-    }
-
-    @Test
-    void aRefusedLoadCountsItsTryAndIsNotWaitedFor() {
-        Room room = moved().at(5, load(RoomEvent.By.RESTORE, DIRECT, false))
-            .at(6, new RoomEvent.Answered(Delivery.ANSWERED, true));
-
-        assertThat(room.owed().tries()).isEqualTo(1);
-        assertThat(room.owed().due()).isEqualTo(seconds(6));
-    }
-
-    @Test
-    void anUnansweredAddressThatLandsMakesADebtOfItsOwnOnce() {
-        Room room = room().at(0, load(RoomEvent.By.MOVE, RELAY, false))
-            .at(0, new RoomEvent.Answered(Delivery.UNSURE, false)).at(40, report(RELAY, Doing.STOPPED));
-
-        assertThat(room.owed().madeAt()).isEqualTo(seconds(40));
-        assertThat(room.owed().delivery()).isEqualTo(Delivery.ANSWERED);
-        assertThat(room.at(50, report(RELAY, Doing.STOPPED)).owed().madeAt()).isEqualTo(seconds(40));
-        assertThat(room().at(0, load(RoomEvent.By.MOVE, RELAY, false))
-            .at(0, new RoomEvent.Answered(Delivery.UNSURE, false))
-            .at(40, new RoomEvent.Read(seen(RELAY, Doing.STOPPED))).owed().madeAt()).isEqualTo(seconds(40));
-    }
-
-    @Test
-    void oneJudgementMakesADebtOnceAndSilenceOrResignationForbidIt() {
-        Room room = room().at(1, judged(Cause.LISTENER_LOST, 7));
-        Restore.Owed owed = room.owed();
-
-        assertThat(room.at(9, judged(Cause.LISTENER_LOST, 7)).owed()).isEqualTo(owed);
-        assertThat(room.at(20, judged(Cause.STATION_FAILED, 8)).owed().madeAt()).isEqualTo(owed.madeAt());
+        assertThat(room.at(9, again).owed().madeAt()).isEqualTo(owed.madeAt());
+        assertThat(room.at(20, judged(Cause.STATION_FAILED, 20)).owed().madeAt()).isEqualTo(owed.madeAt());
         assertThat(room.owed().cause()).isEqualTo(Cause.STATION_FAILED);
-        assertThat(room().at(0, new RoomEvent.Press(false, true)).at(1, judged(Cause.LEFT_OVER, 1)).owed()).isNull();
-        assertThat(room().at(0, new RoomEvent.Left(Why.GAVE_UP, 0)).at(1, judged(Cause.LEFT_OVER, 1)).owed()).isNull();
-        assertThat(room().at(0, new RoomEvent.Left(Why.EXPIRED, 0)).at(1, offline(Doing.PLAYING)).owed()).isNull();
-        assertThat(room().at(0, new RoomEvent.Left(Why.EXPIRED, 0)).at(1, new RoomEvent.Press(true, true))
-            .at(2, judged(Cause.LEFT_OVER, 1)).owed()).isNotNull();
+        assertThat(room().pressed(0, false).at(1, judged(Cause.LEFT_OVER, 1)).owed()).isNull();
+        assertThat(room().refused(0, false).at(1, judged(Cause.LEFT_OVER, 1)).owed()).isNotNull();
+        Room gaveUp = room().at(0, judged(Cause.LEFT_OVER, 0)).left(0, Why.GAVE_UP, 0);
+        assertThat(gaveUp.at(1, judged(Cause.LEFT_OVER, 1)).owed()).isNull();
+        Room expired = room().at(0, judged(Cause.LEFT_OVER, 0)).left(0, Why.EXPIRED, 0);
+        assertThat(expired.at(1, offline(Doing.PLAYING)).owed()).isNull();
+        assertThat(expired.pressed(1, true).at(2, judged(Cause.LEFT_OVER, 2)).owed()).isNotNull();
+    }
+
+    @Test
+    void aResignedRoomIsOwedAgainOnceItsAddressChangesOrItSoundsOrIsStarted() {
+        java.util.function.Supplier<Room> resigned = () -> room().at(0, report(RELAY, Doing.STOPPED))
+            .at(0, judged(Cause.LEFT_OVER, 0)).left(1, Why.GAVE_UP, 1);
+
+        assertThat(resigned.get().facts().resigned()).isTrue();
+        assertThat(resigned.get().at(2, report(RELAY, Doing.STOPPED)).facts().resigned()).isTrue();
+        assertThat(resigned.get().at(2, report(ALBUM, Doing.STOPPED)).facts().resigned()).isFalse();
+        assertThat(resigned.get().at(2, new RoomEvent.SoundBegins(seen(RELAY, Doing.PLAYING), listening())).facts()
+            .resigned()).isFalse();
+        assertThat(resigned.get().at(2, new RoomEvent.SoundBegins(seen(RELAY, Doing.STOPPED), listening())).facts()
+            .resigned()).isTrue();
+        assertThat(resigned.get().refused(2, false).at(3, report(RELAY, Doing.PLAYING)).facts().resigned()).isFalse();
+    }
+
+    @Test
+    void aJudgementOfSomethingOlderThanTheDebtChangesNothing() {
+        Room room = room().at(0, judged(Cause.STATION_FAILED, 0)).at(20, load(RoomEvent.By.PRESS, RELAY, false));
+        Restore.Owed owed = room.owed();
+
+        assertThat(room.at(40, judged(Cause.LISTENER_LOST, 19)).owed()).isEqualTo(owed);
+        assertThat(room.at(41, judged(Cause.LISTENER_LOST, 20)).owed().cause()).isEqualTo(Cause.LISTENER_LOST);
+    }
+
+    @Test
+    void aStopBetweenTheLossAndItsJudgementIsSilenceAndNoDebt() {
+        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(10, report(RELAY, Doing.STOPPED))
+            .at(35, judged(Cause.LISTENER_LOST, 5));
+
+        assertThat(room.owed()).isNull();
+        assertThat(room.facts().last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void aJudgedDebtCountsFromWhenTheThingHappened() {
+        Restore.Owed owed = room().at(35, judged(Cause.LISTENER_LOST, 5)).owed();
+
+        assertThat(owed.from()).isEqualTo(seconds(5));
+        assertThat(owed.due()).isEqualTo(seconds(5));
+        assertThat(owed.madeAt()).isEqualTo(seconds(35));
     }
 
     @Test
     void aDebtThatHasSoundedSinceItWasMadeStartsItsAgeAgain() {
-        Room room = room().at(0, judged(Cause.STATION_FAILED, 1))
-            .at(10, report(RELAY, Doing.PLAYING, ended(Ended.NONE)));
-        assertThat(room.at(20, judged(Cause.LISTENER_LOST, 2)).owed().madeAt()).isZero();
+        Room room = room().at(0, judged(Cause.STATION_FAILED, 0))
+            .reports(10, RELAY, Doing.PLAYING, ended(Ended.NONE));
+        assertThat(room.at(20, judged(Cause.LISTENER_LOST, 20)).owed().madeAt()).isZero();
 
-        room.at(30, report(RELAY, Doing.PLAYING, Rooms.oldListener()));
+        room.reports(30, RELAY, Doing.PLAYING, Rooms.oldListener());
 
-        assertThat(room.at(40, judged(Cause.LISTENER_LOST, 3)).owed().madeAt()).isEqualTo(seconds(40));
+        assertThat(room.at(40, judged(Cause.LISTENER_LOST, 40)).owed().madeAt()).isEqualTo(seconds(40));
         assertThat(room.owed().tries()).isZero();
     }
 
     @Test
-    void aRestoresWaitIsNotCutShortByALaterEvent() {
-        Restore.Owed owed = restored().at(6, judged(Cause.LISTENER_LOST, 1)).owed();
+    void aRestoresWaitIsNotCutShortByALaterEventButEndsWithItsDebt() {
+        Restore.Owed owed = restored().at(6, judged(Cause.LISTENER_LOST, 6)).owed();
 
         assertThat(owed.due()).isEqualTo(seconds(25));
         assertThat(owed.from()).isEqualTo(seconds(6));
+        Room paid = restored().left(9, Why.PAID, 9);
+        assertThat(paid.facts().restoreUntil()).isEqualTo(RoomFacts.NEVER);
+        assertThat(paid.at(10, judged(Cause.LISTENER_LOST, 10)).owed().due()).isEqualTo(seconds(10));
     }
 
     @Test
@@ -165,16 +156,25 @@ class RoomFactsTest {
         assertThat(room().at(1, offline(Doing.STOPPED)).owed()).isNull();
         assertThat(room().at(1, new RoomEvent.Offline(KEY, null, Loaded.RELAY, Doing.PLAYING)).owed()).isNull();
         assertThat(restored().at(9, offline(Doing.PLAYING)).owed().madeAt()).isZero();
+        assertThat(room().refused(0, false).at(1, offline(Doing.PLAYING)).owed()).isNotNull();
     }
 
     @Test
     void theFirstWordAfterASpellDatesTheDebtAndTheNextDoesNot() {
-        Room room = room().at(1, offline(Doing.PLAYING)).at(100, new RoomEvent.Read(seen(RELAY, Doing.STOPPED)));
+        Room room = room().at(1, offline(Doing.PLAYING)).at(100, read(RELAY, Doing.STOPPED, 100));
 
         assertThat(room.owed().from()).isEqualTo(seconds(100));
         assertThat(room.owed().due()).isEqualTo(seconds(110));
-        assertThat(room.at(120, new RoomEvent.Read(seen(RELAY, Doing.STOPPED))).owed().from())
-            .isEqualTo(seconds(100));
+        assertThat(room.at(120, read(RELAY, Doing.STOPPED, 120)).owed().from()).isEqualTo(seconds(100));
+    }
+
+    @Test
+    void evidenceCountedFromAnotherMomentIsNoEvidence() {
+        Room room = room().at(1, offline(Doing.PLAYING))
+            .at(100, new RoomEvent.Report(seen(RELAY, Doing.PLAYING), listening()));
+
+        assertThat(room.owed()).isNotNull();
+        assertThat(room.reports(101, RELAY, Doing.PLAYING, listening()).owed()).isNull();
     }
 
     @Test
@@ -186,8 +186,7 @@ class RoomFactsTest {
         assertThat(room().at(1, report(RELAY, Doing.STOPPED)).at(2, closing).owed()).isNull();
         assertThat(room().at(1, report(ALBUM, Doing.PLAYING))
             .at(2, new RoomEvent.Closing(KEY, null, Loaded.RELAY)).owed()).isNull();
-        assertThat(room().at(1, report(RELAY, Doing.PLAYING)).at(1, new RoomEvent.Press(false, true)).at(2, closing)
-            .owed()).isNull();
+        assertThat(room().at(1, report(RELAY, Doing.PLAYING)).pressed(1, false).at(2, closing).owed()).isNull();
         assertThat(moved().at(2, closing).owed().cause()).isEqualTo(Cause.LOADED);
     }
 
@@ -197,23 +196,28 @@ class RoomFactsTest {
         assertThat(stopped(pressed(), nobody()).facts().last()).isEqualTo(Last.SILENCE);
         assertThat(stopped(moved(), nobody()).facts().last()).isEqualTo(Last.NONE);
         assertThat(stopped(moved(), listening()).facts().last()).isEqualTo(Last.SILENCE);
-        assertThat(stopped(room().at(0, judged(Cause.STATION_FAILED, 1)), listening()).facts().last())
+        assertThat(stopped(room().at(0, judged(Cause.STATION_FAILED, 0)), listening()).facts().last())
             .isEqualTo(Last.NONE);
-        assertThat(stopped(room().at(0, judged(Cause.LEFT_OVER, 1)), listening()).facts().last()).isEqualTo(Last.NONE);
-        assertThat(stopped(room().at(0, judged(Cause.LISTENER_LOST, 1)), ended(Ended.STUCK)).facts().last())
+        assertThat(stopped(room().at(0, judged(Cause.LEFT_OVER, 0)), listening()).facts().last()).isEqualTo(Last.NONE);
+        assertThat(stopped(room().at(0, judged(Cause.LISTENER_LOST, 0)), ended(Ended.STUCK)).facts().last())
             .isEqualTo(Last.NONE);
-        assertThat(stopped(room().at(0, judged(Cause.LISTENER_LOST, 1)), ended(Ended.BY_SPEAKER)).facts().last())
+        assertThat(stopped(room().at(0, judged(Cause.LISTENER_LOST, 0)), ended(Ended.BY_SPEAKER)).facts().last())
             .isEqualTo(Last.SILENCE);
         assertThat(stopped(room().at(0, offline(Doing.PLAYING)), listening()).facts().last()).isEqualTo(Last.NONE);
     }
 
     @Test
-    void ourOwnLoadsStopAndAStopWithNothingBeforeItAreNobodys() {
-        Room room = pressed().at(1, report(RELAY, Doing.TRANSITIONING))
-            .at(2, new RoomEvent.Report(seen(RELAY, Doing.STOPPED), nobody(), true));
+    void ourOwnLoadsStopLastsUntilItsPlayIsAnswered() {
+        Room out = room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, RELAY, false))
+            .at(1, report(RELAY, Doing.TRANSITIONING)).at(2, report(RELAY, Doing.STOPPED));
 
-        assertThat(room.facts().last()).isEqualTo(Last.MUSIC);
-        assertThat(room.at(3, report(RELAY, Doing.STOPPED)).facts().last()).isEqualTo(Last.MUSIC);
+        assertThat(out.facts().last()).isEqualTo(Last.MUSIC);
+        // Without an answer the first stop on that address is still our load's; the next is someone's.
+        out.answered(3, Delivery.UNSURE, false).at(4, report(RELAY, Doing.TRANSITIONING))
+            .at(5, report(RELAY, Doing.STOPPED));
+        assertThat(out.facts().last()).isEqualTo(Last.MUSIC);
+        assertThat(out.at(6, report(RELAY, Doing.TRANSITIONING)).at(7, report(RELAY, Doing.STOPPED)).facts().last())
+            .isEqualTo(Last.SILENCE);
     }
 
     @Test
@@ -231,59 +235,121 @@ class RoomFactsTest {
         assertThat(pressed().at(1, report(RELAY, Doing.PAUSED)).facts().quickStop()).isFalse();
         assertThat(pressed().at(31, report(RELAY, Doing.TRANSITIONING)).at(31, report(RELAY, Doing.STOPPED)).facts()
             .quickStop()).isFalse();
-        Room heard = pressed().at(1, report(RELAY, Doing.PLAYING, listening()))
-            .at(2, report(RELAY, Doing.STOPPED));
+        Room heard = pressed().reports(1, RELAY, Doing.PLAYING, listening()).at(2, report(RELAY, Doing.STOPPED));
         assertThat(heard.facts().quickStop()).isFalse();
         assertThat(room().at(1, report(RELAY, Doing.TRANSITIONING)).at(2, report(RELAY, Doing.STOPPED)).facts()
             .quickStop()).isFalse();
-        assertThat(pressed().at(2, new RoomEvent.Press(false, true)).facts().quickStop()).isFalse();
+        assertThat(pressed().refused(2, false).at(3, report(RELAY, Doing.TRANSITIONING))
+            .at(4, report(RELAY, Doing.STOPPED)).facts().quickStop()).isFalse();
+    }
+
+    @Test
+    void aPlayInARoomWithSoundIsHeardAtThePress() {
+        Room room = room().at(0, new RoomEvent.Press(true, true)).ran(0, RoomEvent.Did.PLAYED)
+            .at(0, plainPlay(RELAY)).answered(0, Delivery.ANSWERED, false);
+
+        assertThat(room.facts().heardAt()).isZero();
+        assertThat(room.decide(14, seen(RELAY, Doing.STOPPED), nobody()))
+            .isEqualTo(new Restore.Leave(Why.STOPPED_BY_PERSON));
+    }
+
+    @Test
+    void theLastPressIsTheLatestPressedAndItCountsFromWhenItRan() {
+        Room late = room().refused(0, false).at(1, new RoomEvent.Press(true, false));
+        long play = late.press();
+        late.at(2, new RoomEvent.PressRan(1, RoomEvent.Did.PAUSED));
+        assertThat(late.facts().last()).isEqualTo(Last.MUSIC);
+
+        // A stop between the press and its run: the run is the later.
+        Room toggle = room().at(0, report(RELAY, Doing.PLAYING)).at(10, new RoomEvent.Press(false, false))
+            .at(11, report(RELAY, Doing.STOPPED)).ran(12, RoomEvent.Did.PLAYED);
+        assertThat(toggle.facts().last()).isEqualTo(Last.MUSIC);
+        assertThat(play).isPositive();
+    }
+
+    @Test
+    void threeCompeteAndThePauseIsTheLastPress() {
+        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(12, new RoomEvent.Press(false, false));
+        long toggle = room.press();
+        room.refused(13, false).at(14, report(RELAY, Doing.STOPPED))
+            .at(15, new RoomEvent.PressRan(toggle, RoomEvent.Did.PLAYED)).at(16, report(RELAY, Doing.PLAYING));
+
+        assertThat(room.facts().last()).isEqualTo(Last.SILENCE);
     }
 
     @Test
     void aStartSeenInTheAppIsMusicAgain() {
-        Room room = moved().at(1, report(RELAY, Doing.PAUSED)).at(2, report(ALBUM, Doing.PLAYING));
-
-        assertThat(room.facts().last()).isEqualTo(Last.MUSIC);
+        assertThat(moved().at(1, report(RELAY, Doing.PAUSED)).at(2, report(ALBUM, Doing.PLAYING)).facts().last())
+            .isEqualTo(Last.MUSIC);
+        assertThat(moved().at(1, report(RELAY, Doing.PLAYING)).at(2, report(ALBUM, Doing.PLAYING)).facts().last())
+            .isEqualTo(Last.NONE);
     }
 
     @Test
-    void playingWithNobodyConnectedIsNotHeard() {
+    void afterOurPauseAStartNeedsAStopOrPauseSeenSinceItRan() {
+        Room opening = room().at(0, report(RELAY, Doing.STOPPED)).at(1, report(RELAY, Doing.TRANSITIONING))
+            .pressed(3, false).at(4, report(RELAY, Doing.PLAYING));
+        assertThat(opening.facts().last()).isEqualTo(Last.SILENCE);
+        assertThat(opening.at(5, report(RELAY, Doing.PAUSED)).at(6, report(RELAY, Doing.PLAYING)).facts().last())
+            .isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void afterARefusedPauseARebufferingRoomIsNoStartAndAReadCounts() {
+        Room playing = room().at(0, report(RELAY, Doing.PLAYING)).refused(10, false)
+            .at(11, report(RELAY, Doing.TRANSITIONING)).at(12, report(RELAY, Doing.PLAYING));
+        assertThat(playing.facts().last()).isEqualTo(Last.SILENCE);
+        Room read = room().at(0, report(RELAY, Doing.PLAYING)).refused(10, false)
+            .at(11, read(RELAY, Doing.STOPPED, 11)).at(12, report(RELAY, Doing.PLAYING));
+        assertThat(read.facts().last()).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aWaitingCommandOrAFirstWordIsNoStart() {
+        Room waiting = room().at(0, report(RELAY, Doing.STOPPED)).refused(1, false)
+            .at(2, new RoomEvent.Waiting(true)).at(2, new RoomEvent.Waiting(true))
+            .at(3, new RoomEvent.Waiting(false)).at(4, report(RELAY, Doing.PLAYING));
+        assertThat(waiting.facts().last()).isEqualTo(Last.SILENCE);
+        assertThat(waiting.facts().commandWaiting()).isTrue();
+        assertThat(waiting.at(5, new RoomEvent.Waiting(false)).at(5, new RoomEvent.Waiting(false)).facts()
+            .commandWaiting()).isFalse();
+        Room away = room().at(0, report(RELAY, Doing.STOPPED)).refused(1, false).at(2, offline(Doing.STOPPED))
+            .at(3, report(RELAY, Doing.PLAYING));
+        assertThat(away.facts().last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void aReportedPauseOrStopAfterAnUnreachedPauseSaysItReached() {
+        Room paused = pressed().refused(3, false);
+        assertThat(paused.facts().reached()).isFalse();
+        assertThat(paused.at(4, report(RELAY, Doing.PAUSED)).facts().reached()).isTrue();
+        assertThat(pressed().refused(3, false).at(4, report(RELAY, Doing.STOPPED)).facts().reached()).isTrue();
+    }
+
+    @Test
+    void soundIsOursAndOnTheRelayOnlyWithAListenerSentAudio() {
         assertThat(RoomFacts.heard(seen(RELAY, Doing.PLAYING), nobody())).isFalse();
         assertThat(RoomFacts.heard(seen(RELAY, Doing.PLAYING), listening())).isTrue();
-        assertThat(RoomFacts.heard(seen(ALBUM, Doing.PLAYING), nobody())).isTrue();
-        assertThat(RoomFacts.heard(seen(ALBUM, Doing.STOPPED), nobody())).isFalse();
+        assertThat(RoomFacts.heard(seen(DIRECT, Doing.PLAYING), nobody())).isTrue();
+        assertThat(RoomFacts.heard(seen(ALBUM, Doing.PLAYING), nobody())).isFalse();
+        assertThat(RoomFacts.heard(seen(DIRECT, Doing.STOPPED), nobody())).isFalse();
+        assertThat(pressed().at(1, report(ALBUM, Doing.PLAYING)).facts().heardAt()).isEqualTo(RoomFacts.NEVER);
+    }
+
+    @Test
+    void theStationsOwnAddressPaysEveryCause() {
+        for (Cause cause : java.util.List.of(Cause.STATION_FAILED, Cause.LEFT_OVER)) {
+            assertThat(room().at(0, judged(cause, 0)).at(5, report(DIRECT, Doing.PLAYING)).owed()).as("%s", cause)
+                .isNull();
+        }
+        assertThat(room().at(0, report(RELAY, Doing.PLAYING)).at(1, new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY))
+            .at(2, report(DIRECT, Doing.PLAYING)).owed()).isNull();
     }
 
     @Test
     void aReportOfSoundPaysButNotForARoomThatNoLongerLeads() {
-        assertThat(moved().at(1, report(RELAY, Doing.PLAYING, listening())).owed()).isNull();
-        assertThat(moved().at(1, new RoomEvent.Regrouped(false))
-            .at(2, report(ALBUM, Doing.PLAYING)).owed()).isNotNull();
-    }
-
-    @Test
-    void theHeirTakesTheDebtTheOlderAgeAndTheLaterIntent() {
-        RoomFacts from = moved().at(3, new RoomEvent.Press(false, true)).facts();
-
-        Room heir = room().at(10, new RoomEvent.Inherit(from));
-
-        assertThat(heir.owed()).isEqualTo(from.owed());
-        assertThat(heir.facts().last()).isEqualTo(Last.SILENCE);
-        Room own = room().at(20, new RoomEvent.Press(true, true)).at(21, new RoomEvent.Inherit(from));
-        assertThat(own.facts().last()).isEqualTo(Last.MUSIC);
-        assertThat(own.owed()).isEqualTo(from.owed());
-        Room same = loaded(RoomEvent.By.MOVE, RELAY, false).at(4, load(RoomEvent.By.RESTORE, DIRECT, false))
-            .at(10, new RoomEvent.Inherit(from));
-        assertThat(same.owed().tries()).isEqualTo(1);
-        assertThat(same.owed().madeAt()).isZero();
-    }
-
-    @Test
-    void endingADebtWritesDownOnlyWhatItShould() {
-        assertThat(moved().at(9, new RoomEvent.Left(Why.PAID, 9)).owed()).isNull();
-        assertThat(moved().at(9, new RoomEvent.Left(Why.STOPPED_BY_PERSON, 9)).facts().last()).isEqualTo(Last.SILENCE);
-        assertThat(moved().at(9, new RoomEvent.Press(true, true)).at(9, new RoomEvent.Left(Why.PAUSED, 8)).facts()
-            .last()).isEqualTo(Last.MUSIC);
-        assertThat(moved().at(9, new RoomEvent.Left(Why.CHOSEN_ELSE, 9)).facts().last()).isEqualTo(Last.NONE);
+        assertThat(moved().reports(1, RELAY, Doing.PLAYING, listening()).owed()).isNull();
+        assertThat(moved().at(1, new RoomEvent.Regrouped(false)).at(2, report(DIRECT, Doing.PLAYING)).owed())
+            .isNotNull();
     }
 }

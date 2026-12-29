@@ -22,8 +22,6 @@ import org.gregochr.home.sonos.evening.Evening.Step;
  */
 final class EveningPlayer {
 
-    /** How long a speaker plays on once no audio comes. */
-    private static final int BUFFER = 20;
     private static final int OPENS_IN = 3;
     private static final int DEAF_AFTER = 30;
     private static final int STATION_FAILS_AFTER = 10;
@@ -35,6 +33,7 @@ final class EveningPlayer {
 
     private final Evening evening;
     private final Map<Integer, EveningRoom> rooms = new TreeMap<>();
+    private final Book book = new Book();
     private final EveningShell shell = new EveningShell(this);
     /** What the service is told later than it happened. */
     private final Map<Long, Runnable> later = new TreeMap<>();
@@ -84,7 +83,8 @@ final class EveningPlayer {
         }
         t = evening.endSecond();
         Map<Integer, Sound> heard = new TreeMap<>();
-        rooms.values().forEach(room -> heard.put(room.number, sound(rooms.get(room.leader))));
+        boolean buffered = t - diedAt < EveningRoom.BUFFER;
+        rooms.values().forEach(room -> heard.put(room.number, rooms.get(room.leader).hears(t, alive, buffered)));
         return new Result(heard, shell.restores());
     }
 
@@ -93,7 +93,7 @@ final class EveningPlayer {
     }
 
     private void begin(Evening.Start start) {
-        EveningRoom room = new EveningRoom(start.room());
+        EveningRoom room = new EveningRoom(start.room(), book);
         room.leader = start.leader();
         room.address = start.address();
         room.doing = Restore.Doing.valueOf(start.state().name());
@@ -111,12 +111,12 @@ final class EveningPlayer {
         room.report(alive, t);
     }
 
-    private void tell(EveningRoom room, RoomEvent event) {
-        room.tell(event, t);
+    private long tell(EveningRoom room, RoomEvent event) {
+        return room.tell(event, t);
     }
 
-    private void judge(EveningRoom room, Restore.Cause cause) {
-        room.judge(cause, ++judgements, t);
+    private void judge(EveningRoom room, Restore.Cause cause, long since) {
+        room.judge(cause, ++judgements, since, t);
     }
 
     /** A speaker told to play what it holds. */
@@ -158,60 +158,82 @@ final class EveningPlayer {
             case NEXT_SEND_TIMES_OUT -> leader.sendTimesOut = true;
             case REFUSES_ADDRESS -> leader.refuses = true;
             case SENDS_TIME_OUT_TAKEN -> leader.sendsTimeOutTaken = true;
+            default -> household(room, step, words);
+        }
+    }
+
+    /** The process and the groups. */
+    private void household(EveningRoom room, Step step, String[] words) {
+        switch (step.what()) {
             case SHUTDOWN -> shell.close();
-            case NEW_RUN -> newRun(leader);
-            case JOIN -> room.leader = Integer.parseInt(words[0]);
-            case LEAVE_GROUP -> leave(room, words);
+            case NEW_RUN -> newRun(rooms.get(room.leader));
+            case JOIN -> {
+                room.leader = Integer.parseInt(words[0]);
+                tell(room, new RoomEvent.Joined(words[0]));
+            }
+            default -> leave(room, words);
         }
     }
 
     /** What is asked of the service. */
     private void asked(EveningRoom leader, Step step, String[] words) {
         switch (step.what()) {
-            case PLAY_FAVOURITE -> press(leader, switch (words[0]) {
+            case PLAY_FAVOURITE -> favourite(leader, switch (words[0]) {
                 case "RADIO" -> Address.RADIO_RELAY;
                 case "SECOND" -> Address.SECOND_RELAY;
                 default -> Address.RADIO_DIRECT;
             }, words[1]);
             case MOVE -> move(leader, words[0]);
             case DECK_PAUSE -> {
-                boolean reaches = !words[0].equals("NEVER_REACHES");
-                tell(leader, new RoomEvent.Press(false, reaches));
-                if (reaches) {
-                    become(leader, words[0].equals("REACHES") ? PAUSED : STOPPED, step);
+                long press = press(leader, false);
+                if (!words[0].equals("NEVER_REACHES")) {
+                    pauseRuns(leader, press, step, words[0]);
                 }
             }
-            case PAUSE_QUEUED -> {
-                tell(leader, new RoomEvent.Press(false, false));
+            case DECK_PLAY -> deckPlay(leader, words[0]);
+            case PAUSE_QUEUED, TOGGLE_QUEUED -> {
+                leader.queued = press(leader, false);
                 tell(leader, new RoomEvent.Waiting(true));
             }
             case QUEUED_PAUSE_RUNS -> {
                 tell(leader, new RoomEvent.Waiting(false));
-                tell(leader, new RoomEvent.Press(false, true));
-                become(leader, words[0].equals("REACHES") ? PAUSED : STOPPED, step);
-            }
-            case DECK_PLAY -> deckPlay(leader, words[0]);
-            case TOGGLE_QUEUED -> {
-                tell(leader, new RoomEvent.Press(false, false));
-                tell(leader, new RoomEvent.Waiting(true));
+                pauseRuns(leader, leader.queued, step, words[0]);
             }
             default -> {
                 tell(leader, new RoomEvent.Waiting(false));
-                tell(leader, new RoomEvent.Press(true, true));
-                leader.plainPlay(t);
+                ran(leader, leader.queued, RoomEvent.Did.PLAYED);
+                long load = leader.plainPlay(RoomFacts.NEVER, t);
+                leader.answered(load, Restore.Delivery.ANSWERED, false, t);
                 startPlaying(leader);
             }
         }
     }
 
+    /** A transport press; a plain play of a room with sound is heard at once. */
+    private long press(EveningRoom room, boolean music) {
+        return tell(room, new RoomEvent.Press(music, music && room.sounds(alive, t)));
+    }
+
+    private void ran(EveningRoom room, long press, RoomEvent.Did did) {
+        room.book.tell(room.name(), press, new RoomEvent.PressRan(press, did), t);
+    }
+
+    private void pauseRuns(EveningRoom room, long press, Step step, String how) {
+        ran(room, press, RoomEvent.Did.PAUSED);
+        become(room, how.equals("REACHES") ? PAUSED : STOPPED, step);
+    }
+
     private void deckPlay(EveningRoom leader, String word) {
         boolean reaches = word.equals("REACHES");
-        tell(leader, new RoomEvent.Press(true, reaches));
+        long press = press(leader, true);
         leader.notBefore = 0;
-        if (!word.equals("NEVER_REACHES")) {
-            // Sent, so armed, whatever becomes of the call.
-            leader.plainPlay(t);
+        if (word.equals("NEVER_REACHES")) {
+            return;
         }
+        // Sent, so armed, whatever becomes of the call.
+        ran(leader, press, RoomEvent.Did.PLAYED);
+        long load = leader.plainPlay(EveningRoom.at(t), t);
+        leader.answered(load, reaches ? Restore.Delivery.ANSWERED : Restore.Delivery.UNSURE, false, t);
         if (reaches && leader.doing != PLAYING) {
             startPlaying(leader);
         }
@@ -288,7 +310,7 @@ final class EveningPlayer {
                 boolean stuck = words[0].equals("WRITE_STUCK");
                 leader.drop(stuck ? Restore.Ended.STUCK : Restore.Ended.BY_SPEAKER);
                 if (stuck) {
-                    judge(leader, Restore.Cause.LISTENER_LOST);
+                    judge(leader, Restore.Cause.LISTENER_LOST, t);
                 }
             }
         }
@@ -315,56 +337,57 @@ final class EveningPlayer {
         }
     }
 
-    private void press(EveningRoom room, Address target, String answer) {
-        tell(room, new RoomEvent.Press(true, answer.equals("ANSWERED")));
+    private void favourite(EveningRoom room, Address target, String answer) {
+        long press = tell(room, new RoomEvent.Press(true, false));
+        ran(room, press, RoomEvent.Did.PLAYED);
         room.notBefore = 0;
-        room.sent(By.PRESS, target, t);
+        long load = room.sent(By.PRESS, target, EveningRoom.at(t), t);
         if (answer.equals("TIMES_OUT")) {
             room.landing = target;
-            tell(room, new RoomEvent.Answered(Restore.Delivery.UNSURE, false));
+            room.answered(load, Restore.Delivery.UNSURE, false, t);
             return;
         }
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = target;
         room.opening = false;
         room.doing = answer.equals("ANSWERED") ? TRANSITIONING : STOPPED;
-        tell(room, new RoomEvent.Answered(answer.equals("ANSWERED") ? Restore.Delivery.ANSWERED
-            : Restore.Delivery.UNSURE, false));
+        room.answered(load, answer.equals("ANSWERED") ? Restore.Delivery.ANSWERED : Restore.Delivery.UNSURE, false, t);
         report(room);
     }
 
     private void move(EveningRoom room, String answer) {
-        room.sent(By.MOVE, Address.RADIO_RELAY, t);
+        long load = room.sent(By.MOVE, Address.RADIO_RELAY, RoomFacts.NEVER, t);
         if (answer.equals("TIMES_OUT")) {
             room.landing = Address.RADIO_RELAY;
-            tell(room, new RoomEvent.Answered(Restore.Delivery.UNSURE, false));
+            room.answered(load, Restore.Delivery.UNSURE, false, t);
             return;
         }
         room.address = Address.RADIO_RELAY;
         room.doing = TRANSITIONING;
-        tell(room, new RoomEvent.Answered(Restore.Delivery.ANSWERED, false));
+        room.answered(load, Restore.Delivery.ANSWERED, false, t);
         report(room);
     }
 
     private void back(EveningRoom room, String[] words) {
         room.reachable = true;
         room.doing = Restore.Doing.valueOf(words[0]);
-        if (words.length > 1) {
+        if (words.length > 1 && !words[1].equals("STALE")) {
             room.address = Address.valueOf(words[1]);
         }
         // As a real speaker does: it says it plays, and only then fetches.
         report(room);
-        if (room.doing == PLAYING) {
+        // One that only says so, on the connection it had, fetches nothing.
+        if (room.doing == PLAYING && !(words.length > 1 && words[1].equals("STALE"))) {
             room.connect(alive, t);
         }
     }
 
     private void newRun(EveningRoom room) {
-        room.facts = RoomFacts.fresh();
+        book.forget();
         room.listener = false;
         report(room);
         if (room.address == Address.RADIO_RELAY && (room.doing == PLAYING || room.doing == TRANSITIONING)) {
-            judge(room, Restore.Cause.LEFT_OVER);
+            judge(room, Restore.Cause.LEFT_OVER, t);
         }
     }
 
@@ -389,6 +412,10 @@ final class EveningPlayer {
         Runnable told = () -> {
             tell(leaver, new RoomEvent.Regrouped(stays));
             tell(next, new RoomEvent.Regrouped(true));
+            // A debt let go of a moment ago, for what was chosen, is handed on with the group change.
+            if (leaver.facts().kept() != null) {
+                tell(next, new RoomEvent.Inherit(leaver.name()));
+            }
         };
         if (late) {
             later.put(t + 1, told);
@@ -402,18 +429,8 @@ final class EveningPlayer {
     /** What happens with no one's doing. */
     private void world() {
         rooms.values().forEach(room -> {
-            if (room.lingerUntil != null && t >= room.lingerUntil) {
-                room.lingerUntil = null;
-                room.drop(Restore.Ended.STUCK);
-            }
-            if (room.opening && room.reachable && alive && !room.refuses && t - room.openFrom >= slow) {
-                room.opening = false;
-                if (!EveningRoom.relay(room.address) || !room.cantReach) {
-                    room.connect(alive, t);
-                    room.doing = PLAYING;
-                    report(room);
-                }
-            }
+            lingers(room);
+            opens(room);
             if (room.listener && alive) {
                 room.lastAudio = t;
             }
@@ -423,37 +440,46 @@ final class EveningPlayer {
         });
     }
 
+    private void lingers(EveningRoom room) {
+        if (room.lingerUntil != null && t >= room.lingerUntil) {
+            room.lingerUntil = null;
+            room.drop(Restore.Ended.STUCK);
+        }
+    }
+
+    private void opens(EveningRoom room) {
+        boolean due = room.opening && room.reachable && !room.refuses && t - room.openFrom >= slow;
+        if (!due || !alive) {
+            return;
+        }
+        room.opening = false;
+        if (!EveningRoom.relay(room.address) || !room.cantReach) {
+            room.connect(alive, t);
+            room.doing = PLAYING;
+            report(room);
+        }
+    }
+
     /** What the service's tick judges of a room on the relay. */
     private void watch(EveningRoom room) {
         boolean relayed = room.reachable && EveningRoom.relay(room.address);
-        if (relayed && !alive && !judged && t - diedAt >= STATION_FAILS_AFTER
-                && (room.said == PLAYING || room.said == TRANSITIONING)) {
-            judged = true;
-            judge(room, Restore.Cause.STATION_FAILED);
+        if (relayed && !alive) {
+            watchStation(room);
         }
         if (!relayed || room.listener || room.said != PLAYING) {
             room.deafSince = null;
         } else if (room.deafSince == null) {
             room.deafSince = t;
         } else if (t - room.deafSince == DEAF_AFTER) {
-            judge(room, Restore.Cause.LISTENER_LOST);
+            judge(room, Restore.Cause.LISTENER_LOST, room.deafSince);
         }
     }
 
-    private Sound sound(EveningRoom leader) {
-        if (!leader.reachable || leader.doing != PLAYING) {
-            return Sound.SILENT;
+    private void watchStation(EveningRoom room) {
+        boolean on = room.said == PLAYING || room.said == TRANSITIONING;
+        if (!judged && on && t - diedAt >= STATION_FAILS_AFTER) {
+            judged = true;
+            judge(room, Restore.Cause.STATION_FAILED, t);
         }
-        return switch (leader.address) {
-            case ALBUM -> Sound.ALBUM;
-            case LINE_IN -> Sound.LINE_IN;
-            case TV -> Sound.TV;
-            case OTHER_DIRECT -> Sound.OTHER_STATION;
-            case EMPTY -> Sound.SILENT;
-            case RADIO_DIRECT -> alive || t - diedAt < BUFFER ? Sound.RADIO : Sound.SILENT;
-            case RADIO_RELAY -> t - leader.lastAudio < BUFFER ? Sound.RADIO : Sound.SILENT;
-            case SECOND_DIRECT -> alive || t - diedAt < BUFFER ? Sound.SECOND_STATION : Sound.SILENT;
-            case SECOND_RELAY -> t - leader.lastAudio < BUFFER ? Sound.SECOND_STATION : Sound.SILENT;
-        };
     }
 }
