@@ -167,7 +167,10 @@ final class RelayReloads {
                 room.failed(unchanged);
             }
             case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
-            case OWED -> room.failed(unchanged);
+            case OWED -> {
+                room.failed(unchanged);
+                room.loadFailed();
+            }
             case WAIT -> {
                 // Neither a failure nor a try: asked again once what is to run has run.
             }

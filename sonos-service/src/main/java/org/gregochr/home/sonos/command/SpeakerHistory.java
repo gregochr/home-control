@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -70,6 +71,10 @@ final class SpeakerHistory {
     private long quietSeen;
     /** The last report of playing. */
     private Mark playedAt;
+    /** The address the last report or read of playing showed. */
+    private String playedOn;
+    /** The last report or read of paused. */
+    private Mark pausedAt;
     /** The load the last report of playing was the first of, soon after it, or zero. */
     private long firstOf;
     /** Whether the speaker has been out of reach since the last load was begun. */
@@ -93,7 +98,7 @@ final class SpeakerHistory {
         }
         // A stop is someone's whatever address it shows; nothing else of a replaced address says anything.
         Change change = judge(state, at, uri, old);
-        note(state, at, old);
+        note(state, at, old, uri);
         return old && change != Change.STOPPED ? Change.STALE : change;
     }
 
@@ -155,9 +160,15 @@ final class SpeakerHistory {
         asked = uri;
     }
 
-    /** Whether the speaker has said it plays since the mark. */
-    synchronized boolean playedSince(Mark mark) {
-        return playedAt != null && playedAt.seq() > mark.seq();
+    /** The address it was last said or read to play since the mark, if it was; empty if no address was shown. */
+    synchronized Optional<String> playedSince(Mark mark) {
+        return playedAt != null && playedAt.seq() > mark.seq()
+            ? Optional.of(Objects.toString(playedOn, "")) : Optional.empty();
+    }
+
+    /** Whether it has been said or read to be paused since the mark. */
+    synchronized boolean pausedSince(Mark mark) {
+        return pausedAt != null && pausedAt.seq() > mark.seq();
     }
 
     /** The last report of playing, while the speaker was last known to be. */
@@ -187,18 +198,18 @@ final class SpeakerHistory {
         if (!underLoad && (armed || !begun) && state == TransportState.STOPPED) {
             // A read says nobody stopped it: only a report is judged against a load, and a room an earlier run left
             // on the relay stopped when that run's relay went.
-            note(state, at, stale(uri));
+            note(state, at, stale(uri), uri);
             return Change.NONE;
         }
         if (!underLoad) {
             return observed(state, at, uri);
         }
         endsIn = state;
-        note(state, at, stale(uri));
+        note(state, at, stale(uri), uri);
         return Change.NONE;
     }
 
-    private void note(TransportState state, Mark at, boolean old) {
+    private void note(TransportState state, Mark at, boolean old, String uri) {
         // Opening is no state of its own, and what was never known is no change.
         changed = state == TransportState.PLAYING && (settled == TransportState.STOPPED
             || settled == TransportState.PAUSED);
@@ -213,6 +224,10 @@ final class SpeakerHistory {
         }
         if (state == TransportState.PLAYING && !old) {
             playing(at);
+            playedOn = uri;
+        }
+        if (state == TransportState.PAUSED && !old) {
+            pausedAt = at;
         }
         known = state;
         knownOld = old;

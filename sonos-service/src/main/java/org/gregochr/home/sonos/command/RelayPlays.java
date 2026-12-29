@@ -117,8 +117,8 @@ public final class RelayPlays implements RelayHook {
     }
 
     @Override
-    public void arm(PlayerId coordinator, RelayKey key, boolean collected) {
-        debts().arm(coordinator, key, counts.mark(), collected);
+    public Runnable arm(PlayerId coordinator, RelayKey key, boolean collected) {
+        return debts().arm(coordinator, key, counts.mark(), collected);
     }
 
     /** Whether music was last asked of the player, as the one leading, and nothing is loaded for it yet. */
@@ -233,6 +233,7 @@ public final class RelayPlays implements RelayHook {
         RelayRoom room = rooms.of(coordinator);
         rooms.notes.heard(coordinator, state, room.speaker.found(state, at, uri), at);
         stoppedByPerson(coordinator, room, state, at);
+        debts().heard(coordinator);
     }
 
     @Override

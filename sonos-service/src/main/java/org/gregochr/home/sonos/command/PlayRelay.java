@@ -40,6 +40,8 @@ final class PlayRelay {
             note(coordinator(run), (FavouriteSpec) spec, offer.source().favouriteUri());
         }
         return new PlayMark() {
+            private Runnable disarm = () -> { };
+
             @Override
             public void begin(PlayerId coordinator) {
                 relay.begin(coordinator, offer == null ? null : offer.source().relayUri());
@@ -54,6 +56,7 @@ final class PlayRelay {
                 }
                 if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
                     relay.unstamp(coordinator);
+                    disarm.run();
                 }
             }
 
@@ -70,7 +73,7 @@ final class PlayRelay {
                     // The load's stamp, taken before its Play can go out, and with it the check.
                     relay.checking(coordinator, key, offer.station(), offer.since());
                     relay.stamp(coordinator);
-                    relay.arm(coordinator, key, false);
+                    disarm = relay.arm(coordinator, key, false);
                     return relayed.get();
                 }, direct);
             }

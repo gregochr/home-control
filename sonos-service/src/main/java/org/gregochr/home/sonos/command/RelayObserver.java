@@ -84,6 +84,7 @@ final class RelayObserver implements DeviceListener {
             return;
         }
         plays.rooms().notes.heard(player, now, change, at);
+        plays.debts().heard(player);
         boolean seen = now == TransportState.PLAYING || now == TransportState.PAUSED;
         RelayUris.key(room.media).ifPresent(key -> {
             if (seen) {

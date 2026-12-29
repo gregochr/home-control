@@ -393,7 +393,7 @@ final class RelayFallbacks {
             room.swapOwed(owed, null);
             return false;
         }
-        if (plays.debts().paid(coordinator, RoomSpeakers.of(transport, coordinator), stations(room, owed.key()))) {
+        if (plays.debts().paid(coordinator, RoomSpeakers.of(transport, coordinator)::mayBe, stations(room, owed.key()))) {
             return false;
         }
         if (notYet(room, owed) || leftForNow(coordinator, owed)) {
@@ -412,9 +412,13 @@ final class RelayFallbacks {
         return owed.tries() >= OWED_TRIES ? giveUp(coordinator, room, owed) : tryAgain(coordinator, room, owed, may);
     }
 
-    /** A connection check still runs, or the load has not had its time. */
+    /**
+     * A connection check still runs, or a load that was accepted has not had its time. One already found to have left
+     * the room stopped waits for nothing but the back-off.
+     */
     private boolean notYet(RelayRoom room, RelayRoom.Owed owed) {
-        return room.check != null || ticker.getAsLong() - owed.cause().since().at() < HEARD_WITHIN_NANOS;
+        return room.check != null
+            || !room.failedLoad(owed.cause()) && ticker.getAsLong() - owed.cause().since().at() < HEARD_WITHIN_NANOS;
     }
 
     private Stream<RelayStation> stations(RelayRoom room, RelayKey key) {

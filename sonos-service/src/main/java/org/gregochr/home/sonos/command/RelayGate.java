@@ -101,8 +101,16 @@ public interface RelayGate {
         return false;
     }
 
-    /** A load that should play is going out: the room is owed its music until audio is seen to reach it. */
-    default void arm(PlayerId coordinator, RelayKey key, boolean collected) {
+    /**
+     * A load that should play is going out: the room is owed its music until audio is seen to reach it.
+     *
+     * @param coordinator the coordinator
+     * @param key the favourite and its version
+     * @param collected whether it is a debt's own try
+     * @return takes it back, for a load that certainly never reached the speaker
+     */
+    default Runnable arm(PlayerId coordinator, RelayKey key, boolean collected) {
+        return () -> { };
     }
 
     /** A relay address is about to be sent to the coordinator: its connection is to be checked. */
