@@ -84,6 +84,9 @@ final class Household extends HouseholdDeck {
         int by = forced;
         report(room, lost);
         forced = null;
+        if (kind != Diary.Kind.START) {
+            diary.wantsNothing();
+        }
         trace(room, "the person: " + kind + (lost ? " (report lost)" : " told after " + by)
             + (excused == null ? "" : " excused: " + excused));
         if (excused != null) {
@@ -132,8 +135,12 @@ final class Household extends HouseholdDeck {
             : STOPPED;
         room.opening = false;
         room.connect(stationAlive(room), t);
-        if (EveningRoom.relay(room.address)) {
-            diaries.get(room.number).choseOurs(t);
+        Diary diary = diaries.get(room.number);
+        if (EveningRoom.radio(room.address)) {
+            diary.allowed(t);
+            diary.wants(t, EveningRoom.key(room.address));
+        } else {
+            diary.wantsNothing();
         }
         if (quiet) {
             person(room, Diary.Kind.START);
@@ -160,6 +167,9 @@ final class Household extends HouseholdDeck {
             room.address = Address.EMPTY;
         }
         trace(room, "back " + doing + " " + room.address);
+        if (doing == PAUSED) {
+            diaries.get(room.number).wantsNothing();
+        }
         room.report(stationAlive(room), t);
         if (doing == PLAYING && chance(2)) {
             room.connect(stationAlive(room), t);
@@ -243,6 +253,8 @@ final class Household extends HouseholdDeck {
         }
         if (room.doing == TRANSITIONING) {
             trace(room, "the speaker gives up");
+            diaries.get(room.number).count("a station that opens and stops by itself with a report");
+            diaries.get(room.number).wantsNothing();
             room.drop(Restore.Ended.BY_SPEAKER);
             room.doing = STOPPED;
             room.opening = false;
@@ -280,6 +292,7 @@ final class Household extends HouseholdDeck {
         regroupedAt = t;
         if (!led) {
             diaries.get(leaver.number).copyOf(diaries.get(other.number));
+            diaries.get(leaver.number).wantsNothing();
             leaver.leader = leaver.number;
             leaver.address = address;
             leaver.doing = doing;
@@ -310,6 +323,7 @@ final class Household extends HouseholdDeck {
         } else {
             diaries.get(other.number).copyOf(diaries.get(leaver.number));
         }
+        diaries.get(leaver.number).wantsNothing();
         leaver.tell(new RoomEvent.Regrouped(stays), t);
         other.tell(new RoomEvent.Regrouped(true), t);
         if (leaver.facts().kept() != null) {
@@ -338,9 +352,15 @@ final class Household extends HouseholdDeck {
         t += 5;
         book.forget();
         shell.restart();
+        overtakeAll();
         for (EveningRoom room : leaders()) {
-            diaries.get(room.number).newRun(t);
-            diaries.get(room.number).trouble = "a new run";
+            Diary diary = diaries.get(room.number);
+            diary.trouble = "a new run";
+            if (room.reachable && moving(room)) {
+                diary.allowed(t);
+            } else {
+                diary.wantsNothing();
+            }
             room.report(stationAlive(room), t);
             if (EveningRoom.relay(room.address) && moving(room) && room.reachable) {
                 judge(room, Restore.Cause.LEFT_OVER, t);

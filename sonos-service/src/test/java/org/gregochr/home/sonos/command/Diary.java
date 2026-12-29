@@ -64,9 +64,13 @@ final class Diary {
     private final List<Act> acts = new ArrayList<>();
     /** What happened since the room last sounded that makes a stop nobody's by design, or null. */
     String trouble;
-    /** When the person last chose our station in the app, which the text of check 1 does not name. */
-    private long chose = -UNKNOWN / 2;
-    private long restarted = -UNKNOWN / 2;
+    /** The music owed to the ear, for check 4: when our station last sounded or was asked for, and which. */
+    private long wantedAt = -UNKNOWN / 2;
+    private String wanted;
+    private long ableSince = UNKNOWN;
+    private int reached;
+    /** The longest a station has needed to open in the present stretch. */
+    private long slowest;
     /** Whether the room has been seen moving since the last answer to a load. */
     boolean movingSeen;
     long answerSeq;
@@ -87,14 +91,61 @@ final class Diary {
         restores = 0;
     }
 
-    /** A new run knows nothing: what it does of its own accord is not measured against what the last run knew. */
-    void newRun(long second) {
-        restarted = second;
-        restores = 0;
+    /** Our station of this key sounds, or is asked for. */
+    void wants(long second, String key) {
+        wantedAt = second;
+        wanted = key;
+        reached = 0;
     }
 
-    void choseOurs(long second) {
-        chose = second;
+    /** A person stopped it or chose something else, or nothing was ever wanted. */
+    void wantsNothing() {
+        wanted = null;
+    }
+
+    /** A restore that really reached the speaker. */
+    void reached() {
+        reached++;
+    }
+
+    /** The station check 4 waits to hear, or null. */
+    String wanted() {
+        return wanted;
+    }
+
+    /** This room takes what the other wants, if that is the newer. */
+    private void wantsAs(Diary other) {
+        if (other.wantedAt > wantedAt) {
+            wantedAt = other.wantedAt;
+            wanted = other.wanted;
+            reached = other.reached;
+        }
+    }
+
+    /**
+     * Check 4, not forgotten, asked each second: {@code able} says the world could play the wanted station now, and
+     * {@code audible} whether anything comes out of the room, {@code opening} how long a station needs to open.
+     */
+    String forgotten(long second, boolean able, boolean audible, long opening) {
+        // The stretch is of silence the world had no part in.
+        if (!able || audible) {
+            ableSince = UNKNOWN;
+            return null;
+        }
+        if (ableSince == UNKNOWN) {
+            ableSince = second;
+            slowest = 0;
+        }
+        slowest = Math.max(slowest, opening);
+        // No long wait may hold back a first try: with none gone out, a minute is all it has.
+        long patience = restores == 0 ? 60 : 210;
+        if (wanted == null || second - wantedAt > OWED_FOR || press != null && !press.music || silence(latest(second))
+                || reached >= 5 || second - Math.max(ableSince, wantedAt) < patience + slowest) {
+            return null;
+        }
+        String found = "check 4: forgotten, silent " + (second - wantedAt) + " s after it sounded or was asked for";
+        wanted = null;
+        return found;
     }
 
     void sounds(long second) {
@@ -216,14 +267,7 @@ final class Diary {
         if (second - allow <= OWED_FOR + JUDGED_LATE) {
             return null;
         }
-        if (second - chose <= OWED_FOR) {
-            count("not checked (asked): a load after our station was chosen in the app and never sounded");
-        } else if (restarted > allow && second - restarted <= OWED_FOR) {
-            count("not checked: a load by a new run, which knows nothing of the last");
-        } else {
-            return "check 1: " + (second - allow) + " s since anything allowed a load";
-        }
-        return null;
+        return "check 1: " + (second - allow) + " s since anything allowed a load";
     }
 
     /** Check 2. */
@@ -251,6 +295,7 @@ final class Diary {
             press = leaver.press;
         }
         trouble = trouble == null ? leaver.trouble : trouble;
+        wantsAs(leaver);
     }
 
     /** A room that leaves a group it had joined keeps the group's record. */
@@ -258,6 +303,8 @@ final class Diary {
         acts.clear();
         press = null;
         allow = 0;
+        wantsNothing();
+        wantedAt = -UNKNOWN / 2;
         heirOf(group);
     }
 

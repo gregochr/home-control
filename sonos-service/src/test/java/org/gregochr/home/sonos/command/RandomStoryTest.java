@@ -17,6 +17,9 @@ class RandomStoryTest {
 
     private static final int SEEDS = Integer.getInteger("stories.seeds", 4_000);
 
+    /** What falls outside a check, by name, with the most of it that 4,000 stories may hold. */
+    private static final Map<String, Integer> COULD_NOT_KNOW = Map.of();
+
     @Test
     void noStoryBreaksTheThreeChecks() {
         Long one = Long.getLong("stories.seed");
@@ -40,5 +43,9 @@ class RandomStoryTest {
             found.forEach(System.out::println);
         }
         assertThat(found).isEmpty();
+        if (SEEDS == 4_000) {
+            assertThat(counted.keySet()).as("what no service could know").isSubsetOf(COULD_NOT_KNOW.keySet());
+            counted.forEach((name, count) -> assertThat(count).as(name).isLessThanOrEqualTo(COULD_NOT_KNOW.get(name)));
+        }
     }
 }

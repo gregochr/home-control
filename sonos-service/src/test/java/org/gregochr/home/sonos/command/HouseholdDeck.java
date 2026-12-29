@@ -29,7 +29,14 @@ abstract class HouseholdDeck extends HouseholdWorld {
     void ran(EveningRoom room, long press, RoomEvent.Did did) {
         room.book.tell(room.name(), press, new RoomEvent.PressRan(press, did), t);
         if (did != RoomEvent.Did.NOTHING) {
-            diaries.get(room.number).ran(t, did == RoomEvent.Did.PLAYED);
+            Diary diary = diaries.get(room.number);
+            diary.ran(t, did == RoomEvent.Did.PLAYED);
+            // A play of the station's own address makes no debt (section 2): only its sound is then wanted.
+            if (did == RoomEvent.Did.PLAYED && EveningRoom.relay(room.address)) {
+                diary.wants(t, EveningRoom.key(room.address));
+            } else {
+                diary.wantsNothing();
+            }
         }
     }
 
@@ -42,6 +49,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
             return;
         }
         ran(room, press, RoomEvent.Did.PLAYED);
+        diaries.get(room.number).wants(t, EveningRoom.key(target));
         long load = room.sent(By.PRESS, target, EveningRoom.at(t), t);
         if (answer.equals("TIMES_OUT")) {
             lands(room, target);
@@ -54,6 +62,9 @@ abstract class HouseholdDeck extends HouseholdWorld {
         room.openFrom = t;
         room.doing = answer.equals("STOPPED") ? STOPPED : TRANSITIONING;
         room.answered(load, answer.equals("STOPPED") ? Restore.Delivery.UNSURE : Restore.Delivery.ANSWERED, false, t);
+        if (!answer.equals("STOPPED")) {
+            overtake(room, target);
+        }
         room.report(stationAlive(room), t);
     }
 
@@ -64,6 +75,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
         trace(room, "an album pressed");
         long press = press(room, true);
         ran(room, press, RoomEvent.Did.PLAYED);
+        diaries.get(room.number).wantsNothing();
         room.tell(new RoomEvent.OtherPlayed(), t);
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = Address.ALBUM;
@@ -158,6 +170,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
             return;
         }
         diaries.get(room.number).trouble = "moved, nobody connected yet";
+        overtake(room, target);
         room.address = target;
         room.doing = TRANSITIONING;
         room.opening = true;

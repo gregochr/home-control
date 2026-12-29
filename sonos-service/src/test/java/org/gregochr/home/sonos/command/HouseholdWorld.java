@@ -6,9 +6,11 @@ import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 import org.gregochr.home.sonos.evening.Evening.Address;
 
@@ -35,6 +37,7 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<String, Boolean> alive = new HashMap<>(Map.of("radio", true, "second", true));
     final Map<String, Long> diedAt = new HashMap<>(Map.of("radio", 0L, "second", 0L));
     final Map<EveningRoom, Long> judgedDeath = new HashMap<>();
+    private final Set<Landing> overtaken = new HashSet<>();
     final List<Landing> landings = new ArrayList<>();
     final Map<String, Integer> counted;
     long t;
@@ -89,6 +92,8 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         if (fate == Fate.ANSWERED) {
             diary.trouble = null;
+            diary.reached();
+            overtake(room, EveningRoom.ownOf(EveningRoom.key(room.address)));
         }
         if (fate == Fate.TIMED_OUT && room.doing != STOPPED) {
             lands(room, EveningRoom.ownOf(room.facts().owed() == null ? "radio" : room.facts().owed().key()));
@@ -174,10 +179,44 @@ abstract class HouseholdWorld implements ShellWorld {
         for (EveningRoom room : leaders()) {
             watch(room);
             diaries.get(room.number).shows(room.address, room.doing);
+            Diary diary = diaries.get(room.number);
+            if (room.doing == PLAYING) {
+                overtake(room, room.address);
+            }
             if (sounding(room)) {
-                diaries.get(room.number).sounds(t);
+                diary.sounds(t);
+                diary.wants(t, EveningRoom.key(room.address));
+            }
+            String found = diary.forgotten(t, able(room, diary), audible(room), slow);
+            if (found != null && wrong == null) {
+                wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
+                    : room.facts().owed().cause()) + "): " + found;
             }
         }
+    }
+
+    /** Whether the world could play what check 4 waits for. */
+    boolean able(EveningRoom room, Diary diary) {
+        boolean taking = !room.refuses && !room.sendFails && !room.sendTimesOut && !room.sendsTimeOutTaken;
+        return room.reachable && taking && t - regroupedAt > 0
+            && (diary.wanted() == null || alive.get(diary.wanted()));
+    }
+
+    /** Whether anything at all comes out of the room. */
+    private boolean audible(EveningRoom room) {
+        return room.doing == PLAYING && (sounding(room) || !EveningRoom.radio(room.address)
+            && room.address != Address.EMPTY);
+    }
+
+    /** The address is used up (section 2): a landing of an earlier call now looks like anyone's stop. */
+    void overtake(EveningRoom room, Address address) {
+        landings.stream().filter(landing -> landing.room() == room && landing.address() == address)
+            .forEach(overtaken::add);
+    }
+
+    /** A new run knows nothing of the last one's calls. */
+    void overtakeAll() {
+        overtaken.addAll(landings);
     }
 
     boolean sounding(EveningRoom room) {
@@ -200,6 +239,10 @@ abstract class HouseholdWorld implements ShellWorld {
         room.doing = STOPPED;
         room.opening = false;
         diaries.get(room.leader).allowed(t);
+        if (overtaken.remove(landing)) {
+            diaries.get(room.leader).count("a timed-out call lands that nothing could know for ours: its address used up, or a new run");
+            diaries.get(room.leader).wantsNothing();
+        }
         room.report(stationAlive(room), t);
     }
 
