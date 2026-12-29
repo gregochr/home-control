@@ -101,16 +101,29 @@ public interface RelayGate {
         return false;
     }
 
+    /** A load that certainly never reached the speaker: no load went out. */
+    @FunctionalInterface
+    interface Undelivered {
+
+        /**
+         * The load certainly never reached the speaker.
+         *
+         * @param musicMissing whether it was a load of our own to bring music back, which the room is still without;
+         *     else nothing about the room has changed, and what was owed before it stands
+         */
+        void load(boolean musicMissing);
+    }
+
     /**
      * A load that should play is going out: the room is owed its music until audio is seen to reach it.
      *
      * @param coordinator the coordinator
      * @param key the favourite and its version
      * @param collected whether it is a debt's own try
-     * @return takes it back, for a load that certainly never reached the speaker
+     * @return told if the load certainly never reached the speaker
      */
-    default Runnable arm(PlayerId coordinator, RelayKey key, boolean collected) {
-        return () -> { };
+    default Undelivered arm(PlayerId coordinator, RelayKey key, boolean collected) {
+        return missing -> { };
     }
 
     /** A relay address is about to be sent to the coordinator: its connection is to be checked. */

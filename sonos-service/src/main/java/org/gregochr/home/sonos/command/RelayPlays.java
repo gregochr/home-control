@@ -117,7 +117,7 @@ public final class RelayPlays implements RelayHook {
     }
 
     @Override
-    public Runnable arm(PlayerId coordinator, RelayKey key, boolean collected) {
+    public Undelivered arm(PlayerId coordinator, RelayKey key, boolean collected) {
         return debts().arm(coordinator, key, counts.mark(), collected);
     }
 

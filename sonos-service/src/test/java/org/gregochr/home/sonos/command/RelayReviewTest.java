@@ -125,14 +125,15 @@ class RelayReviewTest {
     }
 
     @Test
-    void aMoveThatTheSpeakerCertainlyRefusedOwesNothing() throws Exception {
+    void aWayBackThatTheSpeakerCertainlyRefusedIsStillOwed() throws Exception {
         try (RelayRig relay = quiet()) {
             relay.rig.sonos.failNext(Step.SET_URI, 1,
                 new CallResult.Unreachable<>(Reason.CONNECT_REFUSED, Step.SET_URI));
 
             relay.tick();
 
-            assertThat(relay.plays.rooms().of(ONE).owed).isNull();
+            assertThat(relay.plays.rooms().of(ONE).owed).isNotNull();
+            assertThat(relay.plays.rooms().of(ONE).owed.tries()).isZero();
         }
     }
 

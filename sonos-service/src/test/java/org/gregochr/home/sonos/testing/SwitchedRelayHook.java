@@ -134,7 +134,7 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
-    public Runnable arm(PlayerId coordinator, RelayKey key, boolean collected) {
+    public Undelivered arm(PlayerId coordinator, RelayKey key, boolean collected) {
         return hook.arm(coordinator, key, collected);
     }
 

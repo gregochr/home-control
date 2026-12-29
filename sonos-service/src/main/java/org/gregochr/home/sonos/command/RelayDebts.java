@@ -34,9 +34,9 @@ final class RelayDebts {
      * audio is seen to reach it, a person silences it, or the debt is too old. The only place a debt is made.
      *
      * @param collected whether this is a debt's own try, which keeps the debt's age and counts
-     * @return takes it back, for a load that certainly never reached the speaker: no load went out
+     * @return told if the load certainly never reached the speaker: no load went out
      */
-    Runnable arm(PlayerId coordinator, RelayKey key, Mark load, boolean collected) {
+    RelayGate.Undelivered arm(PlayerId coordinator, RelayKey key, Mark load, boolean collected) {
         RelayRoom room = rooms.of(coordinator);
         RelayRoom.Owed open = room.owed;
         Set<PlayerId> group = groupOf(coordinator);
@@ -52,7 +52,13 @@ final class RelayDebts {
             : new RelayRoom.Owed(key, new RecoveryGate.Cause(load, false, load.at()), 0,
                 new RelayRoom.Standing(group, Set.copyOf(known), null, false, false));
         room.arm(armed);
-        return () -> room.disarm(armed.cause(), open);
+        return missing -> room.undelivered(armed.cause(), open, missing, silencedSince(coordinator, load));
+    }
+
+    /** Whether silence has been asked or seen of the room since the mark: it wins over anything owed before. */
+    private boolean silencedSince(PlayerId coordinator, Mark since) {
+        return counts.intent(coordinator).map(Intents.Held::last)
+            .filter(last -> last.wants() == Intents.Wants.SILENCE && last.at().seq() > since.seq()).isPresent();
     }
 
     /**
