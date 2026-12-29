@@ -124,11 +124,13 @@ public final class Evenings {
             .at(12, What.APP_PLAY, "RADIO_DIRECT").hears(120, 0, Sound.RADIO);
         evening("C", "relay sounding for hours; the station dies on us").sounding().at(10, What.STATION_DIES)
             .at(25, What.STATION_RECOVERS).hears(60, 1, Sound.RADIO);
+        evening("C2", "the same, heard as the speaker's buffer runs out").sounding().at(10, What.STATION_DIES)
+            .at(25, What.STATION_RECOVERS).hears(31, 1, Sound.RADIO);
         evening("D1", "out of reach 3 min, back stopped, play pressed 5 s before").sounding().at(100, What.AWAY)
             .at(275, What.DECK_PLAY, "NEVER_REACHES").at(280, What.BACK, "STOPPED").hears(400, 1, Sound.RADIO);
         evening("D2", "out of reach 20 s, back stopped, the first restore's send fails").sounding()
             .at(100, What.AWAY).at(119, What.NEXT_SEND_FAILS).at(120, What.BACK, "STOPPED")
-            .hears(400, ANY, Sound.RADIO);
+            .hears(400, 2, Sound.RADIO);
         evening("E1", "a release, room sounding on the relay").sounding().at(10, What.SHUTDOWN)
             .hears(60, 1, Sound.RADIO);
         evening("E2", "a release, room owed and not yet due").quiet().at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
@@ -161,7 +163,7 @@ public final class Evenings {
             .at(11, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
         evening("4a", "a quick stop 20 s after a press never seen playing").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(32, What.STATION_OPENS)
-            .hears(300, ANY, Sound.RADIO);
+            .hears(300, 2, Sound.RADIO);
         evening("4b", "a quick stop, then a second one").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(45, What.APP_STOP)
             .at(46, What.STATION_OPENS).hears(300, ANY, Sound.SILENT);
@@ -207,6 +209,8 @@ public final class Evenings {
             .at(5, What.NEW_RUN).hears(200, 0, Sound.SILENT);
         evening("15b", "a new run first hears PAUSED").room(Address.RADIO_RELAY, State.PAUSED).at(5, What.NEW_RUN)
             .hears(200, 0, Sound.SILENT);
+        evening("15c", "a new run first hears PLAYING").sounding().at(5, What.NEW_RUN)
+            .hears(200, 1, Sound.RADIO);
         evening("16", "pause on the deck between the read and the send").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").between(12, What.DECK_PAUSE, "REACHES")
             .at(100, What.STATION_OPENS).hears(300, 0, Sound.SILENT);
@@ -264,7 +268,7 @@ public final class Evenings {
             .unreported(14, What.APP_STOP, "").hears(300, 0, Sound.SILENT);
         evening("P", "play pressed while the read is out, the read finds an earlier stop").sounding()
             .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").unreported(11, What.APP_STOP, "")
-            .between(12, What.DECK_PLAY, "NEVER_REACHES").hears(200, ANY, Sound.RADIO);
+            .between(12, What.DECK_PLAY, "NEVER_REACHES").hears(200, 1, Sound.RADIO);
         evening("Q", "the speaker connects between the read and the send").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").between(12, What.MUSIC_HEARD, "")
             .hears(200, 0, Sound.RADIO);
@@ -273,7 +277,7 @@ public final class Evenings {
             .hears(400, 1, Sound.RADIO);
         evening("R2", "a direct load times out, a relay load is answered, then the direct one lands").quiet()
             .at(10, What.PLAY_FAVOURITE, "RADIO_DIRECTLY TIMES_OUT").at(20, What.PLAY_FAVOURITE, "RADIO ANSWERED")
-            .at(22, What.MUSIC_HEARD).at(60, What.SEND_LANDS).hears(300, ANY, Sound.RADIO);
+            .at(22, What.MUSIC_HEARD).at(60, What.SEND_LANDS).hears(300, 1, Sound.RADIO);
         evening("S", "the speaker cannot reach the relay, the person pauses, plays an hour later").quiet()
             .at(5, What.CANT_REACH_RELAY).at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
             .at(20, What.DECK_PAUSE, "REACHES").at(3620, What.DECK_PLAY, "REACHES").hears(3900, ANY, Sound.RADIO);

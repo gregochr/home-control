@@ -109,8 +109,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         STATION_OPENS,
         /** The speaker says TRANSITIONING and then PLAYING of what it plays: it is filling its buffer again. */
         REBUFFERS,
-        /** The speaker is unreachable; arg: empty, or LINGERS and the seconds the relay goes on writing into its
-         * connection before it drops it as stuck. */
+        /** The speaker is unreachable. The relay goes on writing into its connection for 10 s before it drops it as
+         * stuck, or for the seconds given after the word LINGERS. */
         AWAY,
         /** It is back; arg: its state, and optionally its address, or STALE: it says PLAYING on the connection it
          * had and fetches nothing. */

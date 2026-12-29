@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.evening.Evening.Step;
 final class EveningPlayer {
 
     private static final int OPENS_IN = 3;
+    private static final int LINGERS = 10;
     private static final int DEAF_AFTER = 30;
     private static final int STATION_FAILS_AFTER = 10;
     private static final long HOUR = 3600;
@@ -270,11 +271,8 @@ final class EveningPlayer {
             case AWAY -> {
                 leader.offline(t);
                 leader.reachable = false;
-                if (words[0].equals("LINGERS")) {
-                    leader.lingerUntil = t + Long.parseLong(words[1]);
-                } else {
-                    leader.drop(Restore.Ended.STUCK);
-                }
+                // The relay writes into the dead connection for a while before it gives it up.
+                leader.lingerUntil = t + (words[0].equals("LINGERS") ? Long.parseLong(words[1]) : LINGERS);
             }
             case BACK -> back(leader, words);
             default -> {
