@@ -71,15 +71,18 @@ final class Household extends HouseholdDeck {
 
     @Override
     void meanwhile(EveningRoom room) {
+        final Draw was = scene;
+        scene = Draw.ANSWERS;
         if (chance(2)) {
             spell(room);
         } else {
             group(room);
         }
+        scene = was;
     }
 
     private void step() {
-        EveningRoom any = rooms.get(1 + random.nextInt(2));
+        EveningRoom any = rooms.get(1 + next(2));
         EveningRoom room = rooms.get(any.leader);
         List<Runnable> steps = List.of(() -> favourite(room), () -> favourite(room), () -> album(room),
             () -> pause(room), () -> play(room), () -> toggle(room), () -> move(room), () -> appStop(room),
@@ -92,9 +95,9 @@ final class Household extends HouseholdDeck {
     /** A person's act, told now, late, or never. */
     private void person(EveningRoom room, Diary.Kind kind) {
         Diary diary = diaries.get(room.number);
-        boolean lost = chance(3);
+        boolean lost = chance(Draw.REPORTS, 3);
         String byRule = kind != Diary.Kind.STOP ? null : excused(room, diary);
-        forced = chance(5) ? 1 + random.nextInt(20) : 0;
+        forced = chance(Draw.TELLING, 5) ? 1 + next(Draw.TELLING, 20) : 0;
         int by = forced;
         report(room, lost);
         forced = null;
@@ -193,7 +196,7 @@ final class Household extends HouseholdDeck {
         if (!EveningRoom.relay(room.address) || !room.reachable) {
             return;
         }
-        switch (random.nextInt(4)) {
+        switch (next(4)) {
             case 0 -> {
                 trace(room, "listener stuck");
                 if (room.listener) {
@@ -240,7 +243,7 @@ final class Household extends HouseholdDeck {
     }
 
     private void flags(EveningRoom room) {
-        switch (random.nextInt(5)) {
+        switch (next(Draw.ANSWERS, 5)) {
             case 0 -> room.sendFails = true;
             case 1, 2 -> room.sendTimesOut = true;
             case 3 -> room.sendsTimeOutTaken = !room.sendsTimeOutTaken;

@@ -5,11 +5,12 @@ import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
 import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
+import java.util.SplittableRandom;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -30,7 +31,15 @@ abstract class HouseholdWorld implements ShellWorld {
     }
 
     final long seed;
-    final Random random;
+    /**
+     * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
+     * others' stories as they were.
+     */
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING }
+
+    private final Map<Draw, SplittableRandom> draws = new EnumMap<>(Draw.class);
+    /** What the steps of the world draw from: the answers' own while a call of ours is out. */
+    Draw scene = Draw.SCENARIO;
     final Map<Integer, EveningRoom> rooms = new HashMap<>();
     final Map<Integer, Diary> diaries = new HashMap<>();
     final Book book = new Book();
@@ -54,7 +63,11 @@ abstract class HouseholdWorld implements ShellWorld {
 
     HouseholdWorld(long seed, Set<String> excused, StringBuilder log) {
         this.seed = seed;
-        this.random = new Random(seed);
+        for (Draw purpose : Draw.values()) {
+            // Mixed once more: seeds apart by the generator's own step would give one sequence, shifted.
+            long mixed = new SplittableRandom(seed * 1_000_003L + purpose.name().hashCode()).nextLong();
+            draws.put(purpose, new SplittableRandom(mixed));
+        }
         this.excused = excused;
         this.log = log;
     }
@@ -107,7 +120,7 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.SoundBegins
             || event instanceof RoomEvent.Judged || event instanceof RoomEvent.Offline;
-        return fromOutside && random.nextInt(6) == 0 ? 1 + random.nextInt(25) : 0;
+        return fromOutside && chance(Draw.TELLING, 6) ? 1 + next(Draw.TELLING, 25) : 0;
     }
 
     void arrived(Told told) {
@@ -121,26 +134,42 @@ abstract class HouseholdWorld implements ShellWorld {
         }
     }
 
+    int next(Draw purpose, int bound) {
+        return draws.get(purpose).nextInt(bound);
+    }
+
+    int next(int bound) {
+        return next(scene, bound);
+    }
+
+    <T> T one(Draw purpose, List<T> of) {
+        return of.get(next(purpose, of.size()));
+    }
+
     <T> T one(List<T> of) {
-        return of.get(random.nextInt(of.size()));
+        return one(scene, of);
+    }
+
+    boolean chance(Draw purpose, int in) {
+        return next(purpose, in) == 0;
     }
 
     boolean chance(int in) {
-        return random.nextInt(in) == 0;
+        return chance(scene, in);
     }
 
     /** Time passes between two steps: mostly a little, sometimes past every limit, sometimes hours. */
     void pass() {
-        int kind = random.nextInt(20);
+        int kind = next(20);
         if (kind < 9) {
-            advance(random.nextInt(6));
+            advance(next(6));
         } else if (kind < 16) {
-            advance(5 + random.nextInt(40));
+            advance(5 + next(40));
         } else if (kind < 19) {
-            advance(60 + random.nextInt(600));
+            advance(60 + next(600));
         } else {
             advance(700);
-            t += HOUR * (1 + random.nextInt(4));
+            t += HOUR * (1 + next(4));
             advance(1);
         }
     }
@@ -234,7 +263,7 @@ abstract class HouseholdWorld implements ShellWorld {
     private void passed(Predicate<Landing> which) {
         for (Landing landing : List.copyOf(landings)) {
             if (which.test(landing) && !overtaken.contains(landing)) {
-                Landing now = targeted ? new Landing(landing.room(), landing.address(), t + 1 + random.nextInt(15))
+                Landing now = targeted ? new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15))
                     : landing;
                 landings.set(landings.indexOf(landing), now);
                 overtaken.add(now);
@@ -258,7 +287,7 @@ abstract class HouseholdWorld implements ShellWorld {
         EveningRoom room = landing.room();
         trace(room, "a timed-out call lands " + landing.address());
         // A call that a later one has passed is mostly lost, not merely late.
-        if (overtaken.contains(landing) && (targeted ? chance(10) : !chance(4))) {
+        if (overtaken.contains(landing) && (targeted ? chance(Draw.LANDINGS, 10) : !chance(Draw.LANDINGS, 4))) {
             overtaken.remove(landing);
             return;
         }
@@ -280,13 +309,13 @@ abstract class HouseholdWorld implements ShellWorld {
             landings.add(new Landing(room, address, t + 660));
             return;
         }
-        if (chance(3)) {
+        if (chance(Draw.LANDINGS, 3)) {
             return;
         }
         // As they would really be: nine in ten within 15 s, one in ten within 2 min, one in a hundred later.
-        int kind = random.nextInt(100);
-        long after = kind < 90 ? 1 + random.nextInt(15) : kind < 99 ? 16 + random.nextInt(105)
-            : 121 + random.nextInt(540);
+        int kind = next(Draw.LANDINGS, 100);
+        long after = kind < 90 ? 1 + next(Draw.LANDINGS, 15) : kind < 99 ? 16 + next(Draw.LANDINGS, 105)
+            : 121 + next(Draw.LANDINGS, 540);
         landings.add(new Landing(room, address, t + after));
     }
 
