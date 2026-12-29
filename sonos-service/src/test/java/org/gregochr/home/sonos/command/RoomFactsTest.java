@@ -20,6 +20,8 @@ import static org.gregochr.home.sonos.command.Rooms.room;
 import static org.gregochr.home.sonos.command.Rooms.seconds;
 import static org.gregochr.home.sonos.command.Rooms.seen;
 
+import java.util.List;
+
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Delivery;
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -73,7 +75,8 @@ class RoomFactsTest {
         RoomEvent again = judged(Cause.LISTENER_LOST, 1);
 
         assertThat(room.at(9, again).owed().madeAt()).isEqualTo(owed.madeAt());
-        assertThat(room.at(20, judged(Cause.STATION_FAILED, 20)).owed().madeAt()).isEqualTo(owed.madeAt());
+        // Alive since it was made: its age starts again.
+        assertThat(room.at(20, judged(Cause.STATION_FAILED, 20)).owed().madeAt()).isEqualTo(seconds(20));
         assertThat(room.owed().cause()).isEqualTo(Cause.STATION_FAILED);
         assertThat(room().pressed(0, false).at(1, judged(Cause.LEFT_OVER, 1)).owed()).isNull();
         assertThat(room().refused(0, false).at(1, judged(Cause.LEFT_OVER, 1)).owed()).isNotNull();
@@ -123,14 +126,14 @@ class RoomFactsTest {
 
         assertThat(owed.from()).isEqualTo(seconds(5));
         assertThat(owed.due()).isEqualTo(seconds(5));
-        assertThat(owed.madeAt()).isEqualTo(seconds(35));
+        assertThat(owed.madeAt()).isEqualTo(seconds(5));
     }
 
     @Test
     void aDebtThatHasSoundedSinceItWasMadeStartsItsAgeAgain() {
         Room room = room().at(0, judged(Cause.STATION_FAILED, 0))
             .reports(10, RELAY, Doing.PLAYING, ended(Ended.NONE));
-        assertThat(room.at(20, judged(Cause.LISTENER_LOST, 20)).owed().madeAt()).isZero();
+        assertThat(room.at(20, judged(Cause.LISTENER_LOST, 20)).owed().madeAt()).isEqualTo(seconds(20));
 
         room.reports(30, RELAY, Doing.PLAYING, Rooms.oldListener());
 
@@ -154,8 +157,9 @@ class RoomFactsTest {
         assertThat(room().at(1, offline(Doing.PLAYING)).owed().cause()).isEqualTo(Cause.OUT_OF_REACH);
         assertThat(room().at(1, offline(Doing.TRANSITIONING)).owed()).isNotNull();
         assertThat(room().at(1, offline(Doing.STOPPED)).owed()).isNull();
-        assertThat(room().at(1, new RoomEvent.Offline(KEY, null, Loaded.RELAY, Doing.PLAYING)).owed()).isNull();
-        assertThat(restored().at(9, offline(Doing.PLAYING)).owed().madeAt()).isZero();
+        assertThat(room().at(1, new RoomEvent.Offline(KEY, null, Loaded.RELAY, Doing.PLAYING,
+            Rooms.NOW)).owed()).isNull();
+        assertThat(restored().at(9, offline(Doing.PLAYING)).owed().madeAt()).isEqualTo(seconds(9));
         assertThat(room().refused(0, false).at(1, offline(Doing.PLAYING)).owed()).isNotNull();
     }
 
@@ -179,13 +183,13 @@ class RoomFactsTest {
 
     @Test
     void shutdownOwesOnlyARoomSoundingOneOfOurAddressesWithNothingOwed() {
-        RoomEvent closing = new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY);
+        RoomEvent closing = new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY, Rooms.NOW);
 
         assertThat(room().at(1, report(RELAY, Doing.PLAYING)).at(2, closing).owed().cause())
             .isEqualTo(Cause.HANDED_BACK);
         assertThat(room().at(1, report(RELAY, Doing.STOPPED)).at(2, closing).owed()).isNull();
         assertThat(room().at(1, report(ALBUM, Doing.PLAYING))
-            .at(2, new RoomEvent.Closing(KEY, null, Loaded.RELAY)).owed()).isNull();
+            .at(2, new RoomEvent.Closing(KEY, null, Loaded.RELAY, Rooms.NOW)).owed()).isNull();
         assertThat(room().at(1, report(RELAY, Doing.PLAYING)).pressed(1, false).at(2, closing).owed()).isNull();
         assertThat(moved().at(2, closing).owed().cause()).isEqualTo(Cause.LOADED);
     }
@@ -343,7 +347,8 @@ class RoomFactsTest {
             assertThat(room().at(0, judged(cause, 0)).at(5, report(DIRECT, Doing.PLAYING)).owed()).as("%s", cause)
                 .isNull();
         }
-        assertThat(room().at(0, report(RELAY, Doing.PLAYING)).at(1, new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY))
+        assertThat(room().at(0, report(RELAY, Doing.PLAYING))
+            .at(1, new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY, Rooms.NOW))
             .at(2, report(DIRECT, Doing.PLAYING)).owed()).isNull();
     }
 
@@ -352,5 +357,59 @@ class RoomFactsTest {
         assertThat(moved().reports(1, RELAY, Doing.PLAYING, listening()).owed()).isNull();
         assertThat(moved().at(1, new RoomEvent.Regrouped(false)).at(2, report(DIRECT, Doing.PLAYING)).owed())
             .isNotNull();
+    }
+
+    private static RoomEvent lost(Cause cause, long since, long sound) {
+        return new RoomEvent.Judged(cause, seconds(since), KEY, RELAY, Loaded.RELAY,
+            sound < 0 ? RoomFacts.NEVER : seconds(sound));
+    }
+
+    private static RoomEvent gone(long sound) {
+        return new RoomEvent.Offline(KEY, RELAY, Loaded.RELAY, Doing.PLAYING,
+            sound < 0 ? RoomFacts.NEVER : seconds(sound));
+    }
+
+    private static RoomEvent shut(long sound) {
+        return new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY, sound < 0 ? RoomFacts.NEVER : seconds(sound));
+    }
+
+    @Test
+    void aLossMakesADebtOnlyOfARoomAliveInTheLastTenMinutesAndAsOldAsThat() {
+        for (RoomEvent loss : List.of(lost(Cause.STATION_FAILED, 700, 100), lost(Cause.LISTENER_LOST, 700, 100),
+                gone(100))) {
+            assertThat(room().at(700, loss).owed().madeAt()).isEqualTo(seconds(100));
+            assertThat(room().at(701, loss).owed()).isNull();
+        }
+        Room playing = room().at(0, report(RELAY, Doing.TRANSITIONING));
+        assertThat(playing.at(700, shut(100)).owed().madeAt()).isEqualTo(seconds(100));
+        assertThat(room().at(0, report(RELAY, Doing.TRANSITIONING)).at(701, shut(100)).owed()).isNull();
+        assertThat(room().at(700, lost(Cause.STATION_FAILED, 700, -1)).owed()).isNull();
+        // A new run heard it playing, and that is why it is judged at all.
+        assertThat(room().at(700, lost(Cause.LEFT_OVER, 700, -1)).owed().madeAt()).isEqualTo(seconds(700));
+    }
+
+    @Test
+    void aPressThatRanAStartALandingAndANewRunsFirstWordAreLifeToo() {
+        assertThat(madeAt(room().pressed(100, true))).isEqualTo(seconds(100));
+        assertThat(room().pressed(100, false).at(200, lost(Cause.LEFT_OVER, 200, -1)).owed()).isNull();
+        Room started = room().pressed(0, false).at(50, report(RELAY, Doing.STOPPED))
+            .at(100, report(RELAY, Doing.PLAYING));
+        assertThat(madeAt(started)).isEqualTo(seconds(100));
+        assertThat(madeAt(room().at(100, firstReport(Doing.PLAYING)))).isEqualTo(seconds(100));
+        assertThat(madeAt(room().at(100, firstReport(Doing.TRANSITIONING)))).isEqualTo(seconds(100));
+        assertThat(room().at(100, firstReport(Doing.STOPPED)).at(200, lost(Cause.STATION_FAILED, 200, -1)).owed())
+            .isNull();
+        Room landed = room().at(0, load(RoomEvent.By.PRESS, RELAY, false)).answered(0, Delivery.UNSURE, false)
+            .left(1, Why.GAVE_UP, 1).at(100, report(RELAY, Doing.STOPPED));
+        assertThat(landed.facts().aliveAt()).isEqualTo(seconds(100));
+    }
+
+    /** The age of the debt a station's failure at 200 makes, with no sound known to who tells of it. */
+    private static long madeAt(Room room) {
+        return room.at(200, lost(Cause.STATION_FAILED, 200, -1)).owed().madeAt();
+    }
+
+    private static RoomEvent firstReport(Doing doing) {
+        return new RoomEvent.Seen(seen(RELAY, doing), nobody(), RoomEvent.From.REPORT, true);
     }
 }

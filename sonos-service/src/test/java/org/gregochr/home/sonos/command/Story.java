@@ -72,7 +72,8 @@ final class Story {
             case 4, 5, 6 -> add(number, room, new RoomEvent.Seen(Rooms.look(random), Rooms.counted(random, second),
                 one(List.of(RoomEvent.From.values())), random.nextInt(8) == 0));
             case 7 -> add(number, room, new RoomEvent.Judged(one(List.of(Cause.values())),
-                seconds(second - random.nextInt(20)), KEY, RELAY, Loaded.RELAY));
+                seconds(second - random.nextInt(20)), KEY, RELAY, Loaded.RELAY,
+                seconds(second - random.nextInt(900))));
             case 8 -> add(number, room, ofTheDebt(room));
             case 9 -> add(number, room, ofTheService());
             case 10 -> add(number, room, ofTheGroup(room));
@@ -112,7 +113,7 @@ final class Story {
     private RoomEvent ofTheService() {
         return one(List.of(new RoomEvent.Waiting(true), new RoomEvent.Waiting(false), new RoomEvent.Judging(coin()),
             new RoomEvent.OtherPlayed(), new RoomEvent.Offline(KEY, RELAY, Loaded.RELAY, one(List.of(
-                Doing.values()))), new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY)));
+                Doing.values())), anyTime(second)), new RoomEvent.Closing(KEY, RELAY, Loaded.RELAY, anyTime(second))));
     }
 
     private RoomEvent ofTheGroup(String room) {
@@ -121,5 +122,9 @@ final class Story {
             return new RoomEvent.Regrouped(coin());
         }
         return coin() ? new RoomEvent.Inherit(other) : new RoomEvent.Joined(other);
+    }
+
+    private long anyTime(long second) {
+        return seconds(random.nextInt((int) second + 1));
     }
 }

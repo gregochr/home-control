@@ -119,7 +119,7 @@ final class EveningPlayer implements ShellWorld {
     }
 
     private void judge(EveningRoom room, Restore.Cause cause, long since) {
-        room.judge(cause, ++judgements, since, t);
+        room.judge(cause, ++judgements, since, alive, t);
     }
 
     /** A speaker told to play what it holds. */
@@ -158,15 +158,12 @@ final class EveningPlayer implements ShellWorld {
                 SEND_LANDS, REBUFFERS -> speaker(leader, step, words);
             case AUDIO_ONCE, CANT_REACH_RELAY, LISTENER_LOST -> listener(leader, step, words);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS -> station(step, words);
-            case NEXT_SEND_FAILS -> leader.sendFails = true;
-            case SEND_NEVER_ARRIVED -> leader.answered(leader.out, null, false, t);
             case DECK_ALBUM_NEVER_REACHES -> {
                 press(leader, true);
                 leader.albumNeverReaches(t);
             }
-            case NEXT_SEND_TIMES_OUT -> leader.sendTimesOut = true;
-            case REFUSES_ADDRESS -> leader.refuses = true;
-            case SENDS_TIME_OUT_TAKEN -> leader.sendsTimeOutTaken = true;
+            case NEXT_SEND_FAILS, SEND_ANSWERED, SEND_NEVER_ARRIVED, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS,
+                SENDS_TIME_OUT_TAKEN, TAKES_LOADS -> leader.sends(step.what(), t);
             default -> household(room, step, words);
         }
     }
@@ -286,7 +283,7 @@ final class EveningPlayer implements ShellWorld {
                 report(leader);
             }
             case AWAY -> {
-                leader.offline(t);
+                leader.offline(alive, t);
                 leader.reachable = false;
                 // The relay writes into the dead connection for a while before it gives it up.
                 leader.lingerUntil = t + (words[0].equals("LINGERS") ? Long.parseLong(words[1]) : LINGERS);
@@ -324,7 +321,11 @@ final class EveningPlayer implements ShellWorld {
             default -> {
                 boolean stuck = words[0].equals("WRITE_STUCK");
                 leader.drop(stuck ? Restore.Ended.STUCK : Restore.Ended.BY_SPEAKER);
-                if (stuck) {
+                if (words.length > 1) {
+                    long lost = t;
+                    leader.untoldUntil = t + Integer.parseInt(words[1]);
+                    later.put(leader.untoldUntil, () -> judge(leader, Restore.Cause.LISTENER_LOST, lost));
+                } else if (stuck) {
                     judge(leader, Restore.Cause.LISTENER_LOST, t);
                 }
             }
@@ -480,7 +481,7 @@ final class EveningPlayer implements ShellWorld {
         if (relayed && !alive) {
             watchStation(room);
         }
-        if (!relayed || room.listener || room.said != PLAYING) {
+        if (!relayed || room.listener || room.said != PLAYING || t <= room.untoldUntil) {
             room.deafSince = null;
         } else if (room.deafSince == null) {
             room.deafSince = t;

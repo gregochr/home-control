@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  *
  * @param wish the last intent
  * @param heardAt when the music was last heard
+ * @param aliveAt when a press ran for music, a person started it, a late load landed or a new run heard it
  * @param stoppedAt when it was last seen stopped
  * @param quietAt when it was last seen stopped or paused
  * @param owed the debt, or null
@@ -46,12 +47,12 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param loadedAt when a load last went out
  * @param lastKey the station last loaded, or null
  */
-record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owed, Kept kept, boolean playedThere,
-                 boolean playedElsewhere, long pausedSince, int missed, long followsSince, long regroupedAt,
-                 boolean leads, int waiting, boolean judging, boolean closing, long resignedAt, String address,
-                 boolean awaitingWord, long wordAt, Map<Long, Sent> loads, Map<String, Sent> unanswered, Doing said,
-                 Doing settled, boolean pauseExplains, boolean playExplains, Map<Cause, Long> judged,
-                 long restoreUntil, long loadedAt, String lastKey) {
+record RoomFacts(Wish wish, long heardAt, long aliveAt, long stoppedAt, long quietAt, Owed owed, Kept kept,
+                 boolean playedThere, boolean playedElsewhere, long pausedSince, int missed, long followsSince,
+                 long regroupedAt, boolean leads, int waiting, boolean judging, boolean closing, long resignedAt,
+                 String address, boolean awaitingWord, long wordAt, Map<Long, Sent> loads,
+                 Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
+                 Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -75,9 +76,19 @@ record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owe
 
     /** A room of which nothing is known. */
     static RoomFacts fresh() {
-        return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, null, null, false, false, NEVER, 0, NEVER, NEVER, true,
+        return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, null, null, false, false, NEVER, 0, NEVER, NEVER,
+            true,
             0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false, false, Map.of(), NEVER,
             NEVER, null);
+    }
+
+    /** When it was last alive: the latest of what is known here and the sound the event carries. */
+    long lastAlive(long sound) {
+        return Math.max(Math.max(heardAt, aliveAt), sound);
+    }
+
+    boolean owes(long load) {
+        return owed != null && owed.load() == load;
     }
 
     Last last() {
@@ -182,10 +193,24 @@ record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owe
         return next.facts();
     }
 
+    /** The next facts when its debt's load, sent to another room's speaker, is answered. */
+    RoomFacts answeredElsewhere(RoomEvent.Answered answer, Mark at) {
+        RoomChange next = new RoomChange(this, at, answer.load());
+        new RoomDebts(next).answeredDebt(answer);
+        return next.facts();
+    }
+
+    /** The next facts when the room that leads this music now takes its debt over: it has none left here. */
+    RoomFacts handedOn(Mark at) {
+        RoomChange next = new RoomChange(this, at, at.seq());
+        next.handedOn();
+        return next.facts();
+    }
+
     /** The next facts when it joins another's group: that group's record, its own ended, and the debt stays there. */
     RoomFacts joining(RoomFacts group, Mark at) {
         RoomChange next = new RoomChange(group, at, at.seq());
-        next.joined();
+        next.joined(this);
         return next.facts();
     }
 }

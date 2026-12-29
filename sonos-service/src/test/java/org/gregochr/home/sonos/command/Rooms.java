@@ -13,6 +13,9 @@ import org.gregochr.home.sonos.command.Restore.Observation;
 /** The words the decision's tests are written in: a room's facts built event by event, times in seconds. */
 final class Rooms {
 
+    /** For a sound: the room has it as the event is told. */
+    static final long NOW = Long.MAX_VALUE;
+
     static final String KEY = "radio";
     static final String RELAY = "relay";
     static final String DIRECT = "direct";
@@ -39,7 +42,30 @@ final class Rooms {
             return at(second, ++seq, event);
         }
 
-        private Room at(long second, long number, RoomEvent event) {
+        /** A loss told as the room has sound carries the moment it is told. */
+        private static long sound(long sound, long second) {
+            return sound == NOW ? seconds(second) : sound;
+        }
+
+        /** A restore written without its debt is of the one open, decided on a read made as it goes. */
+        private RoomEvent named(long second, RoomEvent event) {
+            if (event instanceof RoomEvent.Offline offline) {
+                return new RoomEvent.Offline(offline.key(), offline.address(), offline.loaded(), offline.doing(),
+                    sound(offline.sound(), second));
+            }
+            if (event instanceof RoomEvent.Closing shut) {
+                return new RoomEvent.Closing(shut.key(), shut.address(), shut.loaded(), sound(shut.sound(), second));
+            }
+            if (event instanceof RoomEvent.LoadSent sent && sent.by() == RoomEvent.By.RESTORE && sent.debt() == 0
+                    && facts.owed() != null) {
+                return new RoomEvent.LoadSent(sent.by(), sent.key(), sent.address(), sent.loaded(), sent.replaced(),
+                    sent.replacedPlaying(), sent.pressedAt(), facts.owed().number(), seconds(second));
+            }
+            return event;
+        }
+
+        private Room at(long second, long number, RoomEvent told) {
+            RoomEvent event = named(second, told);
             if (event instanceof RoomEvent.LoadSent || event instanceof RoomEvent.PlainPlay) {
                 load = number;
             } else if (event instanceof RoomEvent.Press) {
@@ -162,11 +188,11 @@ final class Rooms {
     }
 
     static RoomEvent judged(Cause cause, long since) {
-        return new RoomEvent.Judged(cause, seconds(since), KEY, RELAY, Loaded.RELAY);
+        return new RoomEvent.Judged(cause, seconds(since), KEY, RELAY, Loaded.RELAY, seconds(since));
     }
 
     static RoomEvent offline(Doing doing) {
-        return new RoomEvent.Offline(KEY, RELAY, Loaded.RELAY, doing);
+        return new RoomEvent.Offline(KEY, RELAY, Loaded.RELAY, doing, NOW);
     }
 
     static RoomEvent report(String address, Doing doing) {

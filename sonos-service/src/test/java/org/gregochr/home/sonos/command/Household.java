@@ -54,6 +54,9 @@ final class Household extends HouseholdDeck {
             room.listener = EveningRoom.relay(room.address);
             if (room.doing != STOPPED) {
                 room.report(true, -HOUR);
+                // It has sound as the story opens, though nothing has been said of it for an hour.
+                room.lastAudio = room.listener ? 0 : room.lastAudio;
+                room.seenPlaying = EveningRoom.direct(room.address) ? 0 : room.seenPlaying;
             }
         }
         book.tellLate(this::late, this::arrived);
@@ -71,30 +74,55 @@ final class Household extends HouseholdDeck {
 
     @Override
     void meanwhile(EveningRoom room) {
+        final Draw was = scene;
+        scene = Draw.ANSWERS;
         if (chance(2)) {
             spell(room);
         } else {
             group(room);
         }
+        scene = was;
     }
 
     private void step() {
-        EveningRoom any = rooms.get(1 + random.nextInt(2));
+        EveningRoom any = rooms.get(1 + next(2));
         EveningRoom room = rooms.get(any.leader);
         List<Runnable> steps = List.of(() -> favourite(room), () -> favourite(room), () -> album(room),
             () -> pause(room), () -> play(room), () -> toggle(room), () -> move(room), () -> appStop(room),
             () -> appStop(room), () -> appOther(room), () -> spell(room), () -> listener(room), this::station,
             () -> flags(room), () -> swap(room), () -> swap(room), () -> group(any), this::restart,
-            () -> speaker(room), () -> spell(room));
+            () -> speaker(room), () -> spell(room), () -> dies(room));
         one(steps).run();
+    }
+
+    /** A speaker dies with a call of ours out: the call fails and it is out of reach in the same seconds. */
+    private void dies(EveningRoom room) {
+        if (!room.reachable) {
+            return;
+        }
+        Address target = one(RADIO);
+        trace(room, "favourite " + target + " as the speaker dies");
+        long press = press(room, true);
+        // What was wanted before the press: a call that never arrives leaves it so.
+        Diary.Wanted before = diaries.get(room.number).asWanted();
+        ran(room, press, RoomEvent.Did.PLAYED);
+        long load = room.sent(RoomEvent.By.PRESS, target, EveningRoom.at(t), t);
+        spell(room);
+        advance(1 + next(5));
+        room.answered(load, null, false, t);
+        diaries.get(room.number).wantsAsBefore(before);
+        advance(5 + next(120));
+        if (!room.reachable) {
+            spell(room);
+        }
     }
 
     /** A person's act, told now, late, or never. */
     private void person(EveningRoom room, Diary.Kind kind) {
         Diary diary = diaries.get(room.number);
-        boolean lost = chance(3);
+        boolean lost = chance(Draw.REPORTS, 3);
         String byRule = kind != Diary.Kind.STOP ? null : excused(room, diary);
-        forced = chance(5) ? 1 + random.nextInt(20) : 0;
+        forced = chance(Draw.TELLING, 5) ? 1 + next(Draw.TELLING, 20) : 0;
         int by = forced;
         report(room, lost);
         forced = null;
@@ -167,7 +195,7 @@ final class Household extends HouseholdDeck {
         if (room.reachable) {
             trace(room, "out of reach");
             diaries.get(room.number).trouble = "out of reach, nothing sounded since";
-            room.offline(t);
+            room.offline(stationAlive(room), t);
             room.reachable = false;
             room.lingerUntil = t + one(List.of(5, 10, 40));
             return;
@@ -193,7 +221,7 @@ final class Household extends HouseholdDeck {
         if (!EveningRoom.relay(room.address) || !room.reachable) {
             return;
         }
-        switch (random.nextInt(4)) {
+        switch (next(4)) {
             case 0 -> {
                 trace(room, "listener stuck");
                 if (room.listener) {
@@ -240,7 +268,7 @@ final class Household extends HouseholdDeck {
     }
 
     private void flags(EveningRoom room) {
-        switch (random.nextInt(5)) {
+        switch (next(Draw.ANSWERS, 5)) {
             case 0 -> room.sendFails = true;
             case 1, 2 -> room.sendTimesOut = true;
             case 3 -> room.sendsTimeOutTaken = !room.sendsTimeOutTaken;

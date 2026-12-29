@@ -22,22 +22,22 @@ class RandomStoryTest {
 
     /** What a check did not give a verdict on, by name, with the most of 4,000 stories it may touch. */
     private static final Map<String, Integer> COULD_NOT_KNOW = Map.ofEntries(
-        Map.entry("a station that opens and stops by itself with a report", 19),
-        Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 25),
-        Map.entry("not someone's by section 3: a new run", 22),
-        Map.entry("not someone's by section 3: it reads as our own late load", 2),
-        Map.entry("not someone's by section 3: moved, nobody connected yet", 14),
-        Map.entry("not someone's by section 3: our relay dropped the listener", 5),
-        Map.entry("not someone's by section 3: our station failed", 16),
-        Map.entry("not someone's by section 3: out of reach, nothing sounded since", 22),
-        Map.entry("not someone's by section 3: within 10 s of a regrouping", 9),
-        Map.entry("unknowable: a lost act that nothing has read yet", 2),
-        Map.entry("unknowable: a lost act, gone before it was seen", 13),
-        Map.entry("unknowable: a lost pause, found after a play that never arrived", 3),
-        Map.entry("unknowable: a stop never seen moving since the answer", 2),
-        Map.entry("unknowable: a stop read after our station failed", 2),
-        Map.entry("unknowable: a stop read after out of reach, nothing sounded since", 8),
-        Map.entry("unknowable: the report that it played is still on its way", 10));
+        Map.entry("a station that opens and stops by itself with a report", 13),
+        Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 28),
+        Map.entry("not someone's by section 3: a new run", 21),
+        Map.entry("not someone's by section 3: it reads as our own late load", 3),
+        Map.entry("not someone's by section 3: moved, nobody connected yet", 16),
+        Map.entry("not someone's by section 3: our relay dropped the listener", 9),
+        Map.entry("not someone's by section 3: our station failed", 8),
+        Map.entry("not someone's by section 3: out of reach, nothing sounded since", 38),
+        Map.entry("not someone's by section 3: within 10 s of a regrouping", 11),
+        Map.entry("unknowable: a lost act that nothing has read yet", 3),
+        Map.entry("unknowable: a lost act, gone before it was seen", 15),
+        Map.entry("unknowable: a lost pause, found after a play that never arrived", 7),
+        Map.entry("unknowable: a stop never seen moving since the answer", 12),
+        Map.entry("unknowable: a stop read after our station failed", 4),
+        Map.entry("unknowable: a stop read after out of reach, nothing sounded since", 7),
+        Map.entry("unknowable: the report that it played is still on its way", 4));
 
     @Test
     void noStoryBreaksTheThreeChecks() {

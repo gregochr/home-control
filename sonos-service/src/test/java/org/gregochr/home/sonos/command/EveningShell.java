@@ -93,7 +93,6 @@ final class EveningShell {
         }
         if (why == Restore.Why.HANDED_ON) {
             tell(room.heir, new RoomEvent.Inherit(room.name()));
-            left(room, why);
             tell(room, new RoomEvent.Regrouped(true));
             if (closing) {
                 tick(room.heir);
@@ -170,7 +169,7 @@ final class EveningShell {
 
     void shutdown(List<EveningRoom> leaders) {
         leaders.forEach(room -> {
-            room.closing(world.second());
+            room.closing(world.stationAlive(room), world.second());
             tick(room);
             // A quiet swap, or nothing: the relay's address dies with the service.
             if (EveningRoom.relay(room.address) && room.reachable) {

@@ -6,8 +6,10 @@ import static org.gregochr.home.sonos.command.Rooms.DIRECT;
 import static org.gregochr.home.sonos.command.Rooms.KEY;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
 import static org.gregochr.home.sonos.command.Rooms.judged;
+import static org.gregochr.home.sonos.command.Rooms.listening;
 import static org.gregochr.home.sonos.command.Rooms.load;
 import static org.gregochr.home.sonos.command.Rooms.loaded;
+import static org.gregochr.home.sonos.command.Rooms.offline;
 import static org.gregochr.home.sonos.command.Rooms.plainPlay;
 import static org.gregochr.home.sonos.command.Rooms.pressed;
 import static org.gregochr.home.sonos.command.Rooms.read;
@@ -15,6 +17,8 @@ import static org.gregochr.home.sonos.command.Rooms.report;
 import static org.gregochr.home.sonos.command.Rooms.room;
 import static org.gregochr.home.sonos.command.Rooms.seconds;
 import static org.gregochr.home.sonos.command.Rooms.seen;
+
+import java.util.List;
 
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Delivery;
@@ -250,5 +254,70 @@ class RoomDebtsTest {
         Room named = moved();
         assertThat(named.at(9, new RoomEvent.Left(Why.PAID, named.owed().number() + 1, seconds(9))).owed())
             .isNotNull();
+    }
+
+    @Test
+    void whatTheRelayFindsDuringASpellChangesNeitherCauseNorFrom() {
+        for (Cause found : List.of(Cause.STATION_FAILED, Cause.LISTENER_LOST)) {
+            Room before = moved().at(1, offline(Doing.PLAYING)).at(10, judged(found, 10));
+            assertThat(before.owed().cause()).isEqualTo(Cause.OUT_OF_REACH);
+            assertThat(before.owed().from()).isEqualTo(seconds(1));
+
+            Room after = moved().at(1, offline(Doing.PLAYING)).at(20, report(RELAY, Doing.STOPPED))
+                .at(30, judged(found, 30));
+            assertThat(after.owed().cause()).isEqualTo(Cause.OUT_OF_REACH);
+            assertThat(after.owed().from()).isEqualTo(seconds(20));
+        }
+    }
+
+    @Test
+    void aSpellAfterALostListenerIsOutOfReach() {
+        Room room = moved().at(1, judged(Cause.LISTENER_LOST, 1)).at(2, offline(Doing.PLAYING));
+
+        assertThat(room.owed().cause()).isEqualTo(Cause.OUT_OF_REACH);
+        assertThat(room.owed().from()).isEqualTo(seconds(2));
+    }
+
+    @Test
+    void onceARestoreIsAnsweredOrTheRoomHasSoundedTheStationsFailureCounts() {
+        Room restored = restoreSent(moved().at(1, offline(Doing.PLAYING)), 5).answered(5, Delivery.ANSWERED, false)
+            .at(30, judged(Cause.STATION_FAILED, 30));
+        assertThat(restored.owed().cause()).isEqualTo(Cause.STATION_FAILED);
+
+        Room refused = restoreSent(moved().at(1, offline(Doing.PLAYING)), 5).answered(5, Delivery.ANSWERED, true)
+            .at(30, judged(Cause.STATION_FAILED, 30));
+        assertThat(refused.owed().cause()).isEqualTo(Cause.OUT_OF_REACH);
+
+        Room sounded = moved().at(1, offline(Doing.PLAYING)).reports(20, RELAY, Doing.PLAYING, listening())
+            .at(30, judged(Cause.STATION_FAILED, 30));
+        assertThat(sounded.owed() == null ? null : sounded.owed().cause()).isEqualTo(Cause.STATION_FAILED);
+    }
+
+    private static RoomEvent restoreOf(long debt, long readAt) {
+        return new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT, ALBUM, false,
+            RoomFacts.NEVER, debt, seconds(readAt));
+    }
+
+    @Test
+    void aDecisionAppliesToTheDebtAsItWasWhenItsReadBegan() {
+        Room room = moved().at(10, judged(Cause.STATION_FAILED, 10));
+        long debt = room.owed().number();
+
+        assertThat(room.at(11, new RoomEvent.Left(Why.GAVE_UP, debt, seconds(9))).owed()).isNotNull();
+        assertThat(room.at(12, new RoomEvent.Left(Why.GAVE_UP, debt + 1, seconds(12))).owed()).isNotNull();
+        assertThat(room.at(13, new RoomEvent.Left(Why.GAVE_UP, debt, seconds(10))).owed()).isNull();
+    }
+
+    @Test
+    void aRestoreCountsAgainstItsOwnDebtOnlyAndNeverMakesOne() {
+        Room renewed = moved().at(10, judged(Cause.STATION_FAILED, 10));
+        Restore.Owed owed = renewed.owed();
+
+        assertThat(renewed.at(11, restoreOf(owed.number(), 9)).owed()).isEqualTo(owed);
+        assertThat(renewed.at(12, restoreOf(owed.number() + 1, 12)).owed()).isEqualTo(owed);
+        assertThat(renewed.facts().loads()).hasSize(3);
+        assertThat(renewed.at(13, restoreOf(owed.number(), 10)).owed().tries()).isEqualTo(1);
+        assertThat(room().at(1, restoreOf(7, 1)).owed()).isNull();
+        assertThat(room().at(1, restoreOf(7, 1)).facts().loads()).hasSize(1);
     }
 }

@@ -84,7 +84,7 @@ class RestoreWalkTest {
         events.add((room, t) -> room.at(t, judged(Cause.LISTENER_LOST, t)));
         events.add((room, t) -> room.at(t, judged(Cause.LEFT_OVER, t)));
         events.add(told(offline(Doing.PLAYING)));
-        events.add(told(new RoomEvent.Closing(KEY, RELAY, Restore.Loaded.RELAY)));
+        events.add(told(new RoomEvent.Closing(KEY, RELAY, Restore.Loaded.RELAY, Rooms.NOW)));
         events.add(told(new RoomEvent.Regrouped(false)));
         events.add(told(new RoomEvent.Regrouped(true)));
         return events;
