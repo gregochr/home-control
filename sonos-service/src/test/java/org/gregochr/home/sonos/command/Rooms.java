@@ -141,6 +141,10 @@ final class Rooms {
             return Restore.decide(facts, seen, counted(heard), seconds(second));
         }
 
+        Restore.Decision decideWithNoHeir(long second, Observation seen, Evidence heard) {
+            return Restore.decide(facts, seen, counted(heard), seconds(second), false);
+        }
+
         /** The evidence as the shell gives it: counted from the debt's own {@code from}. */
         Evidence counted(Evidence heard) {
             return facts.owed() == null ? heard : from(facts.owed(), heard);

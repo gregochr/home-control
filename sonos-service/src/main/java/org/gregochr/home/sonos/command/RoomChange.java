@@ -135,16 +135,21 @@ final class RoomChange {
             case RoomEvent.Regrouped group -> {
                 if (group.leads()) {
                     comeToLead();
+                } else {
+                    leads = false;
                 }
-                leads = group.leads();
                 regroupedAt = now;
             }
             default -> new RoomDebts(this).apply(what);
         }
     }
 
-    /** A member comes to lead: what it said as a member was its leader's state, so its next word is a state too. */
+    /**
+     * It leads this music, as a change of group or a hand-over to it says: what a member said was its leader's state,
+     * so its next word is a state too.
+     */
     void comeToLead() {
+        leads = true;
         if (follows != null) {
             follows = null;
             newLead = true;

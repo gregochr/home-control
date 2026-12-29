@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 class RestoreTest {
 
     private static final Observation STOPPED_ON_RELAY = seen(RELAY, Doing.STOPPED);
+    private static final Observation FOLLOWING = seen("x-rincon:192.0.2.1", Doing.PLAYING);
 
     private static Restore.Decision leave(Why why) {
         return new Leave(why);
@@ -115,6 +116,23 @@ class RestoreTest {
     void rowSevenAnotherRoomLeadsThisMusic() {
         assertThat(moved().at(1, new RoomEvent.Regrouped(false)).decide(2, STOPPED_ON_RELAY, nobody()))
             .isEqualTo(leave(Why.HANDED_ON));
+    }
+
+    @Test
+    void rowSevenADebtIsNeverHandedToNobody() {
+        Room member = moved().at(1, new RoomEvent.Regrouped(false));
+
+        assertThat(member.decideWithNoHeir(2, STOPPED_ON_RELAY, nobody())).isEqualTo(until(3));
+    }
+
+    @Test
+    void rowSevenAtShutdownWithNoHeirKnownTheReadDecides() {
+        Room member = moved().at(1, new RoomEvent.Regrouped(false)).at(2,
+            new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY, Rooms.NOW));
+
+        assertThat(member.decide(3, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.HANDED_ON));
+        assertThat(member.decideWithNoHeir(3, FOLLOWING, nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
+        assertThat(member.decideWithNoHeir(3, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
     }
 
     @Test

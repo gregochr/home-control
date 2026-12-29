@@ -22,6 +22,9 @@ final class HeirEvenings {
             .at(10, What.DECK_PAUSE, "REACHES_STOPPED").at(20, What.LEAVE_GROUP, "EMPTY STOPPED")
             .of(30, 2, What.SPEAKER_CONNECTS, "").of(40, 2, What.LISTENER_LOST, "WRITE_STUCK")
             .hears(300, 0, Sound.SILENT, Sound.SILENT);
+        joined("TR12", "a debt open, the leader leaves, and the heir is told only 5 s later that it leads")
+            .at(10, What.AWAY)
+            .at(30, What.LEAVE_GROUP, "EMPTY STOPPED HEIR_LATE").hears(90, 1, Sound.SILENT, Sound.RADIO);
         landing("T4", "a restore times out over a room stopped on that address, and lands later")
             .hears(300, ANY_RESTORES, Sound.RADIO);
         evening("T4b", "a favourite's call times out over a room already stopped on that address, lands later")

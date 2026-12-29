@@ -412,12 +412,12 @@ final class EveningPlayer implements ShellWorld {
     }
 
     private void leave(EveningRoom leaver, String[] words) {
-        boolean late = words.length > 2 && words[2].equals("LATE");
+        String how = words.length > 2 ? words[2] : "";
         List<EveningRoom> rest = rooms.values().stream()
             .filter(room -> room != leaver && room.leader == leaver.leader).toList();
         EveningRoom next = rest.getFirst();
         next.address = leaver.address;
-        next.doing = words.length > 2 && words[2].equals("REST_STOPPED") ? STOPPED : leaver.doing;
+        next.doing = how.endsWith("STOPPED") || how.equals("HEIR_LATE") ? STOPPED : leaver.doing;
         next.opening = leaver.opening;
         next.openFrom = leaver.openFrom;
         next.said = leaver.said;
@@ -429,19 +429,7 @@ final class EveningPlayer implements ShellWorld {
         // The debt goes to whoever leads the rest, but that a pair split in two on our address keeps it where it was.
         boolean stays = rest.size() == 1 && EveningRoom.radio(leaver.address) && EveningRoom.radio(next.address);
         leaver.heir = next;
-        Runnable told = () -> {
-            tell(leaver, new RoomEvent.Regrouped(stays));
-            tell(next, new RoomEvent.Regrouped(true));
-            // A debt let go of a moment ago, for what was chosen, is handed on with the group change.
-            if (leaver.facts().kept() != null) {
-                tell(next, new RoomEvent.Inherit(leaver.name()));
-            }
-        };
-        if (late) {
-            later.put(t + 1, told);
-        } else {
-            told.run();
-        }
+        new EveningSplit(leaver, next, stays, this::tell).told(how, t, later);
         leaver.report(alive, t);
         next.report(alive, t);
     }

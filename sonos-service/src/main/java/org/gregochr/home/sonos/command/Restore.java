@@ -340,9 +340,23 @@ final class Restore {
      * @param seen what the speaker says, fresh
      * @param heard what the relay has seen of its listeners
      * @param now the ticker reading
-     * @return the answer
+     * @return the answer, where the room that leads this music is known if it is not this one
      */
     static Decision decide(RoomFacts facts, Observation seen, Evidence heard, long now) {
+        return decide(facts, seen, heard, now, true);
+    }
+
+    /**
+     * Decides, by the first row that fits.
+     *
+     * @param facts what is known of the room
+     * @param seen what the speaker says, fresh
+     * @param heard what the relay has seen of its listeners
+     * @param now the ticker reading
+     * @param heirKnown where another room leads this music, whether it is known which
+     * @return the answer
+     */
+    static Decision decide(RoomFacts facts, Observation seen, Evidence heard, long now, boolean heirKnown) {
         Owed owed = facts.owed();
         if (owed == null) {
             return new Leave(Why.NOTHING_OWED);
@@ -351,7 +365,7 @@ final class Restore {
         if (now - owed.madeAt() >= OWED_FOR) {
             return new Leave(Why.EXPIRED);
         }
-        Decision answer = beforeTheRead(facts, now);
+        Decision answer = beforeTheRead(facts, now, heirKnown);
         if (answer == null) {
             answer = byTheRead(facts, owed, seen, since, now);
         }
@@ -361,7 +375,7 @@ final class Restore {
     }
 
     /** Rows 3 to 9: what is wanted, and whose the music is; null if none of them fits. */
-    private static Decision beforeTheRead(RoomFacts facts, long now) {
+    private static Decision beforeTheRead(RoomFacts facts, long now, boolean heirKnown) {
         if (facts.commandWaiting() || facts.beingJudged() && !facts.closing()) {
             return new Wait(now + COMMAND);
         }
@@ -370,9 +384,20 @@ final class Restore {
             return silent;
         }
         if (!facts.leads()) {
-            return new Leave(Why.HANDED_ON);
+            return another(facts, now, heirKnown);
         }
         return facts.closing() ? null : settling(facts, now);
+    }
+
+    /**
+     * Row 7: another room leads this music, and a debt is never handed to nobody. At shutdown, with no heir known, the
+     * later rows answer, by what the speaker says.
+     */
+    private static Decision another(RoomFacts facts, long now, boolean heirKnown) {
+        if (heirKnown) {
+            return new Leave(Why.HANDED_ON);
+        }
+        return facts.closing() ? null : new Wait(now + COMMAND);
     }
 
     /** Rows 4 to 6: silence is wanted. */
