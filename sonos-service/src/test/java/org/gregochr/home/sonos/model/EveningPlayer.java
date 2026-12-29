@@ -274,7 +274,8 @@ final class EveningPlayer {
         switch (step.what()) {
             case AWAY -> away(room, step.arg());
             case BACK -> back(room, step.arg().split(" "));
-            case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, TAKES_LOADS, SENDS_TIME_OUT_TAKEN ->
+            case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, TAKES_LOADS, DEAD_STANDS,
+                    SENDS_TIME_OUT_TAKEN ->
                 sends(step);
             case SWAPS -> swaps(speaker);
             case SEND_LANDS -> presses.lands(speaker);
@@ -298,6 +299,7 @@ final class EveningPlayer {
             case NEXT_SEND_TIMES_OUT -> service.next = IdealService.Delivery.TIMED_OUT;
             case REFUSES_ADDRESS -> service.refuses = true;
             case TAKES_LOADS -> service.refuses = false;
+            case DEAD_STANDS -> service.deadStands = true;
             default -> service.takenUnanswered = true;
         }
     }

@@ -75,6 +75,8 @@ final class IdealService {
     /** How the next load ends. */
     Delivery next = Delivery.DONE;
     boolean refuses;
+    /** While the station is dead, a load with Play is answered and the speaker stands stopped, never seen opening. */
+    boolean deadStands;
     /** Every load from now on times out, the speaker taking the address and standing stopped. */
     boolean takenUnanswered;
     boolean stopped;
@@ -365,17 +367,30 @@ final class IdealService {
         }
         int wait = BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];
         if (delivery == Delivery.DONE && takenUnanswered) {
-            String was = speaker.uri;
-            stage.take(speaker, stage.extra(speaker.number).direct, TransportState.STOPPED);
-            speaker.replacedByUs = true;
-            speaker.replaced = was;
+            takenUnanswered(speaker);
         } else if (delivery == Delivery.DONE) {
-            stage.take(speaker, stage.extra(speaker.number).direct, TransportState.TRANSITIONING);
-            stage.opening(speaker);
-            stage.world.truth.restoreAnswered(group);
+            answered(speaker, group);
             wait = Math.max(wait, STILL_OPENING);
         }
         watch.ifFailed = stage.second + BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];
         watch.due = stage.second + wait;
+    }
+
+    /** A load the speaker took and never answered: the address is there, stopped, and replaced what was. */
+    private void takenUnanswered(Speaker speaker) {
+        String was = speaker.uri;
+        stage.take(speaker, stage.extra(speaker.number).direct, TransportState.STOPPED);
+        speaker.replacedByUs = true;
+        speaker.replaced = was;
+    }
+
+    private void answered(Speaker speaker, List<Integer> group) {
+        boolean stands = deadStands && !stage.stationAlive;
+        stage.take(speaker, stage.extra(speaker.number).direct,
+            stands ? TransportState.STOPPED : TransportState.TRANSITIONING);
+        if (!stands) {
+            stage.opening(speaker);
+        }
+        stage.world.truth.restoreAnswered(group);
     }
 }
