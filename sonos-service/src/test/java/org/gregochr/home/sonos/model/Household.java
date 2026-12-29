@@ -254,6 +254,9 @@ final class Household {
         Truth.Room room = world.truth.room(speaker.number);
         if (room.silences != silences) {
             world.truth.startCrossedPause(groups.of(speaker.number));
+        } else if (room.silenced && speaker.replacedByUs) {
+            // 3.5's list: the address a failed load replaced, chosen again in the app, is not "seen".
+            world.truth.ambiguous("replaced-address-chosen-again");
         } else if (speaker.reachable || !room.silenced || room.lastShownStill) {
             // 3.5: out of reach, only a start after a stop or pause the service knows of ends the silence.
             world.truth.appPlayed(groups.of(speaker.number), world.now());

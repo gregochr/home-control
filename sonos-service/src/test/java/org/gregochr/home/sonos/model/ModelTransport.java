@@ -71,8 +71,8 @@ final class ModelTransport extends QuietTransport {
     <T> CallResult<T> call(PlayerId player, Step step, Supplier<CallResult<T>> work) {
         Speaker speaker = speaker(player);
         world.spend(world.latency());
-        CallResult<T> done = !speaker.reachable || speaker.vanished ? new CallResult.TimedOut<>(step) : work.get();
-        if (reloading && done instanceof CallResult.TimedOut<T>) {
+        CallResult<T> done = !speaker.reachable || speaker.vanished ? notDone(step) : work.get();
+        if (reloading && done instanceof CallResult.Failure<T>) {
             world.truth.giveBackNotDone(household.groups.of(speaker.number));
         }
         return done;
@@ -85,14 +85,24 @@ final class ModelTransport extends QuietTransport {
             faults[index] = Fault.NONE;
             String by = reloading ? "reload" : "command";
             if (fault == Fault.BEFORE) {
-                world.log(by + ": " + what + " to " + number(player) + " fails, not done");
-                return new CallResult.TimedOut<>(step);
+                CallResult<T> failed = notDone(step);
+                world.log(by + ": " + what + " to " + number(player) + " fails, not done (" + failed.kind() + ")");
+                speaker(player).replacedByUs |= step == Step.SET_URI && failed instanceof CallResult.TimedOut<T>;
+                return failed;
             }
             world.log(by + ": " + what + " to " + number(player)
                 + (fault == Fault.AFTER ? ", done, but no answer" : ""));
             CallResult<T> done = work.get();
             return fault == Fault.AFTER ? new CallResult.TimedOut<>(step) : done;
         });
+    }
+
+    /**
+     * A call that never reached the speaker: the client can tell (no route), or only that no answer came in time. Which
+     * of the two a real failure gives is the network's, so both are drawn.
+     */
+    private <T> CallResult<T> notDone(Step step) {
+        return world.random.nextBoolean() ? CallResult.noRoute(step) : new CallResult.TimedOut<>(step);
     }
 
     /** Something done {@code after} milliseconds into a load of ours. */
@@ -118,6 +128,7 @@ final class ModelTransport extends QuietTransport {
             speaker.uri = uri;
             speaker.relayedAt = Household.isRelayAddress(uri) ? world.now() : speaker.relayedAt;
             speaker.setAt = world.now();
+            speaker.replacedByUs = false;
             speaker.loadSeen = false;
             speaker.playAnsweredAt = Long.MIN_VALUE;
             speaker.track = Household.trackOf(uri);

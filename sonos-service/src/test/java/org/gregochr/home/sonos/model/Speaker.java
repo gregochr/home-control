@@ -32,6 +32,7 @@ import org.gregochr.home.sonos.device.TransportState;
  *   relay address nobody serves
  * PLAYING or TRANSITIONING with no sound; connected, taking none  assumed; all three drawn
  * A failed command may or may not have been carried out           our own client's time-out; both drawn
+ * One never sent is known so (no route) or only times out        CallResult's kinds; both drawn
  * </pre>
  */
 final class Speaker {
@@ -50,6 +51,8 @@ final class Speaker {
     /** When a favourite was last played on the direct address, and when a relay address was last loaded. */
     long directAt = Long.MIN_VALUE / 2;
     long relayedAt = Long.MIN_VALUE / 2;
+    /** A load of ours timed out unsent: the address still held counts to the service as the replaced one. */
+    boolean replacedByUs;
     boolean leftOver;
     /** What the next run was first told or read of a left-over room; and whether a press there wants music. */
     TransportState firstHeard;

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -71,6 +72,14 @@ final class ModelStation implements RelayStation {
     public boolean connectedSince(InetAddress from, long since) {
         Long at = connections.get(from);
         return at != null && at - since >= 0;
+    }
+
+    /** A speaker on the station takes its audio, unless the station is silent. */
+    @Override
+    public boolean tookSince(Predicate<InetAddress> from, long since) {
+        return now.keySet().stream().anyMatch(from) && (!silentNow() || silentSince - since >= 0)
+            || connections.entrySet().stream().anyMatch(entry -> from.test(entry.getKey())
+                && entry.getValue() - since >= 0 && (!silentNow() || silentSince - entry.getValue() > 0));
     }
 
     @Override
