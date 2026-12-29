@@ -201,4 +201,32 @@ final class Rooms {
     static Evidence ended(Ended how) {
         return new Evidence(RoomFacts.NEVER, false, false, false, false, false, false, how);
     }
+
+    /** Every reason a debt can be let go for. */
+    static java.util.List<Restore.Why> whys() {
+        return java.util.List.of(Restore.Why.values());
+    }
+
+    /** How a load can end, as often answered as not: null is a send that certainly did not arrive. */
+    static java.util.List<Restore.Delivery> outcomes() {
+        java.util.List<Restore.Delivery> all = new java.util.ArrayList<>(java.util.List.of(Restore.Delivery.values()));
+        all.addAll(java.util.Collections.nCopies(Restore.Delivery.values().length, Restore.Delivery.ANSWERED));
+        all.add(null);
+        return all;
+    }
+
+    /** What a speaker shows: the relay's address more often than the others, in any state. */
+    static Restore.Observation look(java.util.Random random) {
+        java.util.List<String> addresses = java.util.List.of(RELAY, RELAY, RELAY, DIRECT, ALBUM, "",
+            "x-rincon:192.0.2.1");
+        return seen(addresses.get(random.nextInt(addresses.size())),
+            Restore.Doing.values()[random.nextInt(Restore.Doing.values().length)]);
+    }
+
+    /** Evidence of every kind, counted from up to 5 s ago. */
+    static Restore.Evidence counted(java.util.Random random, long second) {
+        return new Restore.Evidence(seconds(second - random.nextInt(6)), random.nextBoolean(), random.nextBoolean(),
+            random.nextBoolean(), random.nextBoolean(), random.nextBoolean(), random.nextBoolean(),
+            Restore.Ended.values()[random.nextInt(Restore.Ended.values().length)]);
+    }
 }
