@@ -213,12 +213,16 @@ final class Household extends HouseholdDeck {
         Restore.Doing doing = one(Weights.BACK_DOING);
         room.reachable = true;
         room.opening = false;
+        boolean stoodQuiet = !moving(room);
         if (doing == STOPPED && chance(Weights.BACK_HOLDING_NOTHING)) {
             room.address = Address.EMPTY;
         }
         // A speaker that holds nothing plays nothing; what was drawn is still drawn from, so that nothing reshuffles.
         boolean holds = room.address != Address.EMPTY;
         room.doing = backAs(room, doing, holds);
+        if (stoodQuiet && room.doing == PLAYING && EveningRoom.radio(room.address)) {
+            startedWhileAway(room);
+        }
         trace(room, "back " + doing + " " + room.address);
         settlesLater(room, doing, holds);
         if (doing == PAUSED && holds) {
@@ -239,6 +243,23 @@ final class Household extends HouseholdDeck {
         boolean starved = holds && drawn == PLAYING && EveningRoom.direct(room.address) && !stationAlive(room)
             && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER;
         return starved ? TRANSITIONING : holds ? drawn : STOPPED;
+    }
+
+    /**
+     * A room that stood quiet is back playing our radio, and the newest thing done at it that is known of is a
+     * person's stop or pause, later than the last press: it was started while it was away, and the first word after a
+     * spell is then a start in the app (version 3, section 3).
+     */
+    private void startedWhileAway(EveningRoom room) {
+        Diary diary = diaries.get(room.number);
+        Act last = diary.latest(t);
+        if (last == null || last.kind == Diary.Kind.START || last.undone
+                || diary.press != null && last.at <= diary.press.since) {
+            return;
+        }
+        diary.allowed(t);
+        diary.acted(Diary.Kind.START, t, t, room.address, PLAYING, null);
+        diary.wants(t, EveningRoom.key(room.address));
     }
 
     private void settlesLater(EveningRoom room, Restore.Doing doing, boolean holds) {
