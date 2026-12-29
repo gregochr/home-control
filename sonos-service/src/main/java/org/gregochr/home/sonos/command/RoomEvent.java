@@ -24,8 +24,9 @@ sealed interface RoomEvent {
      * A press here, told when it is accepted or refused: music, or silence. For play-or-pause, the opposite of what
      * was shown, until its run says what it did. {@code sounding} says a plain play found the room with sound, when
      * it is heard at the press (a play of something loaded is not). Its number is the press's.
+     * {@code playOrPause} says it was a toggle, the only press that can have done nothing.
      */
-    record Press(boolean music, boolean sounding) implements RoomEvent {
+    record Press(boolean music, boolean sounding, boolean playOrPause) implements RoomEvent {
     }
 
     /** The command of the press numbered {@code press} ran, and did this; told only if it reached the speaker. */

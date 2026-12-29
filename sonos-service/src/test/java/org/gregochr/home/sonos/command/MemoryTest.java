@@ -27,7 +27,11 @@ class MemoryTest {
     }
 
     private static Told press(long seq, long second, boolean music) {
-        return told(seq, second, new RoomEvent.Press(music, false));
+        return told(seq, second, new RoomEvent.Press(music, false, false));
+    }
+
+    private static Told toggle(long seq, long second, boolean music) {
+        return told(seq, second, new RoomEvent.Press(music, false, true));
     }
 
     private static Told ran(long seq, long second, long press, RoomEvent.Did did) {
@@ -62,7 +66,8 @@ class MemoryTest {
 
         Memory other = tell(memory, new Told(new Mark(2, seconds(2)), 1, ROOM, new RoomEvent.Waiting(true)), 2);
         assertThat(other.of(ROOM).commandWaiting()).isTrue();
-        Memory elsewhere = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2", new RoomEvent.Press(true, false)), 2);
+        Memory elsewhere = tell(memory, new Told(new Mark(2, seconds(2)), 1, "2",
+            new RoomEvent.Press(true, false, false)), 2);
         assertThat(elsewhere.of("2").last()).isEqualTo(Last.MUSIC);
         Memory lost = tell(Memory.empty(), new Told(new Mark(3, seconds(3)), 1, ROOM, judged(Cause.LEFT_OVER, 3)), 3);
         Memory failed = tell(lost, new Told(new Mark(4, seconds(4)), 1, ROOM, judged(Cause.STATION_FAILED, 4)), 4);
@@ -102,16 +107,23 @@ class MemoryTest {
     }
 
     @Test
-    void aPressThatRanAndDidNothingIsAsThoughItHadNeverBeen() {
-        Memory music = tell(tell(Memory.empty(), press(1, 1, true), 1), press(2, 2, false), 2);
-        Memory silence = tell(tell(Memory.empty(), press(1, 1, false), 1), press(2, 2, true), 2);
+    void aPlayOrPauseThatRanAndDidNothingIsAsThoughItHadNeverBeen() {
+        Memory music = tell(tell(Memory.empty(), press(1, 1, true), 1), toggle(2, 2, false), 2);
+        Memory silence = tell(tell(Memory.empty(), press(1, 1, false), 1), toggle(2, 2, true), 2);
 
         assertThat(tell(music, ran(3, 3, 2, RoomEvent.Did.NOTHING), 3).of(ROOM).last()).isEqualTo(Last.MUSIC);
         assertThat(tell(silence, ran(3, 3, 2, RoomEvent.Did.NOTHING), 3).of(ROOM).last()).isEqualTo(Last.SILENCE);
         // Also when the run is told before the press it names.
         Memory early = tell(tell(Memory.empty(), press(1, 1, true), 1), ran(3, 3, 2, RoomEvent.Did.NOTHING), 3);
-        assertThat(tell(early, press(2, 2, false), 4).of(ROOM).last()).isEqualTo(Last.MUSIC);
+        assertThat(tell(early, toggle(2, 2, false), 4).of(ROOM).last()).isEqualTo(Last.MUSIC);
         assertThat(tell(music, ran(3, 3, 2, RoomEvent.Did.PLAYED), 3).of(ROOM).last()).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aPauseThatFindsTheRoomSilentIsStillAPause() {
+        Memory music = tell(tell(Memory.empty(), press(1, 1, true), 1), press(2, 2, false), 2);
+
+        assertThat(tell(music, ran(3, 3, 2, RoomEvent.Did.NOTHING), 3).of(ROOM).last()).isEqualTo(Last.SILENCE);
     }
 
     @Test
@@ -120,7 +132,7 @@ class MemoryTest {
         memory = tell(memory, told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
         memory = tell(memory, new Told(new Mark(3, seconds(3)), 3, "2", new RoomEvent.Inherit(ROOM)), 3);
         // Told after the hand-over, happened before it: the heir has it too.
-        memory = tell(memory, told(2, 2, new RoomEvent.Press(false, false)), 4);
+        memory = tell(memory, told(2, 2, new RoomEvent.Press(false, false, false)), 4);
 
         assertThat(memory.of("2").owed()).isNotNull();
         assertThat(memory.of("2").last()).isEqualTo(Last.SILENCE);

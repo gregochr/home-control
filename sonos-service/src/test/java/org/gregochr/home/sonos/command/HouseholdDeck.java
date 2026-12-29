@@ -19,9 +19,13 @@ abstract class HouseholdDeck extends HouseholdWorld {
     }
 
     long press(EveningRoom room, boolean music) {
+        return press(room, music, false);
+    }
+
+    private long press(EveningRoom room, boolean music, boolean playOrPause) {
         Diary diary = diaries.get(room.number);
         boolean sounds = sounding(room);
-        long press = room.tell(new RoomEvent.Press(music, music && sounds), t);
+        long press = room.tell(new RoomEvent.Press(music, music && sounds, playOrPause), t);
         diary.pressed(t, music);
         return press;
     }
@@ -192,7 +196,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
     void toggle(EveningRoom room) {
         boolean pauses = room.said == PLAYING || room.said == TRANSITIONING;
         trace(room, "play-or-pause, shown " + (pauses ? "playing" : "quiet"));
-        long press = press(room, !pauses);
+        long press = press(room, !pauses, true);
         room.tell(new RoomEvent.Waiting(true), t);
         advance(random.nextInt(5));
         room.tell(new RoomEvent.Waiting(false), t);

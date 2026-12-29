@@ -91,15 +91,23 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
                 && seen.from() != again.from());
     }
 
-    /** The presses that ran and did nothing: as though they had never been. */
+    /**
+     * The play-or-pause presses that ran and did nothing: as though they had never been. Every other press counts
+     * whatever came of it: a pause that finds the room silent already is a pause.
+     */
     private static Set<Long> withdrawn(List<Told> events) {
-        Set<Long> gone = new HashSet<>();
+        Set<Long> nothing = new HashSet<>();
+        Set<Long> toggles = new HashSet<>();
         events.forEach(told -> {
             if (told.what() instanceof RoomEvent.PressRan ran && ran.did() == RoomEvent.Did.NOTHING) {
-                gone.add(ran.press());
+                nothing.add(ran.press());
+            }
+            if (told.what() instanceof RoomEvent.Press press && press.playOrPause()) {
+                toggles.add(told.number());
             }
         });
-        return gone;
+        nothing.retainAll(toggles);
+        return nothing;
     }
 
     private static void apply(Map<String, RoomFacts> rooms, Told told, Set<Long> withdrawn) {

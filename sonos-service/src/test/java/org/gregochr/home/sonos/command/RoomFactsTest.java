@@ -245,7 +245,7 @@ class RoomFactsTest {
 
     @Test
     void aPlayInARoomWithSoundIsHeardAtThePress() {
-        Room room = room().at(0, new RoomEvent.Press(true, true)).ran(0, RoomEvent.Did.PLAYED)
+        Room room = room().at(0, new RoomEvent.Press(true, true, false)).ran(0, RoomEvent.Did.PLAYED)
             .at(0, plainPlay(RELAY)).answered(0, Delivery.ANSWERED, false);
 
         assertThat(room.facts().heardAt()).isZero();
@@ -256,13 +256,13 @@ class RoomFactsTest {
 
     @Test
     void theLastPressIsTheLatestPressedAndItCountsFromWhenItRan() {
-        Room late = room().refused(0, false).at(1, new RoomEvent.Press(true, false));
+        Room late = room().refused(0, false).at(1, new RoomEvent.Press(true, false, false));
         long play = late.press();
         late.at(2, new RoomEvent.PressRan(1, RoomEvent.Did.PAUSED));
         assertThat(late.facts().last()).isEqualTo(Last.MUSIC);
 
         // A stop between the press and its run: the run is the later.
-        Room toggle = room().at(0, report(RELAY, Doing.PLAYING)).at(10, new RoomEvent.Press(false, false))
+        Room toggle = room().at(0, report(RELAY, Doing.PLAYING)).at(10, new RoomEvent.Press(false, false, false))
             .at(11, report(RELAY, Doing.STOPPED)).ran(12, RoomEvent.Did.PLAYED);
         assertThat(toggle.facts().last()).isEqualTo(Last.MUSIC);
         assertThat(play).isPositive();
@@ -270,7 +270,7 @@ class RoomFactsTest {
 
     @Test
     void threeCompeteAndThePauseIsTheLastPress() {
-        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(12, new RoomEvent.Press(false, false));
+        Room room = room().at(0, report(RELAY, Doing.PLAYING)).at(12, new RoomEvent.Press(false, false, false));
         long toggle = room.press();
         room.refused(13, false).at(14, report(RELAY, Doing.STOPPED))
             .at(15, new RoomEvent.PressRan(toggle, RoomEvent.Did.PLAYED)).at(16, report(RELAY, Doing.PLAYING));

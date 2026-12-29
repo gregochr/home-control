@@ -71,13 +71,13 @@ final class Rooms {
 
         /** A press that ran at once: a pause, or a play. */
         Room pressed(long second, boolean music) {
-            return at(second, new RoomEvent.Press(music, false))
+            return at(second, new RoomEvent.Press(music, false, false))
                 .ran(second, music ? RoomEvent.Did.PLAYED : RoomEvent.Did.PAUSED);
         }
 
         /** A press that never reached the speaker. */
         Room refused(long second, boolean music) {
-            return at(second, new RoomEvent.Press(music, false));
+            return at(second, new RoomEvent.Press(music, false, false));
         }
 
         /** The debt ends. */

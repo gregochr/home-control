@@ -60,7 +60,7 @@ final class Story {
             case 0 -> {
                 presses.add(number);
                 pressAt.add(second);
-                add(number, room, new RoomEvent.Press(coin(), coin()));
+                add(number, room, new RoomEvent.Press(coin(), coin(), coin()));
             }
             case 1 -> run(room);
             case 2 -> {

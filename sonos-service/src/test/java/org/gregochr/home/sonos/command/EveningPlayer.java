@@ -197,7 +197,7 @@ final class EveningPlayer implements ShellWorld {
             }
             case DECK_PLAY -> deckPlay(leader, words[0]);
             case PAUSE_QUEUED, TOGGLE_QUEUED -> {
-                leader.queued = press(leader, false);
+                leader.queued = press(leader, false, step.what() == Evening.What.TOGGLE_QUEUED);
                 tell(leader, new RoomEvent.Waiting(true));
             }
             case QUEUED_PAUSE_RUNS -> {
@@ -216,7 +216,11 @@ final class EveningPlayer implements ShellWorld {
 
     /** A transport press; a plain play of a room with sound is heard at once. */
     private long press(EveningRoom room, boolean music) {
-        return tell(room, new RoomEvent.Press(music, music && room.sounds(alive, t)));
+        return press(room, music, false);
+    }
+
+    private long press(EveningRoom room, boolean music, boolean playOrPause) {
+        return tell(room, new RoomEvent.Press(music, music && room.sounds(alive, t), playOrPause));
     }
 
     private void ran(EveningRoom room, long press, RoomEvent.Did did) {
@@ -224,6 +228,10 @@ final class EveningPlayer implements ShellWorld {
     }
 
     private void pauseRuns(EveningRoom room, long press, Step step, String how) {
+        if (room.doing != PLAYING && room.doing != TRANSITIONING) {
+            ran(room, press, RoomEvent.Did.NOTHING);
+            return;
+        }
         ran(room, press, RoomEvent.Did.PAUSED);
         become(room, how.equals("REACHES") ? PAUSED : STOPPED, step);
     }
@@ -340,7 +348,7 @@ final class EveningPlayer implements ShellWorld {
     }
 
     private void favourite(EveningRoom room, Address target, String answer) {
-        long press = tell(room, new RoomEvent.Press(true, false));
+        long press = tell(room, new RoomEvent.Press(true, false, false));
         ran(room, press, RoomEvent.Did.PLAYED);
         room.notBefore = 0;
         long load = room.sent(By.PRESS, target, EveningRoom.at(t), t);

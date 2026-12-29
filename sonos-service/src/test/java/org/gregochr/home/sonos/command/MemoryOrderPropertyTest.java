@@ -98,7 +98,7 @@ class MemoryOrderPropertyTest {
                 long press = reportFirst ? first + 1 : first;
                 RoomEvent report = new RoomEvent.Seen(seen(address, doing), Evidence.none(),
                     RoomEvent.From.REPORT, false);
-                RoomEvent pause = new RoomEvent.Press(false, false);
+                RoomEvent pause = new RoomEvent.Press(false, false, false);
                 events.add(new Told(new Mark(first, seconds(story.second)), first, "1",
                     reportFirst ? report : pause));
                 events.add(new Told(new Mark(first + 1, seconds(story.second)), first + 1, "1",
