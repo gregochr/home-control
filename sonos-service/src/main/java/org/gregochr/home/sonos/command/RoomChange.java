@@ -198,7 +198,7 @@ final class RoomChange {
     }
 
     private void press(RoomEvent.Press press) {
-        wish = wish.pressed(new Wish.Press(number, now, RoomFacts.NEVER, press.music(), false));
+        wish = wish.pressed(new Wish.Press(number, now, RoomFacts.NEVER, press.music(), false, at.seq()));
         if (press.music() && press.sounding()) {
             heardAt = now;
         }
@@ -215,6 +215,10 @@ final class RoomChange {
             pauseExplains = said != Doing.PAUSED && said != Doing.STOPPED;
             playExplains = false;
             news = news.pausedByUs(now);
+            if (pausedSince == RoomFacts.NEVER) {
+                // Known to be paused from when it ran, report or no report.
+                pausedSince = at.seq();
+            }
         } else {
             news = news.playedByUs();
             playExplains = said != Doing.PLAYING;

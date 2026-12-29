@@ -26,7 +26,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param playedThere whether what a load was to replace has been seen playing since
  * @param playedElsewhere whether something else has been seen playing since a spell began
  * @param elsewhere the last address not ours seen playing, or about to, since it began, or null
- * @param pausedSince since when it is known to be paused
+ * @param pausedSince the place, in the one order of what is learned, from which it is known to be paused, or NEVER
  * @param missed reads not answered, one after another
  * @param followsSince since when it is read following another player
  * @param regroupedAt when its group last changed
@@ -189,9 +189,14 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         return pressed != NEVER && pressed - Math.max(heardAt, debt.pressAt()) > 0;
     }
 
-    /** Whether it is known to have been paused since before the last press for music. */
+    /** Whether it is known to have been paused since before the last press for music: by place, never by time. */
     boolean pausedBeforePress() {
-        return pausedSince != NEVER && pressedAt() != NEVER && pressedAt() - pausedSince > 0;
+        return pausedSince != NEVER && wish.musicPressedSeq() != NEVER && wish.musicPressedSeq() - pausedSince > 0;
+    }
+
+    /** Whether it has been out of reach and nothing has been seen moving since it was heard from again. */
+    boolean unseenSinceSpell() {
+        return wordAt != NEVER && movedAt - wordAt < 0;
     }
 
     /** When a debt first becomes due, by its cause and address. */

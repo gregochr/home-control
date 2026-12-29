@@ -453,7 +453,7 @@ final class Restore {
                 || !facts.closing() && sound(owed, seen, heard, now))) {
             return new Leave(Why.PAID);
         }
-        if (seen.doing() == Doing.PAUSED && !facts.pausedBeforePress()) {
+        if (seen.doing() == Doing.PAUSED && !facts.pausedBeforePress() && !facts.unseenSinceSpell()) {
             return new Leave(Why.PAUSED);
         }
         return theLoad(facts, owed, seen, heard, now);

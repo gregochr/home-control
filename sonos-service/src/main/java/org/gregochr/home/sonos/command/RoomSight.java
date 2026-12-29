@@ -160,7 +160,7 @@ final class RoomSight {
         if (seen.doing() != Doing.TRANSITIONING) {
             room.settled = seen.doing();
         }
-        paused(seen.doing(), room.now);
+        paused(seen.doing(), room.at.seq());
         looked(seen);
         movingElsewhere(seen, what.heard());
         moving(seen, what.heard());
@@ -170,7 +170,7 @@ final class RoomSight {
         }
         switch (seen.doing()) {
             case PLAYING -> playingSeen(what, first, wasSettled, spellWord);
-            case PAUSED -> pausedSeen(first, was);
+            case PAUSED -> pausedSeen(seen, first, was);
             case STOPPED -> stoppedSeen(what, first, was, spellWord);
             case TRANSITIONING -> {
                 // Opening says nothing of anyone's doing.
@@ -185,14 +185,15 @@ final class RoomSight {
         }
     }
 
-    private void pausedSeen(boolean first, Doing was) {
+    private void pausedSeen(Observation seen, boolean first, Doing was) {
         if (room.pauseExplains) {
             room.pauseExplains = false;
             return;
         }
         room.playExplains = false;
         room.wish = room.wish.silenceReached();
-        if (was != Doing.PAUSED && !first) {
+        // Back from a spell and not seen moving since, a pause on an address of ours is a state and no change.
+        if (was != Doing.PAUSED && !first && !(room.facts().unseenSinceSpell() && (seen.anyRelay() || seen.direct()))) {
             room.wish = room.wish.did(Wish.Kind.PAUSE, told);
         }
     }
@@ -299,6 +300,7 @@ final class RoomSight {
         }
     }
 
+    /** @param since the place of this look in the one order of what is learned */
     private void paused(Doing doing, long since) {
         if (doing != Doing.PAUSED) {
             room.pausedSince = RoomFacts.NEVER;
