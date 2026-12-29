@@ -324,6 +324,10 @@ abstract class HouseholdWorld implements ShellWorld {
         if (room.reachable && EveningRoom.direct(room.address)
                 && (room.doing == PLAYING || room.doing == TRANSITIONING) && !stationAlive(room)
                 && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER) {
+            // Seen opening after a restore, this stop can't be told from a person's (N4).
+            if (room.restored && room.said != STOPPED) {
+                diaries.get(room.number).excuseSilence("a station dead under a restore that was seen opening");
+            }
             room.doing = STOPPED;
             room.opening = false;
             room.report(false, t);

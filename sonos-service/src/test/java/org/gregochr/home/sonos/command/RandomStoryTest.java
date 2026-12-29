@@ -22,6 +22,7 @@ class RandomStoryTest {
 
     /** What a check did not give a verdict on, by name, with the most of 4,000 stories it may touch. */
     private static final Map<String, Integer> COULD_NOT_KNOW = Map.ofEntries(
+        Map.entry("a station dead under a restore that was seen opening", 20),
         Map.entry("a station that opens and stops by itself with a report", 13),
         Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 28),
         Map.entry("not someone's by section 3: a new run", 21),
