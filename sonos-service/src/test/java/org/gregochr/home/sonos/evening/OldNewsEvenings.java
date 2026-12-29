@@ -38,6 +38,18 @@ final class OldNewsEvenings {
             .sounding().at(9, What.STATION_SLOW, "1000").at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED")
             .at(12, What.SPEAKER_CONNECTS).at(20, What.APP_PLAY, "RADIO_RELAY").hears(300, 0, Sound.RADIO);
         theDoubtEnds();
+        refused("CH7", "restore refused, the speaker gives up 6 s after play, no read gets through for 30 s")
+            .at(16, What.NEXT_READ_FAILS).at(16, What.GIVES_UP).at(18, What.NEXT_READ_FAILS)
+            .at(19, What.TAKES_LOADS).at(22, What.NEXT_READ_FAILS).at(30, What.NEXT_READ_FAILS)
+            .hears(300, Evening.ANY, Sound.RADIO);
+        refused("CH8", "as CH7, the speaker stopped 40 s after the press").at(50, What.GIVES_UP)
+            .at(52, What.TAKES_LOADS).hears(300, Evening.ANY, Sound.SILENT);
+    }
+
+    /** A stopped room whose speaker takes no new address; play is pressed, and it can't open the relay's. */
+    private static Night refused(String id, String title) {
+        return new Night(id, title).room(Address.RADIO_RELAY, State.STOPPED).at(8, What.CANT_REACH_RELAY)
+            .at(9, What.REFUSES_ADDRESS).at(10, What.DECK_PLAY, "REACHES");
     }
 
     /** The doubt ends with the first report of an address the room didn't hold, or with sound on the relay. */

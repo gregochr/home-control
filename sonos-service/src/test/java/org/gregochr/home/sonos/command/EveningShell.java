@@ -139,7 +139,7 @@ final class EveningShell {
             backOff(room);
             world.restored(room, ShellWorld.Fate.TIMED_OUT);
         } else if (room.refuses) {
-            room.answered(load, Restore.Delivery.ANSWERED, true, world.second());
+            room.refusedTheAddress(load, world.second());
             backOff(room);
             world.restored(room, ShellWorld.Fate.REFUSED);
         } else if (room.sendFails) {

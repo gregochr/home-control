@@ -234,7 +234,15 @@ final class EveningRoom {
     }
 
     void answered(long load, Restore.Delivery how, boolean failed, long second) {
-        RoomEvent answer = new RoomEvent.Answered(load, how, failed);
+        answer(load, new RoomEvent.Answered(load, how, failed), second);
+    }
+
+    /** The speaker refused the address itself: it holds what it held (section 3). */
+    void refusedTheAddress(long load, long second) {
+        answer(load, new RoomEvent.Answered(load, Restore.Delivery.ANSWERED, true, true), second);
+    }
+
+    private void answer(long load, RoomEvent.Answered answer, long second) {
         if (load == restore) {
             book.tellOwn(name(), load, answer, second);
         } else {
