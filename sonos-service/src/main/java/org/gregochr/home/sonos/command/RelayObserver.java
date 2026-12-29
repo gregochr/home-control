@@ -68,6 +68,11 @@ final class RelayObserver implements DeviceListener {
     }
 
     @Override
+    public void topologyChanged(Topology topology) {
+        // Rooms are read from the topology when they are needed.
+    }
+
+    @Override
     public void statusChanged(PlayerId player) {
         if (!transport.status(player).online()) {
             plays.rooms().of(player).speaker.unknown();
@@ -119,10 +124,5 @@ final class RelayObserver implements DeviceListener {
         return endings.stream().filter(ending -> speakers.contains(ending.from()))
             .reduce((earlier, later) -> later)
             .map(ending -> ending.reason().name()).orElse("open");
-    }
-
-    @Override
-    public void topologyChanged(Topology topology) {
-        // Rooms are read from the topology when they are needed.
     }
 }

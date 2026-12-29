@@ -70,7 +70,8 @@ class ItemRequestsTest {
             Arguments.of("apple-music", "zz-type", "1", "unknown-type", "zz-type"),
             Arguments.of("apple-music", "Album", "1", "unknown-type", "Album"),
             Arguments.of("apple-music", "station", "global_svc_374", "unknown-type", "global_svc_374"),
-            Arguments.of("global-player", "station", "global_svc_374", "unknown-provider", "global_svc_374"),
+            Arguments.of("global-player", "track", "4321", "unknown-type", "4321"),
+            Arguments.of("global-player", "station", "s901", "invalid-id", "s901"),
             Arguments.of("apple-music", "track", "12zz", "invalid-id", "12zz"),
             Arguments.of("apple-music", "album", "99\\\"99", "invalid-id", "99\"99"),
             Arguments.of("apple-music", "album", "99<99", "invalid-id", "99<99"),
@@ -186,5 +187,20 @@ class ItemRequestsTest {
         assertThat(target(body + "\"" + "a".repeat(201) + "\"}").title()).hasSize(200);
         assertThat(refused(body + "\"  \"}").extensions()).isEmpty();
         assertThat(refused(body + "5}").detail()).contains("string");
+    }
+
+    @Test
+    void aStationKeepsItsTitleAndItsShuffleIsIgnored() {
+        ItemTarget station = target("{\"item\":{\"provider\":\"global-player\",\"type\":\"station\","
+            + "\"id\":\"global_svc_901\"},\"title\":\"Mine\",\"shuffle\":true}");
+
+        assertThat(station.title()).isEqualTo("Mine");
+        assertThat(station.shuffle()).isEqualTo(Shuffle.LEFT_ALONE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"global_svc_", "global_svc_1234567", "global_svc_1a", "1", "global_svc_1?sid=279"})
+    void aStationsIdIsItsNumberAlone(String id) {
+        assertThat(refused(item("global-player", "station", id)).extensions()).containsEntry("reason", "invalid-id");
     }
 }

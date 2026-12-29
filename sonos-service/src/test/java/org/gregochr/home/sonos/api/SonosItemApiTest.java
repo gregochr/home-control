@@ -49,7 +49,7 @@ class SonosItemApiTest extends SonosApiTestBase {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "{\"item\":{\"provider\":\"spotify\",\"type\":\"album\",\"id\":\"1\"}}|unknown-provider",
-        "{\"item\":{\"provider\":\"global-player\",\"type\":\"station\",\"id\":\"global_svc_374\"}}|unknown-provider",
+        "{\"item\":{\"provider\":\"global-player\",\"type\":\"album\",\"id\":\"1\"}}|unknown-type",
         "{\"item\":{\"provider\":\"apple-music\",\"type\":\"mix\",\"id\":\"1\"}}|unknown-type",
         "{\"item\":{\"provider\":\"apple-music\",\"type\":\"album\",\"id\":\"secret%22id\"}}|invalid-id",
         "{\"link\":\"https://secret.example.com/gb/album/a/1\"}|unsupported-link"})
@@ -72,6 +72,16 @@ class SonosItemApiTest extends SonosApiTestBase {
         Eventually.await("the item", () -> served("/v1/rooms/room_1").contains("\"item\":{"));
         assertThat(JsonPath.<Map<String, String>>read(served("/v1/rooms/room_1"), "$.reported.item"))
             .isEqualTo(Map.of("provider", "apple-music", "type", "track", "id", "4321"));
+    }
+
+    @Test
+    void theStateServedNamesTheStationARoomIsLoadedWith() throws Exception {
+        sonos.report(1, new PlayerReport(null, "x-sonosapi-stream:global_svc_374?sid=279&flags=40&sn=1",
+            SourceKind.RADIO, null, null, null, TrackState.ABSENT, null, null, null));
+
+        Eventually.await("the item", () -> served("/v1/rooms/room_1").contains("\"item\":{"));
+        assertThat(JsonPath.<Map<String, String>>read(served("/v1/rooms/room_1"), "$.reported.item"))
+            .isEqualTo(Map.of("provider", "global-player", "type", "station", "id", "global_svc_374"));
     }
 
     private String served(String path) {

@@ -26,12 +26,13 @@ final class StateProjector {
      *
      * @param artIds makes the id of the room's art
      * @param relayHeld the own URIs of the favourite versions the relay has taken rooms with
+     * @param loads the stations each player was loaded with by number
      */
-    record Lookups(ArtIds artIds, KeptVersions<String> relayHeld) {
+    record Lookups(ArtIds artIds, KeptVersions<String> relayHeld, LoadRecords loads) {
 
         /** With nothing held yet. */
         static Lookups with(ArtIds artIds) {
-            return new Lookups(artIds, new KeptVersions<>());
+            return new Lookups(artIds, new KeptVersions<>(), new LoadRecords());
         }
     }
 
@@ -65,10 +66,19 @@ final class StateProjector {
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
-            favourite(catalogue, mediaUri, playedNow ? mark : null),
+            byNumber(shared.mediaUri(), coordinator, lookups.loads()) ? null
+                : favourite(catalogue, mediaUri, playedNow ? mark : null),
             SpeakerItem.read(mediaUri).map(ItemValue::of).orElse(null),
             playedNow ? mark.streamTitle() : null, idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds()),
             MediaUris.key(mediaUri));
+    }
+
+    /**
+     * Whether the room plays a station by its number: its relay name says so, or the record of this service's load
+     * does. Such a play names no favourite, though the address is one a favourite of the station has too.
+     */
+    private static boolean byNumber(String reported, PlayerId coordinator, LoadRecords loads) {
+        return RelayUris.isStationName(reported) || loads.byNumber(coordinator, reported);
     }
 
     /**

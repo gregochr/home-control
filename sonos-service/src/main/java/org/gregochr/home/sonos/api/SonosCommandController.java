@@ -259,8 +259,8 @@ public class SonosCommandController {
     }
 
     /**
-     * Plays a music service's item (a playlist, album or track), replacing the queue, optionally on a set of rooms at
-     * a volume.
+     * Plays a music service's item: a playlist, album or track replaces the queue, a station is loaded. Optionally on a
+     * set of rooms at a volume.
      *
      * @param room the room's key
      * @param body {@code {"item": {"provider", "type", "id"}}} or {@code {"link": "..."}}, with {@code title},

@@ -145,6 +145,23 @@ class SonosAdminPactTest extends SonosApiTestBase {
         });
     }
 
+    @State("a favourite names a Global Player station")
+    void aFavouriteNamesAStation() throws Exception {
+        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/4", "Calm",
+            "x-sonosapi-stream:global_svc_374?sid=279&flags=8292&sn=1"));
+        sonos.favouritesAre(new CallResult.Ok<>(listed));
+        states.favouritesLoaded(listed);
+        Eventually.await("the catalogue to name the station", () -> {
+            try {
+                String body = mvc.perform(get("/v1/catalogue").header("X-Client-Id", "admin")).andReturn().getResponse()
+                    .getContentAsString();
+                return "global_svc_374".equals(JsonPath.<String>read(body, "$.favourites[0].item.id"));
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
     /**
      * What the configuration holds for the catalogue state: bed1 and radio_one are pinned (the same keys their names
      * make), and a room pin and a per-room volume cap name nothing that exists. These properties belong to the whole

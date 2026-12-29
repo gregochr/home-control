@@ -351,6 +351,79 @@
         "content": {
           "data": {
             "reported": {
+              "item": {
+                "id": "global_svc_374",
+                "provider": "global-player",
+                "type": "station"
+              },
+              "online": true,
+              "playback": "PLAYING"
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 15,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room that plays a radio station as an item",
+      "key": "5264d1d6",
+      "matchingRules": {
+        "body": {
+          "$.data.reported.item.id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "global_svc_[0-9]{1,6}"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays a radio station that its speaker reports"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.SonosEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "reported": {
               "online": true,
               "playback": "PLAYING",
               "streamTitle": "Stream A"

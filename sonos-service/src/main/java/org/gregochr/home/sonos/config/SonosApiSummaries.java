@@ -38,8 +38,8 @@ final class SonosApiSummaries {
                 + "a volume set before audio starts"),
             Map.entry("POST " + ROOM + "/stream", "Play a stream URL, optionally on a set of rooms at a volume "
                 + "set before audio starts"),
-            Map.entry("POST " + ROOM + "/item", "Play a music service's playlist, album or track, replacing the "
-                + "queue, optionally on a set of rooms at a volume set before audio starts"),
+            Map.entry("POST " + ROOM + "/item", "Play a music service's item (a station too), replacing the queue "
+                + "or what is loaded, optionally on a set of rooms at a volume set before audio starts"),
             Map.entry("POST " + ROOM + "/ramp", "Ramp the room's volume along a curve, optionally pausing the room "
                 + "at the end; any stop, or a change from outside, ends it"),
             Map.entry("DELETE " + ROOM + "/ramp", "Cancel the room's ramp, or the one with the given rampKey"),

@@ -52,11 +52,22 @@ music-service right"), so the first rule is about what happens when it is not th
   station back after a crash (nothing to be "cleared"); a request for it serves only a station already learned, and starts nothing. This is most
   of 12.3a, and it gets two review lenses. **A station is not offered as an item until the relay takes it.**
 - There is no fallback through a favourite: the station played by its number (section 7).
+- A station that no favourite lists is learned from a speaker found playing it, whoever started it (the strict read),
+  as a favourite's station is; a favourite of the station still goes first. The way back is then by number. For both
+  kinds, only a room this service played it in is moved to the relay (STEP-11 section 9).
 - How it plays is a detail inside sonos-service: clients name the station.
-- `title` and `shuffle` are ignored for a station. A failed play's problem names `item` as well as `favourite`.
+- `shuffle` is ignored for a station. Its `title` is used, as any item's: without a favourite the Sonos app would show
+  the id. The order is the caller's title, else the name of a favourite of the station, else the id; every later load of
+  the same music keeps it (after a restart, the favourite's name or the id). A failed play's problem names `item` as
+  well as `favourite`.
 - State's `item` names a station however it was started, through the relay too, beside `favourite`.
-- **A favourite in the catalogue gains `item`**, or null: that is how a station's id is found. The catalogue also says what the player can
+- **A favourite in the catalogue gains `item`**, or null: the item its address names, so a station's id is found there
+  (an Apple Music favourite of a playlist or album has one too). The catalogue also says what the player can
   play: `items: [{provider, types}]`.
+
+**As built (12.3a).** As above. `POST /v1/rooms/{room}/item` takes a station, the catalogue says `item` for a favourite
+that names one and `items` for what can be played, and the admin Music page lists those stations with the lines to copy.
+The speaker checks of a station played through the relay are still to be made on the box.
 
 ## 4. music-service (12.3b, 12.3c)
 
@@ -143,8 +154,13 @@ For `{"name":"Dinner","item":{…},"shuffle":true}` a client sends the player:
 - `music_<key>_item`: `<provider>:<type>:<id>`, the form of `sonos_room_<room>_item`: the button lights when the two are equal, not empty, and the room plays:
   `$(custom:sonos_room_<room>_item) == $(custom:music_<key>_item) && $(custom:sonos_room_<room>_playing) == 1 && $(custom:music_<key>_item) != ''`
   (without the last part a blank key lights up while the radio plays, as `"" == ""`);
-- `music_<key>_play`: a body part, `"item":{…}` plus `,"shuffle":true` or `false` when the entry says so. Written by the JSON mapper from checked
-  values, never cut, and with no name in it, so nothing needs escaping.
+- `music_<key>_play`: a body part, `"item":{…}`, then `,"title":"<name>"` when the name is harmless, then
+  `,"shuffle":true` or `false` when the entry says so. The name is the title only if, trimmed, every character is a
+  letter or digit of any language, a space or one of `' - & . , ! + ( ) : /` (no surrogate pairs) and it is at most
+  200 long; otherwise there is no title, never a cleaned-up one (of the name the deck receives: the music service has
+  already cleaned the file's of control and direction marks and `$(`, and the deck cleans what it is served again). So nothing in it needs escaping inside Companion and
+  none of it can name a Companion variable. Written by the JSON mapper from checked
+  values, never cut.
 
 **The label and the play body never disagree.** The three are one ordered set in the adapter's push book. `_play` is emptied first, then `_name` and
 `_item` are sent, and the new `_play` only after both were taken, when that is needed: the name or item really changes, a request's result is unknown
@@ -184,7 +200,7 @@ Companion straight away (or the nightly backup fails), and an adapter restart.
 Stations and results show the lines to copy into `music.yaml`. The box is a GET form, no script: the CSP becomes `form-action 'self'`, the template rule
 allows exactly that one form, and ADR-0022, ADR-0029 and `AGENTS.md` are amended with it.
 
-**As built (12.3e, `/music`).** **Stations are left out**: sonos-service offers none until 12.3a, and 12.3a adds them to this page. The third service is
+**As built (12.3e, `/music`).** The stations on the page are those the Sonos favourites name (added with 12.3a). The third service is
 `admin.music-url`, `http://127.0.0.1:8785` unless set, and blank turns it off (no page content, dot or card); it has a dot and a card from its health, as
 the deck adapter has. **Only the owner's own page spends Apple's budget:** the search runs only when `Sec-Fetch-Site` is absent, `same-origin` or `none`;
 otherwise the box is filled in and nothing is searched, so another website's image or frame costs nothing. With `music.country` unset (the catalogue's

@@ -8,11 +8,14 @@ import static org.gregochr.home.platform.web.openapi.FieldSpec.strings;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.platform.web.openapi.BodySpec;
 import org.gregochr.home.platform.web.openapi.FieldSpec;
 import org.gregochr.home.platform.web.openapi.ObjectSpec;
 import org.gregochr.home.platform.web.openapi.StateSpec;
+import org.gregochr.home.sonos.device.SpeakerItem;
 import org.gregochr.home.sonos.room.SonosSettings;
 
 /**
@@ -41,18 +44,23 @@ final class SonosApiSchemas {
         volume().nullable().describe("A volume to set on every room of the group before the audio starts"));
 
     private static final ObjectSpec MUSIC_ITEM = ObjectSpec.of("MusicItem",
-        string("provider").required().oneOf("apple-music").describe("The music service"),
-        string("type").required().oneOf("playlist", "album", "track"),
-        string("id").required().describe("The service's id: 1 to 20 digits for an album or a track; pl. and 1 to "
-            + "64 letters, digits and dashes for a playlist"));
+        string("provider").required().oneOf(played().map(MusicItem.Provider::label).toArray(String[]::new))
+            .describe("The music service"),
+        string("type").required().oneOf(Stream.of(MusicItem.Type.values())
+            .filter(type -> played().anyMatch(provider -> provider.has(type))).map(MusicItem.Type::label)
+            .toArray(String[]::new)).describe("What kind of thing; each service has its own kinds"),
+        string("id").required().describe("The service's id: 1 to 20 digits for an Apple Music album or track; pl. "
+            + "and 1 to 64 letters, digits and dashes for a playlist; global_svc_ and 1 to 6 digits for a Global "
+            + "Player station"));
     private static final ObjectSpec ITEM_REQUEST = ObjectSpec.of("ItemRequest",
         object("item", MUSIC_ITEM).nullable().describe("What to play; give this or link, not both"),
         string("link").nullable().maxLength(MAX_URL).describe("A share link (https://music.apple.com/...) instead "
             + "of item. The service never fetches it"),
         string("title").nullable().minLength(1).describe("What the speaker is given as the title. Control "
-            + "characters are removed and it is cut to 200 characters; it must not be blank after that"),
+            + "characters are removed and it is cut to 200 characters; it must not be blank after that. Without "
+            + "one a station is called by a favourite of it, else by its id"),
         bool("shuffle").nullable().describe("Shuffle on or off, keeping the repeat mode; absent leaves the "
-            + "play mode as it is"),
+            + "play mode as it is. Ignored for a station"),
         members(), volume().nullable().describe("A volume to set on every room of the group before the audio "
             + "starts")).example(Map.of("item", Map.of("provider", "apple-music", "type", "playlist", "id",
         "pl.0123456789abcdef0123456789abcdef"), "title", "Dinner"));
@@ -77,6 +85,11 @@ final class SonosApiSchemas {
         string("artist").nullable(), string("album").nullable());
 
     private SonosApiSchemas() {
+    }
+
+    /** The music services a speaker is asked to play from. */
+    private static Stream<MusicItem.Provider> played() {
+        return Stream.of(MusicItem.Provider.values()).filter(SpeakerItem::plays);
     }
 
     /**

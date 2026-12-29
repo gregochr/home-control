@@ -97,6 +97,14 @@ class StreamUrlsTest {
     }
 
     @Test
+    void aCharacterRemovedForXmlCannotJoinACommandSubstitution() {
+        String joined = "$" + '\ufffe' + "(";
+
+        rejects("http://h.example.com/a", joined);
+        assertThat(StreamUrls.clean("a" + joined + "b")).isEqualTo("ab");
+    }
+
+    @Test
     void aTitleKeepsAstralCharactersWhole() {
         assertThat(StreamUrls.target("http://h.example.com/a", "\ud83c\udfb5 Tune").title())
             .isEqualTo("\ud83c\udfb5 Tune");

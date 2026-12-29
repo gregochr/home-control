@@ -143,6 +143,11 @@ public final class CommandCounts implements CoordinatorHold.Sending {
         players.forEach(player -> last.merge(player, number, Math::max));
     }
 
+    /** The ticker the commands are timed on. */
+    LongSupplier ticker() {
+        return ticker;
+    }
+
     /** Numbers a favourite's play, which is remembered as the rooms' last. */
     void acceptedPlay(Collection<PlayerId> players) {
         long number = sequence.incrementAndGet();

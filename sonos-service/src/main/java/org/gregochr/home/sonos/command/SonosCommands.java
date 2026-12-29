@@ -369,7 +369,12 @@ public final class SonosCommands {
         var spec = Validation.itemSpec(target, members, volume);
         return queues.enqueueTelling(SonosKinds.room(entry.key()), spec, clientId,
             command -> {
-                counts.accepted(players);
+                // A station is played as a favourite is, so that a room moved to the relay is guarded the same.
+                if (spec.relayId() == null) {
+                    counts.accepted(players);
+                } else {
+                    counts.acceptedPlay(players);
+                }
                 counts.pressed(players, command.id());
                 counts.asked(players, command.id());
                 counts.wished(command, players);

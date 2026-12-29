@@ -373,9 +373,12 @@ class RelayStationSharingTest {
         StationId station = StationIds.of(ONE, ONE_URI);
 
         assertThat(station.equals("global_svc_901")).isFalse();
-        // A favourite whose id happens to read as a station's number is not that station.
-        assertThat(StationIds.of("global_svc_901", null)).isNotEqualTo(station);
+        // A play by number is that station with no address to read it from: a favourite's id is never a number.
+        assertThat(StationIds.of("global_svc_901", null)).isEqualTo(station);
+        assertThat(StationIds.of(ONE, null)).isNotEqualTo(station);
         assertThat(station).hasToString("StationId[global_svc_901]");
+        // The same text as a favourite's own identity is another identity than the station's.
+        assertThat(new StationId("global_svc_901", false)).isNotEqualTo(station);
     }
 
     @Test

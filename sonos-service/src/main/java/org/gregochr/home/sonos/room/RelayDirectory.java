@@ -12,10 +12,10 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
@@ -220,7 +220,7 @@ public final class RelayDirectory {
                 return Optional.empty();
             }
             // A shared station is offered under the favourite that asks; another only at the version it was learned.
-            String uri = station.shared() ? listed.get(favouriteId) : entry.favouriteUri;
+            String uri = station.shared() ? currentUri(favouriteId) : entry.favouriteUri;
             RelayKey key = station.shared() ? RelayKey.of(favouriteId, uri) : entry.key;
             Optional<Known> known = RelayUris.of(host.get(), port, key)
                 .map(relay -> new Known(entry.station, uri, relay));
@@ -411,6 +411,11 @@ public final class RelayDirectory {
         return StationIds.of(favouriteId, listed.get(favouriteId));
     }
 
+    /** The URI a shared station is offered at: a number's own, else the favourite's as listed. */
+    private String currentUri(String favouriteId) {
+        return GlobalPlayer.isNumber(favouriteId) ? GlobalPlayer.uri(favouriteId) : listed.get(favouriteId);
+    }
+
     private void note(String favouriteId, String favouriteUri) {
         Set<RelayKey> wanted = inUse.get();
         identities.keep(RelayKey.of(favouriteId, favouriteUri), StationIds.of(favouriteId, favouriteUri),
@@ -478,19 +483,5 @@ public final class RelayDirectory {
     @Override
     public synchronized String toString() {
         return "RelayDirectory[stations=" + entries.size() + "]";
-    }
-
-    /**
-     * Whether any of these speakers has connected since a move, to the station it was given or to the one served now.
-     *
-     * @param given the station the room was given
-     * @param key the key it is served under
-     * @param speakers the speakers asked about
-     * @param since the moment of the move, on the service's ticker
-     * @return true if one has
-     */
-    public boolean anyConnected(RelayStation given, RelayKey key, Set<InetAddress> speakers, long since) {
-        return Stream.concat(Stream.of(given), served(key).stream())
-            .anyMatch(station -> speakers.stream().anyMatch(speaker -> station.connectedSince(speaker, since)));
     }
 }

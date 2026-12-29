@@ -91,6 +91,9 @@ class ViewReaderTest {
         assertThat(entry("{\"name\":\"Dinner\"," + item + ",\"shuffle\":\"yes\"}").item()).isNull();
         assertThat(entry("{\"name\":7," + item + "}").name()).isNull();
         assertThat(entry("{\"name\":\"Dinner\"}").item()).isNull();
+        // The name is cleaned as every served text is, since it goes to Companion: a direction mark goes. A `$` stays,
+        // and PlayBody gives no title for such a name (play-bodies.example.json).
+        assertThat(entry("{\"name\":\"Ca\\u200Elm $x\"}").name()).isEqualTo("Calm $x");
         assertThat(entry("{\"gone\":true}").gone()).isTrue();
         assertThat(entry("null")).isEqualTo(new MusicEntryView(false, null, null, null));
     }

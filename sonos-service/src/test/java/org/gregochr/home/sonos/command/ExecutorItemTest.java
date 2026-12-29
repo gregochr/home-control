@@ -292,4 +292,19 @@ class ExecutorItemTest {
             assertThat(rig.counts.unchangedSincePlay(FakeIds.player(1)).getAsBoolean()).isFalse();
         }
     }
+
+    /** A station by its number is played as a favourite is, so it is remembered as the rooms' last play. */
+    @Test
+    void aStationByNumberIsCountedAsAFavouritesPlayIs() {
+        try (SonosRig rig = SonosRig.planning(1)) {
+            rig.counts.acceptedPlay(List.of(FakeIds.player(1)));
+            rig.counts.accepted(List.of(FakeIds.player(1)));
+            assertThat(rig.counts.unchangedSincePlay(FakeIds.player(1)).getAsBoolean()).isFalse();
+
+            rig.commands.item(key(rig, 1), Bodies.json("{\"item\":{\"provider\":\"global-player\","
+                + "\"type\":\"station\",\"id\":\"global_svc_901\"}}"), SonosRig.CLIENT);
+
+            assertThat(rig.counts.unchangedSincePlay(FakeIds.player(1)).getAsBoolean()).isTrue();
+        }
+    }
 }

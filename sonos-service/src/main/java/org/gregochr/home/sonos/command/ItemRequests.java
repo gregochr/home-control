@@ -26,7 +26,11 @@ final class ItemRequests {
         if ((item == null) == (link == null)) {
             throw SonosProblems.invalid("The body must have either item or link, and not both");
         }
-        return new ItemTarget(item == null ? fromLink(link) : fromItem(item), title(body), shuffle(body));
+        MusicItem music = item == null ? fromLink(link) : fromItem(item);
+        String title = title(body);
+        Shuffle shuffle = shuffle(body);
+        // One station has nothing to shuffle: the caller's choice is checked and then ignored.
+        return new ItemTarget(music, title, music.type() == MusicItem.Type.STATION ? Shuffle.LEFT_ALONE : shuffle);
     }
 
     private static Shuffle shuffle(JsonNode body) {
@@ -65,7 +69,7 @@ final class ItemRequests {
                 "unknown-provider"));
         MusicItem.Type type = text(item, "type").flatMap(MusicItem.Type::of)
             .filter(provider::has)
-            .orElseThrow(() -> SonosProblems.invalid("item.type must be playlist, album or track", "unknown-type"));
+            .orElseThrow(() -> SonosProblems.invalid("item.type is not one that provider has", "unknown-type"));
         String id = text(item, "id").orElse("");
         if (!MusicItem.isId(provider, type, id)) {
             throw invalidId();

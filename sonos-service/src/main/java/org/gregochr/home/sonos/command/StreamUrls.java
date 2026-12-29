@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Objects;
 import java.util.Locale;
 
 import org.gregochr.home.platform.core.text.DeviceText;
@@ -79,10 +80,10 @@ public final class StreamUrls {
 
     /** A title as the speaker is given it: control and XML-illegal characters removed, cut to 200, stripped. */
     static String clean(String title) {
-        StringBuilder kept = new StringBuilder();
-        DeviceText.sanitize(title, MAX_TITLE).codePoints().filter(StreamUrls::xmlLegal)
-            .forEach(kept::appendCodePoint);
-        return kept.toString().strip();
+        StringBuilder legal = new StringBuilder();
+        // Before the sanitiser, not after: removing a character can join a "$(" that it must see.
+        Objects.toString(title, "").codePoints().filter(StreamUrls::xmlLegal).forEach(legal::appendCodePoint);
+        return DeviceText.sanitize(legal.toString(), MAX_TITLE).strip();
     }
 
     private static boolean xmlLegal(int point) {

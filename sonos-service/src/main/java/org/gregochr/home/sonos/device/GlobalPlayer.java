@@ -22,7 +22,77 @@ public final class GlobalPlayer {
     private static final String SERVICE = "sid=279";
     private static final String SID = "sid";
 
+    /** The flags a speaker is sent. It rewrites them when it reports the address. */
+    private static final String SENT = "?sid=279&flags=8292";
+    /** The DIDL a station is sent with: proven on a speaker, with no account part anywhere. */
+    private static final String ITEM_PREFIX = "10092064";
+    private static final String BROADCAST = "object.item.audioItem.audioBroadcast";
+    private static final String DESCRIPTOR = "SA_RINCON71431_";
+
     private GlobalPlayer() {
+    }
+
+    /**
+     * Tells whether a text is a station's number.
+     *
+     * @param id the text
+     * @return true for {@code global_svc_<n>}
+     */
+    public static boolean isNumber(String id) {
+        return MusicItem.isId(MusicItem.Provider.GLOBAL_PLAYER, MusicItem.Type.STATION, id);
+    }
+
+    /**
+     * The address a station is played at, by its number alone.
+     *
+     * @param number the station's number, {@code global_svc_<n>}
+     * @return the address
+     * @throws IllegalArgumentException if the text is no station's number
+     */
+    public static String uri(String number) {
+        if (!isNumber(number)) {
+            throw new IllegalArgumentException("Not a station's number");
+        }
+        return SCHEME + number + SENT;
+    }
+
+    /**
+     * A station as something that is loaded like a favourite played directly, though no favourite lists it: its id is
+     * the station's number, which no favourite's id can be, and it has no metadata, which is written when it is sent.
+     *
+     * @param number the station's number
+     * @param title what the speaker is to call it; if empty it is called by its number
+     * @param artUri its picture, or null
+     * @return the station
+     */
+    public static Favourite station(String number, String title, String artUri) {
+        String called = title.isEmpty() ? number : title;
+        return new Favourite(number, called, FavouriteType.INSTANT_PLAY, uri(number), null, null, null, artUri);
+    }
+
+    /**
+     * Tells whether a favourite is a station made by {@link #station}.
+     *
+     * @param favourite the favourite
+     * @return true if it is
+     */
+    public static boolean isStation(Favourite favourite) {
+        return isNumber(favourite.id());
+    }
+
+    /** How a speaker is told what a station is. */
+    static SpeakerItem entry(String number) {
+        return new SpeakerItem(uri(number), ITEM_PREFIX + number, BROADCAST, DESCRIPTOR);
+    }
+
+    /**
+     * How a speaker is told what a station made by {@link #station} is.
+     *
+     * @param station the station
+     * @return what goes into its metadata
+     */
+    public static SpeakerItem entry(Favourite station) {
+        return entry(station.id());
     }
 
     /**

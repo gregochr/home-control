@@ -37,7 +37,8 @@ class MusicFollowingTest {
     private static final String CALM = entry("Calm", "global-player", "station", "global_svc_374");
     private static final String PLAY = "music_calm_play";
     private static final String CALM_PLAY =
-        "\"item\":{\"provider\":\"global-player\",\"type\":\"station\",\"id\":\"global_svc_374\"}";
+        "\"item\":{\"provider\":\"global-player\",\"type\":\"station\",\"id\":\"global_svc_374\"},"
+            + "\"title\":\"Calm\"";
 
     private FakeEventServer sonos;
     private FakeEventServer hue;
@@ -185,13 +186,13 @@ class MusicFollowingTest {
         int before = companion.requests().size();
 
         change(list, "run1", 2, "entries/calm", entry("Quiet", "global-player", "station", "global_svc_374"));
-        awaitBodies(PLAY, "", CALM_PLAY, "", CALM_PLAY);
+        awaitBodies(PLAY, "", CALM_PLAY, "", CALM_PLAY.replace("\"Calm\"", "\"Quiet\""));
 
         assertThat(companion.requests().stream().skip(before)
             .filter(request -> request.path().contains("music_calm"))
             .map(request -> request.path().replace("/api/custom-variable/music_calm_", "").replace("/value", "")
                 + "=" + JSON.readValue(request.body(), String.class)))
-            .containsExactly("play=", "name=Quiet", "play=" + CALM_PLAY);
+            .containsExactly("play=", "name=Quiet", "play=" + CALM_PLAY.replace("\"Calm\"", "\"Quiet\""));
     }
 
     @Test

@@ -249,6 +249,7 @@ class RelayUntestedEndsTest {
     @Test
     void noRelayIsNeverShuttingDown() {
         assertThat(RelayHook.NONE.closed()).isFalse();
+        assertThat(new RelayLearning.Source("global_svc_901", "uri?token=SECRET")).hasToString("Source[redacted]");
     }
 
     @Test

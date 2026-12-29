@@ -12,6 +12,7 @@ import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
@@ -58,7 +59,7 @@ final class ReloadRunner {
         this.locks = locks;
         this.refreshFavourites = refreshFavourites;
         this.hold = new CoordinatorHold(locks, transport);
-        this.sends = new ReloadSend(hold, transport);
+        this.sends = new ReloadSend(hold, transport, states);
     }
 
     Outcome.Executed run(Run run, ReloadSpec spec) throws InterruptedException, HouseholdLocks.LockWaitException {
@@ -78,6 +79,11 @@ final class ReloadRunner {
 
     private Attempt attempt(Run run, ReloadSpec spec, ReloadOnce done) {
         PlayerId coordinator = spec.coordinator();
+        Favourite copy = spec.favourite().copy();
+        // A station is in no household's list, so there is nothing to browse for.
+        if (copy != null && GlobalPlayer.isStation(copy)) {
+            return onSpeaker(run, spec, Optional.of(copy), done);
+        }
         CallResult<List<Favourite>> browse = transport.favourites(coordinator, run.callDeadline());
         if (browse instanceof CallResult.Ok<List<Favourite>> ok) {
             Optional<Favourite> listed = ok.value().stream()
@@ -106,7 +112,7 @@ final class ReloadRunner {
         }
         Optional<Group> group = ((CallResult.Ok<Topology>) read).value().groupOf(coordinator)
             .filter(found -> coordinator.equals(found.coordinator()));
-        Optional<Favourite> favourite = ReloadGuard.favourite(spec, listed);
+        Optional<Favourite> favourite = titled(spec, ReloadGuard.favourite(spec, listed));
         if (!spec.move().relayed() || group.isEmpty() || favourite.isEmpty()) {
             return onPlayback(run, spec, favourite, group, done);
         }
@@ -115,6 +121,15 @@ final class ReloadRunner {
             states.relayHolds(spec.favourite().id(), favourite.get().uri());
             return onPlayback(run, spec, favourite, group, done);
         }, () -> Attempt.skipped(ReloadSpec.Result.SKIPPED));
+    }
+
+    /**
+     * A station played by its number is loaded under the title it was loaded with. Asked here, with the coordinator's
+     * lock held, so that a play that was still being sent when the reload was decided on has given its own.
+     */
+    private Optional<Favourite> titled(ReloadSpec spec, Optional<Favourite> favourite) {
+        // Only a station of the number that was loaded is titled: no favourite's id is one.
+        return favourite.map(found -> states.loads().titled(spec.coordinator(), found));
     }
 
     /**

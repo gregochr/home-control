@@ -20,6 +20,7 @@ import org.gregochr.home.admin.read.MusicHealth;
 import org.gregochr.home.admin.read.MusicPageReads;
 import org.gregochr.home.admin.read.MusicQuery;
 import org.gregochr.home.admin.read.MusicResult;
+import org.gregochr.home.admin.read.MusicStation;
 import org.gregochr.home.admin.read.MusicStatusReads;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.testing.Bodies;
@@ -139,10 +140,12 @@ class MusicPageTest {
 
         MusicPage down = MusicPage.of(new MusicPageReads(query(null), Reads.missing("x"), Reads.missing("x"), false,
             Reads.missing("x"), new MusicHealth(true, Reads.missing("unreachable")),
-            new MusicData(Reads.missing("unreachable"), Reads.missing("timeout"), Reads.missing("x"))));
+            new MusicData(Reads.missing("unreachable"), Reads.missing("timeout"), Reads.missing("x"),
+                Reads.missing("x"))));
 
         assertThat(down.banners()).extracting(Banner::bannerText).containsExactly(
-            "Music list status could not be read (unreachable).", "Music list could not be read (timeout).");
+            "Music list status could not be read (unreachable).", "Music list could not be read (timeout).",
+            "Stations from sonos-service could not be read (x).");
         assertThat(down.listRead()).isFalse();
         assertThat(down.listEmpty()).isFalse();
         assertThat(down.statusRead()).isFalse();
@@ -155,7 +158,7 @@ class MusicPageTest {
         MusicPage page = MusicPage.of(new MusicPageReads(query("words"), Reads.sonosState(Bodies.SONOS_STATE),
             Reads.hueState(Bodies.HUE_STATE), false, Reads.missing("not configured"), MusicHealth.NONE,
             new MusicData(Reads.missing("not configured"), Reads.missing("not configured"),
-                Reads.missing(CommandsReads.NOT_READ))));
+                Reads.missing(CommandsReads.NOT_READ), Reads.missing("x"))));
 
         assertThat(page.configured()).isFalse();
         assertThat(page.banners()).isEmpty();
@@ -175,6 +178,36 @@ class MusicPageTest {
             well.deckConfigured(), well.deck(), new MusicHealth(true, health), well.data()));
         return page.frame().frameDots().stream().filter(each -> each.dotName().equals("Music")).findFirst()
             .orElseThrow().dotLabel();
+    }
+
+    private static MusicPage withStations(Read<List<MusicStation>> stations) {
+        MusicPageReads well = Reads.musicAllWell(query(null));
+        return MusicPage.of(new MusicPageReads(well.query(), well.sonosState(), well.hueState(), well.deckConfigured(),
+            well.deck(), well.music(), new MusicData(well.data().library(), well.data().catalogue(),
+                well.data().search(), stations)));
+    }
+
+    @Test
+    void eachStationHasLinesToCopyUnderAKeyThatIsNotInUse() {
+        MusicPage page = withStations(new Read.Got<>(List.of(new MusicStation("global_svc_374", "Calm"),
+            new MusicStation("global_svc_9", ""))));
+
+        assertThat(page.stations()).extracting(MusicResultRow::resultName).containsExactly("Calm", "global_svc_9");
+        assertThat(page.stations().getFirst().resultYaml()).contains("\"calm_2\":", "global-player", "station",
+            "global_svc_374");
+        assertThat(page.stations().getLast().resultYaml()).contains("name: \"\"", "global_svc_9");
+        assertThat(page.noStations()).isFalse();
+    }
+
+    @Test
+    void noStationsIsSaidOnlyWhenTheyWereRead() {
+        assertThat(withStations(new Read.Got<>(List.of())).noStations()).isTrue();
+
+        MusicPage unread = withStations(Reads.missing("timeout"));
+        assertThat(unread.noStations()).isFalse();
+        assertThat(unread.stations()).isEmpty();
+        assertThat(unread.banners()).extracting(Banner::bannerText)
+            .containsExactly("Stations from sonos-service could not be read (timeout).");
     }
 
     @Test
@@ -302,7 +335,7 @@ class MusicPageTest {
         MusicPageReads well = Reads.musicAllWell(query("x"));
         MusicPage page = MusicPage.of(new MusicPageReads(well.query(), well.sonosState(), well.hueState(), true,
             well.deck(), well.music(), new MusicData(Reads.missing("timeout"), Reads.missing("timeout"),
-                results(new MusicResult("apple-music", "album", "1", "Dinner", "")))));
+                results(new MusicResult("apple-music", "album", "1", "Dinner", "")), Reads.missing("x"))));
 
         assertThat(page.panel().results()).singleElement()
             .satisfies(row -> assertThat(row.resultYaml()).startsWith("  \"dinner\":"));
@@ -331,7 +364,9 @@ class MusicPageTest {
             entry("configured", true), entry("statusRead", true), entry("statusName", "ok"),
             entry("statusTone", "good"), entry("statusText", page.statusText()), entry("hasProblems", false),
             entry("problems", page.problems()), entry("listRead", true), entry("listEmpty", false),
-            entry("entries", page.entries()), entry("panel", page.panel()));
+            entry("entries", page.entries()), entry("noStations", true), entry("hasStations", false),
+            entry("stations", page.stations()),
+            entry("panel", page.panel()));
     }
 
     @Test

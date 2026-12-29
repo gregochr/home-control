@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.gregochr.home.admin.read.MusicCatalogue;
 import org.gregochr.home.admin.read.MusicData;
@@ -12,6 +13,7 @@ import org.gregochr.home.admin.read.MusicEntry;
 import org.gregochr.home.admin.read.MusicLibrary;
 import org.gregochr.home.admin.read.MusicPageReads;
 import org.gregochr.home.admin.read.MusicProblem;
+import org.gregochr.home.admin.read.MusicStation;
 import org.gregochr.home.admin.read.Read;
 
 /**
@@ -35,7 +37,8 @@ import org.gregochr.home.admin.read.Read;
  */
 public record MusicPage(Frame frame, List<Banner> banners, boolean configured, boolean statusRead, String statusName,
         String statusTone, String statusText, boolean hasProblems, List<MusicProblemRow> problems, boolean listRead,
-        boolean listEmpty, List<MusicEntryRow> entries, MusicSearchPanel panel) {
+        boolean listEmpty, List<MusicEntryRow> entries, boolean noStations, List<MusicResultRow> stations,
+        MusicSearchPanel panel) {
 
     private static final String NONE = "-";
 
@@ -52,6 +55,7 @@ public record MusicPage(Frame frame, List<Banner> banners, boolean configured, b
         Objects.requireNonNull(statusText, "statusText");
         problems = List.copyOf(problems);
         entries = List.copyOf(entries);
+        stations = List.copyOf(stations);
         Objects.requireNonNull(panel, "panel");
     }
 
@@ -68,6 +72,7 @@ public record MusicPage(Frame frame, List<Banner> banners, boolean configured, b
         if (configured) {
             banner(banners, "Music list status", data.library());
             banner(banners, "Music list", data.catalogue());
+            banner(banners, "Stations from sonos-service", data.stations());
         }
         List<Dot> dots = Dots.of(reads.sonosState(), reads.hueState(), reads.deckConfigured(), reads.deck(),
             reads.music());
@@ -77,10 +82,16 @@ public record MusicPage(Frame frame, List<Banner> banners, boolean configured, b
         List<MusicEntryRow> entries = data.catalogue() instanceof Read.Got<MusicCatalogue> got
             ? got.value().entries().stream().map(MusicPage::row).toList() : List.of();
         boolean listRead = data.catalogue() instanceof Read.Got<MusicCatalogue>;
+        Set<String> taken = MusicSearchPanels.taken(data);
+        // The search's results take their keys first, so that a station added to the page changes none of them.
+        MusicSearchPanel panel = MusicSearchPanels.of(reads.query(), data, taken);
+        List<MusicResultRow> stations = data.stations() instanceof Read.Got<List<MusicStation>> got
+            ? MusicSearchPanels.stations(got.value(), taken) : List.of();
+        boolean noStations = data.stations() instanceof Read.Got<List<MusicStation>> && stations.isEmpty();
         return new MusicPage(Frame.of("Music", Links.MUSIC_PATH, 0, dots), banners, configured,
             data.library() instanceof Read.Got<MusicLibrary>, MusicWords.statusName(list),
             MusicWords.statusTone(list).css(), MusicWords.statusText(list), !problems.isEmpty(), problems, listRead,
-            listRead && entries.isEmpty(), entries, MusicSearchPanels.of(reads.query(), data));
+            listRead && entries.isEmpty(), entries, noStations, stations, panel);
     }
 
     /**
@@ -102,6 +113,9 @@ public record MusicPage(Frame frame, List<Banner> banners, boolean configured, b
         model.put("listRead", listRead);
         model.put("listEmpty", listEmpty);
         model.put("entries", entries);
+        model.put("noStations", noStations);
+        model.put("hasStations", !stations.isEmpty());
+        model.put("stations", stations);
         model.put("panel", panel);
         return model;
     }

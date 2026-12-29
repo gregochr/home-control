@@ -10,6 +10,7 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -63,6 +64,15 @@ final class RelayLearning {
         this.ticker = ticker;
     }
 
+    /** What a station is learned from: a favourite's id and URI, or a station's number and address. */
+    record Source(String id, String uri) {
+
+        @Override
+        public String toString() {
+            return "Source[redacted]";
+        }
+    }
+
     /** Looks at a coordinator, and has its station's address read if it plays a favourite that should be learned. */
     void watch(PlayerId coordinator) {
         RelayRoom room = plays.rooms().of(coordinator);
@@ -70,7 +80,7 @@ final class RelayLearning {
         if (room.transport != TransportState.PLAYING || media == null || RelayUris.favouriteId(media).isPresent()) {
             return;
         }
-        favourite(room, media).ifPresent(found -> {
+        source(room, media).ifPresent(found -> {
             NoteKey station = directory.noteKey(found.id(), found.uri());
             if (room.readAfter.get(station).map(Deadline::hasPassed).orElse(true)
                     && reading.add(station)) {
@@ -101,20 +111,31 @@ final class RelayLearning {
         }
     }
 
-    /** The favourite loaded: the one this service started, if it is that, else any favourite of that URI. */
-    private Optional<Catalogue.FavouriteEntry> favourite(RelayRoom room, String mediaUri) {
+    /**
+     * What is loaded: the station this service started by its number, if it is that, which no favourite need list;
+     * else the favourite this service started, if it is that, else any favourite of that URI; else the Global Player
+     * station the address names, by its number. So a station no favourite lists is learned again after a restart, or
+     * on a player that took it over, though only a room with an intent is moved.
+     */
+    private Optional<Source> source(RelayRoom room, String mediaUri) {
         RelayRoom.Intent intent = room.intent;
+        if (intent != null && GlobalPlayer.isNumber(intent.favouriteId())
+                && RelayUris.sameMedia(intent.uri(), mediaUri)) {
+            return Optional.of(new Source(intent.favouriteId(), intent.uri()));
+        }
         return states.catalogue().favourites().stream()
             .filter(entry -> RelayUris.isRadio(entry.uri()) && RelayUris.sameMedia(entry.uri(), mediaUri))
             .sorted((first, second) -> Boolean.compare(started(intent, second), started(intent, first)))
-            .findFirst();
+            .findFirst().map(entry -> new Source(entry.id(), entry.uri()))
+            .or(() -> GlobalPlayer.read(mediaUri)
+                .map(station -> new Source(station.id(), GlobalPlayer.uri(station.id()))));
     }
 
     private static boolean started(RelayRoom.Intent intent, Catalogue.FavouriteEntry entry) {
         return intent != null && intent.favouriteId().equals(entry.id());
     }
 
-    private void learn(PlayerId coordinator, RelayRoom room, Catalogue.FavouriteEntry favourite, NoteKey note) {
+    private void learn(PlayerId coordinator, RelayRoom room, Source favourite, NoteKey note) {
         Optional<RelayStation> read;
         try {
             read = read(coordinator, room, favourite);
@@ -126,7 +147,7 @@ final class RelayLearning {
     }
 
     /** Reads the address of the station the coordinator plays; a failure is remembered against its room alone. */
-    private Optional<RelayStation> read(PlayerId coordinator, RelayRoom room, Catalogue.FavouriteEntry favourite) {
+    private Optional<RelayStation> read(PlayerId coordinator, RelayRoom room, Source favourite) {
         CallResult<Playing> read = transport.playing(coordinator, () -> Deadline.after(ticker, READ_LIMIT));
         if (!(read instanceof CallResult.Ok<Playing> ok) || ok.value().transport() != TransportState.PLAYING
                 || !RelayUris.sameMedia(favourite.uri(), ok.value().mediaUri())) {
@@ -141,7 +162,7 @@ final class RelayLearning {
         return Optional.of(directory.learn(favourite.id(), favourite.uri(), address.get()));
     }
 
-    private void judge(Catalogue.FavouriteEntry favourite, RelayStation station) {
+    private void judge(Source favourite, RelayStation station) {
         Verdict verdict = station.awaitVerdict(Deadline.after(ticker, VERDICT_WAIT));
         var identity = directory.identity(favourite.id(), favourite.uri());
         directory.judged(identity, station, verdict);
