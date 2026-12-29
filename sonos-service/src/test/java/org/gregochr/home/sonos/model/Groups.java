@@ -150,6 +150,9 @@ final class Groups {
             return;
         }
         speaker.vanished = true;
+        if (speaker.moving()) {
+            household.stoppedOutOfReach(speaker);
+        }
         household.stop(speaker, TransportState.STOPPED);
         tell();
         world.in(millis, () -> {
@@ -158,6 +161,8 @@ final class Groups {
             if (world.random.nextBoolean()) {
                 speaker.uri = "";
                 speaker.track = "";
+                // Holding nothing, there may be nothing to know its music by.
+                world.truth.either(List.of(number), "vanished-came-back-empty");
             }
             world.log("speaker " + number + " is back");
             tell();

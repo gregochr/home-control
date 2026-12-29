@@ -179,7 +179,7 @@ final class Household {
     }
 
     /** 3.5: a relayed speaker stopped or given up while out of reach is given its music within the ten minutes. */
-    private void stoppedOutOfReach(Speaker speaker) {
+    void stoppedOutOfReach(Speaker speaker) {
         if (speaker.onRelay()) {
             world.truth.owedAgain(groups.of(speaker.number), world.now());
         } else {
@@ -216,7 +216,11 @@ final class Household {
                     : 15_000 + world.random.nextInt(7_000);
                 later(speaker, speaker.generation, after, () -> {
                     // The room gets its music back (3.5), its ten minutes from now.
-                    world.truth.owedAgain(groups.of(speaker.number), world.now());
+                    // Not for a room the new run first hears stopped: that one is left quiet (3.5, start-up).
+                    if (speaker.firstHeard != null && speaker.firstHeard != TransportState.STOPPED
+                            && speaker.firstHeard != TransportState.PAUSED) {
+                        world.truth.owedAgain(groups.of(speaker.number), world.now());
+                    }
                     stop(speaker, TransportState.STOPPED);
                     report(speaker);
                 });

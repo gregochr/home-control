@@ -139,7 +139,9 @@ final class Sim {
 
     private void judgeOwed(Speaker speaker, Truth.Room room) {
         boolean believed = speaker.hollow && speaker.moving() && !speaker.onRelay();
-        if (believed && (room.failedMoves >= 2 || !relayable(speaker.uri))) {
+        // A move is due only of what this run of the service put there.
+        boolean notLoadedHere = speaker.directAt - runStarted <= 0;
+        if (believed && (notLoadedHere || room.failedMoves >= 2 || !relayable(speaker.uri))) {
             // 3.5: PLAYING on a direct address is believed, and no move of this room is due any more.
             world.truth.ambiguous("silent-on-direct-no-move-due");
         } else if (speaker.leftQuiet()) {
