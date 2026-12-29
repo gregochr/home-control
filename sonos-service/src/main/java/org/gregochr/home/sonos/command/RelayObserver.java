@@ -33,8 +33,11 @@ final class RelayObserver implements DeviceListener {
     private final RelayPlays plays;
     private final RoomStates states;
     private final SonosTransport transport;
+    private final RelayOutages outages;
 
-    RelayObserver(RelayDirectory directory, RelayPlays plays, RoomStates states, SonosTransport transport) {
+    RelayObserver(RelayDirectory directory, RelayPlays plays, RoomStates states, SonosTransport transport,
+                  RelayOutages outages) {
+        this.outages = outages;
         this.directory = directory;
         this.plays = plays;
         this.states = states;
@@ -70,11 +73,14 @@ final class RelayObserver implements DeviceListener {
     @Override
     public void statusChanged(PlayerId player) {
         if (!transport.status(player).online()) {
+            outages.unreachable(player);
             plays.rooms().of(player).speaker.unknown();
         }
     }
 
     private void transportReported(PlayerId player, RelayRoom room, TransportState now) {
+        outages.stuck(player);
+        outages.before(player, now);
         TransportState before = room.transport;
         room.transport = now;
         // A report of what our load replaces says nothing of the load.

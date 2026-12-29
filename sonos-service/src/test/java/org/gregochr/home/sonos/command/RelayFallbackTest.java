@@ -27,6 +27,8 @@ class RelayFallbackTest {
 
     private static RelayRig onTheRelay() throws Exception {
         RelayRig relay = new RelayRig(SonosRig.of(1));
+        // Who is on the station is for a test to say.
+        relay.onNewStation = station -> station.hungUp = true;
         relay.moved(1);
         relay.rig.sonos.clearCalls();
         return relay;

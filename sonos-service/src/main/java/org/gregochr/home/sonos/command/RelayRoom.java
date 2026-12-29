@@ -91,15 +91,31 @@ final class RelayRoom {
     }
 
     /** Music this service stopped and has not started again. */
-    record Owed(RelayKey key, RecoveryGate.Cause cause, int tries, Standing standing) {
+    record Owed(RelayKey key, RecoveryGate.Cause cause, int tries, Standing standing, Spell spell) {
+
+        Owed(RelayKey key, RecoveryGate.Cause cause, int tries, Standing standing) {
+            this(key, cause, tries, standing, null);
+        }
 
         Owed tried() {
-            return new Owed(key, cause, tries + 1, standing);
+            return new Owed(key, cause, tries + 1, standing, spell);
         }
 
         Owed standing(Standing next) {
-            return new Owed(key, cause, tries, next);
+            return new Owed(key, cause, tries, next, spell);
         }
+
+        Owed spell(RecoveryGate.Cause since, Spell next) {
+            return new Owed(key, since, tries, standing, next);
+        }
+    }
+
+    /**
+     * A debt made because the speaker was lost to us, not by a load. {@code address} is what it was then known to
+     * hold, or null where the debt was a load's to begin with; {@code unspoken} until its first word after;
+     * {@code unheard} where only its listener was lost.
+     */
+    record Spell(String address, boolean unspoken, boolean unheard) {
     }
 
     /**
@@ -150,6 +166,10 @@ final class RelayRoom {
     /** A check made for a relay address whose load has not gone out yet. */
     volatile Check coming;
     volatile Owed owed;
+    /** The ticker reading since which a room on the relay has had no listener, or null. */
+    Long deafSince;
+    /** The last ending found stuck that a debt has been made for. */
+    volatile long stuckAt = Long.MIN_VALUE;
     /** The debt whose load was found to have left the room without its music. */
     private volatile RecoveryGate.Cause lostLoad;
     volatile Pending pending;

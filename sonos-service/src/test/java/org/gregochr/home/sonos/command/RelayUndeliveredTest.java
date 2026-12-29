@@ -40,6 +40,8 @@ class RelayUndeliveredTest {
     private static RelayRig quiet() throws Exception {
         RelayRig relay = relayed();
         relay.stations.get(0).silence = Duration.ofSeconds(10);
+        // A station that has gone silent sends nobody anything.
+        relay.stations.get(0).taking = false;
         return relay;
     }
 

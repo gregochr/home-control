@@ -39,6 +39,7 @@ public final class RelaySupervisor {
     private final RelayObserver observer;
     private final RelayFallbacks fallbacks;
     private final RelayDoubts doubts;
+    private final RelayOutages outages;
     private final RelayLearning learning;
     private final RelayHandBack handBack;
     /** Held while a tick runs, so that two never run together. */
@@ -58,7 +59,10 @@ public final class RelaySupervisor {
             parts.windows());
         parts.plays().rooms().notes.unfinished = reloads::unfinished;
         RecoveryGate gate = new RecoveryGate(parts.counts(), parts.plays(), reloads::unfinished, ticker);
-        this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport());
+        this.outages = new RelayOutages(parts.directory(), parts.plays(), parts.counts(), parts.transport(), ticker);
+        parts.plays().rooms().notes.outages = outages;
+        this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport(),
+            outages);
         this.fallbacks = new RelayFallbacks(parts.directory(), parts.plays(), reloads, gate,
             parts.transport(), judges, ticker);
         this.doubts = new RelayDoubts(parts.plays().rooms(), parts.transport(), judges, ticker);
@@ -93,6 +97,7 @@ public final class RelaySupervisor {
             fallbacks.checkConnections();
             coordinators().stream().filter(coordinator -> !parts.plays().rooms().of(coordinator).leftOver)
                 .forEach(coordinator -> {
+                    outages.watch(coordinator);
                     fallbacks.watch(coordinator);
                     learning.watch(coordinator);
                 });

@@ -165,6 +165,7 @@ class RelayVersionTest {
         try (RelayRig relay = oneOnTheRelay()) {
             bothOnTheRelay(relay);
             relay.stations.get(0).listening(false);
+            relay.stations.get(0).hungUp = true;
 
             relay.tick();
 

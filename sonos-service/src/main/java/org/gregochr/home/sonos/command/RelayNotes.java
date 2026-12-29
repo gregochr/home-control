@@ -24,6 +24,8 @@ final class RelayNotes {
     private final Map<PlayerId, PlayerId> led = new ConcurrentHashMap<>();
     /** Whether a command has still to run; set by the supervisor, which has the queues. */
     volatile Predicate<CommandId> unfinished = id -> false;
+    /** Told of speakers lost to us; set by the supervisor. */
+    volatile RelayOutages outages;
 
     RelayNotes(RelayRooms rooms, CommandCounts counts, RelayDirectory directory) {
         this.rooms = rooms;
@@ -66,8 +68,12 @@ final class RelayNotes {
         // One in no group any more is out of reach, as one that says it is offline.
         Set<PlayerId> seen = topology.groups().stream().flatMap(group -> group.members().stream())
             .collect(Collectors.toSet());
-        led.keySet().stream().filter(player -> !seen.contains(player))
-            .forEach(player -> rooms.of(player).speaker.unknown());
+        led.keySet().stream().filter(player -> !seen.contains(player)).forEach(player -> {
+            if (outages != null && player.equals(led.get(player))) {
+                outages.unreachable(player);
+            }
+            rooms.of(player).speaker.unknown();
+        });
         for (Group group : topology.groups()) {
             PlayerId coordinator = group.coordinator();
             for (PlayerId member : group.members()) {

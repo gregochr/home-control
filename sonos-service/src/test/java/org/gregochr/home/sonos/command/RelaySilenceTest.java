@@ -374,6 +374,8 @@ class RelaySilenceTest {
     void anUnreachableSpeakerGetsItsOwedMusicBackForTenMinutesUnlessPauseWasPressed(int seconds, boolean paused,
                                                                              boolean back) throws Exception {
         try (RelayRig relay = owed(false)) {
+            // The failed Play left it stopped, and it said so before it was lost.
+            reports(relay, TransportState.STOPPED);
             offline(relay, false);
             if (paused) {
                 assertThatThrownBy(() -> press(relay, TransportSpec.Action.PAUSE))

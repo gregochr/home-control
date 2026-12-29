@@ -55,6 +55,41 @@ final class RelayDebts {
         return missing -> room.undelivered(armed.cause(), open, missing, silencedSince(coordinator, load));
     }
 
+    /**
+     * The speaker was lost to us while it played: the room is owed its music from then, through {@link #arm}. A debt
+     * already open keeps its age and tries.
+     *
+     * @param address what it was known to hold
+     * @param at when it was lost
+     * @param unspoken whether nothing it says until it speaks again is of now
+     */
+    void lost(PlayerId coordinator, RelayKey key, String address, Mark at, boolean unspoken) {
+        RelayRoom room = rooms.of(coordinator);
+        RelayRoom.Owed open = room.owed;
+        if (open != null) {
+            if (unspoken) {
+                RelayRoom.Spell was = open.spell();
+                room.swapOwed(open, open.spell(open.cause(),
+                    new RelayRoom.Spell(was == null ? null : was.address(), true, false)));
+            }
+            return;
+        }
+        arm(coordinator, key, at, false);
+        RelayRoom.Owed armed = room.owed;
+        room.swapOwed(armed, armed.spell(armed.cause(), new RelayRoom.Spell(address, unspoken, !unspoken)));
+    }
+
+    /** The first word of a speaker lost to us: the load's 10 s, and what counts as heard, run from now. */
+    void spoke(PlayerId coordinator) {
+        RelayRoom room = rooms.of(coordinator);
+        RelayRoom.Owed owed = room.owed;
+        if (owed != null && owed.spell() != null && owed.spell().unspoken()) {
+            Mark now = counts.mark();
+            room.swapOwed(owed, owed.spell(new RecoveryGate.Cause(now, false, owed.cause().made()),
+                new RelayRoom.Spell(owed.spell().address(), false, false)));
+        }
+    }
+
     /** Whether silence has been asked or seen of the room since the mark: it wins over anything owed before. */
     private boolean silencedSince(PlayerId coordinator, Mark since) {
         return counts.intent(coordinator).map(Intents.Held::last)
@@ -72,11 +107,16 @@ final class RelayDebts {
         if (owed == null) {
             return false;
         }
+        if (owed.spell() != null && owed.spell().unspoken()) {
+            return false;
+        }
         Mark load = owed.cause().since();
+        // A load is heard by a listener that connected for it; after a spell, by any that audio has gone to since.
+        boolean fresh = owed.spell() == null;
         boolean heard = room.speaker.pausedSince(load).filter(address -> of(owed.key(), address)).isPresent()
             || room.speaker.playedSince(load).filter(address -> of(owed.key(), address))
                 .filter(address -> RelayUris.key(address).isEmpty()
-                    || stations.anyMatch(station -> station.tookSince(speakers, load.at())))
+                    || stations.anyMatch(station -> station.tookSince(speakers, load.at(), fresh)))
                 .isPresent();
         if (heard) {
             room.swapOwed(owed, null);

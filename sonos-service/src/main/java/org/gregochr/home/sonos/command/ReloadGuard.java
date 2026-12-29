@@ -45,7 +45,11 @@ final class ReloadGuard {
     static Optional<ReloadSpec.Result> refusal(ReloadSpec spec, Playing now) {
         ReloadSpec.Move move = spec.move();
         TransportState state = now.transport();
-        if (!loaded(spec, now)) {
+        // An answer that shows no address says nothing: it is asked again.
+        if (move.only() != null && now.mediaUri() == null || move.still() != null && !move.still().getAsBoolean()) {
+            return Optional.of(ReloadSpec.Result.SKIPPED);
+        }
+        if (move.only() != null && !RelayUris.sameMedia(move.only(), now.mediaUri()) || !loaded(spec, now)) {
             return Optional.of(ReloadSpec.Result.MOVED_ON);
         }
         // Found playing or paused: it needs nothing, and a later stop is someone's own. One that plays the favourite

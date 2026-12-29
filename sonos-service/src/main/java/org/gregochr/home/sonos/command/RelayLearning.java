@@ -165,6 +165,7 @@ final class RelayLearning {
      */
     private void decide(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Intent intent = room.intent;
+        // Silence is asked here only to set no move going for a silent room; what counts is asked as the move is sent.
         if (intent == null || !free(room) || !direct(room, intent) || !coordinates(coordinator)
                 || !settled(coordinator) || counts.silent(coordinator)) {
             return;

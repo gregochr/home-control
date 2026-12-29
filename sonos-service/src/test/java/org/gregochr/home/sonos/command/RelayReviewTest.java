@@ -398,7 +398,7 @@ class RelayReviewTest {
     void aRoomStillHeardOnAFailedStationAfterEveryTryIsLeftAloneFromThenOn() throws Exception {
         try (RelayRig relay = quiet(); LogCapture log = new LogCapture(RelayFallbacks.class)) {
             relay.rig.sonos.failAlways(Step.SET_URI, 1, timedOut(Step.SET_URI));
-            for (int i = 0; i <= RelayFallbacks.OWED_TRIES + 1; i++) {
+            for (int i = 0; i <= RelayCollector.OWED_TRIES + 1; i++) {
                 relay.tick();
                 relay.advance(Duration.ofSeconds(61));
             }

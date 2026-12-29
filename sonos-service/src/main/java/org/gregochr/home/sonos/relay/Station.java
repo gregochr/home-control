@@ -180,11 +180,12 @@ public final class Station implements RelayStation {
      *
      * @param from which addresses count
      * @param since a ticker reading; only audio sent at or after it counts
+     * @param connectedSince whether only a listener that connected at or after it counts
      * @return true if some has
      */
     @Override
-    public boolean tookSince(Predicate<InetAddress> from, long since) {
-        return locked(() -> history.tookSince(from, since));
+    public boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
+        return locked(() -> history.tookSince(from, since, connectedSince));
     }
 
     /** Audio has gone out to a listener. */

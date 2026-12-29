@@ -170,7 +170,7 @@ class RelayUntestedEndsTest {
     void givingUpOnADebtStillLooksAtWhatTheRoomIsHeardOnNow() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = heard(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = Debts.debt(script.relay, RelayKeys.other(), RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.other(), RelayCollector.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 
