@@ -13,7 +13,7 @@ git -C "$REPO" config user.name t
 git -C "$REPO" config commit.gpgsign false
 mkdir -p "$REPO/scripts" "$REPO/sonos-service"
 cp "$HERE/../count-stories.sh" "$REPO/scripts/"
-printf 'target/\n/scenario\n/args\n' > "$REPO/.gitignore"
+printf 'target/\n/scenario\n/args\n/target-env\n' > "$REPO/.gitignore"
 
 # The made-up build. ./scenario says what goes wrong, one word per line, each "what" or "what:run".
 cat > "$REPO/mvnw" <<'FAKE'
@@ -29,6 +29,7 @@ for a in "$@"; do
     esac
 done
 printf '%s\n' "$*" > args
+env | grep -E '^(MAVEN_|JAVA_TOOL|JDK_JAVA|_JAVA|GIT_)' | grep -v '^MAVEN_SKIP_RC=' > target-env
 says() { grep -qx -- "$1" scenario; }
 says build-fails && exit 1
 dir=sonos-service/target/story-counts
@@ -37,9 +38,11 @@ mkdir -p "$dir" "$xml"
 report="$xml/TEST-org.gregochr.home.sonos.command.RandomStoryTest.xml"
 echo '<testsuite name="x">' > "$report"
 failed=0
-for spec in main:4000:noStoryBreaksTheThreeChecks:0 stale:400:noStoryOfAStaleCallBreaksTheFourChecks:1 \
-    release:4000:noStoryFullOfReleasesBreaksTheFourChecks:1 \
-    self:400:noStoryOfAStationThatStopsByItselfBreaksTheFourChecks:1 inside:400:noStoryOfLateStampsBreaksTheFourChecks:6; do
+for spec in main:4000:noStoryBreaksTheThreeChecks: stale:400:noStoryOfAStaleCallBreaksTheFourChecks:stale-call-undone \
+    release:4000:noStoryFullOfReleasesBreaksTheFourChecks:release-forgotten \
+    self:400:noStoryOfAStationThatStopsByItselfBreaksTheFourChecks:self-stop-undone \
+    inside:400:noStoryOfLateStampsBreaksTheFourChecks:arrival-order,stale-leave,offline-dated-late,late-judged,not-asked-again,heir-leads-late
+do
     IFS=: read -r run planned test proofs <<<"$spec"
     [ -z "$filter" ] || [ "$filter" = "$test" ] || continue
     says "missing:$run" && continue
@@ -62,19 +65,41 @@ for spec in main:4000:noStoryBreaksTheThreeChecks:0 stale:400:noStoryOfAStaleCal
         fi
         if says "too-late:$run"; then printf 'red\t6\ttoo-late\tseed 6: 2 events told too late to be placed\n'; fi
         printf 'excused\t1\ta debt that a shutdown could not deliver\nexcused\t2\ta limit we chose: a station\n'
-        printf 'ceiling\ta debt that a shutdown could not deliver\t4\n'
-        if says "over:$run"; then printf 'fault\tover its ceiling: x 9 > 4\n'; fi
-        if says "floor:$run"; then printf 'floor\tJudged\t20\nkind\tJudged\t3\n'; fi
-        if ! says "unproven:$run"; then
-            awk -v n="$proofs" 'BEGIN { for (i = 0; i < n; i++) printf "proof\tfault-%d\tseed %d\n", i, i }'
+        printf 'ceiling\ta debt that a shutdown could not deliver\t4\nceiling\ta limit we chose: a station\t4\n'
+        if says "over:$run" || says "over-silent:$run"; then
+            awk 'BEGIN { for (i = 10; i < 14; i++) printf "excused\t%d\ta debt that a shutdown could not deliver\n", i }'
         fi
+        if says "over:$run"; then printf 'fault\tover its ceiling: a debt that a shutdown could not deliver 5 > 4\n'; fi
+        if says "unlisted:$run" || says "unlisted-silent:$run"; then printf 'excused\t9\ta name of my own\n'; fi
+        if says "unlisted:$run"; then printf 'fault\tan excuse not listed: a name of my own (1)\n'; fi
+        if says "many:$run" || says "many-silent:$run"; then
+            printf 'ceiling\ta plenty\t4000\n'
+            awk 'BEGIN { for (i = 100; i < 300; i++) printf "excused\t%d\ta plenty\n", i }'
+        fi
+        if says "many:$run"; then printf 'fault\tstories with any excuse: 202, at most 5 in 100 (200)\n'; fi
+        if says "claims:$run"; then printf 'fault\tover its ceiling: a plenty 9 > 4\n'; fi
+        if [ "$run" = inside ] && ! says "no-kinds:$run"; then
+            for kind in Seen Offline SoundBegins Judged Joined Regrouped Check; do
+                if [ "$kind" = Judged ] && says "floor:$run"; then printf 'kind\t%s\t3\n' "$kind"
+                else printf 'kind\t%s\t20\n' "$kind"; fi
+            done
+        fi
+        if says "odd-kind:$run"; then printf 'kind\tRumour\t99\n'; fi
+        if ! says "unproven:$run"; then
+            for fault in ${proofs//,/ }; do
+                if says "same-proof:$run"; then fault=${proofs%%,*}; fi
+                printf 'proof\t%s\tseed 1\n' "$fault"
+            done
+        fi
+        if says "odd-proof:$run"; then printf 'proof\ta-fault-of-my-own\tseed 1\n'; fi
+        if says "red-twice:$run"; then printf 'red\t5\tcheck 2\tseed 5\nred\t5\tcheck 2\tseed 5\n'; fi
+        if says "red-nowhere:$run"; then printf 'red\t99999\tcheck 2\tseed 99999\n'; fi
         if says "garbled:$run"; then printf 'story 12 half a li'; printf '\n'; fi
         says "cut:$run" || printf 'end\t%s\n' "$run"
     } > "$dir/$run.tsv"
-    for f in red over too-late crash; do
+    for f in red over unlisted many claims red-twice red-nowhere too-late crash; do
         if says "$f:$run"; then red=1; fi
     done
-    says "floor:$run" && red=0
     says "fails-alone:$run" && red=1
     if says "skipped:$run"; then
         printf '  <testcase name="%s" classname="x" time="0">\n    <skipped/>\n  </testcase>\n' "$test" >> "$report"
@@ -89,11 +114,13 @@ done
 if says unknown-run; then cp "$dir/main.tsv" "$dir/other.tsv"; fi
 if says tree-changes; then : > new-file.java; fi
 if says commit-changes; then git commit -q --allow-empty -m during; fi
+if says content-changes; then echo more >> untracked.java; fi
 echo '</testsuite>' >> "$report"
 exit "$failed"
 FAKE
 chmod +x "$REPO/mvnw"
 : > "$REPO/scenario"
+printf 'signed\tbase\t0\n' > "$REPO/scripts/count-stories.signed"
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m base
 
@@ -132,7 +159,30 @@ assert_contains "a red story: still a total" "$OUT" "total  "
 
 count over:main
 assert_eq "over a ceiling with no red story: exit 1" 1 "$RC"
-assert_contains "over a ceiling: by name" "$OUT" "over its ceiling: x"
+assert_contains "over a ceiling: by name" "$OUT" "main: over its ceiling: a debt that a shutdown could not deliver 5 > 4"
+
+count unlisted:main
+assert_eq "a name not listed: exit 1" 1 "$RC"
+assert_contains "not listed: by name" "$OUT" "main: an excuse not listed: a name of my own (1)"
+
+count unlisted-silent:stale
+assert_eq "a name not listed in a targeted run: exit 1" 1 "$RC"
+assert_contains "not listed there: by name" "$OUT" "stale: an excuse not listed: a name of my own (1)"
+
+count over-silent:stale
+assert_eq "a targeted run has no ceiling: exit 0" 0 "$RC"
+
+count many:main
+assert_eq "over 5 in 100: exit 1" 1 "$RC"
+assert_contains "over 5 in 100: by name" "$OUT" "main: stories with any excuse: 202, at most 5 in 100 (200)"
+
+refused "a broken ceiling the test says nothing of" \
+    "main: over its ceiling: a debt that a shutdown could not deliver 5 > 4, and its test does not say so" over-silent:main
+refused "an unlisted name the test says nothing of" "an excuse not listed: a name of my own (1), and its" \
+    unlisted-silent:main
+refused "5 in 100 the test says nothing of" "at most 5 in 100 (200), and its test does not say so" many-silent:main
+refused "a limit the test claims and the counts do not break" "the test reports a limit the counts do not break" \
+    claims:main
 
 count floor:inside
 assert_eq "a kind under its floor: exit 1" 1 "$RC"
@@ -141,6 +191,20 @@ assert_contains "under its floor: by name" "$OUT" "inside: Judged crossed 3 time
 count unproven:stale
 assert_eq "a targeted run without its proof: exit 1" 1 "$RC"
 assert_contains "without its proof: by name" "$OUT" "stale: proves nothing yet"
+
+count same-proof:inside
+assert_eq "one fault shown six times: exit 1" 1 "$RC"
+assert_contains "one fault six times: counts once" "$OUT" "inside: proves nothing yet (1 of 6 faults shown red)"
+
+count no-kinds:inside
+assert_eq "no kind told at all: exit 1" 1 "$RC"
+assert_contains "no kinds: each floor stands" "$OUT" "inside: Judged crossed 0 times, under 20"
+assert_contains "no kinds: the speaker check's too" "$OUT" "inside: Check crossed 0 times, under 20"
+
+refused "a fault that is not on the list" "inside: an unknown fault: a-fault-of-my-own" odd-proof:inside
+refused "a kind that is not on the list" "inside: an unknown kind: Rumour" odd-kind:inside
+refused "a red story twice" "main: seed 5 red twice" red-twice:main
+refused "a red story that never ended" "main: a red seed that did not end: 99999" red-nowhere:main
 
 count too-late:release
 assert_eq "told too late: exit 1" 1 "$RC"
@@ -162,25 +226,66 @@ refused "a tree changed during the run" "the tree changed during the run" tree-c
 refused "a commit made during the run" "the commit changed during the run" commit-changes
 git -C "$REPO" reset -q --hard HEAD~1
 
+# What Maven and git would take from outside does not get through.
+export MAVEN_ARGS=-Dmaven.main.skip=true MAVEN_OPTS=-Xx JAVA_TOOL_OPTIONS=-Xy GIT_PAGER=cat
+count none
+assert_eq "an outside environment: exit 0" 0 "$RC"
+assert_eq "an outside environment: none of it reaches the build" "" "$(cat "$REPO/target-env")"
+unset MAVEN_ARGS MAVEN_OPTS JAVA_TOOL_OPTIONS GIT_PAGER
+
+cp "$REPO/.git/index" "$REPO.index"
+printf 'x' > "$REPO/.git/index"
+refused "git status that fails" "git status failed" none
+mv "$REPO.index" "$REPO/.git/index"
+
+: > "$REPO/untracked.java"
+refused "a dirty tree whose content changes" "the tree changed during the run" content-changes
+count none
+assert_eq "a dirty full count: exit 1" 1 "$RC"
+assert_contains "a dirty full count: says so" "$OUT" "the tree is dirty"
+assert_not_contains "a dirty full count: not green" "$(printf '%s\n' "$OUT" | tail -n 1)" "GREEN"
+rm -f "$REPO/untracked.java"
+
+git -C "$REPO" rm -q scripts/count-stories.signed
+git -C "$REPO" commit -q -m no-signed
+refused "no signed count" "there is no signed count" none
+ARGS=(--run stale)
+count none
+assert_eq "no signed count, one run: exit 0" 0 "$RC"
+ARGS=()
+git -C "$REPO" reset -q --hard HEAD~1
+printf 'signed\tx\t1\nred\tnobody\t5\tcheck 1\n' > "$REPO/scripts/count-stories.signed"
+git -C "$REPO" commit -q -am unknown-signed
+refused "a signed count of a run that is not" "the signed count names a run that is not: nobody" none
+printf 'signed\tx\t3\nred\tmain\t5\tcheck 1\nred\tmain\t6\tcheck 1\n' > "$REPO/scripts/count-stories.signed"
+git -C "$REPO" commit -q -am short-signed
+refused "a signed count that is not the sum of its lines" "the signed count says 3 red and holds 2" none
+git -C "$REPO" reset -q --hard HEAD~2
+
 # Against a signed count, by seed: seed 5 was red of another check, seed 9 is green now, seed 6 is new.
 {
-    printf '# a comment\nsigned\tabc123\t2\n'
-    printf 'red\tmain\t5\tcheck 1\nred\tmain\t9\tcheck 3\n'
+    printf '# a comment\nsigned\tabc123\t3\n'
+    printf 'red\tmain\t5\tcheck 1\nred\tmain\t9\tcheck 3\nred\tmain\t10\tcheck 4\n'
     printf 'excused\tmain\t1\ta debt that a shutdown could not deliver\n'
+    printf 'excused\tmain\t7\ta debt that a shutdown could not deliver\n'
 } > "$REPO/scripts/count-stories.signed"
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m signed
 ARGS=()
-count red:main too-late:main
-assert_contains "signed: says which count" "$OUT" "against the signed count of abc123 (2 red):"
-assert_contains "signed: turned green" "$OUT" "  green: main:9"
+count red:main too-late:main over:main
+assert_contains "signed: says which count" "$OUT" "against the signed count of abc123 (3 red):"
+assert_contains "signed: turned green" "$OUT" "  green: main:10, main:9"
 assert_contains "signed: newly red" "$OUT" "  newly red: main:6 (too-late)"
 assert_contains "signed: another check" "$OUT" "  another check: main:5 (check 1 -> check 2)"
-assert_contains "signed: newly excused counted" "$OUT" "  newly excused: 9"
+assert_contains "signed: newly excused counted" "$OUT" "  newly excused: 13"
+assert_contains "signed: newly excused and was red" "$OUT" \
+    "    main seed 10: a debt that a shutdown could not deliver (was red: check 4)"
+assert_contains "signed: an excuse that went" "$OUT" "  no longer excused: 1"
+assert_contains "signed: the excuse that went" "$OUT" "    main seed 7: a debt that a shutdown could not deliver"
 assert_not_contains "signed: the signed excuse is not new" "$OUT" \
     "    main seed 1: a debt that a shutdown could not deliver"
 assert_contains "signed: an excuse beside its signed count" "$OUT" \
-    "a debt that a shutdown could not deliver (4) signed: 1 0 0 0 0"
+    "a debt that a shutdown could not deliver (4) signed: 2 0 0 0 0"
 ARGS=(--run stale)
 count none
 assert_not_contains "signed, one run: nothing said of the others" "$OUT" "main:9"
