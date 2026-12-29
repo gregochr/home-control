@@ -291,6 +291,7 @@ final class ModelTransport extends QuietTransport {
         }
         return write(coordinator, Step.PAUSE, "Pause", () -> {
             Speaker speaker = speaker(coordinator);
+            world.truth.silenceReached(household.groups.of(speaker.number));
             if (speaker.moving()) {
                 household.stop(speaker, world.pausedState());
                 household.report(speaker);

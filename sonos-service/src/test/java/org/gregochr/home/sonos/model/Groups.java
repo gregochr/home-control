@@ -190,6 +190,7 @@ final class Groups {
             speaker.reachable = true;
             world.log("speaker " + number + " is reachable again");
             status(number);
+            world.truth.backAndSilent(of(number));
             household.report(speaker);
         });
     }
