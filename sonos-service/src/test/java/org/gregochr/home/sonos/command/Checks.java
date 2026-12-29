@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 
+import java.util.NavigableSet;
 import java.util.Set;
 
 import org.gregochr.home.sonos.evening.Evening.Address;
@@ -26,10 +27,9 @@ abstract class Checks extends DiaryState {
      *
      * @param arrived whether it may have reached the speaker
      * @param closing whether it is shutdown's
-     * @param playingSent when the newest report that the room plays was sent, if one is still on its way, else
-     *     {@link Book#NONE_ON_ITS_WAY}
+     * @param playingSent when each report that the room plays, still on its way, was sent
      */
-    String restore(long second, boolean arrived, boolean closing, long playingSent) {
+    String restore(long second, boolean arrived, boolean closing, NavigableSet<Long> playingSent) {
         String wrong = late(second);
         String quiet = afterQuiet(second, playingSent);
         // The one stop it undoes is no silence any more: this restore's own later tries are allowed too.
@@ -58,7 +58,7 @@ abstract class Checks extends DiaryState {
     }
 
     /** Check 2: what is known says silence, and no excuse explains it; else what only the story knows. */
-    private String afterQuiet(long second, long playingSent) {
+    private String afterQuiet(long second, NavigableSet<Long> playingSent) {
         Act act = latest(second);
         if (silence(press, act) && !quickStop(press, act)) {
             boolean pressed = act == null || press != null && act.at <= press.since;
@@ -79,8 +79,10 @@ abstract class Checks extends DiaryState {
     }
 
     /** Whether a report that it played explains the silence: none, if a check was answered between it and the act. */
-    private boolean stillOnItsWay(long sent, long actAt) {
-        return sent != Book.NONE_ON_ITS_WAY && (sent >= actAt || checks.subSet(sent, true, actAt, false).isEmpty());
+    private boolean stillOnItsWay(NavigableSet<Long> sent, long actAt) {
+        // One sent after the act explains no silence before it; the same second is near enough.
+        Long last = sent.floor(actAt);
+        return last != null && checks.subSet(last, true, actAt, false).isEmpty();
     }
 
     /** What only the story knows says silence: a fault unless there is a name for why it could not be known. */

@@ -231,6 +231,7 @@ final class Diary extends Checks {
         if (!act.byRead) {
             act.knownAt = UNKNOWN;
         }
+        act.copies.forEach(this::notTold);
     }
 
     /** A read found the room like this. */

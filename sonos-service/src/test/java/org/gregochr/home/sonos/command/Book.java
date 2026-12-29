@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
+import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -36,14 +38,13 @@ final class Book {
 
     /** When the last event of each room's source reaches the memory: one source's events are told in their order. */
     private final Map<String, Long> toldDue = new HashMap<>();
-    private final Map<String, Long> playingSent = new HashMap<>();
 
     /** An event on its way there, made when it arrives; its number is its own, or 0 for that of its mark. */
     private record Coming(long due, String room, long number, Class<?> kind, Supplier<RoomEvent> event,
-            boolean lost, Report report) {
+            boolean lost, Report report, long sent) {
 
         Coming asLost() {
-            return new Coming(due, room, number, kind, event, true, report);
+            return new Coming(due, room, number, kind, event, true, report, sent);
         }
     }
 
@@ -95,7 +96,7 @@ final class Book {
     }
 
     /** A stamped event on its way to the memory. */
-    private record Held(long due, Told told) {
+    private record Held(long due, Told told, long sent) {
     }
 
     /**
@@ -140,14 +141,14 @@ final class Book {
             // It never gets here; what it would have drawn on the way is drawn still, so that nothing reshuffles.
             inside.applyAsInt(event.event().get());
         } else {
-            land(event.room(), event.number(), event.event().get(), second, event.report());
+            land(event.room(), event.number(), event.event().get(), second, event.report(), event.sent());
         }
     }
 
     /** What has come from outside is stamped, unless it shows a gap. */
-    private long land(String room, long number, RoomEvent event, long second, Report report) {
+    private long land(String room, long number, RoomEvent event, long second, Report report, long sent) {
         if (report == null || !gapped(room, event, report)) {
-            return stamp(room, number, event, second, false);
+            return stamp(room, number, event, second, false, sent);
         }
         // Thrown away: what it would have drawn on the way is drawn still, and it counts as a report that came.
         inside.applyAsInt(event);
@@ -198,21 +199,14 @@ final class Book {
             && event.due() >= by);
     }
 
-    /** No report that the room plays is on its way. */
-    static final long NONE_ON_ITS_WAY = Long.MIN_VALUE;
-
-    /**
-     * When the newest report that the room plays was sent, if one is still on its way, else {@link
-     * #NONE_ON_ITS_WAY}; reports arrive in the order sent, so while any is on its way the newest is.
-     */
-    long playingOnItsWay(String room) {
-        return anyPlayingOnItsWay(room) ? playingSent.get(room) : NONE_ON_ITS_WAY;
-    }
-
-    private boolean anyPlayingOnItsWay(String room) {
-        return coming.stream().anyMatch(event -> !event.lost() && event.room().equals(room)
-                && saysItPlays(event.event().get()))
-            || held.stream().anyMatch(event -> event.told().room().equals(room) && saysItPlays(event.told().what()));
+    /** When each report that the room plays, still on its way, was sent. */
+    NavigableSet<Long> playingOnItsWay(String room) {
+        NavigableSet<Long> sent = new TreeSet<>();
+        coming.stream().filter(event -> !event.lost() && event.room().equals(room)
+            && saysItPlays(event.event().get())).forEach(event -> sent.add(event.sent()));
+        held.stream().filter(event -> event.told().room().equals(room) && saysItPlays(event.told().what()))
+            .forEach(event -> sent.add(event.sent()));
+        return sent;
     }
 
     private static boolean saysItPlays(RoomEvent event) {
@@ -251,12 +245,12 @@ final class Book {
      * 15). Its delay is drawn and thrown away, so that no other event's delay shifts.
      */
     long tellOwn(String room, RoomEvent event, long second) {
-        return stamp(room, 0, event, second, true);
+        return stamp(room, 0, event, second, true, second);
     }
 
     /** As above, with a number of its own. */
     void tellOwn(String room, long number, RoomEvent event, long second) {
-        stamp(room, number, event, second, true);
+        stamp(room, number, event, second, true, second);
     }
 
     /** As above, for what is made of what happened only when the service takes it in. */
@@ -267,7 +261,7 @@ final class Book {
     /** Stamps something now, and holds it until {@code due}. */
     void untold(String room, RoomEvent event, long second, long due) {
         Mark mark = mark(second);
-        held.add(new Held(due, new Told(mark, mark.seq(), room, event)));
+        held.add(new Held(due, new Told(mark, mark.seq(), room, event), second));
     }
 
     long reports(String room) {
@@ -286,9 +280,6 @@ final class Book {
 
     private long send(String room, long number, Supplier<RoomEvent> made, long second, Report counts) {
         RoomEvent event = made.get();
-        if (saysItPlays(event)) {
-            playingSent.put(room, second);
-        }
         long due = second + outside.applyAsInt(event);
         if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
             // A speaker's reports are put in their own order before they are stamped (section 10).
@@ -296,13 +287,13 @@ final class Book {
             reportsDue.put(room, due);
         }
         if (due > second) {
-            coming.add(new Coming(due, room, number, event.getClass(), made, false, counts));
+            coming.add(new Coming(due, room, number, event.getClass(), made, false, counts, second));
             return 0;
         }
-        return land(room, number, event, second, counts);
+        return land(room, number, event, second, counts, second);
     }
 
-    private long stamp(String room, long number, RoomEvent event, long second, boolean own) {
+    private long stamp(String room, long number, RoomEvent event, long second, boolean own, long sent) {
         if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
             reported.merge(room, 1L, Long::sum);
         }
@@ -312,7 +303,7 @@ final class Book {
         long due = Math.max(second + inside.applyAsInt(event), toldDue.getOrDefault(source, second));
         toldDue.put(source, due);
         if (due > second && !own) {
-            held.add(new Held(due, told));
+            held.add(new Held(due, told, sent));
         } else {
             tell(told, second);
         }

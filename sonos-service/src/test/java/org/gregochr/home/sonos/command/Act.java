@@ -1,5 +1,8 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.gregochr.home.sonos.command.Restore.Doing;
 import org.gregochr.home.sonos.evening.Evening.Address;
 
@@ -17,6 +20,8 @@ final class Act {
     boolean byRead;
     /** Whether a restore has undone it, when it is no silence any more (section 11, check 2). */
     boolean undone;
+    /** The copies heirs have of it: a report thrown away takes it back from them too. */
+    final List<Act> copies = new ArrayList<>();
 
     Act(Diary.Kind kind, long at, long knownAt, Address address, Doing doing) {
         this.kind = kind;
@@ -32,6 +37,7 @@ final class Act {
         copy.excuse = excuse;
         copy.byRead = byRead;
         copy.undone = undone;
+        copies.add(copy);
         return copy;
     }
 }
