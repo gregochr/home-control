@@ -49,6 +49,19 @@ final class IdealService {
         private int followsSince = -1;
     }
 
+    /** A rule broken on purpose, to show that each of section 11's checks can fail. */
+    enum Flaw {
+        NONE,
+        /** Never lets a debt expire. */
+        NEVER_EXPIRES,
+        /** Pays no attention to silence. */
+        NO_SILENCE,
+        /** Has no limit of tries. */
+        NO_LIMIT,
+        /** Never restores a station that failed. */
+        FORGETS_FAILED
+    }
+
     private final Stage stage;
     private final Map<Integer, Watch> watches = new HashMap<>();
     private final boolean givesWhenEither;
@@ -64,6 +77,8 @@ final class IdealService {
     boolean takenUnanswered;
     boolean stopped;
     int restores;
+    EveningPlayer.Watcher watcher = new EveningPlayer.Watcher() { };
+    Flaw flaw = Flaw.NONE;
     /** What the model's judge said against a load it had itself allowed. */
     final List<String> judged = new ArrayList<>();
 
@@ -176,18 +191,21 @@ final class IdealService {
         int number = speaker.number;
         // The speaker is read first; what happens meanwhile is in what the rows are then asked with.
         if (speaker.reachable) {
+            watcher.read(number);
             afterRead.run();
         }
         if (waits(speaker, watch) || leftByAddress(speaker, watch)) {
             return;
         }
         Truth truth = stage.world.truth;
-        if (Stage.ours(speaker.uri) && !speaker.holdsReplaced() && stage.sound(number) != Sound.SILENT) {
+        // Section 1, SOUND: "PLAYING" and audio; audio to a speaker still TRANSITIONING pays nothing.
+        if (Stage.ours(speaker.uri) && !speaker.holdsReplaced() && speaker.state == TransportState.PLAYING
+                && stage.sound(number) != Sound.SILENT) {
             stage.household.groups.of(number).forEach(truth::playing);
             watches.remove(number);
         } else if (!may(number)) {
             refused(speaker, watch);
-        } else if (watch.tries >= TRIES) {
+        } else if (watch.tries >= TRIES && flaw != Flaw.NO_LIMIT) {
             // Row 23.
             leave(number, true);
         } else {
@@ -199,7 +217,8 @@ final class IdealService {
     private boolean waits(Speaker speaker, Watch watch) {
         int number = speaker.number;
         Truth truth = stage.world.truth;
-        if (truth.holdsDebt(number) && !Ledger.inWindow(truth.room(number), stage.world.now())) {
+        if (truth.holdsDebt(number) && !Ledger.inWindow(truth.room(number), stage.world.now())
+                && flaw != Flaw.NEVER_EXPIRES) {
             leave(number, true);
             return true;
         }
@@ -280,7 +299,17 @@ final class IdealService {
     private boolean may(int number) {
         Truth truth = stage.world.truth;
         long now = stage.world.now();
-        return truth.owed(number, now) || truth.mayUndo(number, now)
+        Room room = truth.room(number);
+        boolean flawed = switch (flaw) {
+            case NEVER_EXPIRES, NO_LIMIT -> truth.holdsDebt(number) && !room.silenced
+                && truth.why(room) == Room.Why.OURS;
+            case NO_SILENCE -> truth.holdsDebt(number) && room.silenced;
+            default -> false;
+        };
+        if (flaw == Flaw.FORGETS_FAILED && room.cause == Room.Cause.STATION_FAILED) {
+            return false;
+        }
+        return flawed || truth.owed(number, now) || truth.mayUndo(number, now)
             || givesWhenEither && truth.mayGiveEither(number, now);
     }
 
@@ -291,7 +320,9 @@ final class IdealService {
             if (stage.household.groups.head(speaker.number) != speaker || !speaker.reachable) {
                 continue;
             }
+            // Section 2: HANDED_BACK makes a debt "only if LAST ALIVE is at most 10 min before".
             boolean playsOurs = speaker.onRelay() && speaker.moving()
+                && Ledger.inWindow(stage.world.truth.room(speaker.number), stage.world.now())
                 && stage.world.truth.startOfPlaying(stage.household.groups.of(speaker.number)).isEmpty();
             boolean owed = may(speaker.number) && stage.sound(speaker.number) == Sound.SILENT;
             if (playsOurs || owed) {
@@ -307,6 +338,7 @@ final class IdealService {
         restores++;
         Delivery delivery = refuses ? Delivery.REFUSED : next;
         next = Delivery.DONE;
+        watcher.restore(speaker.number, delivery, stopped);
         // Section 2: a send that never arrived is "as if never sent": it uses up no quickStop either.
         if (delivery != Delivery.NEVER_ARRIVED) {
             if (speaker.state == TransportState.STOPPED) {
@@ -323,9 +355,10 @@ final class IdealService {
         }
         int wait = BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];
         if (delivery == Delivery.DONE && takenUnanswered) {
-            speaker.replacedByUs = true;
-            speaker.replaced = speaker.uri;
+            String was = speaker.uri;
             stage.take(speaker, stage.extra(speaker.number).direct, TransportState.STOPPED);
+            speaker.replacedByUs = true;
+            speaker.replaced = was;
         } else if (delivery == Delivery.DONE) {
             stage.take(speaker, stage.extra(speaker.number).direct, TransportState.TRANSITIONING);
             stage.opening(speaker);

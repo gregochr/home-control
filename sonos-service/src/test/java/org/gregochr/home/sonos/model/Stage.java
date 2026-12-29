@@ -172,6 +172,8 @@ final class Stage {
         // A scripted load is answered at once, unless it timed out.
         speaker.playAnsweredAt = state == TransportState.TRANSITIONING ? world.now() : Long.MIN_VALUE;
         speaker.uri = uri;
+        // What it holds now replaced what an earlier unsure load was to replace.
+        speaker.replacedByUs = false;
         speaker.loading = state == TransportState.TRANSITIONING;
         extra(speaker.number).fed = false;
         extra(speaker.number).opensAt = -1;
@@ -189,11 +191,12 @@ final class Stage {
         extras.values().stream().filter(each -> each.opensAt >= 0).forEach(each -> each.opensAt = second + OPENS);
     }
 
-    /** Opens what is due to open. */
+    /** Opens what is due to open. A speaker out of reach is off the network and fetches nothing. */
     void openDue() {
         for (Speaker speaker : world.speakers) {
             Extra extra = extra(speaker.number);
-            if (extra.opensAt >= 0 && extra.opensAt <= second && stationAlive && speaker.moving()) {
+            if (extra.opensAt >= 0 && extra.opensAt <= second && stationAlive && speaker.moving()
+                    && speaker.reachable) {
                 heard(speaker);
             }
         }

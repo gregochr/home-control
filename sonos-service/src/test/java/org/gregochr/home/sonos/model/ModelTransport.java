@@ -156,7 +156,7 @@ final class ModelTransport extends QuietTransport {
         if (moving) {
             world.truth.ourFailure(group, world.now(), true);
             if (play && Household.isRelayAddress(uri)) {
-                world.truth.moved(group);
+                world.truth.moved(group, world.now());
             }
         }
     }

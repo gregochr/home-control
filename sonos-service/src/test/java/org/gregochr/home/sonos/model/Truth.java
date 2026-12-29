@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.model;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -8,8 +7,7 @@ import java.util.List;
  * presses, of what the speakers really did and of what the service was shown, and says whether a load is allowed
  * and which rooms are owed their music. The coordinator's rulings of 28 Dec are in it:
  * <ul>
- * <li>after a failed move or way back of ours, the 10 minutes run from the failure (when the debt is made); for a
- * play accepted and then nothing, from that play or the last press for music;</li>
+ * <li>the 10 minutes run from LAST ALIVE (version 3, section 1), never from the failure that made the debt;</li>
  * <li>a stop may be undone only for a play pressed here; after a play started in the Sonos app a stop is a
  * person's;</li>
  * <li>"really changing into playing" is playing after a known stopped or paused state; transitioning is no state of
@@ -64,6 +62,7 @@ final class Truth extends Ledger {
             room.unseenStart = false;
             // Counted against a person's stop no report has told of (see why); "a refused press never makes a debt".
             room.pressesSinceHeard++;
+            room.pressesSinceFrom++;
             if (room.why != Room.Why.OURS && room.why != Room.Why.PERSON_STOPPED) {
                 room.why = Room.Why.NEVER;
             }
@@ -83,7 +82,6 @@ final class Truth extends Ledger {
     private void endIfOver(Room room, long now) {
         boolean tries = room.tries < TRIES || now - room.lastTryAt < LAST_WAIT.toNanos();
         if (why(room) != Room.Why.OURS || !inWindow(room, now) || !tries) {
-            room.pressAt = now;
             room.tries = 0;
             if (room.why == Room.Why.OURS) {
                 room.why = Room.Why.NEVER;
@@ -103,26 +101,15 @@ final class Truth extends Ledger {
                     room.why = Room.Why.NEVER;
                     room.over = false;
                 }
+                // A silence that reached ended what was owed then; music asked since is not it.
+                room.over = false;
                 room.pressAt = now;
+                room.aliveAt = now;
                 room.tries = 0;
+                room.pressesSinceFrom = 0;
                 room.cause = Room.Cause.PERSON_CAN_STOP;
             }
         }
-    }
-
-    /**
-     * A load with Play of the service's own, no move, that may have reached the speaker: version 3, "after 5 tries"
-     * RESTORE never. The reasons it is forbidden.
-     */
-    List<String> tried(List<Integer> group, long now) {
-        List<String> broken = new ArrayList<>();
-        for (int number : group) {
-            room(number).lastTryAt = now;
-            if (++room(number).tries > TRIES) {
-                broken.add("V3: room " + number + " is loaded a sixth time for one debt");
-            }
-        }
-        return broken;
     }
 
     private static void newPlay(Room room, long now) {
@@ -145,6 +132,7 @@ final class Truth extends Ledger {
             room.underDebt = false;
             room.cause = Room.Cause.PERSON_CAN_STOP;
             newPlay(room, now);
+            room.aliveAt = now;
             room.pressedHere = false;
             room.startHeard = false;
         }
@@ -225,7 +213,11 @@ final class Truth extends Ledger {
             own[i] = replaces || !room(group.get(i)).underDebt;
             // "No debt but by LOADED or PRESSED".
             room(group.get(i)).resigned = false;
+            // A silence that reached ended what was owed then, not what a newer load is owed for.
+            room(group.get(i)).over &= room(group.get(i)).silenced;
         }
+        // Its load goes out: "a music press that ran for it".
+        alive(group, now);
         ourFailure(group, now, false);
         for (int i = 0; i < own.length; i++) {
             if (own[i]) {
@@ -233,6 +225,7 @@ final class Truth extends Ledger {
                 room.debtByPress = true;
                 // "the debt's OWN press (the one that made it) and any before that not counted".
                 room.pressesSinceHeard = 1;
+                room.pressesSinceFrom = 0;
             }
         }
     }
@@ -407,7 +400,8 @@ final class Truth extends Ledger {
     }
 
     /** We sent a load with play to a room that really was playing: a move. */
-    void moved(List<Integer> group) {
+    void moved(List<Integer> group, long now) {
+        alive(group, now);
         for (int number : group) {
             Room room = room(number);
             room.resigned = false;
@@ -486,6 +480,7 @@ final class Truth extends Ledger {
         if (room.why == Room.Why.OURS || room.why == Room.Why.EITHER) {
             room.why = Room.Why.NEVER;
         }
+        room.underDebt = false;
     }
 
     void restartForgets(int number) {

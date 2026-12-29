@@ -260,6 +260,9 @@ public final class Evenings {
         pair("L", "the owed leader is taken out and reads empty; the other leads")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.LEAVE_GROUP, "EMPTY STOPPED")
             .hears(120, 1, Sound.SILENT, Sound.RADIO);
+        pair("O4", "a leader leaves with a load out; the heir is later stopped in the app")
+            .at(10, What.PLAY_FAVOURITE, "RADIO SENT").at(11, What.LEAVE_GROUP, "EMPTY STOPPED")
+            .at(12, What.SEND_ANSWERED).of(23, 2, What.APP_STOP, "").hears(300, ANY, Sound.SILENT, Sound.SILENT);
         evening("M1", "play pressed on a stopped relay address, the speaker never connects")
             .room(Address.RADIO_RELAY, State.STOPPED).at(5, What.CANT_REACH_RELAY)
             .at(10, What.DECK_PLAY, "REACHES").hears(120, 1, Sound.RADIO);

@@ -46,8 +46,30 @@ abstract class Ledger {
         return voided ? Room.Why.OURS : room.why;
     }
 
+    /** The room is alive now: see {@link Room#aliveAt}. */
+    void alive(List<Integer> group, long now) {
+        group.forEach(number -> room(number).aliveAt = now);
+    }
+
+    /**
+     * A load with Play of the service's own, no move, that may have reached the speaker: version 3, "after 5 tries"
+     * RESTORE never. The reasons it is forbidden.
+     */
+    List<String> tried(List<Integer> group, long now) {
+        List<String> broken = new ArrayList<>();
+        for (int number : group) {
+            room(number).lastTryAt = now;
+            room(number).pressesSinceFrom = 0;
+            if (++room(number).tries > TRIES) {
+                broken.add("V3: room " + number + " is loaded a sixth time for one debt");
+            }
+        }
+        return broken;
+    }
+
     static boolean inWindow(Room room, long now) {
-        return now - Math.max(room.pressAt, room.debtAt) <= OWED.toNanos();
+        // Section 2: a debt's age counts from LAST ALIVE, never from the event that made it.
+        return now - room.aliveAt <= OWED.toNanos();
     }
 
 
@@ -196,8 +218,7 @@ abstract class Ledger {
         for (int number : group) {
             Room room = room(number);
             // And "never while the cause is OUT_OF_REACH and nothing has had SOUND since".
-            if (room.cause == Room.Cause.OUT_OF_REACH
-                    || room.pressesSinceHeard - (room.debtByPress ? 1 : 0) > 0) {
+            if (room.cause == Room.Cause.OUT_OF_REACH || room.pressesSinceFrom > 0) {
                 room.stoppedSincePress = true;
             } else {
                 appPaused(List.of(number), now);

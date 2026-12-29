@@ -24,6 +24,12 @@ final class Room {
     long pressAt = Long.MIN_VALUE / 2;
     /** When the debt for a failed move or way back of ours was made. */
     long debtAt = Long.MIN_VALUE / 2;
+    /**
+     * Version 3, section 1, LAST ALIVE: "the latest of: sound in the room; a music press that ran for it; a start of
+     * our station in the app or on the speaker; an allowed load of ours landing; a new run hearing the room PLAYING or
+     * TRANSITIONING at its start"; a move too, which section 2 gives a new age.
+     */
+    long aliveAt = Long.MIN_VALUE / 2;
     /** The play was pressed here, not in the Sonos app. */
     boolean pressedHere;
     /** A person started it before the service was shown the stop of our pause: the service may not see it. */
@@ -79,6 +85,8 @@ final class Room {
     /** Presses for music since sound last came out of it, and whether one of them made the debt. */
     int pressesSinceHeard;
     boolean debtByPress;
+    /** Music pressed since {@code from} of the open debt: row 16's "no music pressed since". */
+    int pressesSinceFrom;
     /** Until when a debt ended because something else was chosen is kept for an heir, and when it was made. */
     long keptUntil = Long.MIN_VALUE / 2;
     long keptDebtAt;
@@ -118,6 +126,7 @@ final class Room {
         move = old.move;
         checkOpen = old.checkOpen;
         debtAt = old.debtAt;
+        aliveAt = old.aliveAt;
         pressedHere = old.pressedHere;
         unseenStart = old.unseenStart;
         stillSincePause = old.stillSincePause;
@@ -132,6 +141,7 @@ final class Room {
         heard = old.heard;
         pressesSinceHeard = old.pressesSinceHeard;
         debtByPress = old.debtByPress;
+        pressesSinceFrom = old.pressesSinceFrom;
         keptUntil = old.keptUntil;
         keptDebtAt = old.keptDebtAt;
         stoppedSincePress = old.stoppedSincePress;

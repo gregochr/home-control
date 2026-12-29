@@ -108,7 +108,20 @@ final class Sim {
     }
 
     private void pass(Duration time) {
-        world.run(time, () -> service.pump());
+        world.run(time, () -> {
+            service.pump();
+            stillSounding();
+        });
+    }
+
+    /** Version 3, section 1: sound in a room keeps it alive. */
+    private void stillSounding() {
+        for (Speaker speaker : world.speakers) {
+            if (household.groups.head(speaker.number) == speaker && speaker.audible()
+                    && Household.ourStation(speaker.uri)) {
+                world.truth.alive(household.groups.of(speaker.number), world.now());
+            }
+        }
     }
 
     private void judge() {
@@ -265,6 +278,7 @@ final class Sim {
         for (Speaker speaker : world.speakers) {
             // Version 3: LEFT_OVER is a new run first hearing PLAYING or TRANSITIONING on an address nothing serves.
             if (speaker.onRelay() && speaker.moving()) {
+                world.truth.alive(household.groups.of(speaker.number), world.now());
                 world.truth.cause(household.groups.of(speaker.number), Room.Cause.LEFT_OVER);
             }
             speaker.leftOver = speaker.onRelay();

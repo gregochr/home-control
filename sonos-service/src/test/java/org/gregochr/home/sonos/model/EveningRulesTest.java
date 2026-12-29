@@ -33,7 +33,7 @@ class EveningRulesTest {
             }
         }
 
-        assertThat(evenings).hasSize(117);
+        assertThat(evenings).hasSize(118);
         assertThat(differs).as(String.join("\n", how)).isEmpty();
     }
 }

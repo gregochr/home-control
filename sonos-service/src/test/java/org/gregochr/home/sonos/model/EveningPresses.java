@@ -21,6 +21,11 @@ final class EveningPresses {
     private final IdealService service;
     private final Truth truth;
     private final Map<Integer, Long> pressedAt = new HashMap<>();
+    /** The favourite whose call is out, by the speaker it went to, and who led then. */
+    private final Map<Integer, Sent> out = new HashMap<>();
+
+    private record Sent(String arg, List<Integer> group) {
+    }
 
     EveningPresses(Stage stage, IdealService service) {
         this.stage = stage;
@@ -47,6 +52,7 @@ final class EveningPresses {
                 truth.pressedMusic(group, stage.world.now(), false);
             }
             case SEND_NEVER_ARRIVED -> neverArrived(speaker);
+            case SEND_ANSWERED -> answered(speaker);
             case PAUSE_QUEUED -> {
                 service.queued(room, true);
                 truth.pressedSilence(group, stage.world.now(), "DECK_PAUSE");
@@ -78,6 +84,7 @@ final class EveningPresses {
         if (!truth.silencePressedAfter(group, pressedAt.get(speaker.number))) {
             truth.pressedMusic(group, stage.world.now(), true);
             truth.pressRan(group, stage.world.now());
+            heardAtThePress(speaker, group);
         }
         playHeld(speaker, group);
     }
@@ -86,8 +93,17 @@ final class EveningPresses {
         String[] words = arg.split(" ");
         boolean relayed = !words[0].equals("RADIO_DIRECTLY");
         boolean second = words[0].equals("SECOND");
-        stage.extra(speaker.number).direct = second ? Stage.SECOND_DIRECT_URI : Household.FAVOURITE_URI;
         String uri = second ? Stage.SECOND_RELAY_URI : relayed ? Stage.RELAY_URI : Household.FAVOURITE_URI;
+        if (words[1].equals("SENT")) {
+            // Section 2: a send that never arrived is "as if never sent". Until its end is known the command is
+            // running (row 3); the press stands, and no new age comes of it.
+            truth.pressedMusic(group, stage.world.now(), false);
+            stage.extra(speaker.number).inFlight = uri;
+            service.queued(speaker.number, true);
+            out.put(speaker.number, new Sent(words[0] + " ANSWERED", group));
+            return;
+        }
+        stage.extra(speaker.number).direct = second ? Stage.SECOND_DIRECT_URI : Household.FAVOURITE_URI;
         truth.pressedMusic(group, stage.world.now(), true);
         truth.pressRan(group, stage.world.now());
         // Section 5, wasThere: the address the load was to replace, that load unsure.
@@ -106,7 +122,7 @@ final class EveningPresses {
     private void move(Speaker speaker, List<Integer> group, String arg) {
         if (arg.equals("ANSWERED")) {
             stage.take(speaker, Stage.RELAY_URI, TransportState.TRANSITIONING);
-            truth.moved(group);
+            truth.moved(group, stage.world.now());
             truth.ourFailure(group, stage.world.now(), true);
         } else {
             stage.extra(speaker.number).inFlight = Stage.RELAY_URI;
@@ -127,11 +143,23 @@ final class EveningPresses {
         }
     }
 
+    /**
+     * The call that was out is answered. It went to the speaker (section 11): if that one has since left the group, the
+     * music it was for went on without it.
+     */
+    private void answered(Speaker speaker) {
+        Sent sent = out.remove(speaker.number);
+        stage.extra(speaker.number).inFlight = null;
+        service.queued(speaker.number, false);
+        if (sent.group().equals(stage.household.groups.of(speaker.number))) {
+            favourite(speaker, sent.group(), sent.arg());
+        }
+    }
+
     /** Section 2: "A send that certainly never arrived is taken out of the memory as if never sent". */
     private void neverArrived(Speaker speaker) {
         stage.extra(speaker.number).inFlight = null;
-        stage.extra(speaker.number).direct = Stage.second(speaker.uri) ? Stage.SECOND_DIRECT_URI
-            : Household.FAVOURITE_URI;
+        service.queued(speaker.number, false);
     }
 
     /** A pause that reaches leaves the speaker paused, or saying stopped, as a radio pause may. */
@@ -153,11 +181,7 @@ final class EveningPresses {
     private void deckPlay(Speaker speaker, List<Integer> group, String arg) {
         service.asked(speaker.number);
         truth.pressedMusic(group, stage.world.now(), true);
-        // Section 2: "A plain play of a room that has SOUND is HEARD at the press."
-        if (speaker.reachable && Stage.ours(speaker.uri) && !speaker.holdsReplaced()
-            && stage.sound(speaker.number) != Sound.SILENT) {
-            group.forEach(truth::playing);
-        }
+        heardAtThePress(speaker, group);
         if (!arg.equals("NEVER_REACHES")) {
             truth.pressRan(group, stage.world.now());
         }
@@ -166,6 +190,14 @@ final class EveningPresses {
         } else if (arg.equals("TIMES_OUT") && pressedCounts(speaker)) {
             truth.armedByPress(group, stage.world.now(), false);
             service.lookAfresh(speaker.number, speaker.onRelay() ? DUE_ALONE : DUE);
+        }
+    }
+
+    /** Section 2: "A plain play of a room that has SOUND is HEARD at the press." */
+    private void heardAtThePress(Speaker speaker, List<Integer> group) {
+        if (speaker.reachable && Stage.ours(speaker.uri) && !speaker.holdsReplaced()
+                && speaker.state == TransportState.PLAYING && stage.sound(speaker.number) != Sound.SILENT) {
+            group.forEach(truth::playing);
         }
     }
 

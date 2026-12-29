@@ -45,6 +45,7 @@ final class LateLoads {
         world.reach("late landing" + (speaker.ourUri.equals(uri) ? "" : " of an older load"));
         boolean moving = speaker.moving();
         household.stop(speaker, TransportState.STOPPED);
+        world.truth.alive(household.groups.of(speaker.number), world.now());
         world.truth.either(household.groups.of(speaker.number), "late-landing");
         speaker.uri = uri;
         speaker.track = Household.trackOf(uri);

@@ -39,6 +39,34 @@ final class EveningPlayer {
     private static final int DUE_ALONE = 5;
     private static final int DUE = 10;
 
+    /** Where the steps come from: a written evening's, or drawn as the evening goes. */
+    interface Script {
+        List<Step> at(int second, Stage stage);
+    }
+
+    /** Told what happens, for a judge of its own; nothing it does changes the evening. */
+    interface Watcher {
+        default void started(Stage stage) {
+        }
+
+        default void before(Step step) {
+        }
+
+        default void after(Step step) {
+        }
+
+        /** A load with Play the service sends of its own, as it goes out. */
+        default void restore(int room, IdealService.Delivery delivery, boolean handBack) {
+        }
+
+        /** The service has read a room's speaker. */
+        default void read(int room) {
+        }
+
+        default void second(boolean running) {
+        }
+    }
+
     /** What was heard at the end, and what the player could not do as written. */
     record Outcome(Map<Integer, Sound> heard, int restores, List<String> notes, List<String> ambiguous) {
     }
@@ -52,37 +80,54 @@ final class EveningPlayer {
     private final Map<Integer, Integer> dropAt = new HashMap<>();
     private final EveningPresses presses;
     private final Map<Integer, Integer> lostAt = new HashMap<>();
+    /** The rooms playing our relay that a new run has not heard yet. */
+    private final java.util.Set<Integer> unheard = new java.util.HashSet<>();
     private boolean shutting;
+    private final Watcher watcher;
 
-    private EveningPlayer(Evening evening, boolean givesWhenEither) {
+    private EveningPlayer(Evening evening, boolean givesWhenEither, Watcher watcher, IdealService.Flaw flaw) {
+        this.watcher = watcher;
         this.stage = new Stage(evening);
         this.truth = stage.world.truth;
         this.service = new IdealService(stage, givesWhenEither);
+        service.watcher = watcher;
+        service.flaw = flaw;
         service.afterRead = this::betweenReadAndSend;
         this.presses = new EveningPresses(stage, service);
     }
 
     /** Plays the evening; {@code givesWhenEither} is the answer taken where a named ambiguity leaves both open. */
     static Outcome play(Evening evening, boolean givesWhenEither) {
-        return new EveningPlayer(evening, givesWhenEither).run(evening);
+        Script written = (second, stage) -> evening.steps().stream().filter(step -> step.second() == second)
+            .toList();
+        return play(evening, written, givesWhenEither, new Watcher() { }, IdealService.Flaw.NONE);
     }
 
-    private Outcome run(Evening evening) {
+    /** Plays the start and end of {@code evening} with the steps {@code script} gives. */
+    static Outcome play(Evening evening, Script script, boolean givesWhenEither, Watcher watcher,
+            IdealService.Flaw flaw) {
+        return new EveningPlayer(evening, givesWhenEither, watcher, flaw).run(evening, script);
+    }
+
+    private Outcome run(Evening evening, Script script) {
+        watcher.started(stage);
         for (int second = 0; second <= evening.endSecond(); second++) {
             stage.second = second;
             stage.openDue();
-            for (Step step : evening.steps()) {
-                if (step.second() == second && step.anchor() == Anchor.BETWEEN_READ_AND_SEND) {
+            for (Step step : script.at(second, stage)) {
+                if (step.anchor() == Anchor.BETWEEN_READ_AND_SEND) {
                     anchored.add(step);
-                } else if (step.second() == second) {
+                } else {
                     apply(step);
                 }
             }
             judge();
+            stillSounding();
             service.tick();
             if (shutting) {
                 shutDown();
             }
+            watcher.second(!service.stopped);
             stage.world.run(Duration.ofSeconds(1), () -> { });
         }
         Map<Integer, Sound> heard = new LinkedHashMap<>();
@@ -90,6 +135,25 @@ final class EveningPlayer {
         List<String> notes = new ArrayList<>(service.judged);
         anchored.forEach(step -> notes.add("no read for the anchored " + step.what()));
         return new Outcome(heard, service.restores, notes, List.copyOf(truth.ambiguities().keySet()));
+    }
+
+    /**
+     * Version 3, section 1, LAST ALIVE's sound: "on the relay's address, when audio FROM THE STATION was last sent to a
+     * listener of the room; on the station's own address" while it is PLAYING there.
+     */
+    private void stillSounding() {
+        for (Speaker speaker : stage.world.speakers) {
+            Sound sound = stage.sound(speaker.number);
+            // A station that has not opened yet sends nothing to a speaker still waiting for it.
+            // On its own address it is known only by what the speaker tells: nothing, while out of reach.
+            boolean sent = speaker.onRelay()
+                ? speaker.station != null && (speaker.state == TransportState.PLAYING || stage.slow == 0)
+                : speaker.state == TransportState.PLAYING && speaker.reachable;
+            if (stage.household.groups.head(speaker.number) == speaker && sent
+                    && (sound == Sound.RADIO || sound == Sound.SECOND_STATION)) {
+                truth.alive(stage.household.groups.of(speaker.number), stage.world.now());
+            }
+        }
     }
 
     private void betweenReadAndSend() {
@@ -145,10 +209,16 @@ final class EveningPlayer {
     }
 
     private void apply(Step step) {
+        watcher.before(step);
+        perform(step);
+        watcher.after(step);
+    }
+
+    private void perform(Step step) {
         switch (step.what()) {
             case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS, PAUSE_QUEUED,
                 QUEUED_PAUSE_RUNS, DECK_ALBUM_NEVER_REACHES,
-                SEND_NEVER_ARRIVED -> presses.press(step);
+                SEND_NEVER_ARRIVED, SEND_ANSWERED -> presses.press(step);
             case APP_PLAY, APP_PAUSE, APP_STOP, GIVES_UP, SPEAKER_CONNECTS, MUSIC_HEARD, SAYS_PLAYING, REBUFFERS ->
                 atTheSpeaker(step);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS, CANT_REACH_RELAY, AUDIO_ONCE ->
@@ -268,6 +338,7 @@ final class EveningPlayer {
     private void lands(Speaker speaker) {
         String uri = stage.extra(speaker.number).inFlight;
         stage.take(speaker, uri, TransportState.STOPPED);
+        truth.alive(stage.household.groups.of(speaker.number), stage.world.now());
         truth.ourFailure(stage.household.groups.of(speaker.number), stage.world.now(), true);
         service.landed(speaker.number, uri.equals(Stage.RELAY_URI) ? DUE_ALONE : DUE);
     }
@@ -345,7 +416,11 @@ final class EveningPlayer {
             speaker.state = state;
         }
         stage.household.shown(room, speaker.state, speaker.sounding);
-        service.look(room, DUE);
+        if (unheard.remove(room) && speaker.moving() && speaker.onRelay()) {
+            leftOver(speaker);
+        } else {
+            service.look(room, DUE);
+        }
     }
 
     private void shutDown() {
@@ -362,14 +437,23 @@ final class EveningPlayer {
         service.stopped = false;
         service.forget();
         lostAt.clear();
+        unheard.clear();
         for (Speaker speaker : stage.world.speakers) {
             truth.debtLost(speaker.number);
-            if (speaker.onRelay() && speaker.moving()) {
-                stage.cutOff(speaker, EndReason.CLIENT_CLOSED);
-                owed(speaker.number, 0);
-                truth.cause(stage.household.groups.of(speaker.number), Room.Cause.LEFT_OVER);
+            if (speaker.onRelay() && speaker.moving() && speaker.reachable) {
+                leftOver(speaker);
+            } else if (speaker.onRelay() && speaker.moving()) {
+                unheard.add(speaker.number);
             }
         }
+    }
+
+    /** Version 3, section 2: LEFT_OVER, "a new run first hears PLAYING or TRANSITIONING on a relay address". */
+    private void leftOver(Speaker speaker) {
+        truth.alive(stage.household.groups.of(speaker.number), stage.world.now());
+        stage.cutOff(speaker, EndReason.CLIENT_CLOSED);
+        owed(speaker.number, 0);
+        truth.cause(stage.household.groups.of(speaker.number), Room.Cause.LEFT_OVER);
     }
 
     private void leave(int room, String[] words) {
