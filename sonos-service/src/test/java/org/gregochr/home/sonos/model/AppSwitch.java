@@ -55,6 +55,10 @@ final class AppSwitch {
             + (plays ? "" : " and left stopped"));
         List<Integer> group = household.groups.of(speaker.number);
         world.truth.switched(group, plays, world.now());
+        if (!plays && chosen.equals(speaker.ourUri)) {
+            // The address we loaded, chosen again and left: unseen, it is our own load still.
+            world.truth.either(group, "our-own-station-chosen-and-left");
+        }
         report(speaker);
         if (plays) {
             world.in(300, () -> {

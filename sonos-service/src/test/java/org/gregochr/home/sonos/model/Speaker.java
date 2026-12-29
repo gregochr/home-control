@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.model;
 import java.net.InetAddress;
 
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.relay.EndReason;
 
 /**
  * What one speaker really does, and where that is known from. "Assumed" means nothing here has seen a real speaker do
@@ -96,8 +97,13 @@ final class Speaker {
     }
 
     void disconnect() {
+        disconnect(EndReason.CLIENT_CLOSED);
+    }
+
+    /** Ends its connection to the relay, as the relay would see it end. */
+    void disconnect(EndReason reason) {
         if (station != null) {
-            station.drop(address);
+            station.drop(address, reason);
             station = null;
         }
     }

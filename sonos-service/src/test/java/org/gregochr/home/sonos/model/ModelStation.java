@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.relay.EndReason;
 import org.gregochr.home.sonos.relay.Ending;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.Verdict;
@@ -20,6 +22,8 @@ final class ModelStation implements RelayStation {
     private final LongSupplier ticker;
     private final Map<InetAddress, Long> connections = new ConcurrentHashMap<>();
     private final Map<InetAddress, Boolean> now = new ConcurrentHashMap<>();
+    private final List<Ending> endings = new CopyOnWriteArrayList<>();
+    private final Set<InetAddress> taking = ConcurrentHashMap.newKeySet();
     private long silentSince = Long.MIN_VALUE;
 
     ModelStation(LongSupplier ticker) {
@@ -29,10 +33,19 @@ final class ModelStation implements RelayStation {
     void connect(InetAddress from) {
         connections.put(from, ticker.getAsLong());
         now.put(from, true);
+        taking.add(from);
     }
 
-    void drop(InetAddress from) {
-        now.remove(from);
+    /** A listener that connects and takes no audio. */
+    void connectTakingNothing(InetAddress from) {
+        connect(from);
+        taking.remove(from);
+    }
+
+    void drop(InetAddress from, EndReason reason) {
+        if (now.remove(from) != null) {
+            endings.add(new Ending(from, reason, ticker.getAsLong()));
+        }
     }
 
     void silent(boolean is) {
@@ -76,15 +89,24 @@ final class ModelStation implements RelayStation {
 
     /** A speaker on the station takes its audio, unless the station is silent. */
     @Override
-    public boolean tookSince(Predicate<InetAddress> from, long since) {
-        return now.keySet().stream().anyMatch(from) && (!silentNow() || silentSince - since >= 0)
-            || connections.entrySet().stream().anyMatch(entry -> from.test(entry.getKey())
-                && entry.getValue() - since >= 0 && (!silentNow() || silentSince - entry.getValue() > 0));
+    public boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
+        return connections.entrySet().stream().filter(entry -> taking.contains(entry.getKey()) && from.test(entry.getKey())).anyMatch(entry -> {
+            long connected = entry.getValue();
+            long until = now.containsKey(entry.getKey()) ? ticker.getAsLong() : ended(entry.getKey());
+            long first = connected - since >= 0 ? connected : since;
+            return (!connectedSince || connected - since >= 0) && until - first >= 0
+                && (!silentNow() || silentSince - first > 0);
+        });
+    }
+
+    private long ended(InetAddress from) {
+        return endings.stream().filter(each -> each.from().equals(from)).mapToLong(Ending::tick)
+            .reduce(Long.MIN_VALUE / 2, (earlier, later) -> later);
     }
 
     @Override
     public List<Ending> endings() {
-        return List.of();
+        return List.copyOf(endings);
     }
 
     @Override

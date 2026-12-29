@@ -185,6 +185,7 @@ final class Groups {
         }
         speaker.reachable = false;
         status(number);
+        household.losesStream(speaker);
         world.in(millis, () -> {
             speaker.reachable = true;
             world.log("speaker " + number + " is reachable again");

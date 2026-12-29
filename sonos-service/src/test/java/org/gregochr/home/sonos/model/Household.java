@@ -9,6 +9,7 @@ import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.relay.EndReason;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.testing.FakeIds;
 
@@ -66,9 +67,10 @@ final class Household {
             speaker.hollow = true;
             speaker.loading = false;
             if (how == Speaker.Hollow.TAKES_NOTHING && station != null) {
-                station.connect(speaker.address);
+                station.connectTakingNothing(speaker.address);
                 speaker.station = station;
                 world.truth.connected(groups.of(speaker.number));
+                giveUpWriting(speaker, generation);
             }
             if (how != Speaker.Hollow.STUCK) {
                 speaker.state = TransportState.PLAYING;
@@ -78,6 +80,12 @@ final class Household {
             silentByUs(speaker, ofAMove);
             report(speaker);
         });
+    }
+
+    /** The relay gives up a listener whose writes make no progress (WRITE_STUCK). */
+    private void giveUpWriting(Speaker speaker, int generation) {
+        later(speaker, generation, 20_000 + world.random.nextInt(20_000),
+            () -> speaker.disconnect(EndReason.WRITE_STUCK));
     }
 
     /** A room of ours with no sound is owed it, whatever its speaker says (R4). */
@@ -94,7 +102,7 @@ final class Household {
         if (value % 2 == 0 && speaker.audible() && speaker.station != null) {
             world.log("speaker " + speaker.number + " loses the relay and still says PLAYING");
             speaker.hollow = true;
-            speaker.disconnect();
+            speaker.disconnect(world.random.nextBoolean() ? EndReason.WRITE_STUCK : EndReason.CLIENT_CLOSED);
             silentByUs(speaker, true);
         } else {
             speaker.armed = Speaker.Hollow.values()[1 + value % 3];
@@ -195,6 +203,29 @@ final class Household {
         }
         stop(speaker, TransportState.STOPPED);
         report(speaker);
+    }
+
+    /**
+     * A speaker off the network may lose its stream too: the relay finds its writes stuck some seconds on, and when the
+     * speaker is back it says PLAYING with no sound, or that it stopped. All three are assumed, and drawn.
+     */
+    void losesStream(Speaker speaker) {
+        if (speaker.station == null || world.random.nextInt(3) != 0) {
+            return;
+        }
+        int generation = speaker.generation;
+        world.in(2_000 + world.random.nextInt(20_000), () -> {
+            if (speaker.generation != generation || speaker.station == null || speaker.reachable) {
+                return;
+            }
+            world.log("speaker " + speaker.number + " takes no more of its stream");
+            world.truth.owedAgain(groups.of(speaker.number), world.now());
+            speaker.disconnect(EndReason.WRITE_STUCK);
+            speaker.hollow = true;
+            if (world.random.nextBoolean()) {
+                stop(speaker, TransportState.STOPPED);
+            }
+        });
     }
 
     void stop(Speaker speaker, TransportState state) {
