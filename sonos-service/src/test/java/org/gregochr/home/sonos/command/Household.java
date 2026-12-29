@@ -214,7 +214,6 @@ final class Household extends HouseholdDeck {
     private void returns(EveningRoom room) {
         Restore.Doing doing = one(Weights.BACK_DOING);
         room.reachable = true;
-        room.unreadSinceSpell = true;
         room.opening = false;
         boolean stoodQuiet = !moving(room);
         if (doing == STOPPED && chance(Weights.BACK_HOLDING_NOTHING)) {

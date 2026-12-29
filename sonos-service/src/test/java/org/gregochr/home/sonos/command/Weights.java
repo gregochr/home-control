@@ -22,6 +22,11 @@ final class Weights {
     static final int STEPS = 60;
     /** Every speaker that leads and can be reached is asked its state this often (STEP-4, "The probe"). */
     static final int PROBE_EVERY = 60;
+    /** SpeakerChecks: how often a player just marked offline, or just back, is checked, and for how long. */
+    static final int QUICK_EVERY = 10;
+    static final int QUICK_FOR = 120;
+    /** The least time between checks that a sign of life asks for (SpeakerChecks.SIGN_SPACING). */
+    static final int ASK_APART = 2;
     /** How long after the look the speaker check's news comes: a compare, then a read of three calls (assumed). */
     static final Span CHECK_TOLD_AFTER = new Span(1, 5);
     static final int EITHER_ROOM = 2;

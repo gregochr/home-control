@@ -32,6 +32,13 @@ final class EveningRoom {
     boolean reachable = true;
     /** Back from a spell and not yet checked: the first check answered reads in full, whatever it finds. */
     boolean unreadSinceSpell;
+    /** Whether the service was told it is offline and has had no check answered since (PlayerHealth). */
+    boolean markedOffline;
+    /** When it was last marked offline or back: it is checked often for a while from then. */
+    long quickFrom = LONG_AGO;
+    /** Whether a sign of life from it while marked offline asks for a check, and when one last did. */
+    boolean askNow;
+    long askedAt = LONG_AGO;
     boolean listener;
     long connectedAt = LONG_AGO;
     long lastAudio = LONG_AGO;

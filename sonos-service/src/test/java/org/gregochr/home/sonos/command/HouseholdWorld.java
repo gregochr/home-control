@@ -153,6 +153,7 @@ abstract class HouseholdWorld implements ShellWorld {
 
     void arrived(Told told) {
         Diary diary = diaries.get(Integer.parseInt(told.room()));
+        health(rooms.get(Integer.parseInt(told.room())), told.what());
         if (told.what() instanceof RoomEvent.Answered answer && answer.how() != null) {
             diary.movingSeen = false;
             diary.answerSeq = told.at().seq();
@@ -160,6 +161,20 @@ abstract class HouseholdWorld implements ShellWorld {
                 && (report.seen().doing() == PLAYING || report.seen().doing() == TRANSITIONING)) {
             diary.movingSeen = true;
         }
+    }
+
+    /** PlayerHealth: an Offline told marks the player; a report from a marked one asks for a check at once. */
+    private void health(EveningRoom room, RoomEvent what) {
+        if (what instanceof RoomEvent.Offline) {
+            room.markedOffline = true;
+            room.quickFrom = t;
+        } else if (what instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
+            signOfLife(room);
+        }
+    }
+
+    private void signOfLife(EveningRoom room) {
+        room.askNow |= room.markedOffline;
     }
 
     int draw(Draw purpose, Weights.Span span) {
@@ -247,27 +262,43 @@ abstract class HouseholdWorld implements ShellWorld {
 
 
     /**
-     * The probe (SpeakerCheck): a transport state that differs from the last told asks for a full read, whose news
+     * The probe (SpeakerChecks): a transport state that differs from the last told asks for a full read, whose news
      * comes a little later, is dated at the look, and is dropped if a report came meanwhile. It then becomes the last
-     * told.
+     * told. A player marked offline, or just back, is checked often, and at once when it gives a sign of life; its
+     * first answered check brings it back and reads it in full, whatever it shows (LinkReactions.statusChanged).
      */
     private void probe(EveningRoom room) {
-        if (t % Weights.PROBE_EVERY != probedAt.get(room.number) || !room.reachable) {
+        boolean ordinary = t % Weights.PROBE_EVERY == probedAt.get(room.number);
+        if (!checkDue(room, ordinary) || !room.reachable) {
             return;
         }
         diaries.get(room.number).checked(t);
-        // LinkReactions.statusChanged: a player back on line is read in full, whatever it shows.
-        boolean back = room.unreadSinceSpell;
-        room.unreadSinceSpell = false;
+        boolean back = room.markedOffline;
+        if (back) {
+            room.markedOffline = false;
+            room.askNow = false;
+            room.quickFrom = t;
+        }
         if (room.said == room.doing && !back) {
             return;
         }
-        Draw stream = room.said == room.doing ? Draw.RECHECK : Draw.CHECK;
+        // The checks there have always been keep their stream; what is new draws apart.
+        Draw stream = ordinary && room.said != room.doing ? Draw.CHECK : Draw.RECHECK;
         trace(room, "the probe finds " + room.doing);
         RoomEvent.Seen seen = new RoomEvent.Seen(room.observation(), room.heard(stationAlive(room)),
             RoomEvent.From.READ, RoomFacts.NEVER);
         checks.add(new Check(room, t + draw(stream, Weights.CHECK_TOLD_AFTER), t, book.mark(t),
             book.reports(room.name()), seen));
+    }
+
+    private boolean checkDue(EveningRoom room, boolean ordinary) {
+        boolean asked = room.askNow && t - room.askedAt >= Weights.ASK_APART;
+        if (asked) {
+            room.askNow = false;
+            room.askedAt = t;
+        }
+        long since = t - room.quickFrom;
+        return ordinary || asked || since > 0 && since <= Weights.QUICK_FOR && since % Weights.QUICK_EVERY == 0;
     }
 
     private void checksArrive() {
@@ -290,6 +321,11 @@ abstract class HouseholdWorld implements ShellWorld {
     /** A new run has no read of the last one's on its way. */
     void forgetChecks() {
         checks.clear();
+        rooms.values().forEach(room -> {
+            room.markedOffline = false;
+            room.askNow = false;
+            room.quickFrom = Long.MIN_VALUE / 2;
+        });
     }
 
     @Override
@@ -305,6 +341,7 @@ abstract class HouseholdWorld implements ShellWorld {
     /** A report showed that one before it was lost: it tells nothing, and a full read takes its place. */
     private void gap(String name) {
         EveningRoom room = rooms.get(Integer.parseInt(name));
+        signOfLife(room);
         trace(room, "a gap: read");
         shell.gapRead(room);
     }
