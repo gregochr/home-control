@@ -63,12 +63,17 @@ final class ReloadSend {
         // Taken before Play can go out: what is reported from here on is of this load.
         Mark stamp = spec.gate().loading(coordinator, relayUri == null ? favourite.uri() : relayUri);
         boolean took = false;
+        boolean never = false;
         try {
             Sent sent = send(run, spec, favourite, play, stamp);
             took = sent.loaded();
+            never = sent.undelivered();
             return sent;
         } finally {
             spec.gate().ended(coordinator, took, play);
+            if (never) {
+                spec.gate().unstamp(coordinator);
+            }
         }
     }
 
