@@ -15,6 +15,8 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.assertj.core.api.SoftAssertions;
+
 /**
  * One run of random stories, lived seed by seed and written down in a form made for a machine, for
  * {@code scripts/count-stories.sh} (version 3, section 16). A story that throws is a red story with its seed, and the
@@ -95,15 +97,25 @@ final class StoryRun {
     }
 
     /**
-     * Writes the run down, as the test's last act before it asserts.
-     *
-     * @param faults what else the test is about to fail on, each by name
+     * Writes the run down, then fails on a red story or on an excuse over its limits (asserted whether or not there
+     * are reds, section 15). A run of another size than agreed has no limits.
      */
-    void write(List<String> faults) {
+    void judge() {
+        List<String> over = planned == 400 || planned == 4_000
+            ? Excuses.over(name, planned, touched, byName) : List.of();
+        write(over);
+        SoftAssertions.assertSoftly(all -> {
+            all.assertThat(found).isEmpty();
+            Excuses.assertWithin(all, over);
+        });
+    }
+
+    /** @param faults what else the test is about to fail on, each by name */
+    private void write(List<String> faults) {
         List<String> all = new ArrayList<>(List.of("count-stories\t1", "run\t" + name,
             "start\t" + Long.getLong("stories.start", 0L), "planned\t" + planned));
         all.addAll(lines);
-        new TreeMap<>(Excuses.ceilings()).forEach((excuse, most) -> all.add("ceiling\t" + excuse + "\t" + most));
+        Excuses.ceilings(name).forEach((excuse, most) -> all.add("ceiling\t" + excuse + "\t" + most));
         faults.forEach(fault -> all.add("fault\t" + flat(fault)));
         all.add("end\t" + name);
         try {

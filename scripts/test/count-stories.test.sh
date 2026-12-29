@@ -174,15 +174,20 @@ count unlisted:main
 assert_eq "a name not listed: exit 1" 1 "$RC"
 assert_contains "not listed: by name" "$OUT" "main: an excuse not listed: a name of my own (1)"
 
-count unlisted-silent:stale
+count unlisted:stale
 assert_eq "a name not listed in a targeted run: exit 1" 1 "$RC"
 assert_contains "not listed there: by name" "$OUT" "stale: an excuse not listed: a name of my own (1)"
 
-count low-ceiling:stale
-assert_eq "a later run's ceiling does not replace main's: exit 0" 0 "$RC"
+count over:self
+assert_eq "over a ceiling in a targeted run: exit 1" 1 "$RC"
+assert_contains "over there: by name" "$OUT" "self: over its ceiling: a debt that a shutdown could not deliver 5 > 4"
 
-count over-silent:stale
-assert_eq "a targeted run has no ceiling: exit 0" 0 "$RC"
+refused "a targeted run's broken ceiling that its test says nothing of" \
+    "stale: over its ceiling: a debt that a shutdown could not deliver 5 > 4, and its test does not say so" \
+    over-silent:stale
+count low-ceiling:stale
+assert_eq "one run's ceiling is its own: exit 2" 2 "$RC"
+assert_not_contains "one run's ceiling is not main's" "$OUT" "main: over its ceiling"
 
 count many:main
 assert_eq "over 5 in 100: exit 1" 1 "$RC"
@@ -327,7 +332,7 @@ assert_contains "signed: the excuse that went" "$OUT" "    main seed 7: a debt t
 assert_not_contains "signed: the signed excuse is not new" "$OUT" \
     "    main seed 1: a debt that a shutdown could not deliver"
 assert_contains "signed: an excuse beside its signed count" "$OUT" \
-    "a debt that a shutdown could not deliver (main 4) signed: 2 0 0 0 0"
+    "a debt that a shutdown could not deliver (4 4 4 4 4) signed: 2 0 0 0 0"
 ARGS=(--run stale)
 count none
 assert_not_contains "signed, one run: nothing said of the others" "$OUT" "main:9"

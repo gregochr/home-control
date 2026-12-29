@@ -187,10 +187,10 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
     -v floor="$FLOOR" -v prove_list="$PROVES" '
     function fatal(what) { fatals[++nfatal] = what }
     function broken(what) { breaks[++nbroken] = what }
-    # A limit the script finds broken. In the main run its test must say the same, and nothing else.
+    # A limit the script finds broken: the test of that run must say the same, and nothing else.
     function limit(r, what) {
         broken(r ": " what)
-        if (r == "main") computed[what] = 1
+        computed[r, what] = 1
     }
     BEGIN {
         nproves = split(prove_list, w, ",")
@@ -338,16 +338,17 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             for (name in names) {
                 if (!excused[name, r]) continue
                 if (!((r, name) in ceiling)) limit(r, "an excuse not listed: " name " (" excused[name, r] ")")
-                else if (r == "main" && excused[name, r] > ceiling[r, name] + 0)
+                else if (excused[name, r] > ceiling[r, name] + 0)
                     limit(r, "over its ceiling: " name " " excused[name, r] " > " ceiling[r, name])
             }
         }
-        for (k in computed)
-            if (!(("main", k) in claimed)) fatal("main: " k ", and its test does not say so")
+        for (k in computed) {
+            split(k, p, SUBSEP)
+            if (!(k in claimed)) fatal(p[1] ": " p[2] ", and its test does not say so")
+        }
         for (k in claimed) {
             split(k, p, SUBSEP)
-            if (p[1] != "main" || !(p[2] in computed))
-                fatal(p[1] ": the test reports a limit the counts do not break: " p[2])
+            if (!(k in computed)) fatal(p[1] ": the test reports a limit the counts do not break: " p[2])
         }
         if (build != 0 && !failures) fatal("the build failed (" build "), see " log_file)
         if (build == 0 && failures) fatal("the build passed with failed tests, see " log_file)
@@ -415,6 +416,11 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         if (unproven != "") print substr(unproven, 2)
         print (part == "" ? "GREEN" : "PART GREEN")
     }
+    function ceilings_of(name,    j, out) {
+        for (j = 1; j <= nruns; j++)
+            if (order[j] in want) out = out (out == "" ? "" : " ") (((order[j], name) in ceiling) ? ceiling[order[j], name] : "none")
+        return out
+    }
     function row(name, a, b, c1, d, e, f1, g, h, i1, j) {
         printf "%-8s %7d %7d %7d %5d %7d %7d %7d %7d %8d %5d\n", name, a, b, c1, d, e, f1, g, h, i1, j
     }
@@ -477,7 +483,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             before = ""
             for (j = 1; j <= nruns; j++)
                 if (order[j] in want) before = before " " signed_count[list[i], order[j]] + 0
-            print " " line "  " list[i] " (main " ((("main" SUBSEP list[i]) in ceiling) ? ceiling["main", list[i]] : "none") ")" \
+            print " " line "  " list[i] " (" ceilings_of(list[i]) ")" \
                 (signed_at == "" ? "" : " signed:" before)
         }
     }

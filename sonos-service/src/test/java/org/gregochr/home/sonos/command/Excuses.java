@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.assertj.core.api.SoftAssertions;
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -55,52 +56,67 @@ final class Excuses {
 
     // --- The ceilings.
 
-    /** The most of 4,000 stories each may touch. */
-    private static final Map<String, Integer> CEILINGS = Map.ofEntries(
-        // No ceiling is agreed for these four yet: any story with one is over.
-        Map.entry(CHOSE_WHAT_DOES_NOT_OPEN, 0), Map.entry(BACK_PAUSED, 0),
-        Map.entry(THEIRS_ENDED_SETTLING, 0), Map.entry(THEIRS_ENDED_AFTER_A_SPELL, 0),
-        Map.entry(DEAD_UNDER_RESTORE, 20),
-        Map.entry("a station that opens and stops by itself with a report", 13),
-        Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 28),
-        Map.entry("not someone's by section 3: a new run", 21),
-        Map.entry("not someone's by section 3: moved, nobody connected yet", 16),
-        Map.entry("not someone's by section 3: our relay dropped the listener", 9),
-        Map.entry("not someone's by section 3: our station failed", 8),
-        Map.entry("not someone's by section 3: out of reach, nothing sounded since", 38),
-        Map.entry("unknowable: a lost act, gone before it was seen", 15),
-        Map.entry("unknowable: a lost pause, found after a play that never arrived", 7),
-        Map.entry("unknowable: a stop never seen moving since the answer", 12),
-        Map.entry("unknowable: a stop read after our station failed", 4),
-        Map.entry("unknowable: a stop read after out of reach, nothing sounded since", 7),
-        Map.entry("unknowable: the report that it played is still on its way", 4));
+    /** The runs, in the order of a row's ceilings: each of the first two has 4,000 stories, the others 400. */
+    private static final List<String> RUNS = List.of("main", "release", "stale", "self", "inside");
+
+    private static final List<Integer> NONE = List.of(0, 0, 0, 0, 0);
+
+    /** The most stories of each run that each name may touch (the reviewer's table, eighth round). */
+    private static final Map<String, List<Integer>> CEILINGS = Map.ofEntries(
+        // No ceiling is agreed for these four yet: any story with one is over. No story has a new run's.
+        Map.entry(CHOSE_WHAT_DOES_NOT_OPEN, NONE), Map.entry(BACK_PAUSED, NONE),
+        Map.entry(THEIRS_ENDED_SETTLING, NONE), Map.entry(THEIRS_ENDED_AFTER_A_SPELL, NONE),
+        Map.entry(NOT_SOMEONES + NEW_RUN, NONE),
+        Map.entry(LANDS_LATE, List.of(0, 0, 32, 0, 0)),
+        Map.entry(STALE_UNKNOWN, List.of(28, 40, 91, 3, 3)),
+        Map.entry(SELF_STOPPED, List.of(13, 13, 2, 234, 2)),
+        Map.entry(KILLED_DEBT, List.of(5, 45, 1, 1, 1)),
+        Map.entry(UNDELIVERED, List.of(3, 54, 1, 1, 1)),
+        Map.entry(FORGOTTEN_BY_A_KILL, List.of(3, 18, 1, 1, 1)),
+        Map.entry(STILL_ON_ITS_WAY, List.of(4, 4, 1, 1, 7)),
+        Map.entry(DEAD_AFTER_PRESS, List.of(15, 15, 2, 2, 2)),
+        // Every other name keeps the main run's rate.
+        Map.entry(DEAD_UNDER_RESTORE, List.of(20, 20, 2, 2, 2)),
+        Map.entry(NOT_SOMEONES + MOVED, List.of(16, 16, 2, 2, 2)),
+        Map.entry(NOT_SOMEONES + DROPPED, List.of(9, 9, 1, 1, 1)),
+        Map.entry(NOT_SOMEONES + OUR_STATION_FAILED, List.of(8, 8, 1, 1, 1)),
+        Map.entry(NOT_SOMEONES + SPELL, List.of(38, 38, 4, 4, 4)),
+        Map.entry(LOST_ACT_GONE, List.of(15, 15, 2, 2, 2)),
+        Map.entry(LOST_PAUSE, List.of(7, 7, 1, 1, 1)),
+        Map.entry(NEVER_SEEN_MOVING, List.of(12, 12, 2, 2, 2)),
+        Map.entry(STOP_READ_AFTER + OUR_STATION_FAILED, List.of(4, 4, 1, 1, 1)),
+        Map.entry(STOP_READ_AFTER + SPELL, List.of(7, 7, 1, 1, 1)));
 
     private Excuses() {
     }
 
-    /** Of the main run: at most 5 in 100 stories with any excuse, no name not listed, none over its ceiling. */
+    /** Of every run: no name not listed, none over its ceiling; of the main run also at most 5 in 100 stories. */
     static void assertWithin(SoftAssertions all, List<String> over) {
         all.assertThat(over).as("excuses over their limits").isEmpty();
     }
 
-    /** What of those limits is broken, each by name. */
-    static List<String> over(int seeds, int touched, Map<String, Integer> byName) {
+    /** What of those limits is broken in the run of this name, each by name. */
+    static List<String> over(String run, int seeds, int touched, Map<String, Integer> byName) {
         List<String> over = new ArrayList<>();
-        if (touched > seeds / 20) {
+        if (run.equals("main") && touched > seeds / 20) {
             over.add("stories with any excuse: " + touched + ", at most 5 in 100 (" + seeds / 20 + ")");
         }
+        Map<String, Integer> most = ceilings(run);
         byName.forEach((name, count) -> {
-            if (!CEILINGS.containsKey(name)) {
+            if (!most.containsKey(name)) {
                 over.add("an excuse not listed: " + name + " (" + count + ")");
-            } else if (count > CEILINGS.get(name)) {
-                over.add("over its ceiling: " + name + " " + count + " > " + CEILINGS.get(name));
+            } else if (count > most.get(name)) {
+                over.add("over its ceiling: " + name + " " + count + " > " + most.get(name));
             }
         });
         return over;
     }
 
-    static Map<String, Integer> ceilings() {
-        return CEILINGS;
+    static Map<String, Integer> ceilings(String run) {
+        int column = RUNS.indexOf(run);
+        Map<String, Integer> most = new TreeMap<>();
+        CEILINGS.forEach((name, row) -> most.put(name, row.get(column)));
+        return most;
     }
 
     // --- When each applies.

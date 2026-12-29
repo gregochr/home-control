@@ -2,11 +2,9 @@ package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
-import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,13 +31,7 @@ class RandomStoryTest {
         System.out.println("stories: with a release " + run.released);
         System.out.println("stories: plain plays on the own address with no debt, not asked: " + run.plainOnOwn);
         printByName(run.byName);
-        // Asserted whether or not there are reds (section 15).
-        List<String> over = SEEDS == 4_000 ? Excuses.over(SEEDS, run.touched, run.byName) : List.of();
-        run.write(over);
-        SoftAssertions.assertSoftly(all -> {
-            all.assertThat(run.found).isEmpty();
-            Excuses.assertWithin(all, over);
-        });
+        run.judge();
     }
 
     /**
@@ -54,8 +46,7 @@ class RandomStoryTest {
         long outside = run.found.stream().filter(wrong -> wrong.endsWith("past 10 min]")).count();
         System.out.println("targeted: red inside the 10 minutes " + (run.found.size() - outside)
             + ", after a landing past them " + outside);
-        run.write(List.of());
-        assertThat(run.found).isEmpty();
+        run.judge();
     }
 
     /**
@@ -67,8 +58,7 @@ class RandomStoryTest {
         StoryRun run = new StoryRun("release", SEEDS, HouseholdWorld.Aim.RELEASE).live(_ -> true);
         System.out.println("release " + SEEDS + ", red " + run.found.size() + ", with an excuse " + run.touched);
         run.byName.forEach((name, count) -> System.out.println("release excused " + count + " " + name));
-        run.write(List.of());
-        assertThat(run.found).isEmpty();
+        run.judge();
     }
 
     /**
@@ -80,8 +70,7 @@ class RandomStoryTest {
         StoryRun run = new StoryRun("self", 400, HouseholdWorld.Aim.SELF_STOP)
             .live(Excuses.SELF_STOPPED::equals);
         System.out.println("self-stop 400, red " + run.found.size() + ", excused by the station " + run.touched);
-        run.write(List.of());
-        assertThat(run.found).isEmpty();
+        run.judge();
     }
 
     /** What no service could know first, then, under their own heading, the limits we chose (section 11). */
@@ -108,7 +97,6 @@ class RandomStoryTest {
         StoryRun run = new StoryRun("inside", 400, HouseholdWorld.Aim.INSIDE).live(_ -> true);
         System.out.println("inside 400, red " + run.found.size() + ", with an excuse " + run.touched);
         run.byName.forEach((name, count) -> System.out.println("inside excused " + count + " " + name));
-        run.write(List.of());
-        assertThat(run.found).isEmpty();
+        run.judge();
     }
 }
