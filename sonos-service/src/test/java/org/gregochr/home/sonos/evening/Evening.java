@@ -119,6 +119,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         NEXT_SEND_FAILS,
         /** An album pressed on the deck that certainly never reaches the speaker. */
         DECK_ALBUM_NEVER_REACHES,
+        /** The load of the last favourite answered SENT ends now: the speaker answered it. */
+        SEND_ANSWERED,
         /** The load of the last favourite answered SENT ends now: it certainly never reached the speaker. */
         SEND_NEVER_ARRIVED,
         /** The next load the service sends times out, and the speaker does nothing with it. */

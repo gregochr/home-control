@@ -142,15 +142,55 @@ class MemoryTest {
         assertThat(memory.of("2").last()).isEqualTo(Last.SILENCE);
     }
 
+    /** Room 2 takes the music over from the room that leads at this point. */
+    private static Told inherits(long seq) {
+        return new Told(new Mark(seq, seconds(seq)), seq, "2", new RoomEvent.Inherit(ROOM));
+    }
+
     @Test
-    void aDebtHandedOnIsOwedInOneRoomOnly() {
+    void aDebtHandedOnIsOwedInOneRoomOnlyAndTheLoadStaysWithItsSpeaker() {
         Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
-        memory = tell(memory, new Told(new Mark(2, seconds(2)), 2, "2", new RoomEvent.Inherit(ROOM)), 2);
-        long debt = memory.of(ROOM).owed().number();
-        memory = tell(memory, told(3, 3, new RoomEvent.Left(Restore.Why.HANDED_ON, debt, seconds(3))), 3);
+        memory = tell(memory, inherits(2), 2);
 
         assertThat(memory.of(ROOM).owed()).isNull();
-        assertThat(memory.of("2").owed().number()).isEqualTo(debt);
+        assertThat(memory.of(ROOM).loads()).containsOnlyKeys(1L);
+        assertThat(memory.of("2").owed()).isNotNull();
+        assertThat(memory.of("2").loads()).isEmpty();
+    }
+
+    @Test
+    void anAnswerFindsItsDebtWhereverItIsNow() {
+        Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
+        memory = tell(memory, inherits(2), 2);
+        Memory other = tell(memory, told(3, 3, new RoomEvent.Answered(9, Restore.Delivery.ANSWERED, false)), 3);
+        memory = tell(memory, told(3, 3, new RoomEvent.Answered(1, Restore.Delivery.ANSWERED, false)), 3);
+
+        assertThat(other.of("2").owed().delivery()).isEqualTo(Restore.Delivery.UNSURE);
+        assertThat(memory.of("2").owed().delivery()).isEqualTo(Restore.Delivery.ANSWERED);
+        assertThat(memory.of(ROOM).loads()).isEmpty();
+        assertThat(memory.of(ROOM).owed()).isNull();
+    }
+
+    @Test
+    void whatIsKeptForAnHeirGoesToOneHeirOnly() {
+        Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
+        memory = tell(memory, told(2, 2, new RoomEvent.Left(Restore.Why.CHOSEN_ELSE, 1, seconds(2))), 2);
+        memory = tell(memory, inherits(3), 3);
+        memory = tell(memory, new Told(new Mark(4, seconds(4)), 4, "3", new RoomEvent.Inherit(ROOM)), 4);
+
+        assertThat(memory.of("2").owed()).isNotNull();
+        assertThat(memory.of("3").owed()).isNull();
+        assertThat(memory.of(ROOM).kept()).isNull();
+    }
+
+    @Test
+    void aRoomThatJoinsKeepsWhatWasSentToItsOwnSpeaker() {
+        Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
+        memory = tell(memory, new Told(new Mark(2, seconds(2)), 2, "2", load(RoomEvent.By.MOVE, DIRECT, false)), 2);
+        memory = tell(memory, new Told(new Mark(3, seconds(3)), 3, "2", new RoomEvent.Joined(ROOM)), 3);
+
+        assertThat(memory.of("2").loads()).containsOnlyKeys(2L);
+        assertThat(memory.of(ROOM).loads()).containsOnlyKeys(1L);
     }
 
     @Test

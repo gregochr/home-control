@@ -161,5 +161,12 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
             default -> was.on(told.what(), told.at(), told.number());
         };
         rooms.put(told.room(), next);
+        if (told.what() instanceof RoomEvent.Inherit from) {
+            rooms.computeIfPresent(from.from(), (room, old) -> old.handedOn(told.at()));
+        } else if (told.what() instanceof RoomEvent.Answered answer) {
+            // Loads stay with the speaker they went to; the answer finds its debt wherever that is now.
+            rooms.replaceAll((room, facts) -> !room.equals(told.room()) && facts.owes(answer.load())
+                ? facts.answeredElsewhere(answer, told.at()) : facts);
+        }
     }
 }

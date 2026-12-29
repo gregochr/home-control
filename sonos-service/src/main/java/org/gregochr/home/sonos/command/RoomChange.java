@@ -120,12 +120,21 @@ final class RoomChange {
     }
 
     /** A room that joined a group: that group's record but for what was its leader's alone. */
-    void joined() {
+    void handedOn() {
+        owed = null;
+        kept = null;
+        restoreUntil = RoomFacts.NEVER;
+    }
+
+    /** The group's record is taken on; what was sent to the joiner's own speaker stays with it. */
+    void joined(RoomFacts own) {
         owed = null;
         kept = null;
         leads = false;
         loads.clear();
+        loads.putAll(own.loads());
         unanswered.clear();
+        unanswered.putAll(own.unanswered());
         regroupedAt = now;
     }
 

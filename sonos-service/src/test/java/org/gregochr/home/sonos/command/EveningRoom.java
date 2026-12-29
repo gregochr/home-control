@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import org.gregochr.home.sonos.command.RoomEvent.By;
+import org.gregochr.home.sonos.evening.Evening;
 import org.gregochr.home.sonos.evening.Evening.Address;
 import org.gregochr.home.sonos.evening.Evening.Sound;
 
@@ -175,6 +176,19 @@ final class EveningRoom {
         if (lingerUntil != null && second >= lingerUntil) {
             lingerUntil = null;
             drop(Restore.Ended.STUCK);
+        }
+    }
+
+    /** What becomes of the loads sent to this speaker, from now or of the one still out. */
+    void sends(Evening.What what, long second) {
+        switch (what) {
+            case NEXT_SEND_FAILS -> sendFails = true;
+            case SEND_ANSWERED -> answered(out, Restore.Delivery.ANSWERED, false, second);
+            case SEND_NEVER_ARRIVED -> answered(out, null, false, second);
+            case NEXT_SEND_TIMES_OUT -> sendTimesOut = true;
+            case REFUSES_ADDRESS -> refuses = true;
+            case SENDS_TIME_OUT_TAKEN -> sendsTimeOutTaken = true;
+            default -> throw new IllegalArgumentException("not of a send: " + what);
         }
     }
 

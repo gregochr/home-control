@@ -80,6 +80,10 @@ record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owe
             NEVER, null);
     }
 
+    boolean owes(long load) {
+        return owed != null && owed.load() == load;
+    }
+
     Last last() {
         return wish.last();
     }
@@ -182,10 +186,24 @@ record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owe
         return next.facts();
     }
 
+    /** The next facts when its debt's load, sent to another room's speaker, is answered. */
+    RoomFacts answeredElsewhere(RoomEvent.Answered answer, Mark at) {
+        RoomChange next = new RoomChange(this, at, answer.load());
+        new RoomDebts(next).answeredDebt(answer);
+        return next.facts();
+    }
+
+    /** The next facts when the room that leads this music now takes its debt over: it has none left here. */
+    RoomFacts handedOn(Mark at) {
+        RoomChange next = new RoomChange(this, at, at.seq());
+        next.handedOn();
+        return next.facts();
+    }
+
     /** The next facts when it joins another's group: that group's record, its own ended, and the debt stays there. */
     RoomFacts joining(RoomFacts group, Mark at) {
         RoomChange next = new RoomChange(group, at, at.seq());
-        next.joined();
+        next.joined(this);
         return next.facts();
     }
 }

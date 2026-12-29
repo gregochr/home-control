@@ -93,7 +93,6 @@ final class EveningShell {
         }
         if (why == Restore.Why.HANDED_ON) {
             tell(room.heir, new RoomEvent.Inherit(room.name()));
-            left(room, why);
             tell(room, new RoomEvent.Regrouped(true));
             if (closing) {
                 tick(room.heir);

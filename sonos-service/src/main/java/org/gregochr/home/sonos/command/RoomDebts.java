@@ -133,7 +133,7 @@ final class RoomDebts {
         }
     }
 
-    private void answeredDebt(RoomEvent.Answered answer) {
+    void answeredDebt(RoomEvent.Answered answer) {
         room.owed = room.owed.answered(answer.how());
         if (answer.how() == Delivery.ANSWERED && !answer.failed() && room.owed.tries() > 0) {
             room.owed = room.owed.restoreAnswered();
@@ -304,8 +304,6 @@ final class RoomDebts {
         room.owed = room.owed == null ? handed
             : handed.aged(Math.min(handed.madeAt(), room.owed.madeAt()), Math.max(handed.tries(), room.owed.tries()));
         room.restoreUntil = from.restoreUntil();
-        room.unanswered.putAll(from.unanswered());
-        room.loads.putAll(from.loads());
         room.lastKey = from.lastKey();
     }
 }
