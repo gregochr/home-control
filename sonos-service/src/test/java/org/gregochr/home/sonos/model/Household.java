@@ -31,6 +31,12 @@ final class Household {
     /** The stations the running service's relay serves at an address. */
     Function<String, ModelStation> served = uri -> null;
 
+    /**
+     * An evening's steps say all a speaker does: it then draws nothing, sends no report of its own (the player says
+     * what the service was shown) and passes a stream on as it stands.
+     */
+    boolean scripted;
+
     Household(World world) {
         this.world = world;
         this.groups = new Groups(this);
@@ -332,7 +338,7 @@ final class Household {
     }
 
     private void report(Speaker speaker, boolean ownStop) {
-        if (!speaker.reachable || speaker.vanished || world.lost()) {
+        if (scripted || !speaker.reachable || speaker.vanished || world.lost()) {
             return;
         }
         TransportState state = speaker.state;

@@ -341,6 +341,19 @@ final class Truth {
         return !room.silenced && !room.left && room.why == Room.Why.OURS && room.play > 0 && inWindow(room, now);
     }
 
+    /** Whether a person's stop of a room may be undone now (R3), without using the undo up. */
+    boolean mayUndo(int number, long now) {
+        Room room = room(number);
+        return !room.silenced && !room.left && room.why == Room.Why.PERSON_STOPPED && room.pressedHere && !room.seen
+            && room.stoppedAt - room.playAt <= UNDO.toNanos() && room.undone != room.play && inWindow(room, now);
+    }
+
+    /** Whether a named ambiguity leaves it open that the room is given its music now. */
+    boolean mayGiveEither(int number, long now) {
+        Room room = room(number);
+        return !room.silenced && !room.left && room.why == Room.Why.EITHER && inWindow(room, now);
+    }
+
     /**
      * Judges a load with play that nobody asked for, sent to a speaker that is not playing: the reasons it is
      * forbidden, empty if it is allowed. Records what it uses up (NO REPEATS).
