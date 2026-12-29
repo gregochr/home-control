@@ -197,12 +197,11 @@ final class Sim {
         int number = event.room();
         int value = event.value();
         switch (event.kind()) {
-            case VANISH, UNREACHABLE, STATION_SILENT, FAIL_BEFORE, FAIL_AFTER -> fails(number, event.kind(), value);
+            case VANISH, UNREACHABLE, STATION_SILENT, FAIL_BEFORE, FAIL_AFTER, FAIL_LATE, STATION_STALE ->
+                fails(number, event.kind(), value);
             case APP_SWITCH -> new AppSwitch(household).to(number, value);
             case HOLLOW -> household.goHollow(number, value);
             case SAYS_AGAIN -> household.report(household.groups.head(number));
-            case STATION_STALE -> service.stationGoesStale(household.groups.head(number).uri);
-            case FAIL_LATE -> transport.timesOutAndLands(number, 3_000 + value * 420L);
             case STALL -> service.stalledUntil = world.now() + Duration.ofMillis(1_000 + value * 40L).toNanos();
             case LOSE_REPORTS -> world.losingUntil = world.now() + Duration.ofMillis(2_000 + value * 8L).toNanos();
             case RESTART -> restart(true);
@@ -222,6 +221,8 @@ final class Sim {
             case VANISH -> household.groups.vanish(number, 3_000 + value * 60L);
             case STATION_SILENT -> silence(number, value);
             case FAIL_BEFORE -> transport.faults[number - 1] = ModelTransport.Fault.BEFORE;
+            case FAIL_LATE -> transport.late.next(number, 3_000 + value * 420L);
+            case STATION_STALE -> service.stationGoesStale(household.groups.head(number).uri);
             default -> transport.faults[number - 1] = ModelTransport.Fault.AFTER;
         }
     }

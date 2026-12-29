@@ -387,11 +387,16 @@ final class Household {
         return !speaker.reachable || speaker.vanished || world.lost();
     }
 
-    private void report(Speaker speaker, boolean ownStop) {
-        if (!scripted && unheard(speaker) && speaker.state == TransportState.STOPPED) {
+    private boolean lostReport(Speaker speaker) {
+        boolean lost = unheard(speaker);
+        if (lost && speaker.state == TransportState.STOPPED) {
             world.reach("a lost stop report");
         }
-        if (scripted || unheard(speaker)) {
+        return lost;
+    }
+
+    private void report(Speaker speaker, boolean ownStop) {
+        if (scripted || lostReport(speaker)) {
             return;
         }
         TransportState state = speaker.state;
