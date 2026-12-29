@@ -329,9 +329,9 @@ final class Diary {
     }
 
     /** A speaker that no longer shows what was done at it can't be read for it any more. */
-    void shows(Address address, Doing doing) {
+    void shows(long second, Address address, Doing doing) {
         for (Act act : acts) {
-            if (act.knownAt == UNKNOWN && act.excuse == null && (act.address != address || act.doing != doing)) {
+            if (act.knownAt > second && act.excuse == null && (act.address != address || act.doing != doing)) {
                 act.excuse = "unknowable: a lost act, gone before it was seen";
             }
         }
@@ -352,7 +352,8 @@ final class Diary {
     /** A read found the room like this. */
     void read(long second, Doing doing) {
         for (Act act : acts) {
-            boolean unfound = act.knownAt == UNKNOWN && act.doing == doing
+            // Its report may still be on its way: a read finds it before that.
+            boolean unfound = act.knownAt > second && act.doing == doing
                 && (act.excuse == null || doing != Doing.STOPPED);
             if (!unfound) {
                 continue;

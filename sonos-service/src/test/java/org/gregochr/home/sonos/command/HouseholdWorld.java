@@ -230,7 +230,7 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         for (EveningRoom room : leaders()) {
             watch(room);
-            diaries.get(room.number).shows(room.address, room.doing);
+            diaries.get(room.number).shows(t, room.address, room.doing);
             listenTo(room);
         }
     }
@@ -322,6 +322,8 @@ abstract class HouseholdWorld implements ShellWorld {
         if (!landing.restore()) {
             diaries.get(room.leader).allowed(t);
         }
+        // What the call overwrites can be read no more.
+        diaries.get(room.number).shows(t, room.address, room.doing);
         boolean passedBy = overtaken.remove(landing);
         if (t - landing.sent() >= Diary.OWED_FOR) {
             landedLate = true;
@@ -471,6 +473,9 @@ abstract class HouseholdWorld implements ShellWorld {
 
     void judge(EveningRoom room, Restore.Cause cause, long since) {
         trace(room, "judged " + cause);
+        if (cause == Restore.Cause.STATION_FAILED) {
+            diaries.get(room.number).failed("our station failed");
+        }
         room.judge(cause, ++judgements, since, stationAlive(room), t);
     }
 }
