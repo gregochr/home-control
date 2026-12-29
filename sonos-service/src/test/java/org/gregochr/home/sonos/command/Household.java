@@ -327,7 +327,8 @@ final class Household extends HouseholdDeck {
     private void leave(EveningRoom leaver, EveningRoom other) {
         boolean led = leaver.leader == leaver.number;
         Address address = one(List.of(Address.EMPTY, Address.ALBUM, Address.RADIO_RELAY, Address.RADIO_DIRECT));
-        Restore.Doing doing = one(List.of(STOPPED, STOPPED, PLAYING));
+        // As a speaker that leaves a group does, it is quiet: only someone can start it again.
+        Restore.Doing doing = STOPPED;
         trace(leaver, "leaves, " + (led ? "having led" : "a member") + ", now " + address + " " + doing);
         regroupedAt = t;
         if (!led) {
@@ -340,6 +341,7 @@ final class Household extends HouseholdDeck {
             leaver.tell(new RoomEvent.Regrouped(true), t);
             other.tell(new RoomEvent.Regrouped(true), t);
             leaver.report(stationAlive(leaver), t);
+            mayBeStarted(leaver);
             return;
         }
         boolean sounded = sounding(leaver);
@@ -379,6 +381,15 @@ final class Household extends HouseholdDeck {
         advance(2);
         if (leaver.leader == leaver.number && !leaver.facts().leads()) {
             leaver.tell(new RoomEvent.Regrouped(true), t);
+        }
+        mayBeStarted(leaver);
+    }
+
+    /** A step of its own: now and then someone starts the room that has just left. */
+    private void mayBeStarted(EveningRoom leaver) {
+        if (leaver.leader == leaver.number && chance(3)) {
+            advance(1 + next(20));
+            appOther(leaver);
         }
     }
 
