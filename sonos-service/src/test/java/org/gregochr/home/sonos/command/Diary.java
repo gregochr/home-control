@@ -196,11 +196,7 @@ final class Diary {
         if (!silentAndAble(second, able && !audible, opening)) {
             return null;
         }
-        // No long wait may hold back a first try: with none gone out, a minute is all it has.
-        long patience = restores == 0 ? 60 : 210;
-        if (wanted == null || second - wantedAt > OWED_FOR || press != null && !press.music || silence(latest(second))
-                || reached >= 5 || second - Math.max(ableSince, wantedAt) < patience + slowest
-                || reachedAt != UNKNOWN && second - reachedAt <= slowest) {
+        if (notAskedFor(second) || tooSoon(second)) {
             return null;
         }
         if (silenceExcuse != null) {
@@ -212,6 +208,19 @@ final class Diary {
         String found = "check 4: forgotten, silent " + (second - wantedAt) + " s after it sounded or was asked for";
         wanted = null;
         return found;
+    }
+
+    /** Whether no music is waited for: none wanted, or too long ago, or quiet chosen, or tried often enough. */
+    private boolean notAskedFor(long second) {
+        return wanted == null || second - wantedAt > OWED_FOR || press != null && !press.music
+                || silence(latest(second)) || reached >= 5;
+    }
+
+    /** Whether the silence has not yet lasted: no long wait may hold back a first try, so with none gone out, 60 s. */
+    private boolean tooSoon(long second) {
+        long patience = restores == 0 ? 60 : 210;
+        return second - Math.max(ableSince, wantedAt) < patience + slowest
+                || reachedAt != UNKNOWN && second - reachedAt <= slowest;
     }
 
     void sounds(long second) {
