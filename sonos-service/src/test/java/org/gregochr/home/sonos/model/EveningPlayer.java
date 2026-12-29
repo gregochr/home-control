@@ -80,6 +80,8 @@ final class EveningPlayer {
     private final Map<Integer, Integer> dropAt = new HashMap<>();
     private final EveningPresses presses;
     private final Map<Integer, Integer> lostAt = new HashMap<>();
+    /** The losses whose cause is known only when they are told. */
+    private final Map<Integer, EndReason> toldLate = new HashMap<>();
     /** The rooms playing our relay that a new run has not heard yet. */
     private final java.util.Set<Integer> unheard = new java.util.HashSet<>();
     private boolean shutting;
@@ -178,6 +180,9 @@ final class EveningPlayer {
             Speaker speaker = stage.speaker(room);
             // The relay knows nothing of the speaker: a stop it was not told of is found by the read.
             if (at == stage.second && speaker.onRelay() && speaker.station == null) {
+                if (toldLate.containsKey(room)) {
+                    stage.household.lost(speaker, toldLate.remove(room));
+                }
                 owed(room, IdealService.AT_ONCE);
             }
         });
@@ -291,10 +296,10 @@ final class EveningPlayer {
         switch (step.what()) {
             case AWAY -> away(room, step.arg());
             case BACK -> back(room, step.arg().split(" "));
-            case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, SENDS_TIME_OUT_TAKEN -> sends(step);
+            case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, TAKES_LOADS, SENDS_TIME_OUT_TAKEN -> sends(step);
             case SWAPS -> swaps(speaker);
             case SEND_LANDS -> lands(speaker);
-            case LISTENER_LOST -> listenerLost(speaker, EndReason.valueOf(step.arg()));
+            case LISTENER_LOST -> lost(speaker, step.arg().split(" "));
             case SHUTDOWN -> shutting = true;
             case NEW_RUN -> newRun();
             case JOIN -> {
@@ -313,6 +318,7 @@ final class EveningPlayer {
             case NEXT_SEND_FAILS -> service.next = IdealService.Delivery.NEVER_ARRIVED;
             case NEXT_SEND_TIMES_OUT -> service.next = IdealService.Delivery.TIMED_OUT;
             case REFUSES_ADDRESS -> service.refuses = true;
+            case TAKES_LOADS -> service.refuses = false;
             default -> service.takenUnanswered = true;
         }
     }
@@ -384,6 +390,18 @@ final class EveningPlayer {
         shown(step);
     }
 
+    /** A loss by the reason, and, with a second word, told only that many seconds later. */
+    private void lost(Speaker speaker, String[] words) {
+        EndReason reason = EndReason.valueOf(words[0]);
+        if (words.length == 1) {
+            listenerLost(speaker, reason);
+            return;
+        }
+        stage.cutOff(speaker, reason);
+        toldLate.put(speaker.number, reason);
+        lostAt.put(speaker.number, stage.second + Integer.parseInt(words[1]));
+    }
+
     private void listenerLost(Speaker speaker, EndReason reason) {
         stage.household.lost(speaker, reason);
         stage.cutOff(speaker, reason);
@@ -437,6 +455,7 @@ final class EveningPlayer {
         service.stopped = false;
         service.forget();
         lostAt.clear();
+        toldLate.clear();
         unheard.clear();
         for (Speaker speaker : stage.world.speakers) {
             truth.debtLost(speaker.number);

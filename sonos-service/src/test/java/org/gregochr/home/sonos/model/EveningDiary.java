@@ -207,6 +207,7 @@ final class EveningDiary implements EveningPlayer.Watcher {
             case SEND_LANDS -> lands(group, speaker, now);
             case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT -> nextFails = true;
             case REFUSES_ADDRESS, SENDS_TIME_OUT_TAKEN -> refuses = true;
+            case TAKES_LOADS -> refuses = false;
             case JOIN -> {
                 diary.joined(step.room(), stage.household.groups.head(step.room()).number);
                 group.forEach(each -> regrouped.put(each, now));
