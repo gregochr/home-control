@@ -228,7 +228,8 @@ class MemoryTest {
 
         assertThat(memory.of("2").last()).isEqualTo(Last.SILENCE);
         assertThat(memory.of("2").leads()).isFalse();
-        assertThat(memory.of("2").address()).isEqualTo(RELAY);
+        // Section 4: what a speaker said, the address it holds with it, is its own; this one has said nothing.
+        assertThat(memory.of("2").address()).isNull();
         assertThat(memory.of("2").lastKey()).isNotEqualTo(KEY);
     }
 
