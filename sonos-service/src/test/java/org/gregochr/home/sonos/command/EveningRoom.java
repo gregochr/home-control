@@ -118,7 +118,7 @@ final class EveningRoom {
         Restore.Owed owed = facts().owed();
         boolean same = owed == null || key(address).equals(owed.key());
         return reachable ? new Restore.Observation(name(address), same && relay(address), same && direct(address),
-            doing) : Restore.Observation.none();
+            radio(address), doing) : Restore.Observation.none();
     }
 
     /** What the relay has seen since the debt's {@code from}. */

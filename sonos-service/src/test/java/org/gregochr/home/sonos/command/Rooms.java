@@ -20,6 +20,8 @@ final class Rooms {
     static final String RELAY = "relay";
     static final String DIRECT = "direct";
     static final String ALBUM = "album";
+    /** The address of another station of ours. */
+    static final String OTHER_STATION = "other-station";
 
     /** Facts, and the order they were told in. */
     static final class Room {
@@ -213,7 +215,8 @@ final class Rooms {
     }
 
     static Observation seen(String address, Doing doing) {
-        return new Observation(address, RELAY.equals(address), DIRECT.equals(address), doing);
+        boolean ours = RELAY.equals(address) || DIRECT.equals(address) || OTHER_STATION.equals(address);
+        return new Observation(address, RELAY.equals(address), DIRECT.equals(address), ours, doing);
     }
 
     static Evidence nobody() {

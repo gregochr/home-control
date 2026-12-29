@@ -158,13 +158,14 @@ final class Restore {
      * @param address what it holds, or null if nothing answered or the field was not there
      * @param relayed whether that is the debt's relay address
      * @param direct whether that is the station's own address
+     * @param ours whether it is an address of any station of ours, the debt's or not
      * @param doing its transport state
      */
-    record Observation(String address, boolean relayed, boolean direct, Doing doing) {
+    record Observation(String address, boolean relayed, boolean direct, boolean ours, Doing doing) {
 
         /** A read that failed. */
         static Observation none() {
-            return new Observation(null, false, false, Doing.STOPPED);
+            return new Observation(null, false, false, false, Doing.STOPPED);
         }
     }
 

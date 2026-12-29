@@ -328,6 +328,10 @@ class MemoryTest {
     void afterASpellAStopOnOursOrAnEmptyOneIsNobodys() {
         assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, DIRECT).wish().last()).isEqualTo(RoomFacts.Last.MUSIC);
         assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, "").wish().last()).isEqualTo(RoomFacts.Last.MUSIC);
+        assertThat(stoppedAfterASpell(Rooms.OTHER_STATION, Doing.TRANSITIONING, Rooms.OTHER_STATION).wish().last())
+            .isEqualTo(RoomFacts.Last.MUSIC);
+        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, Rooms.OTHER_STATION).wish().last())
+            .isEqualTo(RoomFacts.Last.MUSIC);
         assertThat(stoppedAfterASpell(DIRECT, Doing.TRANSITIONING, DIRECT).wish().last())
             .isEqualTo(RoomFacts.Last.MUSIC);
     }

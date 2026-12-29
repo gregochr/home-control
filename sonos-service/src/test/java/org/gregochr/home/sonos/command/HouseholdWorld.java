@@ -416,6 +416,10 @@ abstract class HouseholdWorld implements ShellWorld {
         } else {
             room.doing = STOPPED;
             room.address = ends == 2 ? Address.EMPTY : room.address;
+            if (!EveningRoom.radio(room.address) && room.address != Address.EMPTY) {
+                // Back going on something that is not ours, its end is theirs (section 3).
+                diaries.get(room.number).wantsNothing();
+            }
         }
         trace(room, "settles " + room.doing + " " + room.address);
         room.report(stationAlive(room), t);
