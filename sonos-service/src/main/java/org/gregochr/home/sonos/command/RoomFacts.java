@@ -43,14 +43,13 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param event the last judgement that made a debt, so that one makes it once
  * @param before the debt before the load now under way
  * @param restoreUntil when the last restore's wait ends
- * @param priorPressAt when music was pressed before the last press for it
  */
 record RoomFacts(Last last, boolean reached, boolean stopSeen, long silencedAt, long pressedAt, boolean asked,
                  long heardAt, boolean stoppedSincePress, boolean undone, Owed owed,
                  boolean playedThere, boolean playedElsewhere, long pausedSince, int missed, long followsSince,
                  long regroupedAt, boolean leads, boolean commandWaiting, boolean judging, boolean closing,
                  boolean resigned, boolean awaitingWord, long wordAt, Set<String> unanswered, Doing said, long event,
-                 Owed before, long restoreUntil, long priorPressAt) {
+                 Owed before, long restoreUntil) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -69,7 +68,7 @@ record RoomFacts(Last last, boolean reached, boolean stopSeen, long silencedAt, 
     static RoomFacts fresh() {
         return new RoomFacts(Last.NONE, false, false, NEVER, NEVER, false, NEVER, false, false, null, false,
             false, NEVER, 0, NEVER, NEVER, true, false, false, false, false, false, NEVER, Set.of(), null, 0, null,
-            NEVER, NEVER);
+            NEVER);
     }
 
     /** Whether the silence is a stop that may be undone: within 30 s of a press whose music was not heard. */
@@ -89,13 +88,17 @@ record RoomFacts(Last last, boolean reached, boolean stopSeen, long silencedAt, 
     }
 
     /**
-     * Whether music was pressed since it was last heard, the debt's own press (the one that made it) not counted: a
-     * stop found by a read may then be older than the press.
+     * Whether music was pressed since it was last heard, the debt's own press (the one that made it) and any before
+     * that not counted: a stop found by a read may then be older than the press.
      */
     boolean otherPressSinceHeard(Owed debt) {
         boolean lastIsOwn = debt.by() == RoomEvent.By.PRESS && pressedAt - debt.madeAt() <= 0;
-        long other = lastIsOwn ? priorPressAt : pressedAt;
-        return other != NEVER && other - heardAt > 0;
+        return !lastIsOwn && pressedSinceHeard();
+    }
+
+    /** Whether music was pressed since it was last heard. */
+    private boolean pressedSinceHeard() {
+        return pressedAt != NEVER && pressedAt - heardAt > 0;
     }
 
     /** Whether it is known to have been paused since before the last press for music. */

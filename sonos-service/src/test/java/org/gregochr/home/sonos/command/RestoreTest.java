@@ -262,6 +262,29 @@ class RestoreTest {
     }
 
     @Test
+    void afterAnAnsweredRestoreAStopReadIsJudgedByTheLoadNotTheCause() {
+        Room lost = room().at(0, judged(Cause.LISTENER_LOST, 1)).at(1, load(RoomEvent.By.RESTORE, DIRECT, false))
+            .at(1, new RoomEvent.Answered(Delivery.ANSWERED, false));
+
+        assertThat(lost.decide(30, seen(DIRECT, Doing.STOPPED), ended(Ended.BY_SPEAKER))).isEqualTo(new Send());
+    }
+
+    @Test
+    void aPressSinceTheMusicWasHeardKeepsWhatPlayedThereFromBeingAPersonsStop() {
+        Room room = unsure(RoomEvent.By.MOVE, true).at(2, new RoomEvent.Press(true, false));
+
+        assertThat(room.decide(30, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(new Send());
+    }
+
+    @Test
+    void theDebtsOwnPressSupersedesAnEarlierOneNeverHeard() {
+        Room room = room().at(0, new RoomEvent.Press(true, true)).at(2, new RoomEvent.Press(true, true))
+            .at(2, load(RoomEvent.By.PRESS, RELAY, false));
+
+        assertThat(room.decide(40, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+    }
+
+    @Test
     void aStopInTheSpellOfARoomOutOfReachIsNotAPersons() {
         Room room = moved().at(1, offline(Doing.TRANSITIONING)).at(20, report(RELAY, Doing.STOPPED));
 

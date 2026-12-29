@@ -54,6 +54,33 @@ class RoomFactsTest {
     }
 
     @Test
+    void aPlainPlayOnTheStationsOwnAddressCountsOnlyWhileADebtForItIsOpen() {
+        Room open = loaded(RoomEvent.By.MOVE, DIRECT, false)
+            .at(9, new RoomEvent.PlainPlay(KEY, DIRECT, Loaded.DIRECT));
+        assertThat(open.owed().cause()).isEqualTo(Cause.PRESSED);
+        assertThat(open.owed().madeAt()).isEqualTo(seconds(9));
+        assertThat(loaded(RoomEvent.By.MOVE, DIRECT, false)
+            .at(9, new RoomEvent.PlainPlay("other", DIRECT, Loaded.DIRECT)).owed().cause()).isEqualTo(Cause.LOADED);
+    }
+
+    @Test
+    void whatExcusesAStopForItsCauseEndsWithAnAnsweredRestore() {
+        Room answered = room().at(0, judged(Cause.STATION_FAILED, 1)).at(1, load(RoomEvent.By.RESTORE, DIRECT, false))
+            .at(1, new RoomEvent.Answered(Delivery.ANSWERED, false));
+        Room refused = room().at(0, judged(Cause.STATION_FAILED, 1)).at(1, load(RoomEvent.By.RESTORE, DIRECT, false))
+            .at(1, new RoomEvent.Answered(Delivery.ANSWERED, true));
+
+        assertThat(answered.owed().restored()).isTrue();
+        assertThat(refused.owed().restored()).isFalse();
+        assertThat(stopped(refused, listening()).facts().last()).isEqualTo(Last.NONE);
+        answered.at(1, judged(Cause.STATION_FAILED, 2));
+        assertThat(answered.owed().restored()).isFalse();
+        answered.at(1, load(RoomEvent.By.RESTORE, DIRECT, false))
+            .at(1, new RoomEvent.Answered(Delivery.ANSWERED, false));
+        assertThat(stopped(answered, listening()).facts().last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
     void aRestoreKeepsTheAgeCountsATryAndWaitsLonger() {
         Restore.Owed owed = restored().owed();
 

@@ -44,7 +44,6 @@ final class RoomChange {
     private long event;
     private Owed before;
     private long restoreUntil;
-    private long priorPressAt;
 
     RoomChange(RoomFacts facts) {
         last = facts.last();
@@ -75,14 +74,13 @@ final class RoomChange {
         event = facts.event();
         before = facts.before();
         restoreUntil = facts.restoreUntil();
-        priorPressAt = facts.priorPressAt();
     }
 
     RoomFacts facts() {
         return new RoomFacts(last, reached, stopSeen, silencedAt, pressedAt, asked, heardAt, stoppedSincePress, undone,
             owed, playedThere, playedElsewhere, pausedSince, missed, followsSince, regroupedAt, leads,
             commandWaiting, judging, closing, resigned, awaitingWord, wordAt, unanswered, said, event, before,
-            restoreUntil, priorPressAt);
+            restoreUntil);
     }
 
     void apply(RoomEvent what, long now) {
@@ -123,7 +121,6 @@ final class RoomChange {
         }
         last = Last.MUSIC;
         stopSeen = false;
-        priorPressAt = pressedAt;
         pressedAt = now;
         asked = true;
         stoppedSincePress = false;
@@ -152,7 +149,8 @@ final class RoomChange {
             : RoomFacts.firstDue(Cause.LOADED, load.loaded(), now);
         owed = new Owed(load.key(), own ? owed.cause() : Cause.LOADED, own ? owed.madeAt() : now, now, due, tries,
             load.loaded(), Delivery.UNSURE, own ? owed.by() : load.by(),
-            load.replacedPlaying(), load.address(), load.replaced());
+            load.replacedPlaying(), load.address(), load.replaced(),
+            own && owed.restored());
         if (own) {
             restoreUntil = due;
         }
@@ -178,8 +176,11 @@ final class RoomChange {
             return;
         }
         owed = owed.answered(answer.how());
+        if (answer.how() == Delivery.ANSWERED && !answer.failed() && owed.tries() > 0) {
+            owed = owed.restoreAnswered();
+        }
         if (answer.failed()) {
-            owed = owed.because(owed.cause(), owed.from(), now);
+            owed = owed.dueAt(now);
             restoreUntil = RoomFacts.NEVER;
         }
         if (answer.how() == Delivery.UNSURE) {
@@ -190,11 +191,11 @@ final class RoomChange {
     }
 
     private void plainPlay(RoomEvent.PlainPlay play, long now) {
-        if (play.loaded() != Loaded.RELAY) {
+        if (play.loaded() != Loaded.RELAY && (owed == null || !owed.key().equals(play.key()))) {
             return;
         }
         owed = new Owed(play.key(), Cause.PRESSED, now, now, RoomFacts.firstDue(Cause.PRESSED, play.loaded(), now), 0,
-            play.loaded(), Delivery.ANSWERED, RoomEvent.By.PRESS, false, play.address(), null);
+            play.loaded(), Delivery.ANSWERED, RoomEvent.By.PRESS, false, play.address(), null, false);
         asked = false;
         since();
     }
@@ -225,7 +226,7 @@ final class RoomChange {
         Loaded loaded = seen.relayed() ? Loaded.RELAY : Loaded.DIRECT;
         String key = owed == null ? "" : owed.key();
         owed = new Owed(key, Cause.LOADED, now, now, RoomFacts.firstDue(Cause.LOADED, loaded, now), 0, loaded,
-            Delivery.ANSWERED, null, false, seen.address(), null);
+            Delivery.ANSWERED, null, false, seen.address(), null, false);
         since();
         return true;
     }
@@ -304,7 +305,7 @@ final class RoomChange {
 
     /** The stops that are nobody's doing: the row decides at the next read. */
     private boolean exempt(Observation seen, Evidence evidence) {
-        if (owed == null) {
+        if (owed == null || owed.restored()) {
             return false;
         }
         return switch (owed.cause()) {
@@ -348,7 +349,7 @@ final class RoomChange {
         long due = dueNoEarlier(RoomFacts.firstDue(cause, judged.loaded(), now));
         if (owed == null || soundedSinceMade()) {
             owed = new Owed(judged.key(), cause, now, now, due, 0, judged.loaded(), Delivery.ANSWERED, null,
-                false, judged.address(), null);
+                false, judged.address(), null, false);
         } else {
             owed = owed.because(cause, now, due);
         }
@@ -361,7 +362,7 @@ final class RoomChange {
         if (ours && last != Last.SILENCE && !resigned) {
             if (owed == null || soundedSinceMade()) {
                 owed = new Owed(offline.key(), Cause.OUT_OF_REACH, now, now, now + Restore.OWED_FOR, 0,
-                    offline.loaded(), Delivery.ANSWERED, null, false, offline.address(), null);
+                    offline.loaded(), Delivery.ANSWERED, null, false, offline.address(), null, false);
             } else {
                 owed = owed.because(Cause.OUT_OF_REACH, now, now + Restore.OWED_FOR);
             }
@@ -375,7 +376,7 @@ final class RoomChange {
         boolean sounding = shut.address() != null && (said == Doing.PLAYING || said == Doing.TRANSITIONING);
         if (owed == null && sounding && last != Last.SILENCE) {
             owed = new Owed(shut.key(), Cause.HANDED_BACK, now, now, now, 0, shut.loaded(), Delivery.ANSWERED,
-                null, false, shut.address(), null);
+                null, false, shut.address(), null, false);
             since();
         }
     }
@@ -391,7 +392,6 @@ final class RoomChange {
             stopSeen = from.stopSeen();
             silencedAt = from.silencedAt();
             pressedAt = from.pressedAt();
-            priorPressAt = from.priorPressAt();
             asked = from.asked();
             stoppedSincePress = from.stoppedSincePress();
             undone = from.undone();

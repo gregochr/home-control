@@ -9,6 +9,10 @@ import java.util.List;
  * finds the leader, takes its lock, reads, asks, applies the answer and sends, and asks again with everything fresh
  * right before the send. Nothing outside it decides whether music comes back. No I/O, no locks, no clock, no logger
  * and no state; every input has exactly one answer.
+ *
+ * <p>Two things the words of 3.5 allow for have no code here, as they can never be true of a debt still open: a debt
+ * whose music has been heard is paid at once, so no open debt is one that "has been heard", and an out of reach room
+ * has no "sound since" to make a later stop a person's.
  */
 final class Restore {
 
@@ -68,31 +72,45 @@ final class Restore {
      * @param replacedPlaying whether the room played what the load replaced
      * @param address the address loaded, or held
      * @param replaced the address the load replaced, or null if not known
+     * @param restored whether a restore of this debt has been answered: its cause then excuses no stop
      */
     record Owed(String key, Cause cause, long madeAt, long from, long due, int tries, Loaded loaded,
-                Delivery delivery, RoomEvent.By by, boolean replacedPlaying, String address, String replaced) {
+                Delivery delivery, RoomEvent.By by, boolean replacedPlaying, String address, String replaced,
+                boolean restored) {
 
         /** Whether it was a move of a room heard playing. */
         boolean movedSounding() {
             return by == RoomEvent.By.MOVE && replacedPlaying;
         }
 
-        /** This debt with another cause, counted from another moment. */
+        /** This debt with another cause, counted from another moment: an event of its own, not yet restored. */
         Owed because(Cause why, long since, long next) {
             return new Owed(key, why, madeAt, since, next, tries, loaded, delivery, by, replacedPlaying,
-                address, replaced);
+                address, replaced, false);
         }
 
         /** This debt with its load's answer. */
         Owed answered(Delivery how) {
             return new Owed(key, cause, madeAt, from, due, tries, loaded, how, by, replacedPlaying,
-                address, replaced);
+                address, replaced, restored);
+        }
+
+        /** This debt, its restore answered. */
+        Owed restoreAnswered() {
+            return new Owed(key, cause, madeAt, from, due, tries, loaded, delivery, by, replacedPlaying, address,
+                replaced, true);
+        }
+
+        /** This debt due at another moment. */
+        Owed dueAt(long next) {
+            return new Owed(key, cause, madeAt, from, next, tries, loaded, delivery, by, replacedPlaying, address,
+                replaced, restored);
         }
 
         /** This debt with an age of its own, and tries. */
         Owed aged(long made, int count) {
             return new Owed(key, cause, made, from, due, count, loaded, delivery, by, replacedPlaying,
-                address, replaced);
+                address, replaced, restored);
         }
     }
 
@@ -349,7 +367,8 @@ final class Restore {
         if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING) {
             return facts.closing() ? new Leave(Why.CHOSEN_ELSE) : new Wait(now + ASLEEP);
         }
-        if (owed.replacedPlaying() || facts.playedThere()) {
+        boolean playedThen = owed.replacedPlaying() || facts.playedThere();
+        if (playedThen && !facts.otherPressSinceHeard(owed)) {
             return new Leave(seen.doing() == Doing.PAUSED ? Why.PAUSED : Why.STOPPED_BY_PERSON);
         }
         return theLoad(facts, owed, seen, heard, now);
@@ -380,6 +399,10 @@ final class Restore {
     }
 
     private static boolean byItsColumn(Owed owed, Evidence heard) {
+        if (owed.restored()) {
+            // Judged as after any load: what excused a stop for its cause is over.
+            return owed.movedSounding() && heard.joined();
+        }
         return switch (owed.cause()) {
             case LOADED -> owed.movedSounding() && heard.joined();
             case LISTENER_LOST -> heard.ending() == Ended.BY_SPEAKER;

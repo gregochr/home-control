@@ -219,7 +219,7 @@ public final class Evenings {
         evening("H1", "fine for an hour, listener lost, still says PLAYING").sounding()
             .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").hears(120, 1, Sound.RADIO);
         evening("H2", "the listener dropped as stuck, then STOPPED").sounding()
-            .at(10, What.LISTENER_LOST, "WRITE_STUCK").at(11, What.GIVES_UP).hears(120, 1, Sound.RADIO);
+            .at(10, What.LISTENER_LOST, "WRITE_STUCK").at(10, What.GIVES_UP).hears(120, 1, Sound.RADIO);
         evening("H3", "the speaker closed the connection itself and reads STOPPED, report lost").sounding()
             .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").unreported(11, What.APP_STOP, "")
             .hears(200, 0, Sound.SILENT);
@@ -245,9 +245,9 @@ public final class Evenings {
         evening("M1", "play pressed on a stopped relay address, the speaker never connects")
             .room(Address.RADIO_RELAY, State.STOPPED).at(5, What.CANT_REACH_RELAY)
             .at(10, What.DECK_PLAY, "REACHES").hears(120, 1, Sound.RADIO);
-        evening("M2", "play pressed at 9:55 of an open debt and it ran, no sound").quiet()
+        evening("M2", "play pressed at 8:15 of an open debt and it ran, no sound").quiet()
             .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
-            .at(605, What.DECK_PLAY, "REACHES").at(620, What.STATION_OPENS).hears(900, ANY, Sound.RADIO);
+            .at(505, What.DECK_PLAY, "REACHES").at(620, What.STATION_OPENS).hears(900, ANY, Sound.RADIO);
     }
 
     private static void moreFromTheSecondReview() {
@@ -299,6 +299,18 @@ public final class Evenings {
         evening("W4b", "stopped at 3 s before anyone connected, restored, stopped again at 12 s").quiet()
             .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.APP_STOP)
             .at(22, What.APP_STOP).at(30, What.STATION_OPENS).hears(300, 1, Sound.SILENT);
+        evening("X1", "listener dropped as stuck, restored and answered, stopped in the app while it opens")
+            .sounding().at(10, What.LISTENER_LOST, "WRITE_STUCK").at(11, What.APP_STOP).hears(200, 1, Sound.SILENT);
+        evening("X2", "a move of a sounding room times out, play pressed and refused, the old address found stopped")
+            .room(Address.RADIO_DIRECT, State.PLAYING).at(10, What.MOVE, "TIMES_OUT")
+            .unreported(11, What.APP_STOP, "").at(12, What.DECK_PLAY, "NEVER_REACHES").hears(200, ANY, Sound.RADIO);
+        evening("X3", "pressed, never heard, pressed again, found stopped, and again after the restore").quiet()
+            .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(12, What.PLAY_FAVOURITE, "RADIO ANSWERED").unreported(13, What.APP_STOP, "")
+            .unreported(25, What.APP_STOP, "").at(30, What.STATION_OPENS).hears(300, 1, Sound.SILENT);
+        evening("X4", "owed and no sound yet, an album chosen in the app, which ends by itself 5 minutes later").quiet()
+            .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(12, What.APP_PLAY, "ALBUM").at(312, What.GIVES_UP).hears(900, 0, Sound.SILENT);
         evening("W5a", "away 11 min, back playing; an hour later a release").sounding().at(100, What.AWAY)
             .at(760, What.BACK, "PLAYING").at(4400, What.SHUTDOWN).hears(4460, 1, Sound.RADIO);
         evening("W5b", "away 11 min, back playing; an hour later another drop").sounding().at(100, What.AWAY)
