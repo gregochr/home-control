@@ -235,7 +235,10 @@ final class SpeakerHistory {
             settled = state;
         }
         if (state == TransportState.STOPPED || state == TransportState.PAUSED) {
-            quietSeen = at.seq();
+            // A pause leaves the address it paused: one that shows none is of before anything was loaded, however late.
+            if (!"".equals(uri)) {
+                quietSeen = at.seq();
+            }
             stirred = 0;
         } else if (stirred == 0) {
             stirred = at.seq();
