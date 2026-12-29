@@ -77,7 +77,7 @@ final class IdealService {
     boolean takenUnanswered;
     boolean stopped;
     int restores;
-    EveningPlayer.Watcher watcher = new EveningPlayer.Watcher() { };
+    Watcher watcher = new Watcher() { };
     Flaw flaw = Flaw.NONE;
     /** What the model's judge said against a load it had itself allowed. */
     final List<String> judged = new ArrayList<>();

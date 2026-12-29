@@ -12,12 +12,13 @@ import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.evening.Evening;
 import org.gregochr.home.sonos.evening.Evening.Sound;
 import org.gregochr.home.sonos.evening.Evening.Step;
+import org.gregochr.home.sonos.evening.Evening.What;
 
 /**
  * Writes an evening's {@link Diary} from the steps given and what the household then does: it asks the stage what the
  * speakers hold and sound, and nothing of the service or of {@link Truth}.
  */
-final class EveningDiary implements EveningPlayer.Watcher {
+final class EveningDiary implements Watcher {
 
     /** Seconds a speaker needs to open an address, when the station is not slow. */
     private static final int OPENS = 3;
@@ -206,8 +207,7 @@ final class EveningDiary implements EveningPlayer.Watcher {
             case NEW_RUN -> newRun(now);
             case SEND_LANDS -> lands(group, speaker, now);
             case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT -> nextFails = true;
-            case REFUSES_ADDRESS, SENDS_TIME_OUT_TAKEN -> refuses = true;
-            case TAKES_LOADS -> refuses = false;
+            case REFUSES_ADDRESS, SENDS_TIME_OUT_TAKEN, TAKES_LOADS -> refuses = step.what() != What.TAKES_LOADS;
             case JOIN -> {
                 diary.joined(step.room(), stage.household.groups.head(step.room()).number);
                 group.forEach(each -> regrouped.put(each, now));
