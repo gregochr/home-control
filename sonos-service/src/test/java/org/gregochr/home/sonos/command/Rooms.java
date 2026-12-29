@@ -138,7 +138,7 @@ final class Rooms {
         }
 
         Restore.Decision decide(long second, Observation seen, Evidence heard) {
-            return Restore.decide(facts, seen, counted(heard), seconds(second));
+            return Restore.decide(facts, seen, counted(heard), seconds(second), true);
         }
 
         Restore.Decision decideWithNoHeir(long second, Observation seen, Evidence heard) {

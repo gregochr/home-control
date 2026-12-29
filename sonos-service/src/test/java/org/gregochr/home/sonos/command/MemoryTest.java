@@ -308,7 +308,7 @@ class MemoryTest {
 
         RoomFacts facts = memory.of(ROOM);
         assertThat(facts.owed().madeAt()).isEqualTo(seconds(1));
-        assertThat(Restore.decide(facts, Restore.Observation.none(), Restore.Evidence.none(), seconds(601)))
+        assertThat(Restore.decide(facts, Restore.Observation.none(), Restore.Evidence.none(), seconds(601), true))
             .isEqualTo(new Restore.Leave(Restore.Why.EXPIRED));
     }
 

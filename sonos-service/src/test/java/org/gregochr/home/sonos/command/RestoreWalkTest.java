@@ -141,7 +141,11 @@ class RestoreWalkTest {
             for (Observation seen : READS) {
                 for (Evidence heard : HEARD) {
                     for (long later : LATER) {
-                        check(room, seen, heard, 6 + later, broken, rows);
+                        check(room, seen, heard, 6 + later, true, broken, rows);
+                        // Asked again where no heir is known of the room that leads instead.
+                        if (!room.facts().leads()) {
+                            check(room, seen, heard, 6 + later, false, broken, rows);
+                        }
                     }
                 }
             }
@@ -153,20 +157,24 @@ class RestoreWalkTest {
                 .boxed().toList());
     }
 
-    private static void check(Room room, Observation seen, Evidence heard, long second, List<String> broken,
-                              Set<Integer> rows) {
+    private static void check(Room room, Observation seen, Evidence heard, long second, boolean heirKnown,
+                              List<String> broken, Set<Integer> rows) {
         RoomFacts facts = room.facts();
-        Restore.Decision decision = room.decide(second, seen, heard);
+        Restore.Decision decision = heirKnown ? room.decide(second, seen, heard)
+            : room.decideWithNoHeir(second, seen, heard);
         long now = seconds(second);
         String wrong = switch (decision) {
-            case Restore.Send _ -> wrongSend(facts, seen, room.counted(heard), now);
-            case Restore.Wait wait -> wrongWait(room, seen, heard, now, wait);
-            case Restore.Leave leave -> wrongLeave(facts, seen, leave.why(), now);
+            case Restore.Send _ -> wrongSend(facts, seen, room.counted(heard), now, heirKnown);
+            case Restore.Wait wait -> wrongWait(room, seen, heard, now, wait, heirKnown);
+            case Restore.Leave leave -> !heirKnown && leave.why() == Why.HANDED_ON ? "handed to nobody"
+                : wrongLeave(facts, seen, leave.why(), now);
         };
         if (wrong != null && broken.size() < 5) {
             broken.add(wrong + ": " + facts + " " + seen + " " + heard + " at " + second);
         }
-        rows.add(row(facts, seen, decision, now));
+        if (heirKnown) {
+            rows.add(row(facts, seen, decision, now));
+        }
     }
 
     private static boolean follows(Observation seen) {
@@ -191,7 +199,8 @@ class RestoreWalkTest {
             && (seen.direct() || seen.relayed() && heard.connectedSent() && heard.joinedSent());
     }
 
-    private static String wrongSend(RoomFacts facts, Observation seen, Evidence heard, long now) {
+    private static String wrongSend(RoomFacts facts, Observation seen, Evidence heard, long now,
+                                    boolean heirKnown) {
         String address = wrongAddress(facts, seen);
         if (address != null) {
             return address;
@@ -203,7 +212,7 @@ class RestoreWalkTest {
         if (!facts.closing() && !neverSounds && sounds(seen, heard)) {
             return "sent on sound";
         }
-        return theRoomsToSend(facts, now) ? null : "sent when not the room's to send";
+        return theRoomsToSend(facts, now, heirKnown) ? null : "sent when not the room's to send";
     }
 
     private static String wrongAddress(RoomFacts facts, Observation seen) {
@@ -218,11 +227,14 @@ class RestoreWalkTest {
         return chosen && replaced != null && !seen.address().equals(replaced) ? "sent over something else" : null;
     }
 
-    private static boolean theRoomsToSend(RoomFacts facts, long now) {
-        return facts.leads() && (facts.closing() || facts.owed().tries() < 5) && !expired(facts, now);
+    /** The leader's; or, at shutdown with no heir known, whoever the read says holds what is owed (row 7). */
+    private static boolean theRoomsToSend(RoomFacts facts, long now, boolean heirKnown) {
+        boolean theirs = facts.leads() || facts.closing() && !heirKnown;
+        return theirs && (facts.closing() || facts.owed().tries() < 5) && !expired(facts, now);
     }
 
-    private static String wrongWait(Room room, Observation seen, Evidence heard, long now, Restore.Wait wait) {
+    private static String wrongWait(Room room, Observation seen, Evidence heard, long now, Restore.Wait wait,
+                                    boolean heirKnown) {
         RoomFacts facts = room.facts();
         if (facts.closing() && !facts.commandWaiting()) {
             return "waited at shutdown";
@@ -234,7 +246,8 @@ class RestoreWalkTest {
         if (facts.asked() || facts.regroupedAt() != RoomFacts.NEVER) {
             return null;
         }
-        Restore.Decision then = Restore.decide(facts, seen, room.counted(heard), wait.until());
+        Evidence counted = room.counted(heard);
+        Restore.Decision then = Restore.decide(facts, seen, counted, wait.until(), heirKnown);
         return then.equals(new Restore.Leave(Why.STOPPED_BY_PERSON)) ? "waiting made a stop a person's" : null;
     }
 

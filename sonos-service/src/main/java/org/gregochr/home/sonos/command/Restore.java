@@ -340,19 +340,6 @@ final class Restore {
      * @param seen what the speaker says, fresh
      * @param heard what the relay has seen of its listeners
      * @param now the ticker reading
-     * @return the answer, where the room that leads this music is known if it is not this one
-     */
-    static Decision decide(RoomFacts facts, Observation seen, Evidence heard, long now) {
-        return decide(facts, seen, heard, now, true);
-    }
-
-    /**
-     * Decides, by the first row that fits.
-     *
-     * @param facts what is known of the room
-     * @param seen what the speaker says, fresh
-     * @param heard what the relay has seen of its listeners
-     * @param now the ticker reading
      * @param heirKnown where another room leads this music, whether it is known which
      * @return the answer
      */
