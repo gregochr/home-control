@@ -399,6 +399,7 @@ final class EveningPlayer implements ShellWorld {
 
     private void back(EveningRoom room, String[] words) {
         room.reachable = true;
+        room.unreadSinceSpell = true;
         room.doing = Restore.Doing.valueOf(words[0]);
         if (words.length > 1 && !words[1].equals("STALE")) {
             room.address = Address.valueOf(words[1]);

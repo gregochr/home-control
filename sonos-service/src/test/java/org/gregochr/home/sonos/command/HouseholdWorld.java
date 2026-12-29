@@ -32,7 +32,9 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE, CHECK, GAP }
+    enum Draw {
+        SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE, CHECK, GAP, RECHECK
+    }
 
     /** A speaker check's read on its way: what it saw at the look, and how many reports had come by then. */
     private record Check(EveningRoom room, long due, long looked, Mark mark, long reports, RoomEvent.Seen seen) {
@@ -254,13 +256,17 @@ abstract class HouseholdWorld implements ShellWorld {
             return;
         }
         diaries.get(room.number).checked(t);
-        if (room.said == room.doing) {
+        // LinkReactions.statusChanged: a player back on line is read in full, whatever it shows.
+        boolean back = room.unreadSinceSpell;
+        room.unreadSinceSpell = false;
+        if (room.said == room.doing && !back) {
             return;
         }
+        Draw stream = room.said == room.doing ? Draw.RECHECK : Draw.CHECK;
         trace(room, "the probe finds " + room.doing);
         RoomEvent.Seen seen = new RoomEvent.Seen(room.observation(), room.heard(stationAlive(room)),
             RoomEvent.From.READ, RoomFacts.NEVER);
-        checks.add(new Check(room, t + draw(Draw.CHECK, Weights.CHECK_TOLD_AFTER), t, book.mark(t),
+        checks.add(new Check(room, t + draw(stream, Weights.CHECK_TOLD_AFTER), t, book.mark(t),
             book.reports(room.name()), seen));
     }
 

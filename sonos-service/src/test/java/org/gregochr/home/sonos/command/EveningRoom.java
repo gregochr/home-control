@@ -30,6 +30,8 @@ final class EveningRoom {
     Restore.Doing doing;
     Restore.Doing said;
     boolean reachable = true;
+    /** Back from a spell and not yet checked: the first check answered reads in full, whatever it finds. */
+    boolean unreadSinceSpell;
     boolean listener;
     long connectedAt = LONG_AGO;
     long lastAudio = LONG_AGO;

@@ -200,7 +200,8 @@ final class EveningShell {
 
     /** The speaker check asks: a state that differs from the last told is read in full. */
     void check(EveningRoom room) {
-        if (room.reachable && room.said != room.doing) {
+        if (room.reachable && (room.said != room.doing || room.unreadSinceSpell)) {
+            room.unreadSinceSpell = false;
             room.probed(world.second(), newRead(room));
         }
     }

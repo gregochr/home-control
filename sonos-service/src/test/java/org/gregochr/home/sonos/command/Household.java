@@ -140,7 +140,6 @@ final class Household extends HouseholdDeck {
         trace(room, "the person: " + kind + (lost ? " (report lost)" : " told after " + by)
             + (byRule == null ? "" : " excused: " + byRule));
         String why = Excuses.notSomeones(byRule);
-        // Sent once the diary has it: thrown away for a gap, this act is taken back, and the read tells of it.
         if (lost) {
             diary.lost(kind, t, room.address, room.doing, why);
         } else {
@@ -215,6 +214,7 @@ final class Household extends HouseholdDeck {
     private void returns(EveningRoom room) {
         Restore.Doing doing = one(Weights.BACK_DOING);
         room.reachable = true;
+        room.unreadSinceSpell = true;
         room.opening = false;
         boolean stoodQuiet = !moving(room);
         if (doing == STOPPED && chance(Weights.BACK_HOLDING_NOTHING)) {
