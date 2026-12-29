@@ -103,7 +103,7 @@ final class Service {
 
     /** The relay's own threads: a read or a wait, a little later, unless the service is gone by then. */
     private void aside(Runnable task) {
-        world.in(20 + world.random.nextInt(200), () -> {
+        world.in(20 + world.draws("service thread").nextInt(200), () -> {
             if (!dead) {
                 task.run();
             }
@@ -138,7 +138,7 @@ final class Service {
                 // A queue is per room, so a press on one room of a group can run after a later press on another: any
                 // order of the rooms' queues can be the real one.
                 var served = new ArrayList<>(states.catalogue().rooms());
-                Collections.shuffle(served, world.order);
+                Collections.shuffle(served, world.draws("queue order"));
                 for (var room : served) {
                     ran |= QueueSteps.runNext(queues, SonosKinds.room(room.key()));
                 }

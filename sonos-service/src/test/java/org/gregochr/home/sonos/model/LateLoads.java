@@ -29,6 +29,7 @@ final class LateLoads {
         }
         after[to.number - 1] = 0;
         to.replacedByUs = true;
+        to.replaced = to.uri;
         to.ourUri = uri;
         world.log("set " + Household.kind(uri) + " to " + to.number + " times out, and will land");
         world.in(late, () -> lands(to, uri));

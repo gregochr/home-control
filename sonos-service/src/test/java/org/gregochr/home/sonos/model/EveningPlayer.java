@@ -254,7 +254,7 @@ final class EveningPlayer {
         truth.pressRan(group, stage.world.now());
         // Section 5, wasThere: the address the load was to replace, that load unsure.
         speaker.replacedByUs = words[1].equals("TIMES_OUT") && !speaker.uri.equals(uri);
-        stage.extra(speaker.number).replaced = speaker.uri;
+        speaker.replaced = speaker.uri;
         switch (words[1]) {
             case "ANSWERED" -> stage.take(speaker, uri, TransportState.TRANSITIONING);
             case "TIMES_OUT_STOPPED" -> stage.take(speaker, uri, TransportState.STOPPED);
@@ -299,7 +299,8 @@ final class EveningPlayer {
         service.asked(speaker.number);
         truth.pressedMusic(group, stage.world.now(), true);
         // Section 2: "A plain play of a room that has SOUND is HEARD at the press."
-        if (speaker.reachable && Stage.ours(speaker.uri) && stage.sound(speaker.number) != Sound.SILENT) {
+        if (speaker.reachable && Stage.ours(speaker.uri) && !speaker.holdsReplaced()
+            && stage.sound(speaker.number) != Sound.SILENT) {
             group.forEach(truth::playing);
         }
         if (!arg.equals("NEVER_REACHES")) {

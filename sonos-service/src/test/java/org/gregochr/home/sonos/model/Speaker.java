@@ -35,7 +35,7 @@ import org.gregochr.home.sonos.relay.EndReason;
  * A failed command may or may not have been carried out           our own client's time-out; both drawn
  * One never sent is known so (no route) or only times out        CallResult's kinds; both drawn
  * An address timed out here is still taken, later                  the timeout is ours alone, so it can happen; how
- *   and the speaker stands stopped, no Play having followed        late (3 s to 7 min) and how often are assumed
+ *   and the speaker stands stopped, no Play having followed        late is assumed
  * </pre>
  */
 final class Speaker {
@@ -65,6 +65,8 @@ final class Speaker {
     String ourStation = "";
     /** A load of ours timed out unsent: the address still held counts to the service as the replaced one. */
     boolean replacedByUs;
+    /** The address that load was to replace. */
+    String replaced = "";
     boolean leftOver;
     /** What the next run was first told or read of a left-over room; and whether a press there wants music. */
     TransportState firstHeard;
@@ -115,6 +117,14 @@ final class Speaker {
     }
 
     /** Whether sound comes out: on the relay only to a listener that takes it, else from a source that works. */
+    /**
+     * Whether it still holds what a load of ours was to replace. Version 3, section 1: that "never has" sound, even
+     * where it is a station's own address.
+     */
+    boolean holdsReplaced() {
+        return replacedByUs && uri.equals(replaced);
+    }
+
     boolean audible() {
         return state == TransportState.PLAYING && !hollow && (!onRelay() || station != null && !station.silentNow());
     }

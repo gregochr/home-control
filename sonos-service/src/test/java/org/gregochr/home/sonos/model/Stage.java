@@ -33,7 +33,6 @@ final class Stage {
         /** The second it opens the station's own address it was given, or -1. */
         int opensAt = -1;
         /** What an unsure load of ours was to replace. */
-        String replaced;
         /** The address of a load that timed out and may yet land. */
         String inFlight;
     }
@@ -147,7 +146,7 @@ final class Stage {
         extra(speaker.number).fed = true;
         extra(speaker.number).opensAt = -1;
         speaker.sounding = world.truth.room(speaker.number).play;
-        if (ours(speaker.uri)) {
+        if (ours(speaker.uri) && !speaker.holdsReplaced()) {
             household.groups.of(speaker.number).forEach(world.truth::playing);
         }
         household.shown(speaker.number, speaker.state, speaker.sounding);

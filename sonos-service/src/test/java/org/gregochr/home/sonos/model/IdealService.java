@@ -179,7 +179,7 @@ final class IdealService {
             return;
         }
         Truth truth = stage.world.truth;
-        if (Stage.ours(speaker.uri) && stage.sound(number) != Sound.SILENT) {
+        if (Stage.ours(speaker.uri) && !speaker.holdsReplaced() && stage.sound(number) != Sound.SILENT) {
             stage.household.groups.of(number).forEach(truth::playing);
             watches.remove(number);
         } else if (!may(number)) {
@@ -235,7 +235,7 @@ final class IdealService {
             follows(speaker, watch);
             return true;
         }
-        boolean wasThere = speaker.replacedByUs && speaker.uri.equals(stage.extra(speaker.number).replaced);
+        boolean wasThere = speaker.holdsReplaced();
         boolean outOfReach = stage.world.truth.room(speaker.number).cause == Room.Cause.OUT_OF_REACH;
         // Row 14: an empty speaker that is moving was chosen so; rows 12 and 13 need it stopped or paused.
         if (!wasThere && !(speaker.uri.isEmpty() && outOfReach) || speaker.uri.isEmpty() && speaker.moving()) {

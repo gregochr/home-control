@@ -68,7 +68,7 @@ final class ModelTransport extends QuietTransport {
     @Override
     <T> CallResult<T> call(PlayerId player, Step step, Supplier<CallResult<T>> work) {
         Speaker speaker = speaker(player);
-        world.spend(world.latency());
+        world.spend(world.latency(speaker.number));
         CallResult<T> done = !speaker.reachable || speaker.vanished ? notDone(step) : work.get();
         return done;
     }
@@ -82,7 +82,10 @@ final class ModelTransport extends QuietTransport {
             if (fault == Fault.BEFORE) {
                 CallResult<T> failed = notDone(step);
                 world.log(by + ": " + what + " to " + number(player) + " fails, not done (" + failed.kind() + ")");
-                speaker(player).replacedByUs |= step == Step.SET_URI && failed instanceof CallResult.TimedOut<T>;
+                if (step == Step.SET_URI && failed instanceof CallResult.TimedOut<T>) {
+                    speaker(player).replacedByUs = true;
+                    speaker(player).replaced = speaker(player).uri;
+                }
                 return failed;
             }
             world.log(by + ": " + what + " to " + number(player)
@@ -100,7 +103,7 @@ final class ModelTransport extends QuietTransport {
      * of the two a real failure gives is the network's, so both are drawn.
      */
     private <T> CallResult<T> notDone(Step step) {
-        return world.random.nextBoolean() ? CallResult.noRoute(step) : new CallResult.TimedOut<>(step);
+        return world.draws("failure kind").nextBoolean() ? CallResult.noRoute(step) : new CallResult.TimedOut<>(step);
     }
 
     /** Something done {@code after} milliseconds into a load of ours. */
@@ -197,7 +200,7 @@ final class ModelTransport extends QuietTransport {
     private void pressed(PlayerId coordinator) {
         Speaker speaker = speaker(coordinator);
         // Section 2: "A plain play of a room that has SOUND is HEARD at the press."
-        if (Household.ourStation(speaker.uri) && speaker.audible()) {
+        if (Household.ourStation(speaker.uri) && speaker.audible() && !speaker.holdsReplaced()) {
             household.groups.of(speaker.number).forEach(world.truth::playing);
         }
         boolean owedDirect = Household.ourStation(speaker.uri) && world.truth.holdsDebt(speaker.number);
@@ -372,7 +375,7 @@ final class ModelTransport extends QuietTransport {
             Speaker speaker = speaker(coordinator);
             world.truth.silenceReached(household.groups.of(speaker.number));
             if (speaker.moving()) {
-                household.stop(speaker, world.pausedState());
+                household.stop(speaker, world.pausedState(speaker.number));
                 household.report(speaker);
             }
             return new CallResult.Ok<>(null);

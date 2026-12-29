@@ -70,7 +70,7 @@ final class Groups {
         changedAt = world.now();
         readSeq++;
         Topology now = topology();
-        long at = Math.max(lastDelivery, world.now() + world.reportDelay() * 1_000_000L);
+        long at = Math.max(lastDelivery, world.now() + world.reportDelay(0) * 1_000_000L);
         lastDelivery = at;
         world.in((at - world.now()) / 1_000_000L, () -> {
             world.log("the grouping arrives: " + now.groups().stream()
@@ -174,7 +174,7 @@ final class Groups {
         world.in(millis, () -> {
             speaker.vanished = false;
             // Whether it remembers what it held is not known.
-            if (world.random.nextBoolean()) {
+            if (world.draws("comes back", number).nextBoolean()) {
                 speaker.uri = "";
                 speaker.track = "";
                 // Holding nothing, there may be nothing to know its music by.
@@ -203,7 +203,7 @@ final class Groups {
             world.log("speaker " + number + " is reachable again");
             status(number);
             // Heard again as it is reached: SOUND pays.
-            if (speaker.audible() && Household.ourStation(speaker.uri)) {
+            if (speaker.audible() && Household.ourStation(speaker.uri) && !speaker.holdsReplaced()) {
                 of(number).forEach(world.truth::playing);
             }
             world.truth.backAndSilent(of(number));
@@ -212,7 +212,7 @@ final class Groups {
     }
 
     private void status(int number) {
-        world.in(world.reportDelay(),
+        world.in(world.reportDelay(number),
             () -> household.listeners.forEach(listener -> listener.statusChanged(FakeIds.player(number))));
     }
 }

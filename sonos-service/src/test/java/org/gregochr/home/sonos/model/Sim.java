@@ -172,6 +172,17 @@ final class Sim {
         }
     }
 
+    /**
+     * How late a timed-out load lands (version 3, section 11; assumed): 90 in 100 within 15 s, 9 more within 2 min,
+     * 1 between 2 and 11 min, so that both sides of the 10 minutes an unanswered address counts are played.
+     */
+    private static long howLate(int value) {
+        if (value < 900) {
+            return 3_000 + value * 13L;
+        }
+        return value < 990 ? 15_000 + (value - 900) * 1_180L : 120_000 + (value - 990) * 60_000L;
+    }
+
     private static boolean relayable(String uri) {
         return uri.equals(Household.FAVOURITE_URI) || uri.equals(Household.OTHER_URI);
     }
@@ -185,7 +196,7 @@ final class Sim {
             case DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE -> grouping(number, event.kind(), 1 + value % rooms);
             case APP_PLAY -> household.appPlay(number);
             case APP_STOP -> household.appStop(number, TransportState.STOPPED);
-            case APP_PAUSE -> household.appStop(number, world.pausedState());
+            case APP_PAUSE -> household.appStop(number, world.pausedState(number));
             case APP_GROUP -> household.groups.join(number, 1 + value % rooms);
             case APP_UNGROUP -> household.groups.leave(value < 500 ? household.groups.head(number).number : number);
             case SETTLE -> settle();
@@ -221,7 +232,7 @@ final class Sim {
             case VANISH -> household.groups.vanish(number, 3_000 + value * 60L);
             case STATION_SILENT -> silence(number, value);
             case FAIL_BEFORE -> transport.faults[number - 1] = ModelTransport.Fault.BEFORE;
-            case FAIL_LATE -> household.late.next(number, 3_000 + value * 420L);
+            case FAIL_LATE -> household.late.next(number, howLate(value));
             case STATION_STALE -> service.stationGoesStale(household.groups.head(number).uri);
             default -> transport.faults[number - 1] = ModelTransport.Fault.AFTER;
         }
@@ -272,7 +283,7 @@ final class Sim {
         station.silent(true);
         long since = world.now();
         // The speaker has buffer left (3.5): well over the ten seconds the service allows a station.
-        world.in(19_000 + world.random.nextInt(6_000), () -> {
+        world.in(19_000 + world.draws("station", number).nextInt(6_000), () -> {
             Speaker speaker = household.groups.head(number);
             if (station.silentNow() && speaker.station == station) {
                 world.log("speaker " + speaker.number + " runs out of the silent station");

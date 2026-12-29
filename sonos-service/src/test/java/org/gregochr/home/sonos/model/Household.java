@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
@@ -55,7 +56,7 @@ final class Household {
         speaker.usStartedAt = byUs ? world.now() : Long.MIN_VALUE;
         speaker.loading = byUs;
         report(speaker);
-        int roll = world.quiet || !byUs ? 0 : world.random.nextInt(100);
+        int roll = world.quiet || !byUs ? 0 : station(speaker).nextInt(100);
         speaker.hollow = false;
         if (speaker.armed != Speaker.Hollow.NONE && !world.quiet) {
             startHollow(speaker, generation, ofAMove);
@@ -64,7 +65,7 @@ final class Household {
         } else if (roll >= 96) {
             later(speaker, generation, 5_000, () -> failed(speaker, ofAMove, "never started"));
         } else {
-            later(speaker, generation, 300 + world.random.nextInt(1_200), () -> playing(speaker));
+            later(speaker, generation, 300 + station(speaker).nextInt(1_200), () -> playing(speaker));
         }
     }
 
@@ -94,7 +95,7 @@ final class Household {
 
     /** The relay gives up a listener whose writes make no progress (WRITE_STUCK). */
     private void giveUpWriting(Speaker speaker, int generation) {
-        later(speaker, generation, 20_000 + world.random.nextInt(20_000), () -> {
+        later(speaker, generation, 20_000 + station(speaker).nextInt(20_000), () -> {
             lost(speaker, EndReason.WRITE_STUCK);
             speaker.disconnect(EndReason.WRITE_STUCK);
         });
@@ -120,7 +121,7 @@ final class Household {
         if (value % 2 == 0 && speaker.audible() && speaker.station != null) {
             world.log("speaker " + speaker.number + " loses the relay and still says PLAYING");
             speaker.hollow = true;
-            EndReason reason = world.random.nextBoolean() ? EndReason.WRITE_STUCK : EndReason.CLIENT_CLOSED;
+            EndReason reason = station(speaker).nextBoolean() ? EndReason.WRITE_STUCK : EndReason.CLIENT_CLOSED;
             lost(speaker, reason);
             speaker.disconnect(reason);
             silentByUs(speaker, true);
@@ -134,16 +135,18 @@ final class Household {
         if (station == null) {
             later(speaker, generation, 500, () -> failed(speaker, ofAMove, "address not served"));
         } else if (roll < 60) {
-            later(speaker, generation, 400 + world.random.nextInt(800), () -> connect(speaker, station, generation));
+            later(speaker, generation, 400 + station(speaker).nextInt(800),
+                () -> connect(speaker, station, generation));
         } else if (roll < 70) {
-            later(speaker, generation, 6_000 + world.random.nextInt(5_000),
+            later(speaker, generation, 6_000 + station(speaker).nextInt(5_000),
                 () -> connect(speaker, station, generation));
         } else if (roll < 90) {
-            later(speaker, generation, givesUpAfter(), () -> failed(speaker, ofAMove, "never connected"));
+            later(speaker, generation, givesUpAfter(speaker.number), () -> failed(speaker, ofAMove, "never connected"));
         } else {
             later(speaker, generation, 500, () -> {
                 connect(speaker, station, generation);
-                later(speaker, generation, 2_000 + world.random.nextInt(15_000), () -> gaveUp(speaker));
+                later(speaker, generation, 2_000 + station(speaker).nextInt(15_000),
+                    () -> gaveUp(speaker));
             });
         }
     }
@@ -152,12 +155,18 @@ final class Household {
      * When a speaker that never connects says it stopped: at once, while our Play is still out; about when the time to
      * connect is over, before or after the service has looked; or well after it.
      */
-    private long givesUpAfter() {
-        return switch (world.random.nextInt(3)) {
-            case 0 -> 50 + world.random.nextInt(400);
-            case 1 -> 4_500 + world.random.nextInt(2_500);
+    private long givesUpAfter(int room) {
+        Random random = world.draws("station", room);
+        return switch (random.nextInt(3)) {
+            case 0 -> 50 + random.nextInt(400);
+            case 1 -> 4_500 + random.nextInt(2_500);
             default -> 12_000;
         };
+    }
+
+    /** The draws for how one room's station behaves. */
+    private Random station(Speaker speaker) {
+        return world.draws("station", speaker.number);
     }
 
     private void later(Speaker speaker, int generation, long millis, Runnable action) {
@@ -187,7 +196,7 @@ final class Household {
         speaker.leftOver = false;
         speaker.sounding = world.truth.room(speaker.number).play;
         speaker.loading = false;
-        if (ourStation(speaker.uri)) {
+        if (ourStation(speaker.uri) && !speaker.holdsReplaced()) {
             groups.of(speaker.number).forEach(world.truth::playing);
         }
         world.log("speaker " + speaker.number + " plays");
@@ -243,11 +252,11 @@ final class Household {
      * speaker is back it says PLAYING with no sound, or that it stopped. All three are assumed, and drawn.
      */
     void losesStream(Speaker speaker) {
-        if (speaker.station == null || world.random.nextInt(3) != 0) {
+        if (speaker.station == null || world.draws("stream when away", speaker.number).nextInt(3) != 0) {
             return;
         }
         int generation = speaker.generation;
-        world.in(2_000 + world.random.nextInt(20_000), () -> {
+        world.in(2_000 + world.draws("stream when away", speaker.number).nextInt(20_000), () -> {
             if (speaker.generation != generation || speaker.station == null || speaker.reachable) {
                 return;
             }
@@ -256,7 +265,7 @@ final class Household {
             lost(speaker, EndReason.WRITE_STUCK);
             speaker.disconnect(EndReason.WRITE_STUCK);
             speaker.hollow = true;
-            if (world.random.nextBoolean()) {
+            if (world.draws("stream when away", speaker.number).nextBoolean()) {
                 stop(speaker, TransportState.STOPPED);
             }
         });
@@ -276,8 +285,9 @@ final class Household {
             if (speaker.station != null) {
                 speaker.disconnect();
                 // At once, or only when its buffer runs dry: nobody has measured which.
-                long after = world.random.nextBoolean() ? 2_000 + world.random.nextInt(4_000)
-                    : 15_000 + world.random.nextInt(7_000);
+                Random away = world.draws("stream when away", speaker.number);
+                long after = away.nextBoolean() ? 2_000 + away.nextInt(4_000)
+                    : 15_000 + away.nextInt(7_000);
                 later(speaker, speaker.generation, after, () -> {
                     // The room gets its music back (3.5), its ten minutes from now.
                     // Not for a room the new run first hears stopped: that one is left quiet (3.5, start-up).
@@ -388,7 +398,7 @@ final class Household {
     }
 
     private boolean unheard(Speaker speaker) {
-        return !speaker.reachable || speaker.vanished || world.lost();
+        return !speaker.reachable || speaker.vanished || world.lost(speaker.number);
     }
 
     private boolean lostReport(Speaker speaker) {
@@ -408,7 +418,7 @@ final class Household {
         String track = speaker.track;
         int sounding = speaker.sounding;
         long taken = world.now();
-        long at = Math.max(speaker.lastDelivery, world.now() + world.reportDelay() * 1_000_000L);
+        long at = Math.max(speaker.lastDelivery, world.now() + world.reportDelay(speaker.number) * 1_000_000L);
         speaker.lastDelivery = at;
         world.in((at - world.now()) / 1_000_000L, () -> {
             world.log("report of " + speaker.number + " arrives: " + state + " " + kind(uri));

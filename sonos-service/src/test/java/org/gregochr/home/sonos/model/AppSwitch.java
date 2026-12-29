@@ -51,7 +51,7 @@ final class AppSwitch {
         speaker.leftOver = false;
         speaker.switchedAt = world.now();
         speaker.switchedAway = true;
-        boolean plays = world.random.nextInt(5) != 0;
+        boolean plays = world.draws("app switch", speaker.number).nextInt(5) != 0;
         speaker.state = plays ? TransportState.TRANSITIONING : TransportState.STOPPED;
         world.log("speaker " + speaker.number + " is switched in the app to " + Household.kind(chosen)
             + (plays ? "" : " and left stopped"));
@@ -84,13 +84,13 @@ final class AppSwitch {
     }
 
     private void report(Speaker speaker) {
-        int roll = world.random.nextInt(8);
+        int roll = world.draws("app switch", speaker.number).nextInt(8);
         if (roll == 0) {
             return;
         }
         if (roll == 1) {
             speaker.lastDelivery = Math.max(speaker.lastDelivery,
-                world.now() + (5_000 + world.random.nextInt(25_000)) * 1_000_000L);
+                world.now() + (5_000 + world.draws("app switch", speaker.number).nextInt(25_000)) * 1_000_000L);
         }
         household.report(speaker);
     }
