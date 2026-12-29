@@ -153,8 +153,9 @@ final class EveningShell {
             room.failures = 0;
             room.drop(Restore.Ended.BY_SPEAKER);
             room.address = own;
-            room.doing = TRANSITIONING;
-            room.opening = true;
+            boolean stands = room.deadStands && !world.stationAlive(room);
+            room.doing = stands ? Restore.Doing.STOPPED : TRANSITIONING;
+            room.opening = !stands;
             room.openFrom = world.second();
             room.answered(load, Restore.Delivery.ANSWERED, false, world.second());
             world.restored(room, ShellWorld.Fate.ANSWERED);

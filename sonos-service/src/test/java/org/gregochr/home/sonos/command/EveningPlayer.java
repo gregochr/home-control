@@ -163,7 +163,7 @@ final class EveningPlayer implements ShellWorld {
                 leader.albumNeverReaches(t);
             }
             case NEXT_SEND_FAILS, SEND_ANSWERED, SEND_NEVER_ARRIVED, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS,
-                SENDS_TIME_OUT_TAKEN, TAKES_LOADS -> leader.sends(step.what(), t);
+                SENDS_TIME_OUT_TAKEN, TAKES_LOADS, DEAD_STANDS -> leader.sends(step.what(), t);
             default -> household(room, step, words);
         }
     }

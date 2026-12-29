@@ -38,6 +38,8 @@ final class EveningRoom {
     boolean opening;
     long openFrom;
     boolean refuses;
+    /** Whether a load for a dead station leaves it stopped, never seen opening. */
+    boolean deadStands;
     boolean sendFails;
     boolean sendTimesOut;
     boolean sendsTimeOutTaken;
@@ -200,6 +202,7 @@ final class EveningRoom {
             case REFUSES_ADDRESS -> refuses = true;
             case SENDS_TIME_OUT_TAKEN -> sendsTimeOutTaken = true;
             case TAKES_LOADS -> refuses = false;
+            case DEAD_STANDS -> deadStands = true;
             default -> throw new IllegalArgumentException("not of a send: " + what);
         }
     }
