@@ -342,6 +342,7 @@ final class Household extends HouseholdDeck {
             leaver.report(stationAlive(leaver), t);
             return;
         }
+        boolean sounded = sounding(leaver);
         other.address = leaver.address;
         other.doing = leaver.doing;
         other.opening = leaver.opening;
@@ -358,12 +359,15 @@ final class Household extends HouseholdDeck {
         leaver.opening = false;
         boolean stays = EveningRoom.radio(address) && EveningRoom.radio(other.address);
         leaver.heir = other;
+        // Music that sounds goes on with the stream. What is only owed stays where the debt does (section 4): with the
+        // leader it belongs to, when a pair splits and both hold our address.
         if (!stays) {
             diaries.get(other.number).heirOf(diaries.get(leaver.number));
+            diaries.get(leaver.number).wantsNothing();
         } else {
             diaries.get(other.number).copyOf(diaries.get(leaver.number));
+            (sounded ? diaries.get(leaver.number) : diaries.get(other.number)).wantsNothing();
         }
-        diaries.get(leaver.number).wantsNothing();
         leaver.tell(new RoomEvent.Regrouped(stays), t);
         other.tell(new RoomEvent.Regrouped(true), t);
         if (leaver.facts().kept() != null) {

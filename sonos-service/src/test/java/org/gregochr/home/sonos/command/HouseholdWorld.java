@@ -106,7 +106,7 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         if (fate == Fate.ANSWERED) {
             diary.trouble = null;
-            diary.reached();
+            diary.reached(t);
             overtake(room, EveningRoom.ownOf(EveningRoom.key(room.address)));
         }
         if (fate == Fate.TIMED_OUT && room.doing != STOPPED) {
@@ -228,7 +228,7 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         if (sounding(room)) {
             diary.sounds(t);
-            diary.wants(t, EveningRoom.key(room.address));
+            diary.hears(t, EveningRoom.key(room.address));
         }
         String found = diary.forgotten(t, able(room, diary), audible(room), slow);
         if (found != null) {
@@ -324,6 +324,10 @@ abstract class HouseholdWorld implements ShellWorld {
         if (room.reachable && EveningRoom.direct(room.address)
                 && (room.doing == PLAYING || room.doing == TRANSITIONING) && !stationAlive(room)
                 && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER) {
+            // Seen opening after a restore, this stop can't be told from a person's (N4).
+            if (room.restored && room.said != STOPPED) {
+                diaries.get(room.number).excuseSilence("a station dead under a restore that was seen opening");
+            }
             room.doing = STOPPED;
             room.opening = false;
             room.report(false, t);

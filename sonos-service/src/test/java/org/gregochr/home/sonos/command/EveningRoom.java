@@ -38,6 +38,8 @@ final class EveningRoom {
     boolean opening;
     long openFrom;
     boolean refuses;
+    /** Whether the last load sent was a restore. */
+    boolean restored;
     /** Whether a load for a dead station leaves it stopped, never seen opening. */
     boolean deadStands;
     boolean sendFails;
@@ -174,6 +176,7 @@ final class EveningRoom {
     }
 
     long sent(By by, Address target, long pressedAt, long second) {
+        restored = by == By.RESTORE;
         // A restore is decided on a read made as it goes.
         Restore.Owed owed = by == By.RESTORE ? facts().owed() : null;
         return tell(new RoomEvent.LoadSent(by, key(target), name(target), loaded(target), name(address),
