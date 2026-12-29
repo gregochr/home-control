@@ -14,13 +14,19 @@ import java.util.Map;
  * relay. A press that loads a favourite, and a move, wait for a step. Every change a speaker makes is reported at
  * once unless the step says the report is lost.
  *
+ * <p>When a speaker falls silent: it is heard only while audio reaches it. After its station dies, or the relay drops
+ * its connection, it plays out its buffer and is silent 20 s later; it goes on saying what it said, and only a step
+ * changes that. A speaker on a station's own address whose station is dead is silent the same way, and sounds again
+ * if it still says PLAYING when the station recovers; one on the relay sounds again only with a connection.
+ *
  * @param id the id in pr220-evenings.md
  * @param title what happens
  * @param start where each room begins; a room not listed does not exist
  * @param steps what happens, in order of time
  * @param endSecond when to listen
  * @param heard what each room sounds then
- * @param restores the loads with Play that neither a press nor the usual move made, or {@link #ANY}
+ * @param restores the loads with Play the service sent of its own, those no press and no usual move made,
+ *     delivered or not; or {@link #ANY}
  */
 public record Evening(String id, String title, List<Start> start, List<Step> steps, int endSecond,
                       Map<Integer, Sound> heard, int restores) {
@@ -59,7 +65,7 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         SPEAKER_CONNECTS,
         /** The speaker says PLAYING and audio reaches it. */
         MUSIC_HEARD,
-        /** One more buffer goes to the connection there is, or was. */
+        /** One more buffer goes to the connection there was, which is then closed. */
         AUDIO_ONCE,
         /** The speaker cannot reach the relay, from now on. */
         CANT_REACH_RELAY,
@@ -93,13 +99,15 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         BACK,
         /** The next load the service sends certainly never reaches the speaker. */
         NEXT_SEND_FAILS,
+        /** The next load the service sends times out, and the speaker does nothing with it. */
+        NEXT_SEND_TIMES_OUT,
         /** The speaker refuses every load from now on. */
         REFUSES_ADDRESS,
         /** A load that timed out arrives now: its address is there, and the speaker stopped. */
         SEND_LANDS,
         /** The relay drops the speaker's connection; arg: CLIENT_CLOSED or WRITE_STUCK. */
         LISTENER_LOST,
-        /** The service is stopped cleanly. */
+        /** A clean stop begins; what it does of its own, it does at the end of that second. */
         SHUTDOWN,
         /** A new run starts, knowing nothing. */
         NEW_RUN,
