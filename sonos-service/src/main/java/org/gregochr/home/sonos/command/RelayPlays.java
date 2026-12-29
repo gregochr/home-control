@@ -105,13 +105,14 @@ public final class RelayPlays implements RelayHook {
         boolean quiet = state == TransportState.STOPPED || state == TransportState.PAUSED;
         if (quiet && !room.speaker.lost() && check != null && check.due() != null && check.due().hasPassed()
                 && !check.pressed() && counts.seen(coordinator)
-                && connected(coordinator, check)) {
+                && connected(coordinator, room)) {
             counts.appStopped(coordinator, at);
         }
     }
 
-    /** Whether a speaker of the coordinator's group has come to the check's station. */
-    boolean connected(PlayerId coordinator, RelayRoom.Check check) {
+    /** Whether a speaker of the coordinator's group has come to the station the room's check is for. */
+    boolean connected(PlayerId coordinator, RelayRoom room) {
+        var check = room.check;
         return directory.anyConnected(check.station(), check.key(), counts.speakers(), check.since());
     }
 

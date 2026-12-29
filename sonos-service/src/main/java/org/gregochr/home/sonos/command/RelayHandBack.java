@@ -118,7 +118,7 @@ final class RelayHandBack {
         RelayRoom.Check check = room.check;
         if (owed != null) {
             start(coordinator, owed.key(), owed.cause());
-        } else if (check != null && !plays.connected(coordinator, check)) {
+        } else if (check != null && !plays.connected(coordinator, room)) {
             // Its speaker has not come to the relay: what the check would have given it back is given now.
             start(coordinator, check.key(), RecoveryGate.Cause.load(check.load()));
         }
