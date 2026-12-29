@@ -89,7 +89,8 @@ do
         if ! says "unproven:$run"; then
             for fault in ${proofs//,/ }; do
                 if says "same-proof:$run"; then fault=${proofs%%,*}; fi
-                case "$fault" in landing* | release-forgotten | left*) by=4 ;; *) by=2 ;; esac
+                case "$fault" in landing* | release-forgotten | left* | stale-leave | offline* | not-asked* | heir*) by=4 ;;
+                    *) by=2 ;; esac
                 printf 'proof\t%s\t1\tcheck %s\n' "$fault" "$by"
             done
         fi
@@ -265,6 +266,21 @@ echo 'Hidden.java' >> "$REPO/.git/info/exclude"
 : > "$REPO/sonos-service/src/Hidden.java"
 refused "an ignored source" "ignored files under src" none
 rm "$REPO/sonos-service/src/Hidden.java"
+
+# A list longer than a pipe holds, the hit at its start: it is refused all the same.
+mkdir -p "$REPO/sonos-service/src/many"
+seq -f "$REPO/sonos-service/src/many/A-rather-long-name-of-a-made-up-source-file-number-%g.java" 4000 | xargs touch
+git -C "$REPO" add -A
+git -C "$REPO" commit -q -m many
+git -C "$REPO" update-index --assume-unchanged mvnw
+refused "one file assumed unchanged among thousands" "hidden from git status" none
+git -C "$REPO" update-index --no-assume-unchanged mvnw
+git -C "$REPO" reset -q --hard HEAD~1
+echo '*.ignored' >> "$REPO/.git/info/exclude"
+mkdir -p "$REPO/sonos-service/src/many"
+seq -f "$REPO/sonos-service/src/many/A-rather-long-name-of-a-made-up-source-file-number-%g.ignored" 4000 | xargs touch
+refused "thousands of ignored sources" "ignored files under src" none
+rm -rf "$REPO/sonos-service/src/many"
 
 refused "an excuse for a seed that never played" "main: an excuse for a seed that did not end: 99999" \
     unplayed-excuse:main

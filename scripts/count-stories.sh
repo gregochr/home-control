@@ -43,8 +43,8 @@ release:4000:noStoryFullOfReleasesBreaksTheFourChecks:release-forgotten,release-
 self:400:noStoryOfAStationThatStopsByItselfBreaksTheFourChecks:self-stop-undone
 inside:400:noStoryOfLateStampsBreaksTheFourChecks:arrival-order,stale-leave,offline-dated-late,late-judged,not-asked-again,heir-leads-late"
 PROVES="stale-call-undone:2,landing-not-ours:4,release-forgotten:4,release-undone:2,left-over-ignored:4,\
-self-stop-undone:2,arrival-order:1234,stale-leave:1234,offline-dated-late:1234,late-judged:1234,not-asked-again:1234,\
-heir-leads-late:1234"
+self-stop-undone:2,arrival-order:2,stale-leave:4,offline-dated-late:4,late-judged:2,not-asked-again:4,\
+heir-leads-late:4"
 KINDS="inside:Seen,Offline,SoundBegins,Judged,Joined,Regrouped,Check"
 FLOOR=20
 
@@ -90,13 +90,14 @@ tree_before=$(status_now) || { echo "NO COUNT: git status failed" >&2; exit 2; }
 content_before=$(content_now) || { echo "NO COUNT: the tree cannot be read" >&2; exit 2; }
 # A source that git is told not to look at would be counted unseen: refused.
 marked=$(git -C "$ROOT" ls-files -v) || { echo "NO COUNT: git ls-files failed" >&2; exit 2; }
-if printf '%s\n' "$marked" | grep -q '^[a-zS]'; then
+# (No grep -q here: it stops early, printf dies of the closed pipe, and pipefail then says nothing was found.)
+if printf '%s\n' "$marked" | grep '^[a-zS]' > /dev/null; then
     echo "NO COUNT: files are hidden from git status (assume-unchanged or skip-worktree)" >&2
     exit 2
 fi
 unseen=$(git -C "$ROOT" ls-files --others --ignored --exclude-standard) \
     || { echo "NO COUNT: git ls-files failed" >&2; exit 2; }
-if printf '%s\n' "$unseen" | grep '\(^\|/\)src/' | grep -qv '\(^\|/\)\.DS_Store$'; then
+if printf '%s\n' "$unseen" | grep '\(^\|/\)src/' | grep -v '\(^\|/\)\.DS_Store$' > /dev/null; then
     echo "NO COUNT: ignored files under src" >&2
     exit 2
 fi
