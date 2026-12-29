@@ -55,6 +55,8 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<String, Long> diedAt = new HashMap<>(Map.of("radio", 0L, "second", 0L));
     final Map<EveningRoom, Long> judgedDeath = new HashMap<>();
     private final Set<Landing> overtaken = new HashSet<>();
+    /** The calls whose address has been seen playing while they were still to land. */
+    private final Set<Landing> seenThere = new HashSet<>();
     final List<Landing> landings = new ArrayList<>();
     /** The rooms whose load shutdown sent and could not be sure of. */
     final Set<EveningRoom> undelivered = new HashSet<>();
@@ -231,6 +233,8 @@ abstract class HouseholdWorld implements ShellWorld {
         for (EveningRoom room : leaders()) {
             watch(room);
             diaries.get(room.number).shows(t, room.address, room.doing);
+            landings.stream().filter(landing -> landing.room() == room && playsAt(room, landing.address()))
+                .forEach(seenThere::add);
             listenTo(room);
         }
     }
@@ -306,9 +310,14 @@ abstract class HouseholdWorld implements ShellWorld {
         room.drop(how);
     }
 
+    private static boolean playsAt(EveningRoom room, Address address) {
+        return room.reachable && room.doing == PLAYING && room.address == address;
+    }
+
     void land(Landing landing) {
         EveningRoom room = landing.room();
         trace(room, "a timed-out call lands " + landing.address());
+        boolean played = seenThere.remove(landing) || playsAt(room, landing.address());
         // A call that a later one has passed is mostly lost, not merely late.
         boolean stale = aim == Aim.STALE_CALL;
         if (overtaken.contains(landing) && (stale ? chance(Draw.LANDINGS, 10) : !chance(Draw.LANDINGS, 4))) {
@@ -328,7 +337,7 @@ abstract class HouseholdWorld implements ShellWorld {
         if (t - landing.sent() >= Diary.OWED_FOR) {
             landedLate = true;
             diaries.get(room.leader).excuseSilence("a timed-out call that lands more than 10 minutes after its send");
-        } else if (passedBy) {
+        } else if (passedBy || played) {
             diaries.get(room.leader).excuseSilence(
                 Diary.STALE + " that nothing could know for ours: its address used up, or a new run");
         }
