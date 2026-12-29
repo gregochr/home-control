@@ -38,14 +38,14 @@ final class Household extends HouseholdDeck {
     }
 
     /** A story's first fault, or null, and what it did not ask check 4 of. */
-    record Lived(String wrong, int plainOnOwn) {
+    record Lived(String wrong, int plainOnOwn, int releases) {
     }
 
     static Lived lived(long seed, Set<String> excused, StringBuilder log, Aim aim) {
         Household household = new Household(seed, excused, log);
         household.aim = aim;
         household.play();
-        return new Lived(household.wrong, household.plainOnOwn);
+        return new Lived(household.wrong, household.plainOnOwn, household.releases);
     }
 
     // --- The story.
@@ -68,13 +68,23 @@ final class Household extends HouseholdDeck {
             }
         }
         book.tellLate(this::late, this::arrived);
-        for (int step = 0; step < STEPS && wrong == null; step++) {
-            step();
-            pass();
-        }
+        takeSteps();
         advance(700);
         if (book.stale() != 0 && wrong == null) {
             wrong = "seed " + seed + ": " + book.stale() + " events told too late to be placed";
+        }
+    }
+
+    private void takeSteps() {
+        // As in life, a release is rare: at most one, in about one story in ten; its own run draws them thickly.
+        int release = chance(Draw.RELEASE, 10) ? next(Draw.RELEASE, STEPS) : -1;
+        for (int step = 0; step < STEPS && wrong == null; step++) {
+            if (aim == Aim.RELEASE ? chance(Draw.RELEASE, 20) : step == release) {
+                restart();
+            } else {
+                step();
+            }
+            pass();
         }
     }
 
@@ -98,7 +108,7 @@ final class Household extends HouseholdDeck {
         List<Runnable> steps = List.of(() -> favourite(room), () -> favourite(room), () -> album(room),
             () -> pause(room), () -> play(room), () -> toggle(room), () -> move(room), () -> appStop(room),
             () -> appStop(room), () -> appOther(room), () -> spell(room), () -> listener(room), this::station,
-            () -> flags(room), () -> swap(room), () -> swap(room), () -> group(any), this::restart,
+            () -> flags(room), () -> swap(room), () -> swap(room), () -> group(any),
             () -> speaker(room), () -> spell(room), () -> dies(room));
         one(steps).run();
     }
@@ -400,6 +410,7 @@ final class Household extends HouseholdDeck {
 
     /** The service stops, cleanly or not, and a new run starts. */
     private void restart() {
+        releases++;
         boolean clean = !chance(3);
         if (log != null) {
             log.append(t).append(clean ? " shutdown\n" : " the service is killed\n");

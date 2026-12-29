@@ -35,10 +35,10 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP }
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE }
 
     /** What a targeted run draws thickly (section 13), or nothing. */
-    enum Aim { NONE, STALE_CALL, SELF_STOP }
+    enum Aim { NONE, STALE_CALL, SELF_STOP, RELEASE }
 
     /** A station that has opened on its own address and will stop by itself. */
     private record Stopping(Address address, long due) {
@@ -62,6 +62,8 @@ abstract class HouseholdWorld implements ShellWorld {
     long t;
     int slow = 3;
     Aim aim = Aim.NONE;
+    /** How often the service was stopped or killed and started again. */
+    int releases;
     /** Plain plays of a station's own address with no debt, which check 4 is not asked of: counted apart. */
     int plainOnOwn;
     private final Map<EveningRoom, Stopping> stopping = new HashMap<>();
