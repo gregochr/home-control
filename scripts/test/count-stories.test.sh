@@ -162,6 +162,35 @@ refused "a tree changed during the run" "the tree changed during the run" tree-c
 refused "a commit made during the run" "the commit changed during the run" commit-changes
 git -C "$REPO" reset -q --hard HEAD~1
 
+# Against a signed count, by seed: seed 5 was red of another check, seed 9 is green now, seed 6 is new.
+{
+    printf '# a comment\nsigned\tabc123\t2\n'
+    printf 'red\tmain\t5\tcheck 1\nred\tmain\t9\tcheck 3\n'
+    printf 'excused\tmain\t1\ta debt that a shutdown could not deliver\n'
+} > "$REPO/scripts/count-stories.signed"
+git -C "$REPO" add -A
+git -C "$REPO" commit -q -m signed
+ARGS=()
+count red:main too-late:main
+assert_contains "signed: says which count" "$OUT" "against the signed count of abc123 (2 red):"
+assert_contains "signed: turned green" "$OUT" "  green: main:9"
+assert_contains "signed: newly red" "$OUT" "  newly red: main:6 (too-late)"
+assert_contains "signed: another check" "$OUT" "  another check: main:5 (check 1 -> check 2)"
+assert_contains "signed: newly excused counted" "$OUT" "  newly excused: 9"
+assert_not_contains "signed: the signed excuse is not new" "$OUT" \
+    "    main seed 1: a debt that a shutdown could not deliver"
+assert_contains "signed: an excuse beside its signed count" "$OUT" \
+    "a debt that a shutdown could not deliver (4) signed: 1 0 0 0 0"
+ARGS=(--run stale)
+count none
+assert_not_contains "signed, one run: nothing said of the others" "$OUT" "main:9"
+printf 'nonsense\n' >> "$REPO/scripts/count-stories.signed"
+git -C "$REPO" add -A
+git -C "$REPO" commit -q -m bad
+ARGS=()
+refused "a signed count that cannot be read" "the signed count has a line that cannot be read" none
+git -C "$REPO" reset -q --hard HEAD~2
+
 : > "$REPO/untracked.java"
 count none
 assert_contains "an untracked file: the first line says dirty" "$(printf '%s\n' "$OUT" | head -n 1)" "tree DIRTY (1 paths)"

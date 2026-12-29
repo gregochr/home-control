@@ -20,6 +20,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODULE="$ROOT/sonos-service"
 RESULTS="$MODULE/target/story-counts"
 LOG="$MODULE/target/count-stories.log"
+# The last count the reviewer signed, by seed. It changes only with a sign-off.
+SIGNED="$ROOT/scripts/count-stories.signed"
 XML="$MODULE/target/surefire-reports/TEST-org.gregochr.home.sonos.command.RandomStoryTest.xml"
 
 # The runs there are, with what each plays and by which test. They stand here, so a run that is missing, renamed or
@@ -99,6 +101,11 @@ if [ -f "$XML" ]; then
     ' "$XML" > "$work/tests"
 fi
 
+if [ -f "$SIGNED" ]; then
+    cp "$SIGNED" "$work/signed"
+else
+    : > "$work/signed"
+fi
 printf '%s\n' "$wanted" > "$work/wanted"
 printf '%s\n' "$RUNS" > "$work/runs"
 : > "$work/found"
@@ -154,6 +161,14 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         came[known_test[$1]] = $2
         next
     }
+    FILENAME == ARGV[5] {
+        split($0, s, "\t")
+        if (s[1] == "signed") { signed_at = s[2]; signed_red = s[3] }
+        else if (s[1] == "red") was_red[s[2], s[3] + 0] = s[4]
+        else if (s[1] == "excused") { was_excused[s[2], s[3] + 0, s[4]] = 1; signed_count[s[4], s[2]]++; names[s[4]] = 1 }
+        else if ($0 !~ /^#/) fatal("the signed count has a line that cannot be read: " $0)
+        next
+    }
     FNR == 1 { run = FILENAME; sub(/^.*\//, "", run); sub(/\.tsv$/, "", run); lines = 0 }
     {
         n = split($0, f, "\t")
@@ -177,10 +192,11 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         }
         else if (f[1] == "red" && n == 4) {
             red[run]++; bycheck[run, f[3]]++; reds[++nred] = run " " f[4]
-            redseed[run, f[2] + 0] = 1
+            now_red[run, f[2] + 0] = f[3]
         }
         else if (f[1] == "excused" && n == 3) {
             excused[f[3], run]++; names[f[3]] = 1; excuses[++nexcused] = run " seed " f[2] ": " f[3]
+            if (!((run, f[2] + 0, f[3]) in was_excused)) newly[++nnewly] = run " seed " f[2] ": " f[3]
         }
         else if (f[1] == "ceiling" && n == 3) ceiling[f[2]] = f[3]
         else if (f[1] == "fault" && n == 2) { faults[run]++; broken(run ": " f[2]) }
@@ -252,6 +268,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         for (i = 1; i <= nred; i++) print "  " reds[i]
         print "excused seeds:"
         for (i = 1; i <= nexcused; i++) print "  " excuses[i]
+        difference()
         print ""
         if (nbroken) {
             print "NOT GREEN:"
@@ -263,6 +280,36 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
     function row(name, a, b, c1, d, e, f1, g, h, i1, j) {
         printf "%-8s %7d %7d %7d %5d %7d %7d %7d %7d %8d %5d\n", name, a, b, c1, d, e, f1, g, h, i1, j
     }
+    function difference(    k, p, green, fresh, other) {
+        print ""
+        if (signed_at == "") { print "no signed count to compare with"; return }
+        print "against the signed count of " signed_at " (" signed_red " red):"
+        for (k in was_red) {
+            split(k, p, SUBSEP)
+            if (!(p[1] in want) || (seed != "" && p[2] + 0 != seed + 0)) continue
+            if (!(k in now_red)) green = green " " p[1] ":" p[2]
+            else if (now_red[k] != was_red[k]) other = other " " p[1] ":" p[2] " (" was_red[k] " -> " now_red[k] ")"
+        }
+        for (k in now_red) {
+            split(k, p, SUBSEP)
+            if (!(k in was_red)) fresh = fresh " " p[1] ":" p[2] " (" now_red[k] ")"
+        }
+        print "  green:" sorted(green)
+        print "  newly red:" sorted(fresh)
+        print "  another check:" sorted(other)
+        print "  newly excused: " nnewly + 0
+        for (k = 1; k <= nnewly; k++) print "    " newly[k]
+    }
+    function sorted(words,    w, n, i, j, t, out) {
+        n = split(words, w, " ")
+        # "run:seed (check)" is one word again after its parenthesis is glued on.
+        m = 0
+        for (i = 1; i <= n; i++) if (w[i] ~ /:[0-9]+$/) item[++m] = w[i]; else item[m] = item[m] " " w[i]
+        for (i = 2; i <= m; i++)
+            for (j = i; j > 1 && item[j - 1] > item[j]; j--) { t = item[j]; item[j] = item[j - 1]; item[j - 1] = t }
+        for (i = 1; i <= m; i++) out = out " " item[i] (i < m ? "," : "")
+        return out
+    }
     function excuse_table(title, limits,    name, m, i, j, r, list, line, tmp) {
         m = 0
         for (name in names) if ((index(name, "a limit we chose: ") == 1) == limits) list[++m] = name
@@ -271,15 +318,19 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         print ""
         printf "%s:", title
         for (i = 1; i <= nruns; i++) if (order[i] in want) printf " %s", order[i]
-        print " (ceiling)"
+        print " (ceiling), then the signed count of each"
         for (i = 1; i <= m; i++) {
             line = ""
             for (j = 1; j <= nruns; j++)
                 if (order[j] in want) line = line sprintf(" %5d", excused[list[i], order[j]])
-            print " " line "  " list[i] " (" ((list[i] in ceiling) ? ceiling[list[i]] : "none") ")"
+            before = ""
+            for (j = 1; j <= nruns; j++)
+                if (order[j] in want) before = before " " signed_count[list[i], order[j]] + 0
+            print " " line "  " list[i] " (" ((list[i] in ceiling) ? ceiling[list[i]] : "none") ")" \
+                (signed_at == "" ? "" : " signed:" before)
         }
     }
-' "$work/runs" "$work/wanted" "$work/found" "$work/tests" ${inputs[@]+"${inputs[@]}"}
+' "$work/runs" "$work/wanted" "$work/found" "$work/tests" "$work/signed" ${inputs[@]+"${inputs[@]}"}
 status=$?
 [ "$status" -le 2 ] || status=2
 exit "$status"
