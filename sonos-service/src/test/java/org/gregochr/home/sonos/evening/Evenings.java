@@ -158,8 +158,8 @@ public final class Evenings {
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(32, What.STATION_OPENS)
             .hears(300, ANY, Sound.RADIO);
         evening("4b", "a quick stop, then a second one").quiet().at(10, What.STATION_SLOW, "999")
-            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(35, What.APP_STOP)
-            .at(36, What.STATION_OPENS).hears(300, ANY, Sound.SILENT);
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(45, What.APP_STOP)
+            .at(46, What.STATION_OPENS).hears(300, ANY, Sound.SILENT);
         evening("4c", "a stop 31 s after the press").quiet().at(10, What.STATION_SLOW, "999")
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(41, What.APP_STOP).at(43, What.STATION_OPENS)
             .hears(300, ANY, Sound.SILENT);
@@ -219,7 +219,7 @@ public final class Evenings {
             .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").unreported(11, What.APP_STOP, "")
             .hears(200, 0, Sound.SILENT);
         evening("I", "pressed again on the relay, the old connection gets a buffer, the new load fails").sounding()
-            .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT_STOPPED").at(11, What.AUDIO_ONCE)
+            .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").at(11, What.AUDIO_ONCE)
             .hears(200, 1, Sound.RADIO);
         evening("J", "album replaced, chosen again and paused, then its own play").room(Address.ALBUM, State.PLAYING)
             .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(12, What.APP_PLAY, "ALBUM").at(13, What.APP_PAUSE)

@@ -156,6 +156,10 @@ class RestoreTest {
             assertThat(decide(NOTHING_ASKED, unsure, saw(shown, Doing.TRANSITIONING), NOBODY, NOW))
                 .isEqualTo(new Send());
         }
+        // Where the load replaced something else, the station's own address is not that.
+        Owed overAlbum = new Owed("key", Cause.LOADED, MADE, DUE, 0, Loaded.RELAY, Sureness.UNSURE, false);
+        assertThat(decide(NOTHING_ASKED, overAlbum, saw(Shown.OWN_DIRECT, Doing.PLAYING), NOBODY, DUE))
+            .isEqualTo(new Send());
         // A sure load of the station's own address shows it: that is the load, not what was before.
         assertThat(decide(NOTHING_ASKED, owed(Cause.LOADED, Loaded.DIRECT, Sureness.UNSURE, 0),
             saw(Shown.OWN_DIRECT, Doing.PAUSED), NOBODY, NOW)).isEqualTo(leave(Why.PAUSED));

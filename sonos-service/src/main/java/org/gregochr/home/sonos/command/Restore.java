@@ -61,10 +61,10 @@ final class Restore {
      * @param tries the tries made
      * @param loaded the address it was loaded with
      * @param answer how that load was answered
-     * @param replacedKnown whether the address that load replaced is known
+     * @param replacedIsDirect whether the address that load replaced is the station's own
      */
     record Owed(String key, Cause cause, long madeAt, long due, int tries, Loaded loaded, Sureness answer,
-                boolean replacedKnown) {
+                boolean replacedIsDirect) {
     }
 
     /** What the address a speaker shows is to the debt. */
@@ -186,7 +186,7 @@ final class Restore {
         if (seen.shown() == Shown.OTHER || ownForRelay && owed.answer() == Sureness.SURE) {
             return new Leave(Why.CHOSEN_ELSE);
         }
-        boolean before = seen.shown() == Shown.REPLACED || ownForRelay;
+        boolean before = seen.shown() == Shown.REPLACED || ownForRelay && owed.replacedIsDirect();
         boolean atRest = seen.doing() == Doing.PLAYING || seen.doing() == Doing.PAUSED;
         if (before && atRest && owed.answer() == Sureness.UNSURE) {
             return now - owed.due() < 0 ? new Wait(owed.due()) : new Leave(Why.CHOSEN_ELSE);
