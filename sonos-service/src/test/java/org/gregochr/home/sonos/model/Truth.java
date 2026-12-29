@@ -67,6 +67,8 @@ final class Truth {
         boolean seen;
         int undone = -1;
         Why why = Why.NEVER;
+        /** A silence that reached the speaker has ended what was owed: only a new load or app start begins again. */
+        boolean over;
         /** The named ambiguity that leaves both answers open, while {@code why} is {@code EITHER}. */
         String either = "";
         /** Raised by each press for silence. */
@@ -152,6 +154,7 @@ final class Truth {
             room.silenced = false;
             room.left = false;
             room.why = Why.NEVER;
+            room.over = false;
             newPlay(room, now);
             room.pressedHere = false;
             room.startHeard = false;
@@ -186,6 +189,7 @@ final class Truth {
             } else {
                 room.why = Why.PERSON_STOPPED;
                 room.stoppedAt = now;
+                room.over = true;
             }
         }
     }
@@ -222,7 +226,7 @@ final class Truth {
             Room room = room(number);
             room.failedMoves += ofAMove && room.move > 0 ? 1 : 0;
             // Silence asked of a room: what we do to it then is owed to nobody.
-            if (room.silenced && room.doubt == null) {
+            if (room.over || room.silenced && room.doubt == null) {
                 continue;
             }
             if (room.why != Why.PERSON_STOPPED && room.why != Why.EITHER) {
@@ -272,7 +276,26 @@ final class Truth {
 
     /** The room is loaded again, which closes a move's check. */
     void loaded(List<Integer> group) {
-        group.forEach(number -> room(number).checkOpen = false);
+        group.forEach(number -> {
+            room(number).checkOpen = false;
+            room(number).over = false;
+        });
+    }
+
+    /**
+     * A silence the speaker carried out ends the debt for good. One that never reached it only suspends it: a later
+     * press for music lets it be collected.
+     */
+    void silenceReached(List<Integer> group) {
+        group.forEach(number -> room(number).over = true);
+    }
+
+    /** A speaker back from out of reach with silence still the last intent: the suspended debt goes for good. */
+    void backAndSilent(List<Integer> group) {
+        group.forEach(number -> {
+            Room room = room(number);
+            room.over |= room.silenced;
+        });
     }
 
     void connected(List<Integer> group) {
@@ -335,6 +358,7 @@ final class Truth {
         next.seen = old.seen;
         next.undone = old.undone;
         next.why = old.why;
+        next.over = old.over;
         next.either = old.either;
         next.silences = old.silences;
         next.silencedAt = old.silencedAt;
@@ -451,7 +475,7 @@ final class Truth {
         for (int number : group) {
             Room room = room(number);
             // Silence asked of a room is not undone by what stopped it.
-            if (!room.silenced) {
+            if (!room.silenced && !room.over) {
                 room.why = Why.OURS;
                 room.debtAt = now;
             }
