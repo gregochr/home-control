@@ -122,7 +122,14 @@ final class RoomSight {
         if (doing == Doing.PAUSED) {
             pausedThere(what);
         } else if (doing != Doing.STOPPED && !room.news.beforeOurPause(doing, what.subscribed(), room.now)) {
-            room.news = room.news.movedBefore(room.spellAt);
+            // Where a load of ours put the room there, what moves there moved after it.
+            room.news = room.news.movedBefore(Math.max(room.spellAt,
+                room.news.former().get(what.seen().address()).since()));
+            if (room.owed != null && doing == Doing.PLAYING
+                    && !what.seen().address().equals(room.owed.replaced())) {
+                // Not what the load replaced: gone to from here, as for a report that counts.
+                room.playedElsewhere |= notOurs(what.seen());
+            }
             if (sinceSpell) {
                 movedSinceSpell(what.seen(), doing);
             }
@@ -137,14 +144,19 @@ final class RoomSight {
     }
 
     /**
-     * A pause at an address a load replaced, dated just before that load: so a press that made the load is newer, and
-     * a restore is not. Only where the room was seen moving before it, and no music press may have come between.
+     * A pause at an address a load replaced, dated just before that load, or the press that made it: so that press is
+     * newer, and a restore is not. Only where the room was seen moving before it, and no music press may have come
+     * between.
      */
     private void pausedThere(RoomEvent.Seen what) {
         long moved = room.news.moved();
         long pressed = room.wish.musicPressedAt();
-        long then = room.news.replacedAt() - 1;
-        if (what.first() || moved == RoomFacts.NEVER || pressed != RoomFacts.NEVER && pressed - moved >= 0
+        long then = room.news.former().get(what.seen().address()).at() - 1;
+        long newer = room.news.looks().pausedAfter();
+        // Which came first can't be known, unless a read begun after the press found it not paused yet.
+        boolean stands = pressed != RoomFacts.NEVER && pressed - moved >= 0
+            && !(newer != RoomFacts.NEVER && newer - room.wish.musicPressedSeq() > 0);
+        if (what.first() || moved == RoomFacts.NEVER || stands
                 || room.wish.since() != RoomFacts.NEVER && room.wish.since() - then > 0) {
             return;
         }
@@ -160,6 +172,7 @@ final class RoomSight {
         if ((doing == Doing.PLAYING || doing == Doing.TRANSITIONING)
                 && !room.news.beforeOurPause(doing, what.subscribed(), room.now)) {
             room.movedAt = room.now;
+            room.news = room.news.movedBefore(room.spellAt);
         }
         room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.subscribed()));
     }
@@ -179,7 +192,7 @@ final class RoomSight {
             }
             return;
         }
-        room.news = room.news.found(what.seen().address());
+        room.news = room.news.found(what.seen().address()).looked(what.seen().doing(), room.at.seq());
         if (doubted != null && doubted.seen().doing() == what.seen().doing()
                 && doubted.seen().address().equals(what.seen().address())) {
             told = doubted.at();

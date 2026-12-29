@@ -49,11 +49,11 @@ final class RoomDebts {
     }
 
     private void sent(String key, String address, Loaded loaded, String replaced, boolean playing,
-            boolean restore) {
+            boolean restore, long pressed) {
         boolean stood = room.said == Doing.STOPPED && address.equals(room.address);
         boolean playedThere = playing && address.equals(replaced)
             || room.said == Doing.PLAYING && address.equals(room.address);
-        room.news = room.news.sent(address, replaced, room.address, playedThere, room.now, seenMoving());
+        room.news = room.news.sent(address, replaced, room.address, playedThere, room.now, seenMoving(), pressed);
         room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now, restore, stood));
         room.loadedAt = room.now;
         room.lastKey = key;
@@ -100,7 +100,8 @@ final class RoomDebts {
         }
         // A restore of a debt that has gone or moved on is still a load of ours, on its way to the speaker.
         News before = room.news;
-        sent(load.key(), load.address(), load.loaded(), load.replaced(), load.replacedPlaying(), restore);
+        sent(load.key(), load.address(), load.loaded(), load.replaced(), load.replacedPlaying(), restore,
+            load.by() == RoomEvent.By.PRESS ? load.pressedAt() : RoomFacts.NEVER);
         if (load.replacedNothing()) {
             room.news = before;
         }
@@ -200,7 +201,7 @@ final class RoomDebts {
             RoomFacts.firstDue(Cause.PRESSED, play.loaded(), room.now), List.of(), play.loaded(), Delivery.ANSWERED,
             RoomEvent.By.PRESS, play.pressedAt(), false, play.address(), null, false);
         room.restoreUntil = RoomFacts.NEVER;
-        sent(play.key(), play.address(), play.loaded(), null, false, false);
+        sent(play.key(), play.address(), play.loaded(), null, false, false, play.pressedAt());
         since();
     }
 

@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 class NewsTest {
 
     private static News loaded(boolean wasPlaying) {
-        return News.none().sent(RELAY, ALBUM, DIRECT, wasPlaying, seconds(100), RoomFacts.NEVER);
+        return News.none().sent(RELAY, ALBUM, DIRECT, wasPlaying, seconds(100), RoomFacts.NEVER, RoomFacts.NEVER);
     }
 
     private static News.Word word(News news, String address, Doing doing, long second) {
@@ -89,11 +89,11 @@ class NewsTest {
 
     @Test
     void theLoadsOwnAddressIsNotOldThoughHeldBeforeAndOneAReadFindsIsNoLonger() {
-        News onto = News.none().sent(RELAY, RELAY, RELAY, false, seconds(100), RoomFacts.NEVER);
+        News onto = News.none().sent(RELAY, RELAY, RELAY, false, seconds(100), RoomFacts.NEVER, RoomFacts.NEVER);
         assertThat(word(onto, RELAY, Doing.PLAYING, 101)).isEqualTo(News.Word.COUNTS);
         assertThat(word(loaded(false).found(ALBUM), ALBUM, Doing.PLAYING, 101)).isEqualTo(News.Word.COUNTS);
         assertThat(word(loaded(false).found(OTHER), ALBUM, Doing.PLAYING, 101)).isEqualTo(News.Word.OLD);
-        News next = loaded(false).sent(OTHER, null, null, false, seconds(110), RoomFacts.NEVER);
+        News next = loaded(false).sent(OTHER, null, null, false, seconds(110), RoomFacts.NEVER, RoomFacts.NEVER);
         assertThat(word(next, ALBUM, Doing.PLAYING, 111)).isEqualTo(News.Word.OLD);
     }
 
@@ -245,7 +245,7 @@ class NewsTest {
 
     @Test
     void soundOnTheRelaySaysAPlayingThatMightBeOldIsNot() {
-        News held = News.none().sent(RELAY, null, RELAY, true, seconds(100), RoomFacts.NEVER);
+        News held = News.none().sent(RELAY, null, RELAY, true, seconds(100), RoomFacts.NEVER, RoomFacts.NEVER);
 
         assertThat(held.of(seen(RELAY, Doing.PLAYING), true, RoomFacts.NEVER, seconds(101)))
             .isEqualTo(News.Word.COUNTS);
@@ -270,7 +270,7 @@ class NewsTest {
 
     @Test
     void theDoubtEndsWithAReportOfAnAddressTheRoomDidNotHold() {
-        News fresh = News.none().sent(RELAY, ALBUM, ALBUM, false, seconds(100), RoomFacts.NEVER);
+        News fresh = News.none().sent(RELAY, ALBUM, ALBUM, false, seconds(100), RoomFacts.NEVER, RoomFacts.NEVER);
 
         assertThat(fresh.counted(seen(RELAY, Doing.PLAYING))).isEqualTo(News.none());
         assertThat(fresh.counted(seen(OTHER, Doing.PLAYING))).isSameAs(fresh);
@@ -280,7 +280,7 @@ class NewsTest {
     @Test
     void theDoubtStandsWhereTheRoomHeldTheAddressOrNobodyKnowsWhatItHeld() {
         for (String had : new String[] {RELAY, null}) {
-            News held = News.none().sent(RELAY, ALBUM, had, false, seconds(100), RoomFacts.NEVER);
+            News held = News.none().sent(RELAY, ALBUM, had, false, seconds(100), RoomFacts.NEVER, RoomFacts.NEVER);
 
             assertThat(held.counted(seen(RELAY, Doing.PLAYING))).isSameAs(held);
         }
