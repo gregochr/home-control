@@ -89,7 +89,8 @@ final class EveningShell {
     }
 
     private Restore.Decision decide(EveningRoom room, Restore.Observation seen) {
-        return Restore.decide(room.facts(), seen, room.heard(world.stationAlive(room)), at(world.second()));
+        return Restore.decide(room.facts(), seen, room.heard(world.stationAlive(room)), at(world.second()),
+            room.heir != null);
     }
 
     private void apply(EveningRoom room, Restore.Decision decision) {
