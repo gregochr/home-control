@@ -144,9 +144,10 @@ final class Diary extends Checks {
         press = new DiaryPress(second, music);
     }
 
-    /** Whether our station of this key is still waited for: wanted, and not heard since it was. */
+    /** Whether our station of this key is still waited for: wanted, not excused silent, and not heard since. */
     boolean owes(String key, long second) {
-        return key.equals(wanted) && second - wantedAt <= OWED_FOR && (!key.equals(sounding) || soundedAt < wantedAt);
+        return silenceExcuse == null && key.equals(wanted) && second - wantedAt <= OWED_FOR
+            && (!key.equals(sounding) || soundedAt < wantedAt);
     }
 
     /** The command of the last press ran. */
