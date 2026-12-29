@@ -67,7 +67,8 @@ final class Household extends HouseholdDeck {
                 room.seenPlaying = EveningRoom.direct(room.address) ? 0 : room.seenPlaying;
             }
         }
-        book.tellLate(this::late, this::arrived);
+        Delays delays = new Delays(this);
+        book.tellLate(delays::outside, delays::inside, this::arrived);
         takeSteps();
         advance(700);
         if (book.stale() != 0 && wrong == null) {

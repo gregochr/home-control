@@ -14,24 +14,50 @@ final class Book {
     private Memory memory = Memory.empty();
     private final Map<String, Integer> versions = new HashMap<>();
     private long seq;
-    /** How many seconds late an event is told. */
-    private ToIntFunction<RoomEvent> late = event -> 0;
+    /** How many seconds an event is on its way before it is stamped, and then from its stamp to the memory. */
+    private ToIntFunction<RoomEvent> outside = event -> 0;
+    private ToIntFunction<RoomEvent> inside = event -> 0;
     private Consumer<Told> heard = told -> {
     };
     private final List<Held> held = new ArrayList<>();
 
-    /** An event on its way. */
+    /** What has happened and not yet reached the service: it is stamped when it does. */
+    private final List<Coming> coming = new ArrayList<>();
+
+    /** When each room's last report reaches the service: the next one of that subscription can't come before it. */
+    private final Map<String, Long> reportsDue = new HashMap<>();
+
+    /** When the last event of each room's source reaches the memory: one source's events are told in their order. */
+    private final Map<String, Long> toldDue = new HashMap<>();
+
+    /** An event on its way there; its number is its own, or 0 for that of its mark. */
+    private record Coming(long due, String room, long number, RoomEvent event) {
+    }
+
+    /** A stamped event on its way to the memory. */
     private record Held(long due, Told told) {
     }
 
-    /** From now, events are told this late, and {@code heard} is called with each as it arrives. */
-    void tellLate(ToIntFunction<RoomEvent> by, Consumer<Told> arrived) {
-        late = by;
+    /**
+     * From now, events are this long on their way before they are stamped and after (section 14), and {@code heard}
+     * is called with each as it reaches the memory.
+     */
+    void tellLate(ToIntFunction<RoomEvent> before, ToIntFunction<RoomEvent> after, Consumer<Told> arrived) {
+        outside = before;
+        inside = after;
         heard = arrived;
     }
 
-    /** Tells what is due. */
+    /** Stamps what has reached the service, and tells what is due. */
     void deliver(long second) {
+        for (int i = 0; i < coming.size();) {
+            if (coming.get(i).due() <= second) {
+                Coming event = coming.remove(i);
+                stamp(event.room(), event.number(), event.event(), second);
+            } else {
+                i++;
+            }
+        }
         for (int i = 0; i < held.size();) {
             if (held.get(i).due() <= second) {
                 tell(held.remove(i).told(), second);
@@ -43,10 +69,13 @@ final class Book {
 
     /** Whether a report that the room plays is still on its way. */
     boolean playingOnItsWay(String room) {
-        return held.stream().anyMatch(event -> event.told().room().equals(room)
-            && event.told().what() instanceof RoomEvent.Seen report
-            && report.from() == RoomEvent.From.REPORT
-            && report.seen().doing() == Restore.Doing.PLAYING);
+        return coming.stream().anyMatch(event -> event.room().equals(room) && saysItPlays(event.event()))
+            || held.stream().anyMatch(event -> event.told().room().equals(room) && saysItPlays(event.told().what()));
+    }
+
+    private static boolean saysItPlays(RoomEvent event) {
+        return event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT
+            && report.seen().doing() == Restore.Doing.PLAYING;
     }
 
     /** The number of the newest mark. */
@@ -67,11 +96,12 @@ final class Book {
         return new Mark(++seq, seconds(second));
     }
 
-    /** Tells something as it happens; its number is its mark's. */
+    /**
+     * Tells something as it happens; its number is its mark's, 0 if it is still on its way to the service and so has
+     * none yet.
+     */
     long tell(String room, RoomEvent event, long second) {
-        Mark mark = mark(second);
-        send(new Told(mark, mark.seq(), room, event), second);
-        return mark.seq();
+        return send(room, 0, event, second);
     }
 
     /** Stamps something now, and holds it until {@code due}. */
@@ -82,16 +112,45 @@ final class Book {
 
     /** Tells something with a number of its own. */
     void tell(String room, long number, RoomEvent event, long second) {
-        send(new Told(mark(second), number, room, event), second);
+        send(room, number, event, second);
     }
 
-    private void send(Told told, long second) {
-        int by = late.applyAsInt(told.what());
-        if (by > 0) {
-            held.add(new Held(second + by, told));
+    private long send(String room, long number, RoomEvent event, long second) {
+        long due = second + outside.applyAsInt(event);
+        if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
+            // A speaker's reports are put in their own order before they are stamped (section 10).
+            due = Math.max(due, reportsDue.getOrDefault(room, due));
+            reportsDue.put(room, due);
+        }
+        if (due > second) {
+            coming.add(new Coming(due, room, number, event));
+            return 0;
+        }
+        return stamp(room, number, event, second);
+    }
+
+    private long stamp(String room, long number, RoomEvent event, long second) {
+        Mark mark = mark(second);
+        Told told = new Told(mark, number == 0 ? mark.seq() : number, room, event);
+        String source = room + " " + source(event);
+        long due = Math.max(second + inside.applyAsInt(event), toldDue.getOrDefault(source, second));
+        toldDue.put(source, due);
+        if (due > second) {
+            held.add(new Held(due, told));
         } else {
             tell(told, second);
         }
+        return mark.seq();
+    }
+
+    /** Who tells of it: a speaker's subscription, its health, the relay, or else the service's own commands. */
+    private static String source(RoomEvent event) {
+        return switch (event) {
+            case RoomEvent.Seen seen -> seen.from().name();
+            case RoomEvent.Offline _ -> "health";
+            case RoomEvent.Judged _, RoomEvent.SoundBegins _ -> "relay";
+            default -> "commands";
+        };
     }
 
     private void tell(Told told, long second) {
@@ -112,6 +171,9 @@ final class Book {
     /** A new run knows nothing. */
     void forget() {
         memory = Memory.empty();
+        coming.clear();
+        reportsDue.clear();
+        toldDue.clear();
         held.clear();
     }
 }

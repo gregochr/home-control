@@ -35,10 +35,10 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE }
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE }
 
     /** What a targeted run draws thickly (section 13), or nothing. */
-    enum Aim { NONE, STALE_CALL, SELF_STOP, RELEASE }
+    enum Aim { NONE, STALE_CALL, SELF_STOP, RELEASE, INSIDE }
 
     /** A station that has opened on its own address and will stop by itself. */
     private record Stopping(Address address, long due) {
@@ -137,17 +137,6 @@ abstract class HouseholdWorld implements ShellWorld {
         if (fate == Fate.TIMED_OUT && room.doing != STOPPED) {
             lands(room, EveningRoom.ownOf(room.facts().owed() == null ? "radio" : room.facts().owed().key()), true);
         }
-    }
-
-    int late(RoomEvent event) {
-        if (forced != null) {
-            return forced;
-        }
-        boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.SoundBegins
-            || event instanceof RoomEvent.Judged || event instanceof RoomEvent.Offline;
-        int by = fromOutside && chance(Draw.TELLING, 6) ? 1 + next(Draw.TELLING, 25) : 0;
-        // The service's own read is known to it before it decides (section 12): drawn for, and not held.
-        return event instanceof RoomEvent.Seen seen && seen.from() == RoomEvent.From.READ ? 0 : by;
     }
 
     void arrived(Told told) {
