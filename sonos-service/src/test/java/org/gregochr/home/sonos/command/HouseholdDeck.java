@@ -196,6 +196,11 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
     }
 
     void playRuns(EveningRoom room, long press, boolean timesOut) {
+        if (room.address == Address.EMPTY) {
+            // Play on a speaker with nothing loaded fails with 701 (docs/STEP-4.md, fault-701.xml): nothing ran.
+            trace(room, "refused: it holds nothing");
+            return;
+        }
         ran(room, press, RoomEvent.Did.PLAYED);
         if (sounding(room)) {
             diaries.get(room.number).heardAtThePress();
