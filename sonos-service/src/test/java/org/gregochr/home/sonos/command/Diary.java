@@ -164,6 +164,7 @@ final class Diary {
             wantedAt = other.wantedAt;
             wanted = other.wanted;
             reached = other.reached;
+            askedAt = other.askedAt;
             silenceExcuse = other.silenceExcuse;
         }
     }
@@ -470,6 +471,8 @@ final class Diary {
         if (leaver.press != null && (press == null || leaver.press.at > press.at)) {
             press = leaver.press;
         }
+        // A regrouping breaks the stretch the world could play in (section 11, check 4).
+        ableSince = UNKNOWN;
         if (trouble == null) {
             trouble = leaver.trouble;
             lostBefore = leaver.lostBefore;

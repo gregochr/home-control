@@ -49,9 +49,7 @@ final class EveningShell {
         if (room.facts().owed() == null || !closing && (asleep || world.second() < room.notBefore)) {
             return;
         }
-        Restore.Observation seen = room.observation();
-        tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)), RoomEvent.From.READ, false));
-        world.read(room, seen.doing());
+        Restore.Observation seen = read(room);
         Restore.Decision decision = decide(room, seen);
         if (!whileReading.isEmpty()) {
             // The answer is applied only if the facts are still the same.
@@ -147,6 +145,7 @@ final class EveningShell {
             world.restored(room, ShellWorld.Fate.NEVER_ARRIVED);
         } else if (room.sendTimesOut) {
             room.sendTimesOut = false;
+            room.landing = own;
             room.answered(load, Restore.Delivery.UNSURE, false, world.second());
             backOff(room);
             world.restored(room, ShellWorld.Fate.TIMED_OUT);
@@ -169,7 +168,16 @@ final class EveningShell {
         room.failures++;
     }
 
+    /** The speaker is read, and what it shows told before anything is asked of it. */
+    private Restore.Observation read(EveningRoom room) {
+        Restore.Observation seen = room.observation();
+        tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)), RoomEvent.From.READ, false));
+        world.read(room, seen.doing());
+        return seen;
+    }
+
     void shutdown(List<EveningRoom> leaders) {
+        leaders.forEach(this::read);
         leaders.forEach(room -> {
             room.closing(world.stationAlive(room), world.second());
             tick(room);

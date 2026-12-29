@@ -193,6 +193,13 @@ final class Household extends HouseholdDeck {
         room.opening = false;
         room.connect(stationAlive(room), t);
         Diary diary = diaries.get(room.number);
+        // One the speaker never gets going is no start, and nothing is wanted of it.
+        if (room.doing == STOPPED) {
+            diary.wantsNothing();
+            trace(room, "the person chose " + room.address + ", which does not open");
+            room.report(stationAlive(room), t);
+            return;
+        }
         if (EveningRoom.radio(room.address)) {
             diary.allowed(t);
             diary.wants(t, EveningRoom.key(room.address));
@@ -314,7 +321,8 @@ final class Household extends HouseholdDeck {
     /** The quiet swap of version 3, section 7. */
     private void swap(EveningRoom room) {
         boolean quiet = room.facts().last() == RoomFacts.Last.SILENCE || !moving(room);
-        if (room.facts().owed() != null || !quiet) {
+        // Section 7: a room that holds the relay's address, and no other.
+        if (room.facts().owed() != null || !quiet || !EveningRoom.relay(room.address)) {
             return;
         }
         trace(room, "quiet swap");
