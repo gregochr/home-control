@@ -30,14 +30,14 @@ import org.gregochr.home.sonos.relay.EndReason;
 final class EveningPlayer {
 
     /** Seconds without good audio before a station is judged failed. */
-    private static final int STATION_JUDGED = 10;
+    static final int STATION_JUDGED = 10;
     /** Seconds the relay goes on writing to a speaker that has gone, unless the evening says. */
     private static final int LINGERS = 10;
     /** Seconds with nobody connected before a closed listener is a loss. */
     private static final int LOSS_JUDGED = 30;
     /** A load with nobody connected, and one with someone or a direct one, is first looked at after these. */
-    private static final int DUE_ALONE = 5;
-    private static final int DUE = 10;
+    static final int DUE_ALONE = 5;
+    static final int DUE = 10;
 
     /** Where the steps come from: a written evening's, or drawn as the evening goes. */
     interface Script {
@@ -70,6 +70,7 @@ final class EveningPlayer {
         this.service = new IdealService(stage, givesWhenEither);
         service.watcher = watcher;
         service.flaw = flaw;
+        truth.datesFromTheEvent = flaw == IdealService.Flaw.DATES_FROM_THE_EVENT;
         service.afterRead = this::betweenReadAndSend;
         this.presses = new EveningPresses(stage, service);
     }
@@ -130,6 +131,7 @@ final class EveningPlayer {
             if (stage.household.groups.head(speaker.number) == speaker && sent
                     && (sound == Sound.RADIO || sound == Sound.SECOND_STATION)) {
                 truth.alive(stage.household.groups.of(speaker.number), stage.world.now());
+                stage.answered(speaker.number, speaker.uri);
             }
         }
     }
@@ -275,7 +277,7 @@ final class EveningPlayer {
             case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, TAKES_LOADS, SENDS_TIME_OUT_TAKEN ->
                 sends(step);
             case SWAPS -> swaps(speaker);
-            case SEND_LANDS -> lands(speaker);
+            case SEND_LANDS -> presses.lands(speaker);
             case LISTENER_LOST -> lost(speaker, step.arg().split(" "));
             case SHUTDOWN -> shutting = true;
             case NEW_RUN -> newRun();
@@ -316,14 +318,6 @@ final class EveningPlayer {
         if (speaker.moving() && Stage.ours(speaker.uri)) {
             truth.outOfReach(stage.household.groups.of(room), stage.world.now());
         }
-    }
-
-    private void lands(Speaker speaker) {
-        String uri = stage.extra(speaker.number).inFlight;
-        stage.take(speaker, uri, TransportState.STOPPED);
-        truth.alive(stage.household.groups.of(speaker.number), stage.world.now());
-        truth.ourFailure(stage.household.groups.of(speaker.number), stage.world.now(), true);
-        service.landed(speaker.number, uri.equals(Stage.RELAY_URI) ? DUE_ALONE : DUE);
     }
 
     private void appPlay(Speaker speaker, List<Integer> group, Address address) {
@@ -367,6 +361,15 @@ final class EveningPlayer {
         shown(step);
     }
 
+    /** In how many seconds a loss with the argument {@code arg} is judged. */
+    static int judgedAfter(String arg) {
+        String[] words = arg.split(" ");
+        if (words.length > 1) {
+            return Integer.parseInt(words[1]);
+        }
+        return EndReason.valueOf(words[0]) == EndReason.WRITE_STUCK ? 0 : LOSS_JUDGED;
+    }
+
     private void lost(Speaker speaker, String[] words) {
         EndReason reason = EndReason.valueOf(words[0]);
         if (words.length == 1) {
@@ -385,7 +388,7 @@ final class EveningPlayer {
     private void listenerLost(Speaker speaker, EndReason reason) {
         stage.household.lost(speaker, reason);
         stage.cutOff(speaker, reason);
-        lostAt.put(speaker.number, stage.second + (reason == EndReason.WRITE_STUCK ? 0 : LOSS_JUDGED));
+        lostAt.put(speaker.number, stage.second + judgedAfter(reason.name()));
     }
 
     private void back(int room, String[] words) {

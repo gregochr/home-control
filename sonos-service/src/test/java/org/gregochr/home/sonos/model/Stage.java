@@ -35,6 +35,11 @@ final class Stage {
         /** What an unsure load of ours was to replace. */
         /** The address of a load that timed out and may yet land. */
         String inFlight;
+        /**
+         * Version 3, section 1: the address of a call without an answer is "used up when seen PLAYING there, when it
+         * lands, or by a later answered load of it".
+         */
+        boolean usedUp;
         /** The station's own address of the favourite last wanted there. */
         String direct = Household.FAVOURITE_URI;
     }
@@ -209,6 +214,13 @@ final class Stage {
     }
 
     /** The relay lets a speaker go; it goes on saying what it said. */
+    /** A load of {@code uri} is answered, or the room is heard playing it. */
+    void answered(int number, String uri) {
+        if (uri.equals(extra(number).inFlight)) {
+            extra(number).usedUp = true;
+        }
+    }
+
     void cutOff(Speaker speaker, EndReason reason) {
         speaker.disconnect(reason);
         extra(speaker.number).fed = false;

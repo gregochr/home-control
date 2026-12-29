@@ -67,6 +67,17 @@ abstract class Ledger {
         return broken;
     }
 
+    /** A rule broken on purpose: see {@link IdealService.Flaw#DATES_FROM_THE_EVENT}. */
+    boolean datesFromTheEvent;
+
+    /** A debt is made now; its age is LAST ALIVE's all the same. */
+    final void debtMade(Room room, long now) {
+        room.debtAt = now;
+        if (datesFromTheEvent) {
+            room.aliveAt = now;
+        }
+    }
+
     static boolean inWindow(Room room, long now) {
         // Section 2: a debt's age counts from LAST ALIVE, never from the event that made it.
         return now - room.aliveAt <= OWED.toNanos();

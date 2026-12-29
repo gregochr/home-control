@@ -163,7 +163,7 @@ final class Truth extends Ledger {
             room.stoppedSincePress = true;
             if (mayBeOurMove(room)) {
                 if (room.why != Room.Why.OURS) {
-                    room.debtAt = now;
+                    debtMade(room, now);
                 }
                 room.why = Room.Why.OURS;
                 room.underDebt = true;
@@ -305,7 +305,7 @@ final class Truth extends Ledger {
             }
             if (room.why != Room.Why.PERSON_STOPPED && room.why != Room.Why.EITHER) {
                 if (ofAMove && room.why != Room.Why.OURS) {
-                    room.debtAt = now;
+                    debtMade(room, now);
                 }
                 room.why = Room.Why.OURS;
             }
@@ -466,7 +466,7 @@ final class Truth extends Ledger {
             if (!silenceArrived(room) && !room.over) {
                 // Version 3: "One EVENT makes a debt once"; another "keeps madeAt and tries".
                 if (room.why != Room.Why.OURS) {
-                    room.debtAt = now;
+                    debtMade(room, now);
                 }
                 room.why = Room.Why.OURS;
             }

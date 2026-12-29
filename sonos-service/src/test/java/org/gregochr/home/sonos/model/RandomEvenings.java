@@ -2,11 +2,13 @@ package org.gregochr.home.sonos.model;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Random;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -29,14 +31,15 @@ final class RandomEvenings implements EveningPlayer.Script {
     private static final int[] GAPS = {1, 2, 3, 5, 8, 12, 20, 30, 45, 90, 200, 400, 700};
     /** Seconds after the last step before what is heard is left alone. */
     private static final int AFTER = 700;
+    static final int QUIET = 700;
 
     /** A step that follows another, at its second. */
     private record Later(int second, long order, int room, What what, String arg) {
     }
 
     private final World world;
-    private final int rooms;
-    private final int horizon;
+    final int rooms;
+    final int horizon;
     private final PriorityQueue<Later> laters = new PriorityQueue<>(
         (a, b) -> a.second() != b.second() ? Integer.compare(a.second(), b.second())
             : Long.compare(a.order(), b.order()));
@@ -47,16 +50,43 @@ final class RandomEvenings implements EveningPlayer.Script {
     private boolean sent;
     private final Map<Integer, Boolean> waiting = new HashMap<>();
     private final Evening evening;
+    private final Set<Integer> onOwnAddress = new HashSet<>();
+    boolean stopsOften;
+    private boolean stopped;
+    int quietRoom;
 
     RandomEvenings(long seed) {
         this.world = new World(seed, 3);
         this.rooms = 1 + Math.min(draw("rooms").nextInt(4), 2);
         this.horizon = 120 + draw("length").nextInt(1_800);
         this.next = 1 + draw("gap").nextInt(10);
+        this.quietRoom = chance("quiet spell", 5) ? 1 + draw("quiet spell").nextInt(rooms) : 0;
         this.evening = starting();
+        if (quietRoom > 0) {
+            Scenes.quietSpell(this);
+        }
     }
 
-    private Random draw(String purpose) {
+    /**
+     * A load that opens the station's own address: about 1 in 100 stops by itself, as a real station might (assumed).
+     */
+    private void stations(int second, Stage stage) {
+        for (int room = 1; room <= rooms; room++) {
+            Speaker speaker = stage.speaker(room);
+            boolean opened = speaker.moving() && Stage.direct(speaker.uri) && Stage.ours(speaker.uri);
+            if (!opened) {
+                onOwnAddress.remove(room);
+            } else if (onOwnAddress.add(room)) {
+                boolean first = stopsOften && !stopped;
+                if (first || chance("gives up", stopsOften ? 30 : 1)) {
+                    stopped = true;
+                    later(second + 2 + draw("gives up").nextInt(20), room, What.GIVES_UP, "");
+                }
+            }
+        }
+    }
+
+    Random draw(String purpose) {
         return world.draws("evening " + purpose);
     }
 
@@ -76,7 +106,8 @@ final class RandomEvenings implements EveningPlayer.Script {
             int roll = draw("start").nextInt(100);
             Address address = roll < 50 ? Address.RADIO_RELAY : roll < 65 ? Address.RADIO_DIRECT : Address.ALBUM;
             State state = roll < 65 || roll >= 85 ? State.PLAYING : State.STOPPED;
-            start.add(new Start(room, address, state, leader));
+            start.add(room == quietRoom ? new Start(room, Address.RADIO_RELAY, State.PLAYING, room)
+                : new Start(room, address, state, leader));
         }
         Map<Integer, Sound> heard = IntStream.rangeClosed(1, rooms).boxed()
             .collect(Collectors.toMap(room -> room, room -> Sound.SILENT));
@@ -90,6 +121,7 @@ final class RandomEvenings implements EveningPlayer.Script {
     @Override
     public List<Step> at(int second, Stage stage) {
         List<Step> now = new ArrayList<>();
+        stations(second, stage);
         while (!laters.isEmpty() && laters.peek().second() <= second) {
             Later later = laters.poll();
             follow(later, stage, second).ifPresent(now::add);
@@ -108,7 +140,7 @@ final class RandomEvenings implements EveningPlayer.Script {
         return now;
     }
 
-    private void later(int second, int room, What what, String arg) {
+    void later(int second, int room, What what, String arg) {
         laters.add(new Later(second, orders++, room, what, arg));
     }
 
@@ -135,22 +167,32 @@ final class RandomEvenings implements EveningPlayer.Script {
         if (!possible(later, stage, speaker)) {
             return Optional.empty();
         }
-        String arg = later.what() == What.BACK ? backAs(speaker) : later.arg();
+        String arg = later.what() == What.BACK && later.arg().isEmpty() ? backAs(speaker) : later.arg();
+        boolean unheard = later.what() == What.GIVES_UP && (!speaker.reachable || lost());
         happens(later);
-        return Optional.of(step(second, later.room(), later.what(), arg, false));
+        return Optional.of(step(second, later.room(), later.what(), arg, unheard));
     }
 
     private boolean possible(Later later, Stage stage, Speaker speaker) {
         return switch (later.what()) {
-            case SPEAKER_CONNECTS -> awaited(later.room(), stage, speaker) && speaker.station == null
-                && !stage.relayUnreachable;
-            case MUSIC_HEARD -> awaited(later.room(), stage, speaker) && speaker.station != null
-                && stage.stationAlive && stage.slow == 0;
+            case SPEAKER_CONNECTS, MUSIC_HEARD -> relayFollows(later, stage, speaker);
             case BACK -> !speaker.reachable;
             case STATION_RECOVERS -> !stage.stationAlive;
             case STATION_OPENS -> stage.slow > 0;
+            case PLAY_FAVOURITE, AWAY -> head(stage, later.room()) == later.room() && speaker.reachable && !shut;
+            case GIVES_UP -> head(stage, later.room()) == later.room() && speaker.moving()
+                && Stage.direct(speaker.uri);
             default -> stillOwn(later, stage, speaker);
         };
+    }
+
+    /** A speaker on a relay address connects, or is heard once the station opens. */
+    private static boolean relayFollows(Later later, Stage stage, Speaker speaker) {
+        if (!awaited(later.room(), stage, speaker)) {
+            return false;
+        }
+        return later.what() == What.SPEAKER_CONNECTS ? speaker.station == null && !stage.relayUnreachable
+            : speaker.station != null && stage.stationAlive && stage.slow == 0;
     }
 
     /** A speaker that leads, can be reached and is moving on a relay address. */
@@ -196,6 +238,9 @@ final class RandomEvenings implements EveningPlayer.Script {
     private Step draw(int second, Stage stage) {
         int number = head(stage, 1 + draw("room").nextInt(rooms));
         Speaker speaker = stage.speaker(number);
+        if (number == quietRoom && second <= QUIET + 60) {
+            return null;
+        }
         int kind = draw("kind").nextInt(100);
         if (kind < 16) {
             return favourite(second, speaker);
@@ -247,7 +292,7 @@ final class RandomEvenings implements EveningPlayer.Script {
     }
 
     /** Section 11: nine in ten within 15 s, one in a hundred after 2 minutes. */
-    private int landsAfter() {
+    int landsAfter() {
         int late = draw("lands").nextInt(100);
         if (late < 90) {
             return 3 + draw("lands").nextInt(13);
@@ -256,7 +301,7 @@ final class RandomEvenings implements EveningPlayer.Script {
     }
 
     /** A speaker given a relay address connects and is heard, late, or never. */
-    private void relayed(int second, int number) {
+    void relayed(int second, int number) {
         int how = draw("connects").nextInt(100);
         if (how < 88) {
             int after = how < 78 ? 2 : 8;
@@ -334,8 +379,7 @@ final class RandomEvenings implements EveningPlayer.Script {
             return slow(second, stage, number);
         }
         if (kind < 67) {
-            return speaker.moving() && chance("gives up", 60)
-                ? step(second, number, What.GIVES_UP, "", !speaker.reachable || lost()) : null;
+            return null;
         }
         if (speaker.reachable && speaker.onRelay() && speaker.station != null) {
             return step(second, number, What.LISTENER_LOST, chance("lost", 50) ? "WRITE_STUCK" : "CLIENT_CLOSED",

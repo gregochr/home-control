@@ -52,6 +52,8 @@ final class IdealService {
     /** A rule broken on purpose, to show that each of section 11's checks can fail. */
     enum Flaw {
         NONE,
+        /** Dates a debt from the event that makes it, not from LAST ALIVE. */
+        DATES_FROM_THE_EVENT,
         /** Never lets a debt expire. */
         NEVER_EXPIRES,
         /** Pays no attention to silence. */
@@ -162,6 +164,12 @@ final class IdealService {
         if (watch != null) {
             watches.put(to, watch);
             stage.extra(to).direct = stage.extra(from).direct;
+            // Section 4: an heir's OUT_OF_REACH debt "waits for no first word of the OLD leader": within reach, it is
+            // due 10 s after the hand-over.
+            if (stage.world.truth.room(to).cause == Room.Cause.OUT_OF_REACH && stage.speaker(to).reachable) {
+                watch.due = stage.second + SETTLING;
+                watch.unanswered = 0;
+            }
         }
         regrouped(List.of(to));
     }

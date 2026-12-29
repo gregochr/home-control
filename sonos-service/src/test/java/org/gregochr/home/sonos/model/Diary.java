@@ -42,7 +42,7 @@ final class Diary {
         }
     }
 
-    private static final long NEVER = Long.MIN_VALUE / 4;
+    private static final long NEVER = DiaryPage.NEVER;
     private static final long TEN_MINUTES = Duration.ofMinutes(10).toNanos();
     private static final long QUICK = Duration.ofSeconds(30).toNanos();
     private static final long LEAVES_WITHIN = Duration.ofSeconds(10).toNanos();
@@ -50,124 +50,12 @@ final class Diary {
     private static final long UNTRIED_STRETCH = Duration.ofSeconds(60).toNanos();
     private static final int RESTORES = 5;
 
-    /** What happened to one room. */
-    private static final class Page {
-        /** The latest press by the time it was pressed, and when it ran, if it did. */
-        private long press = -1;
-        private long pressedAt = NEVER;
-        private long ranAt = NEVER;
-        private boolean pressMusic;
-        /** The latest thing a person did at the speaker. */
-        private long actAt = NEVER;
-        private boolean actMusic;
-        private boolean actStop;
-        private boolean actLost;
-        private boolean actAway;
-        private boolean actTroubled;
-        private boolean actMoved;
-        /** The stop was of what an unsure load of ours was to replace: "judged by row 16, never undone". */
-        private boolean actReplaced;
-        /** A move's relay load that nobody has connected to yet. */
-        private boolean moveUnheard;
-        /** The last sound was one nobody could have heard of. */
-        private boolean soundUnseen;
-        /** Our station failed here, and nothing has sounded nor been answered since. */
-        private boolean troubled;
-        /** A new run has begun that found nothing here to go on. */
-        private boolean forgotten;
-        /** The last thing that asked for our station was a plain play on its own address. */
-        private boolean directPlay;
-        private long actWas = NEVER;
-        private boolean actWasMusic;
-        /** The last stop or pause a person made that took effect, at the speaker or from the deck. */
-        private long quietedAt = NEVER;
-        private long quietedWas = NEVER;
-        /** The last of check 1's events, and the restores since. */
-        private long goodAt = NEVER;
-        private int restores;
-        private int reached;
-        /** Our station last sounded, and was last asked for. */
-        private long soundedAt = NEVER;
-        /** Section 1, HEARD: sound on the address that was loaded, on our relay to a listener connected since. */
-        private long heardAt = NEVER;
-        private long askedAt = NEVER;
-        private boolean choseElse;
-        /** The press whose quick stop has been used up. */
-        private long quickUsed = -1;
-        /** The press whose quick stop a load is undoing. */
-        private long undoing = -2;
-        private long gaveUpAt = NEVER;
-        private long staleLandedAt = NEVER;
-        private long troubleAt = NEVER;
-        private long readAt = NEVER;
-        /** A stretch in which the world could play what is wanted: since when, and what was asked of it. */
-        private long ableSince = NEVER;
-        private boolean judgedShort;
-        private boolean judgedLong;
-
-        private Page copy() {
-            Page copy = new Page();
-            copy.press = press;
-            copy.pressedAt = pressedAt;
-            copy.ranAt = ranAt;
-            copy.pressMusic = pressMusic;
-            copy.actAt = actAt;
-            copy.actMusic = actMusic;
-            copy.actStop = actStop;
-            copy.actLost = actLost;
-            copy.actAway = actAway;
-            copy.actTroubled = actTroubled;
-            copy.actMoved = actMoved;
-            copy.actReplaced = actReplaced;
-            copy.moveUnheard = moveUnheard;
-            copy.soundUnseen = soundUnseen;
-            copy.troubled = troubled;
-            copy.forgotten = forgotten;
-            copy.directPlay = directPlay;
-            copy.quietedAt = quietedAt;
-            copy.goodAt = goodAt;
-            copy.restores = restores;
-            copy.reached = reached;
-            copy.soundedAt = soundedAt;
-            copy.heardAt = heardAt;
-            copy.askedAt = askedAt;
-            copy.choseElse = choseElse;
-            copy.quickUsed = quickUsed;
-            copy.undoing = undoing;
-            copy.gaveUpAt = gaveUpAt;
-            copy.staleLandedAt = staleLandedAt;
-            copy.troubleAt = troubleAt;
-            copy.readAt = readAt;
-            return copy;
-        }
-
-        private long pressCounts() {
-            return ranAt - pressedAt >= 0 ? ranAt : pressedAt;
-        }
-
-        /** Section 1: the later of the last press (from when it ran) and the last act. */
-        private boolean silenceLast() {
-            if (actAt - pressCounts() > 0) {
-                return !actMusic;
-            }
-            return pressedAt > NEVER && !pressMusic;
-        }
-
-        private boolean silencedByAct() {
-            return actAt - pressCounts() > 0 && !actMusic;
-        }
-
-        private long askedOrSounded() {
-            return Math.max(askedAt, soundedAt);
-        }
-    }
-
-    private final Map<Integer, Page> pages = new HashMap<>();
+    private final Map<Integer, DiaryPage> pages = new HashMap<>();
     private final List<Verdict> verdicts = new ArrayList<>();
     private long presses;
 
-    private Page page(int room) {
-        return pages.computeIfAbsent(room, key -> new Page());
+    private DiaryPage page(int room) {
+        return pages.computeIfAbsent(room, key -> new DiaryPage());
     }
 
     List<Verdict> verdicts() {
@@ -178,7 +66,7 @@ final class Diary {
     long pressed(List<Integer> group, boolean music, long at) {
         long id = ++presses;
         for (int room : group) {
-            Page page = page(room);
+            DiaryPage page = page(room);
             page.press = id;
             page.pressedAt = at;
             page.ranAt = NEVER;
@@ -190,11 +78,12 @@ final class Diary {
     /** A press runs: {@code music} is what it did. */
     void ran(List<Integer> group, long id, boolean music, long now) {
         for (int room : group) {
-            Page page = page(room);
+            DiaryPage page = page(room);
             if (page.press == id) {
                 page.ranAt = now;
                 page.pressMusic = music;
             }
+            page.moveUnheard &= !music;
             if (music) {
                 good(page, now);
             } else {
@@ -206,7 +95,7 @@ final class Diary {
     /** Our station is asked for: a press that ran for it, a start of it, a left-over room. */
     void asked(List<Integer> group, long now) {
         for (int room : group) {
-            Page page = page(room);
+            DiaryPage page = page(room);
             page.askedAt = now;
             page.choseElse = false;
             page.forgotten = false;
@@ -230,7 +119,7 @@ final class Diary {
      */
     void cameBack(List<Integer> group, long now) {
         for (int room : group) {
-            Page page = page(room);
+            DiaryPage page = page(room);
             if (page.silenceLast()) {
                 page.quietedAt = now;
             }
@@ -240,7 +129,7 @@ final class Diary {
     /** A person stopped, paused or started the speaker, noted when it happens, its report lost or not. */
     void acted(List<Integer> group, boolean music, boolean stop, boolean lost, boolean away, long now) {
         for (int room : group) {
-            Page page = page(room);
+            DiaryPage page = page(room);
             page.actWas = page.actAt;
             page.actWasMusic = page.actMusic;
             page.actAt = now;
@@ -248,7 +137,7 @@ final class Diary {
             page.actStop = stop;
             page.actLost = lost;
             page.actAway = away;
-            page.actTroubled = page.troubled;
+            page.actTroubled = page.judgedBy != NEVER && now - page.judgedBy <= 0;
             page.actMoved = page.moveUnheard;
             page.actReplaced = false;
             page.quietedWas = page.quietedAt;
@@ -268,7 +157,7 @@ final class Diary {
         group.forEach(room -> good(page(room), now));
     }
 
-    private static void good(Page page, long now) {
+    private static void good(DiaryPage page, long now) {
         page.goodAt = now;
         page.restores = 0;
         page.reached = 0;
@@ -280,27 +169,29 @@ final class Diary {
     }
 
     /**
-     * Our station sounds. {@code reachable}: the speaker is; {@code unseen}: nobody can know of this sound, out of
-     * reach and on no relay of ours; {@code loaded}: it is on the address last loaded, over a connection made since the
-     * press.
+     * Our station sounds. {@code unseen}: nobody can know of this sound, out of reach and on no relay of ours;
+     * {@code loaded}: it is on the address last loaded, over a connection made since the press.
      */
-    void sounded(List<Integer> group, boolean reachable, boolean unseen, boolean loaded, long now) {
+    void sounded(List<Integer> group, boolean unseen, boolean loaded, long now) {
         for (int room : group) {
-            Page page = page(room);
+            DiaryPage page = page(room);
             page.soundUnseen = unseen;
             page.soundedAt = now;
             if (loaded) {
                 page.heardAt = now;
             }
-            // Audio still going to a speaker that has gone ends no trouble.
-            page.troubled &= !reachable;
             if (page.undoing == page.press && page.silencedByAct()) {
-                page.actAt = page.actWas;
-                page.actMusic = page.actWasMusic;
-                page.quietedAt = page.quietedWas;
+                undo(page);
             }
             good(page, now);
         }
+    }
+
+    /** The stop is as if it never was. */
+    private static void undo(DiaryPage page) {
+        page.actAt = page.actWas;
+        page.actMusic = page.actWasMusic;
+        page.quietedAt = page.quietedWas;
     }
 
     /** The speaker stopped by itself: no person's act. */
@@ -315,11 +206,15 @@ final class Diary {
         group.forEach(room -> page(room).staleLandedAt = now);
     }
 
+    /** A failure of ours, judged at {@code judgedBy}: until then, and only until then, a stop may be it. */
+    void failed(List<Integer> group, long judgedBy) {
+        group.forEach(room -> page(room).judgedBy = judgedBy);
+    }
+
     /** The station fails, the listener is lost, the speaker goes out of reach or a new run begins. */
     void trouble(List<Integer> group, long now) {
         for (int room : group) {
             page(room).troubleAt = now;
-            page(room).troubled = true;
         }
     }
 
@@ -352,9 +247,9 @@ final class Diary {
      * silenced itself, never the others.
      */
     void left(int leader, List<Integer> others, long now) {
-        Page gone = page(leader);
+        DiaryPage gone = page(leader);
         for (int room : others) {
-            Page page = gone.copy();
+            DiaryPage page = gone.copy();
             if (!gone.actMusic && now - gone.actAt <= LEAVES_WITHIN) {
                 page.actAt = gone.actWas;
                 page.actMusic = gone.actWasMusic;
@@ -369,7 +264,7 @@ final class Diary {
      * stopped.
      */
     void load(int room, long now, boolean arrives, boolean taken, boolean handBack, boolean stopped) {
-        Page page = page(room);
+        DiaryPage page = page(room);
         if (now - page.goodAt > TEN_MINUTES) {
             verdicts.add(new Verdict(Check.LATE, room, now, "a load " + Duration.ofNanos(now - page.goodAt).toSeconds()
                 + " s after anything asked for music", null));
@@ -384,19 +279,21 @@ final class Diary {
             page.quickUsed = page.press;
         }
         if (quick) {
-            // Undone once it brings sound; a try that brings none leaves the stop standing.
+            // Answered, the stop is undone; a try without an answer leaves it standing until it brings sound.
             page.undoing = page.press;
+            if (taken) {
+                undo(page);
+            }
         }
-        if (taken) {
-            page.troubled = false;
-        }
+        // A newer load than a move's: what stops now is not a move nobody had connected to.
+        page.moveUnheard &= !taken;
         if (arrives) {
             count(page, room, now, taken, handBack);
         }
     }
 
     /** Check 3: at most 5 restores since the last thing that asked for music, one more at shutdown. */
-    private void count(Page page, int room, long now, boolean taken, boolean handBack) {
+    private void count(DiaryPage page, int room, long now, boolean taken, boolean handBack) {
         page.restores++;
         page.reached += taken ? 1 : 0;
         if (page.restores > RESTORES + (handBack ? 1 : 0)) {
@@ -409,14 +306,14 @@ final class Diary {
      * Section 3, quickStop: "after a press whose music was not HEARD, one STOPPED within 30 s of that press is undone,
      * whoever caused it"; a pause is never undone.
      */
-    private static boolean quickStop(Page page) {
+    private static boolean quickStop(DiaryPage page) {
         // The 30 s count from when the press's play was sent, as section 1 counts a press from when it ran.
         return page.silencedByAct() && page.actStop && !page.actReplaced && page.pressMusic
             && page.actAt - page.pressCounts() <= QUICK && page.heardAt - page.pressCounts() < 0
             && page.quickUsed != page.press;
     }
 
-    private static String excuseForQuiet(Page page) {
+    private static String excuseForQuiet(DiaryPage page) {
         if (!page.silencedByAct()) {
             return null;
         }
@@ -441,7 +338,7 @@ final class Diary {
      * speaker plays something that is not ours. {@code opening}: what the station needs to open.
      */
     void stretch(int room, long now, boolean able, boolean sounding, boolean elsewhere, long opening) {
-        Page page = page(room);
+        DiaryPage page = page(room);
         long since = page.askedOrSounded();
         if (!wanted(page, now, elsewhere) || !able || sounding) {
             page.ableSince = NEVER;
@@ -465,19 +362,19 @@ final class Diary {
     }
 
     /** "Stopped or never came by no person's act and no other choice". */
-    private static boolean wanted(Page page, long now, boolean elsewhere) {
+    private static boolean wanted(DiaryPage page, long now, boolean elsewhere) {
         long since = page.askedOrSounded();
         return since > NEVER && now - since <= TEN_MINUTES && !page.silenceLast() && page.quietedAt - since < 0
             && !page.choseElse && !elsewhere;
     }
 
-    private void forgotten(Page page, int room, long now, String what) {
+    private void forgotten(DiaryPage page, int room, long now, String what) {
         verdicts.add(new Verdict(Check.FORGOTTEN, room, now, what + " (asked " + Duration.ofNanos(now - page.askedAt)
             .toSeconds() + " s ago, sounded " + Duration.ofNanos(now - page.soundedAt).toSeconds() + " s ago)",
             excuseForSilence(page)));
     }
 
-    private static String excuseForSilence(Page page) {
+    private static String excuseForSilence(DiaryPage page) {
         if (page.gaveUpAt - page.askedOrSounded() >= 0) {
             return STOPPED_BY_ITSELF;
         }

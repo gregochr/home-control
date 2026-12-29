@@ -99,6 +99,7 @@ final class EveningPresses {
             // running (row 3); the press stands, and no new age comes of it.
             truth.pressedMusic(group, stage.world.now(), false);
             stage.extra(speaker.number).inFlight = uri;
+            stage.extra(speaker.number).usedUp = false;
             service.queued(speaker.number, true);
             out.put(speaker.number, new Sent(words[0] + " ANSWERED", group));
             return;
@@ -106,28 +107,66 @@ final class EveningPresses {
         stage.extra(speaker.number).direct = second ? Stage.SECOND_DIRECT_URI : Household.FAVOURITE_URI;
         truth.pressedMusic(group, stage.world.now(), true);
         truth.pressRan(group, stage.world.now());
-        // Section 5, wasThere: the address the load was to replace, that load unsure.
-        speaker.replacedByUs = words[1].equals("TIMES_OUT") && !speaker.uri.equals(uri);
-        speaker.replaced = speaker.uri;
-        switch (words[1]) {
-            case "ANSWERED" -> stage.take(speaker, uri, TransportState.TRANSITIONING);
-            case "TIMES_OUT_STOPPED" -> stage.take(speaker, uri, TransportState.STOPPED);
-            default -> stage.extra(speaker.number).inFlight = uri;
-        }
+        ends(speaker, uri, words[1]);
         truth.armedByPress(group, stage.world.now(), true);
         int direct = words[1].equals("ANSWERED") ? DUE_STILL_OPENING : DUE;
         service.lookAfresh(speaker.number, relayed ? DUE_ALONE : direct);
     }
 
+    /** What the favourite's call did to the speaker, by the way it ended. */
+    private void ends(Speaker speaker, String uri, String how) {
+        // Section 5, wasThere: the address the load was to replace, that load unsure.
+        speaker.replacedByUs = how.equals("TIMES_OUT") && !speaker.uri.equals(uri);
+        speaker.replaced = speaker.uri;
+        switch (how) {
+            case "ANSWERED" -> stage.take(speaker, uri, TransportState.TRANSITIONING);
+            case "TIMES_OUT_STOPPED" -> stage.take(speaker, uri, TransportState.STOPPED);
+            default -> {
+                stage.extra(speaker.number).inFlight = uri;
+                stage.extra(speaker.number).usedUp = false;
+            }
+        }
+        if (how.equals("ANSWERED")) {
+            stage.answered(speaker.number, uri);
+        }
+    }
+
     private void move(Speaker speaker, List<Integer> group, String arg) {
         if (arg.equals("ANSWERED")) {
             stage.take(speaker, Stage.RELAY_URI, TransportState.TRANSITIONING);
+            stage.answered(speaker.number, Stage.RELAY_URI);
             truth.moved(group, stage.world.now());
             truth.ourFailure(group, stage.world.now(), true);
         } else {
             stage.extra(speaker.number).inFlight = Stage.RELAY_URI;
+            stage.extra(speaker.number).usedUp = false;
         }
         service.lookAfresh(speaker.number, DUE_ALONE);
+    }
+
+    void lands(Speaker speaker) {
+        String uri = stage.extra(speaker.number).inFlight;
+        if (stage.extra(speaker.number).usedUp) {
+            landsLate(speaker, uri);
+            return;
+        }
+        stage.take(speaker, uri, TransportState.STOPPED);
+        truth.alive(stage.household.groups.of(speaker.number), stage.world.now());
+        truth.ourFailure(stage.household.groups.of(speaker.number), stage.world.now(), true);
+        service.landed(speaker.number, uri.equals(Stage.RELAY_URI) ? EveningPlayer.DUE_ALONE : EveningPlayer.DUE);
+    }
+
+    /**
+     * Version 3, section 13: an old call for an address answered since "reads as someone's: quiet, until play is
+     * pressed". The speaker is left stopped; a room that stood stopped tells nothing new.
+     */
+    private void landsLate(Speaker speaker, String uri) {
+        if (speaker.moving() && speaker.reachable) {
+            truth.appStopped(stage.household.groups.of(speaker.number), stage.world.now());
+        }
+        stage.take(speaker, uri, TransportState.STOPPED);
+        stage.household.shown(speaker.number, speaker.state, speaker.sounding);
+        service.look(speaker.number, EveningPlayer.DUE);
     }
 
     /**
