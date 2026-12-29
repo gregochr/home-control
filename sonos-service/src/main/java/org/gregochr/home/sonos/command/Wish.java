@@ -24,8 +24,8 @@ record Wish(Press press, Act act, long musicPressedAt, long undone) {
     /** What a person can do at the speaker. */
     enum Kind { PAUSE, STOP, START }
 
-    /** A thing done at the speaker. */
-    record Act(Kind kind, long at) {
+    /** A thing done at the speaker; a stop keeps what was done before it, should it turn out to be no one's. */
+    record Act(Kind kind, long at, Act before) {
     }
 
     static Wish none() {
@@ -86,7 +86,8 @@ record Wish(Press press, Act act, long musicPressedAt, long undone) {
     /** A thing done at the speaker; a stop after a stop seen uses up the one that may be undone. */
     Wish did(Kind kind, long at) {
         long used = kind == Kind.STOP && stopSeen() && press != null ? press.number() : undone;
-        return new Wish(press, new Act(kind, at), musicPressedAt, used);
+        Act before = kind == Kind.STOP && act != null ? new Act(act.kind(), act.at(), null) : null;
+        return new Wish(press, new Act(kind, at, before), musicPressedAt, used);
     }
 
     /** A silence already asked is now known to have reached the speaker. */

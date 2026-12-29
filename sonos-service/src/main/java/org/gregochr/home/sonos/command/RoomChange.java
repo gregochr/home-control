@@ -284,10 +284,25 @@ final class RoomChange {
     }
 
     /** The speaker, reported or read: one and the same, and what a stop was is found here and nowhere else. */
+    /**
+     * Whether a read takes back a stop (3.5): one seen just after our load went out may be our own load's, arriving
+     * late, and a speaker read moving at that address a moment later is not stopped.
+     */
+    private boolean stoppedTooSoonToBeSo(Observation read) {
+        Wish.Act stop = wish.act();
+        return owed != null && stop != null && stop.kind() == Wish.Kind.STOP && owed.address().equals(read.address())
+            && (read.doing() == Doing.PLAYING || read.doing() == Doing.TRANSITIONING)
+            && stop.at() - loadedAt >= 0 && stop.at() - loadedAt <= RoomFacts.QUICK
+            && now - stop.at() <= RoomFacts.QUICK;
+    }
+
     private void seen(RoomEvent.Seen what) {
         Observation seen = what.seen();
         if (what.from() == RoomEvent.From.READ && !answered(seen)) {
             return;
+        }
+        if (what.from() == RoomEvent.From.READ && stoppedTooSoonToBeSo(seen)) {
+            wish = wish.withAct(wish.act().before());
         }
         // The first word of a new subscription, or of a member come to lead, is a state and no change.
         final boolean first = what.first() || newLead;

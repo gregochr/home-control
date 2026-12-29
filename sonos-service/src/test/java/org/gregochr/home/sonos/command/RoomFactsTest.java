@@ -521,4 +521,26 @@ class RoomFactsTest {
                 own.pauseExplains(), own.playExplains(), own.pausedSince(), own.followsSince(), own.missed());
         assertThat(joined.last()).isEqualTo(Last.SILENCE);
     }
+
+    /**
+     * A load is answered, the speaker is reported stopped just after, and a read finds it moving: the read's doing,
+     * address and delay as given.
+     */
+    private static Last afterAStopJustAfterTheAnswer(long stopped, RoomEvent then) {
+        return room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, RELAY, true)).answered(1, Delivery.ANSWERED, false)
+            .at(2, report(RELAY, Doing.TRANSITIONING)).at(stopped, report(RELAY, Doing.STOPPED))
+            .at(stopped + 1, then).facts().last();
+    }
+
+    /** STEP-11: that stop may be our own load's, arriving late; the read says what is so now. */
+    @Test
+    void aReadThatFindsOurLoadMovingTakesBackAStopReportedJustAfterItsAnswer() {
+        assertThat(afterAStopJustAfterTheAnswer(30, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.MUSIC);
+        assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.PLAYING))).isEqualTo(Last.MUSIC);
+        // Later than "just after", another address, a read that finds it stopped, or only a report: the stop stands.
+        assertThat(afterAStopJustAfterTheAnswer(31, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(3, read(ALBUM, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.STOPPED))).isEqualTo(Last.SILENCE);
+        assertThat(afterAStopJustAfterTheAnswer(3, report(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
+    }
 }
