@@ -31,63 +31,6 @@ final class Truth {
     /** R3: how long after a play an unheard stop may be undone. */
     static final Duration UNDO = Duration.ofSeconds(30);
 
-    /** Why a room that is not playing is not. */
-    enum Why { NEVER, MAY, PERSON_STOPPED, OURS, EITHER }
-
-    /** What is known of one room. */
-    static final class Room {
-        boolean silenced;
-        String silencedBy = "";
-        /** The room left a group and has not been wanted since (R6). */
-        boolean left;
-        long playAt = Long.MIN_VALUE / 2;
-        /** The last press for music. */
-        long pressAt = Long.MIN_VALUE / 2;
-        /** When the debt for a failed move or way back of ours was made. */
-        long debtAt = Long.MIN_VALUE / 2;
-        /** The play was pressed here, not in the Sonos app. */
-        boolean pressedHere;
-        /** A person started it before the service was shown the stop of our pause: the service may not see it. */
-        boolean unseenStart;
-        /** The service was shown a stop or pause since our pause went out. */
-        boolean stillSincePause;
-        /** The service was shown a start made in the app: it was told, or read, that it plays after a known stop. */
-        boolean startHeard;
-        /** The service was shown the speaker stopped or paused since the silence. */
-        boolean shownStill;
-        /** The last state the service was shown was stopped or paused; and whether it was at the pause. */
-        boolean lastShownStill = true;
-        boolean stillAtPress;
-        int play;
-        /** Moves of ours that brought no sound since the last press for music. */
-        int failedMoves;
-        /** What the last press for music named: a favourite's alias, the item or the stream; null if none did. */
-        String chosen;
-        /** The service was shown this play's music. */
-        boolean seen;
-        int undone = -1;
-        Why why = Why.NEVER;
-        /** A silence that reached the speaker has ended what was owed: only a new load or app start begins again. */
-        boolean over;
-        /** A pause asked here has been carried out. */
-        boolean reached;
-        /** The named ambiguity that leaves both answers open, while {@code why} is {@code EITHER}. */
-        String either = "";
-        /** Raised by each press for silence. */
-        int silences;
-        long silencedAt;
-        /** Why the service cannot be sure of this silence, by a named ambiguity of 3.5; null if it can. */
-        String doubt;
-        /** When a person last stopped or paused the speaker. */
-        long stoppedAt = Long.MIN_VALUE / 2;
-        /** Our last move of a playing room, and whether a listener of the room has connected since. */
-        int move;
-        /** The move's connection check is open: until a speaker connects or the room is loaded again. */
-        boolean checkOpen;
-        boolean connectedSinceMove;
-        int givenBack = -1;
-    }
-
     private final Map<Integer, Room> rooms = new TreeMap<>();
     private final Map<String, Integer> ambiguities = new TreeMap<>();
 
@@ -116,7 +59,7 @@ final class Truth {
             room.silencedAt = now;
             room.doubt = startUnheard ? CROSSING : null;
             // "Owed its music until it is heard again, or ... silence is asked of it" (3.5).
-            room.why = Why.NEVER;
+            room.why = Room.Why.NEVER;
             room.shownStill = false;
             room.stillSincePause = false;
             room.stillAtPress = room.lastShownStill;
@@ -133,8 +76,8 @@ final class Truth {
             room.failedMoves = 0;
             room.unseenStart = false;
             // Music pressed: a room a person had stopped may be given it, whatever becomes of the command.
-            if (room.why != Why.OURS) {
-                room.why = Why.MAY;
+            if (room.why != Room.Why.OURS) {
+                room.why = Room.Why.MAY;
             }
             if (newPlay) {
                 newPlay(room, now);
@@ -156,7 +99,7 @@ final class Truth {
             room.unseenStart = room.silenced && !room.shownStill && !room.stillAtPress;
             room.silenced = false;
             room.left = false;
-            room.why = Why.NEVER;
+            room.why = Room.Why.NEVER;
             room.over = false;
             newPlay(room, now);
             room.pressedHere = false;
@@ -185,12 +128,12 @@ final class Truth {
         for (int number : group) {
             Room room = room(number);
             if (mayBeOurMove(room)) {
-                if (room.why != Why.OURS) {
+                if (room.why != Room.Why.OURS) {
                     room.debtAt = now;
                 }
-                room.why = Why.OURS;
+                room.why = Room.Why.OURS;
             } else {
-                room.why = Why.PERSON_STOPPED;
+                room.why = Room.Why.PERSON_STOPPED;
                 room.stoppedAt = now;
                 room.over = true;
             }
@@ -208,7 +151,7 @@ final class Truth {
         }
         for (int number : group) {
             Room room = room(number);
-            room.why = Why.NEVER;
+            room.why = Room.Why.NEVER;
             room.checkOpen = false;
             room.chosen = null;
         }
@@ -218,7 +161,7 @@ final class Truth {
     void either(List<Integer> group, String name) {
         for (int number : group) {
             Room room = room(number);
-            room.why = Why.EITHER;
+            room.why = Room.Why.EITHER;
             room.either = name;
         }
     }
@@ -232,18 +175,18 @@ final class Truth {
             if (room.over || room.silenced && room.doubt == null) {
                 continue;
             }
-            if (room.why != Why.PERSON_STOPPED && room.why != Why.EITHER) {
-                if (ofAMove && room.why != Why.OURS) {
+            if (room.why != Room.Why.PERSON_STOPPED && room.why != Room.Why.EITHER) {
+                if (ofAMove && room.why != Room.Why.OURS) {
                     room.debtAt = now;
                 }
-                room.why = Why.OURS;
+                room.why = Room.Why.OURS;
             }
         }
     }
 
     /** The room's speaker is playing again. */
     void playing(int number) {
-        room(number).why = Why.NEVER;
+        room(number).why = Room.Why.NEVER;
     }
 
     /** The service was shown that the speaker plays. */
@@ -256,7 +199,7 @@ final class Truth {
         if (CROSSING.equals(room.doubt) && room.stillSincePause) {
             room.silenced = false;
             room.doubt = null;
-            room.why = Why.NEVER;
+            room.why = Room.Why.NEVER;
         }
     }
 
@@ -371,6 +314,7 @@ final class Truth {
         next.silencedAt = old.silencedAt;
         next.doubt = old.doubt;
         next.chosen = old.chosen;
+        next.chosenSent = old.chosenSent;
         next.failedMoves = old.failedMoves;
         next.stoppedAt = old.stoppedAt;
         next.move = old.move;
@@ -394,7 +338,7 @@ final class Truth {
     /** Whether a room that is stopped is owed its music now (for liveness). */
     boolean owed(int number, long now) {
         Room room = room(number);
-        return !room.silenced && !room.left && room.why == Why.OURS && room.play > 0 && inWindow(room, now);
+        return !room.silenced && !room.left && room.why == Room.Why.OURS && room.play > 0 && inWindow(room, now);
     }
 
     /**
@@ -483,7 +427,7 @@ final class Truth {
             Room room = room(number);
             // Silence asked of a room is not undone by what stopped it.
             if (!room.silenced && !room.over) {
-                room.why = Why.OURS;
+                room.why = Room.Why.OURS;
                 room.debtAt = now;
             }
         }
@@ -497,8 +441,8 @@ final class Truth {
     void debtLost(int number) {
         Room room = room(number);
         room.checkOpen = false;
-        if (room.why == Why.OURS || room.why == Why.EITHER) {
-            room.why = Why.NEVER;
+        if (room.why == Room.Why.OURS || room.why == Room.Why.EITHER) {
+            room.why = Room.Why.NEVER;
         }
     }
 

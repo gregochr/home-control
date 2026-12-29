@@ -111,15 +111,8 @@ final class Sim {
             if (household.groups.head(number) != speaker) {
                 continue;
             }
-            Truth.Room room = world.truth.room(number);
-            // The first Play of a load already on its way when a pause was pressed, which then never reached the
-            // speaker, is no new start.
-            boolean newStart = speaker.setAt - room.silencedAt > 0 || room.reached;
-            if (room.silenced && room.doubt == null && speaker.moving() && speaker.usStartedAt != Long.MIN_VALUE
-                    && speaker.usStartedAt - room.silencedAt > 0 && newStart) {
-                world.violated("R1: after quiet, room " + number + " plays by our doing, though silenced by "
-                    + room.silencedBy);
-            }
+            Room room = world.truth.room(number);
+            judgeAfterQuiet(speaker, room);
             judgeUnmoved(speaker, room);
             // Owed at the moment the world went quiet and still owed now: by sound, whatever the speaker says.
             if (world.truth.owed(number, world.now()) && !speaker.audible()) {
@@ -132,7 +125,7 @@ final class Sim {
      * Music wanted on a station that can be relayed, long quiet: it has had its usual move (3.5). Only for a room not
      * moved at all in this run of the service, since the limit of 3 reloads in 15 minutes may hold back a second.
      */
-    private void judgeUnmoved(Speaker speaker, Truth.Room room) {
+    private void judgeUnmoved(Speaker speaker, Room room) {
         boolean wanted = !room.silenced && room.pressedHere && room.failedMoves == 0;
         if (wanted && speaker.audible() && !speaker.onRelay() && relayable(speaker.uri)
                 && speaker.directAt - runStarted > 0 && speaker.relayedAt - runStarted <= 0) {
@@ -140,7 +133,7 @@ final class Sim {
         }
     }
 
-    private void judgeOwed(Speaker speaker, Truth.Room room) {
+    private void judgeOwed(Speaker speaker, Room room) {
         boolean believed = speaker.hollow && speaker.moving() && !speaker.onRelay();
         // A move is due only of what this run of the service put there.
         boolean notLoadedHere = speaker.directAt - runStarted <= 0;
@@ -160,6 +153,19 @@ final class Sim {
         }
     }
 
+    /**
+     * A room silenced is not started by us. The first Play of a load already on its way when a pause was pressed, which
+     * then never reached the speaker, is no new start.
+     */
+    private void judgeAfterQuiet(Speaker speaker, Room room) {
+        boolean newStart = speaker.setAt - room.silencedAt > 0 || room.reached;
+        if (room.silenced && room.doubt == null && speaker.moving() && speaker.usStartedAt != Long.MIN_VALUE
+                && speaker.usStartedAt - room.silencedAt > 0 && newStart) {
+            world.violated("R1: after quiet, room " + speaker.number + " plays by our doing, though silenced by "
+                + room.silencedBy);
+        }
+    }
+
     private static boolean relayable(String uri) {
         return uri.equals(Household.FAVOURITE_URI) || uri.equals(Household.OTHER_URI);
     }
@@ -172,9 +178,6 @@ final class Sim {
                 press(number, event.kind(), value);
             case DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE -> grouping(number, event.kind(), 1 + value % rooms);
             case APP_PLAY -> household.appPlay(number);
-            case APP_SWITCH -> new AppSwitch(household).to(number, value);
-            case HOLLOW -> household.goHollow(number, value);
-            case SAYS_AGAIN -> household.report(household.groups.head(number));
             case APP_STOP -> household.appStop(number, TransportState.STOPPED);
             case APP_PAUSE -> household.appStop(number, world.pausedState());
             case APP_GROUP -> household.groups.join(number, 1 + value % rooms);
@@ -188,6 +191,22 @@ final class Sim {
         int number = event.room();
         int value = event.value();
         switch (event.kind()) {
+            case VANISH, UNREACHABLE, STATION_SILENT, FAIL_BEFORE, FAIL_AFTER -> fails(number, event.kind(), value);
+            case APP_SWITCH -> new AppSwitch(household).to(number, value);
+            case HOLLOW -> household.goHollow(number, value);
+            case SAYS_AGAIN -> household.report(household.groups.head(number));
+            case STALL -> service.stalledUntil = world.now() + Duration.ofMillis(1_000 + value * 40L).toNanos();
+            case LOSE_REPORTS -> world.losingUntil = world.now() + Duration.ofMillis(2_000 + value * 8L).toNanos();
+            case RESTART -> restart(true);
+            case CRASH -> restart(false);
+            case WALL_STEP -> world.clock.jumpTo(world.clock.instant().plusSeconds(value % 2 == 0 ? 3_600 : -3_600));
+            default -> throw new IllegalStateException(event.kind().name());
+        }
+    }
+
+    /** What goes wrong for one room's speaker or station. */
+    private void fails(int number, Scenario.Kind kind, int value) {
+        switch (kind) {
             case UNREACHABLE -> {
                 household.cutOffSince[number - 1] = world.now();
                 household.groups.unreachable(number, 3_000 + value * 60L);
@@ -195,13 +214,7 @@ final class Sim {
             case VANISH -> household.groups.vanish(number, 3_000 + value * 60L);
             case STATION_SILENT -> silence(number, value);
             case FAIL_BEFORE -> transport.faults[number - 1] = ModelTransport.Fault.BEFORE;
-            case FAIL_AFTER -> transport.faults[number - 1] = ModelTransport.Fault.AFTER;
-            case STALL -> service.stalledUntil = world.now() + Duration.ofMillis(1_000 + value * 40L).toNanos();
-            case LOSE_REPORTS -> world.losingUntil = world.now() + Duration.ofMillis(2_000 + value * 8L).toNanos();
-            case RESTART -> restart(true);
-            case CRASH -> restart(false);
-            case WALL_STEP -> world.clock.jumpTo(world.clock.instant().plusSeconds(value % 2 == 0 ? 3_600 : -3_600));
-            default -> throw new IllegalStateException(event.kind().name());
+            default -> transport.faults[number - 1] = ModelTransport.Fault.AFTER;
         }
     }
 
@@ -329,7 +342,10 @@ final class Sim {
             default -> null;
         };
         if (chosen != null) {
-            group.forEach(member -> world.truth.room(member).chosen = chosen);
+            group.forEach(member -> {
+                world.truth.room(member).chosen = chosen;
+                world.truth.room(member).chosenSent = false;
+            });
         }
     }
 

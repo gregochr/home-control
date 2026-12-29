@@ -286,7 +286,7 @@ final class Household {
             world.truth.connected(groups.of(speaker.number));
         }
         groups.of(speaker.number).forEach(member -> world.speaker(member).wantedSince = true);
-        Truth.Room room = world.truth.room(speaker.number);
+        Room room = world.truth.room(speaker.number);
         if (room.silences != silences) {
             world.truth.startCrossedPause(groups.of(speaker.number));
         } else if (room.silenced && speaker.replacedByUs) {

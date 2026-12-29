@@ -34,4 +34,29 @@ class RelayModelFaultsTest {
     void aVanishedSpeakerIsGivenTheMusicItIsOwed() {
         holds(301);
     }
+
+    @Test
+    void aSpeakerThatConnectsJustBeforeTheSendIsNotLoadedOverItsSound() {
+        holds(12);
+    }
+
+    @Test
+    void aRoomWhoseToggleWasSentAsAPauseThatFailedIsNotMoved() {
+        holds(224);
+    }
+
+    @Test
+    void aRoomWhosePauseTimedOutIsNotMoved() {
+        holds(707);
+    }
+
+    @Test
+    void aRoomWhosePauseWasRefusedAsOfflineIsNotMoved() {
+        holds(3887);
+    }
+
+    @Test
+    void theHandBackAtShutdownDoesNotDropMusicStillOwed() {
+        holds(3090);
+    }
 }

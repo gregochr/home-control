@@ -54,6 +54,8 @@ final class Speaker {
     long relayedAt = Long.MIN_VALUE / 2;
     /** A person has chosen another source in the app since our last load of it, and nobody has pressed here since. */
     boolean switchedAway;
+    /** Our last address was set and no answer came. */
+    boolean answerLost;
     long switchedAt = Long.MIN_VALUE / 2;
     /** When the service last read it, and the address and station our last load gave it. */
     long readAt = Long.MIN_VALUE / 2;
