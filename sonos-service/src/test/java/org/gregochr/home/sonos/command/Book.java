@@ -50,7 +50,7 @@ final class Book {
      * A report of a speaker's subscription: its place in it, its {@code SEQ}, and what to undo at the speaker's end
      * should the service never be told what it said.
      */
-    private record Report(long seq, Runnable unsaid) {
+    private record Report(long seq, Runnable unsaid, Runnable thrown) {
     }
 
     /** How far each room's speaker has counted, and how far the service has followed it. */
@@ -58,6 +58,8 @@ final class Book {
     private final Map<String, Long> followed = new HashMap<>();
     /** What reads a speaker in full, told its room, when a gap shows. */
     private Consumer<String> gap = room -> {
+    };
+    private Runnable thrown = () -> {
     };
 
     /** From now, a gap in a subscription's {@code SEQ} is read in full by {@code read}. */
@@ -67,7 +69,20 @@ final class Book {
 
     /** A report of the room's speaker that never gets here: the speaker counts on. */
     void lost(String room) {
+        takeThrown();
         counted.merge(room, 1L, Long::sum);
+    }
+
+    /** Run should the next report be thrown away for showing a gap: what it would have told is then not told. */
+    void whenThrown(Runnable act) {
+        thrown = act;
+    }
+
+    private Runnable takeThrown() {
+        Runnable next = thrown;
+        thrown = () -> {
+        };
+        return next;
     }
 
     /**
@@ -75,7 +90,7 @@ final class Book {
      * thrown away and the speaker read in full (SeqTracker, Lane, EventProcessor.gap), and {@code unsaid} run.
      */
     void report(String room, Supplier<RoomEvent> event, long second, Runnable unsaid) {
-        send(room, 0, event, second, new Report(counted.merge(room, 1L, Long::sum), unsaid));
+        send(room, 0, event, second, new Report(counted.merge(room, 1L, Long::sum), unsaid, takeThrown()));
     }
 
     /** A stamped event on its way to the memory. */
@@ -137,6 +152,7 @@ final class Book {
         inside.applyAsInt(event);
         reported.merge(room, 1L, Long::sum);
         report.unsaid().run();
+        report.thrown().run();
         gap.accept(room);
         return 0;
     }

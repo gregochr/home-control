@@ -274,9 +274,9 @@ abstract class HouseholdWorld implements ShellWorld {
             if (book.reports(room.name()) != check.reports()) {
                 continue;
             }
-            book.tellAsOf(check.mark(), room.name(), check.seen(), t);
             Diary diary = diaries.get(room.number);
             diary.read(t, check.looked(), check.seen().seen().doing(), check.mark().seq() > diary.answerSeq);
+            book.tellAsOf(check.mark(), room.name(), check.seen(), t);
             room.probed(check.looked(), check.seen().seen());
         }
     }
@@ -299,7 +299,6 @@ abstract class HouseholdWorld implements ShellWorld {
     /** A report showed that one before it was lost: it tells nothing, and a full read takes its place. */
     private void gap(String name) {
         EveningRoom room = rooms.get(Integer.parseInt(name));
-        diaries.get(room.number).notTold(t);
         trace(room, "a gap: read");
         shell.gapRead(room);
     }

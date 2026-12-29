@@ -163,7 +163,7 @@ final class Diary extends Checks {
         }
     }
 
-    void acted(Kind kind, long second, long knownAt, Address address, Doing doing, String excuse) {
+    Act acted(Kind kind, long second, long knownAt, Address address, Doing doing, String excuse) {
         Act act = new Act(kind, second, knownAt, address, doing);
         act.excuse = excuse;
         staleQuiet &= kind != Kind.START;
@@ -171,6 +171,7 @@ final class Diary extends Checks {
         if (kind == Kind.STOP && press != null) {
             press.stops++;
         }
+        return act;
     }
 
     void failed(String what) {
@@ -226,11 +227,9 @@ final class Diary extends Checks {
     }
 
     /** The report that would have told of it now is thrown away: only a read can tell of it. */
-    void notTold(long second) {
-        for (Act act : acts) {
-            if (act.knownAt == second) {
-                act.knownAt = UNKNOWN;
-            }
+    void notTold(Act act) {
+        if (!act.byRead) {
+            act.knownAt = UNKNOWN;
         }
     }
 
@@ -246,6 +245,7 @@ final class Diary extends Checks {
     void read(long second, long looked, Doing doing, boolean fresh) {
         for (Act act : acts) {
             // Its report may still be on its way: a read finds it before that.
+            foundWhenDue(act, second, looked, doing);
             boolean unfound = act.at <= looked && act.knownAt > second && act.doing == doing
                 && (act.excuse == null || doing != Doing.STOPPED);
             if (!unfound) {
@@ -255,10 +255,16 @@ final class Diary extends Checks {
                 act.excuse = Excuses.stopRead(trouble, theirs(act.address), act.at, movingSeen, act.excuse);
             }
             act.knownAt = second;
+            act.byRead = true;
         }
         if (fresh && (doing == Doing.PLAYING || doing == Doing.TRANSITIONING)) {
             movingSeen = true;
         }
+    }
+
+    /** A read in the second its report was due finds an act too. */
+    private static void foundWhenDue(Act act, long second, long looked, Doing doing) {
+        act.byRead |= act.at <= looked && act.knownAt == second && act.doing == doing;
     }
 
     /** The speaker check of this room was answered (section 17). */

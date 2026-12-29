@@ -13,6 +13,8 @@ final class Act {
     final Doing doing;
     /** Why this stop, should it make a verdict, is one no service could be held to; or null. */
     String excuse;
+    /** Learned from a read, which a report thrown away takes nothing from. */
+    boolean byRead;
     /** Whether a restore has undone it, when it is no silence any more (section 11, check 2). */
     boolean undone;
 

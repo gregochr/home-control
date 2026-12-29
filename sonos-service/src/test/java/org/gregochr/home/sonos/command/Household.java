@@ -140,12 +140,13 @@ final class Household extends HouseholdDeck {
         trace(room, "the person: " + kind + (lost ? " (report lost)" : " told after " + by)
             + (byRule == null ? "" : " excused: " + byRule));
         String why = Excuses.notSomeones(byRule);
+        // Sent once the diary has it: thrown away for a gap, this act is taken back, and the read tells of it.
         if (lost) {
             diary.lost(kind, t, room.address, room.doing, why);
         } else {
-            diary.acted(kind, t, t + by, room.address, room.doing, why);
+            Act act = diary.acted(kind, t, t + by, room.address, room.doing, why);
+            book.whenThrown(() -> diary.notTold(act));
         }
-        // Sent once the diary has it: should it show a gap, the read is what tells of this.
         report(room, lost);
         forced = null;
     }

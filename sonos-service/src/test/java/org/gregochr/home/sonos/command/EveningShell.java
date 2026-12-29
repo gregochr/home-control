@@ -212,10 +212,12 @@ final class EveningShell {
     Restore.Observation gapRead(EveningRoom room) {
         world.readingAGap(true);
         Restore.Observation seen = room.observation();
+        if (seen.address() != null) {
+            world.read(room, seen.doing());
+        }
         tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)),
             RoomEvent.From.READ, RoomFacts.NEVER));
         if (seen.address() != null) {
-            world.read(room, seen.doing());
             room.probed(world.second(), seen);
         }
         world.readingAGap(false);
@@ -225,9 +227,9 @@ final class EveningShell {
     /** The speaker is read, and what it shows told before anything is asked of it. */
     private Restore.Observation read(EveningRoom room) {
         Restore.Observation seen = room.observation();
+        world.read(room, seen.doing());
         tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)),
             RoomEvent.From.READ, RoomFacts.NEVER));
-        world.read(room, seen.doing());
         return seen;
     }
 
