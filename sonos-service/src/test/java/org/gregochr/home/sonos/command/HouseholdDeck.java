@@ -22,6 +22,13 @@ abstract class HouseholdDeck extends HouseholdWorld {
         return press(room, music, false);
     }
 
+    /** A press that loads something (a favourite, an album): never heard at the press. */
+    long pressLoad(EveningRoom room) {
+        long press = room.tell(new RoomEvent.Press(true, false, false), t);
+        diaries.get(room.number).pressed(t, true);
+        return press;
+    }
+
     private long press(EveningRoom room, boolean music, boolean playOrPause) {
         Diary diary = diaries.get(room.number);
         boolean sounds = sounding(room);
@@ -64,7 +71,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
             "TIMES_OUT", "STOPPED",
             "STOPS_AFTER", "NEVER_ARRIVES"));
         trace(room, "favourite " + target + " " + answer);
-        long press = press(room, true);
+        long press = pressLoad(room);
         if (!room.reachable) {
             return;
         }
@@ -132,7 +139,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
             return;
         }
         trace(room, "an album pressed");
-        long press = press(room, true);
+        long press = pressLoad(room);
         if (chance(Draw.ANSWERS, 10)) {
             // The call never reaches the speaker: as though it had not been sent.
             room.answered(room.tell(new RoomEvent.OtherPlayed(), t), null, false, t);

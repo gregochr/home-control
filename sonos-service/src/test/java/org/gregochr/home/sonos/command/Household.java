@@ -120,7 +120,7 @@ final class Household extends HouseholdDeck {
         }
         Address target = one(RADIO);
         trace(room, "favourite " + target + " as the speaker dies");
-        long press = press(room, true);
+        long press = pressLoad(room);
         ran(room, press, RoomEvent.Did.PLAYED);
         // It may have reached the speaker, so it was asked for (section 11): the call ends without an answer.
         diaries.get(room.number).asks(t, EveningRoom.key(target));
