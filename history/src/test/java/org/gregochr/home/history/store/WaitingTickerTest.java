@@ -8,9 +8,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,6 +32,8 @@ class WaitingTickerTest {
     private final AtomicBoolean stick = new AtomicBoolean();
     private final CountDownLatch inside = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);
+    private final CountDownLatch read = new CountDownLatch(1);
+    private final AtomicReference<Thread> worker = new AtomicReference<>();
     private Fixture fixture;
     private HistoryStore store;
 
@@ -40,12 +48,22 @@ class WaitingTickerTest {
         InstantSource clock = () -> {
             if (stick.compareAndSet(true, false)) {
                 inside.countDown();
-                await(release);
+                // longer than the test's own wait below, which must be the one to give up
+                await(release, 2 * TestPatience.SECONDS, "the stuck write is let go");
             }
             return fixture.clock.instant();
         };
-        store = new HistoryStore(new StoreSettings(fixture.file, 1_000L, fixture.free::get, clock,
-            fixture.clock.ticker(), fixture.scheduler, DriverManager::getConnection));
+        LongSupplier time = fixture.clock.ticker();
+        // says when the worker has read the ticker, so no test has to guess how far it has got
+        LongSupplier ticker = () -> {
+            long now = time.getAsLong();
+            if (Thread.currentThread() == worker.get()) {
+                read.countDown();
+            }
+            return now;
+        };
+        store = new HistoryStore(new StoreSettings(fixture.file, 1_000L, fixture.free::get, clock, ticker,
+            fixture.scheduler, DriverManager::getConnection));
         store.open();
         fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, volume(20));
     }
@@ -77,42 +95,56 @@ class WaitingTickerTest {
             Instant.parse("2027-01-10T" + time + "Z"), null, "id"), "{\"resources\":{}}");
     }
 
-    /** Runs the task while another write holds the store's lock for seventy seconds of the ticker. */
-    private void behindAStuckWrite(Task task) throws InterruptedException {
-        AtomicReference<Exception> failed = new AtomicReference<>();
+    /**
+     * Runs the task while another write holds the store's lock for seventy seconds of the ticker, which move only once
+     * the task has read it. A call that read it behind the lock would never say so, and the wait for that fails.
+     */
+    private void behindAStuckWrite(Task task) throws InterruptedException, ExecutionException, TimeoutException {
         stick.set(true);
-        Thread stuck = thread(failed, store::probe);
-        stuck.start();
-        await(inside);
-        Thread waiting = thread(failed, task);
-        waiting.start();
-        while (waiting.getState() != Thread.State.WAITING) {
-            Thread.onSpinWait();
+        FutureTask<Void> stuck = future(store::probe, inside);
+        FutureTask<Void> waiting = future(task, read);
+        try {
+            thread(stuck).start();
+            await(inside, TestPatience.SECONDS, "the stuck write holds the lock");
+            // named before it starts, so that its first read of the ticker is known for its own
+            worker.set(thread(waiting));
+            worker.get().start();
+            await(read, TestPatience.SECONDS, "the call reads the ticker before it waits for the lock");
+            fixture.advance(Duration.ofSeconds(70));
+        } finally {
+            release.countDown();
         }
-        fixture.advance(Duration.ofSeconds(70));
-        release.countDown();
-        stuck.join();
-        waiting.join();
-        assertThat(failed.get()).isNull();
+        // what a thread threw is the test's failure
+        stuck.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        waiting.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
-    private static Thread thread(AtomicReference<Exception> failed, Task task) {
-        return new Thread(() -> {
+    /** The task, which also counts the latch down as it ends, so that one that throws early keeps nobody waiting. */
+    private static FutureTask<Void> future(Task task, CountDownLatch ending) {
+        return new FutureTask<>(() -> {
             try {
                 task.run();
-            } catch (Exception e) {
-                failed.set(e);
+            } finally {
+                ending.countDown();
             }
+            return null;
         });
+    }
+
+    private static Thread thread(FutureTask<Void> task) {
+        Thread thread = new Thread(task);
+        // a thread that never comes back must not hold the JVM
+        thread.setDaemon(true);
+        return thread;
     }
 
     private static String volume(int volume) {
         return Fixture.state("{\"volume\":" + volume + "}", "null");
     }
 
-    private static void await(CountDownLatch latch) {
+    private static void await(CountDownLatch latch, long seconds, String what) {
         try {
-            latch.await();
+            assertThat(latch.await(seconds, TimeUnit.SECONDS)).as(what).isTrue();
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
         }
