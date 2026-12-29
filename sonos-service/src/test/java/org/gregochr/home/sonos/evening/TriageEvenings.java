@@ -20,6 +20,28 @@ final class TriageEvenings {
             .at(20, What.DECK_PAUSE, "REACHES").at(20, What.LATE_REPORT, "RADIO_RELAY STOPPED")
             .at(20, What.LATE_REPORT, "RADIO_RELAY TRANSITIONING").at(20, What.LATE_REPORT, "RADIO_RELAY PLAYING")
             .hears(300, 0, Sound.SILENT);
+        new Night("TR4", "paused on the deck, its report lost; play on the deck, no answer, never lands")
+            .sounding().unreported(10, What.DECK_PAUSE, "REACHES").at(20, What.DECK_PLAY, "TIMES_OUT")
+            .hears(300, 1, Sound.RADIO);
+        backPaused();
+    }
+
+    /** Section 17: back from a spell saying it is paused, which nobody did. */
+    private static void backPaused() {
+        away("PB1", "out of reach 2 min, back paused on our address").at(130, What.BACK, "PAUSED")
+            .hears(400, 1, Sound.RADIO);
+        away("PB2", "as PB1, back after 11 min").at(670, What.BACK, "PAUSED").hears(900, 0, Sound.SILENT);
+        away("PB3", "as PB1, paused on the deck while away").at(60, What.DECK_PAUSE, "NEVER_REACHES")
+            .at(130, What.BACK, "PAUSED").hears(400, 0, Sound.SILENT);
+        away("PB4", "as PB1, back opening, then playing, then paused").at(130, What.BACK, "TRANSITIONING")
+            .at(131, What.MUSIC_HEARD).at(135, What.APP_PAUSE).hears(400, 0, Sound.SILENT);
+        away("PB5", "as PB1, back paused on an album").at(130, What.BACK, "PAUSED ALBUM")
+            .hears(400, 0, Sound.SILENT);
+        away("PB6", "as PB1, but stopped").at(130, What.BACK, "STOPPED").hears(400, 1, Sound.RADIO);
+    }
+
+    private static Night away(String id, String title) {
+        return new Night(id, title).sounding().at(10, What.AWAY);
     }
 
     /** A sounding room; a second favourite is pressed, and the call times out and never lands. */
