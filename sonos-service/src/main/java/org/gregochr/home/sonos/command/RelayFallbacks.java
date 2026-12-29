@@ -323,7 +323,7 @@ final class RelayFallbacks {
         room.swapOwed(owed, kept);
         if (!holding) {
             handOn(owner, room, kept);
-        } else if (gate.told(owner)) {
+        } else if (gate.ended(owner)) {
             room.swapOwed(kept, null);
         }
     }
@@ -362,7 +362,7 @@ final class RelayFallbacks {
     private boolean takesOver(PlayerId player, RelayRoom.Owed owed) {
         RelayRoom room = plays.rooms().of(player);
         return coordinates(player) && holds(player, owed.key()) && room.transport == TransportState.STOPPED
-            && !gate.expired(player, owed.cause()) && !gate.told(player);
+            && !gate.expired(player, owed.cause()) && !gate.ended(player);
     }
 
     private Set<PlayerId> members(PlayerId player) {

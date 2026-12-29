@@ -123,14 +123,21 @@ final class RelayCollector {
         return true;
     }
 
-    /** Whether nothing is to be done for the debt: a person has spoken, or audio reaches the room again. */
+    /** Whether nothing is to be done for the debt now: audio reaches the room again, or silence is asked of it. */
     private boolean over(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed) {
-        if (gate.told(coordinator)) {
-            room.swapOwed(owed, null);
+        if (backOnItsOwn(coordinator, room, owed)
+                || plays.debts().paid(coordinator, speakers(coordinator), stations(room, owed.key()))) {
             return true;
         }
-        return backOnItsOwn(coordinator, room, owed)
-            || plays.debts().paid(coordinator, speakers(coordinator), stations(room, owed.key()));
+        if (!gate.told(coordinator)) {
+            return false;
+        }
+        // A silence that reached the speaker ends the debt. One that did not only holds it: until a speaker that was
+        // lost has been heard with that still the last word, or the debt is too old.
+        if (gate.ended(coordinator) || owed.spell() != null || gate.expired(coordinator, owed.cause())) {
+            room.swapOwed(owed, null);
+        }
+        return true;
     }
 
     /** A listener that was lost and is back: nothing is owed. */

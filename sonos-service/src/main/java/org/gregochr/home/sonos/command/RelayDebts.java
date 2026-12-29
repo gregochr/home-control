@@ -92,8 +92,8 @@ final class RelayDebts {
 
     /** Whether silence has been asked or seen of the room since the mark: it wins over anything owed before. */
     private boolean silencedSince(PlayerId coordinator, Mark since) {
-        return counts.intent(coordinator).map(Intents.Held::last)
-            .filter(last -> last.wants() == Intents.Wants.SILENCE && last.at().seq() > since.seq()).isPresent();
+        return counts.ended(coordinator) && counts.intent(coordinator).map(Intents.Held::last)
+            .filter(last -> last.at().seq() > since.seq()).isPresent();
     }
 
     /**
