@@ -76,7 +76,8 @@ final class RelayOutages {
         RelayRoom room = plays.rooms().of(coordinator);
         Optional<RelayKey> key = relayed(coordinator, room).filter(found -> room.owed == null && room.check == null
             && !room.leftOver && !room.busy() && room.transport == TransportState.PLAYING
-            && !listened(coordinator, room, found));
+            // What one out of reach was last heard to do says nothing of now.
+            && transport.status(coordinator).online() && !listened(coordinator, room, found));
         if (key.isEmpty()) {
             room.deafSince = null;
         } else if (room.deafSince == null) {

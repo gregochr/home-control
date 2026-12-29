@@ -1,77 +1,27 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.BACK;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.anHourOn;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.back;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.ends;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.givenBack;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.later;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.now;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.offline;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.online;
+import static org.gregochr.home.sonos.command.RelayOutOfReachRig.room;
 
-import java.net.InetAddress;
-import java.time.Duration;
-import java.util.List;
-
-import org.gregochr.home.sonos.device.CallResult;
-import org.gregochr.home.sonos.device.Reason;
-import org.gregochr.home.sonos.device.Step;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.EndReason;
-import org.gregochr.home.sonos.relay.Ending;
-import org.gregochr.home.sonos.testing.SonosRig;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** A speaker out of reach comes back stopped: it gets its music back (docs/STEP-11.md 3.5, the owner's limits). */
+/** A speaker out of reach comes back: it gets its music back (docs/STEP-11.md 3.5, the owner's limits). */
 class RelayOutOfReachTest {
-
-    private static final CallResult.Unreachable<Void> GONE =
-        new CallResult.Unreachable<>(Reason.CONNECT_REFUSED, Step.TRANSPORT_INFO);
-
-    /** A room that has played the station through the relay for an hour. */
-    private static RelayRig anHourOn() throws Exception {
-        RelayRig relay = new RelayRig(SonosRig.of(1));
-        relay.moved(1);
-        relay.tick();
-        for (int minute = 0; minute < 60; minute++) {
-            relay.advance(Duration.ofMinutes(1));
-            relay.tick();
-        }
-        relay.rig.sonos.clearCalls();
-        return relay;
-    }
-
-    private static void stuck(RelayRig relay) {
-        InetAddress speaker = relay.rig.sonos.topology().orElseThrow().player(RelayScript.player(1)).orElseThrow()
-            .address().getAddress();
-        relay.stations.get(0).connected = false;
-        relay.stations.get(0).endings =
-            List.of(new Ending(speaker, EndReason.WRITE_STUCK, relay.rig.time.ticker().getAsLong()));
-    }
-
-    private static void offline(RelayRig relay) {
-        relay.rig.sonos.failAlways(Step.TRANSPORT_INFO, 1, GONE);
-        relay.rig.sonos.statusOf(1, false, false);
-        relay.rig.sonos.statusChanged(1);
-    }
-
-    /** Time passing; a room offline takes no command, so nothing of its queue is waited for. */
-    private static void later(RelayRig relay, int minutes) throws Exception {
-        for (int step = 0; step < minutes * 6; step++) {
-            relay.advance(Duration.ofSeconds(10));
-            now(relay);
-        }
-    }
-
-    private static void now(RelayRig relay) throws Exception {
-        if (relay.rig.sonos.status(RelayScript.player(1)).online()) {
-            relay.tick();
-        } else {
-            relay.supervisor.tick();
-        }
-    }
-
-    private static void back(RelayRig relay, TransportState state) throws Exception {
-        relay.rig.sonos.healAll();
-        relay.rig.sonos.statusOf(1, true, false);
-        relay.rig.sonos.statusChanged(1);
-        relay.shows(1, state, relay.relayUri());
-        relay.tick();
-    }
 
     @ParameterizedTest
     @ValueSource(strings = {"offline first", "write stuck first"})
@@ -79,26 +29,180 @@ class RelayOutOfReachTest {
         try (RelayRig relay = anHourOn()) {
             if ("offline first".equals(order)) {
                 offline(relay);
-                now(relay);
-                stuck(relay);
+                ends(relay, EndReason.WRITE_STUCK);
             } else {
-                stuck(relay);
+                ends(relay, EndReason.WRITE_STUCK);
                 now(relay);
                 offline(relay);
             }
-            later(relay, 3);
+            later(relay, 180);
             assertThat(relay.loads()).isEmpty();
 
             back(relay, TransportState.STOPPED);
             relay.stations.get(0).connected = true;
-            later(relay, 1);
-            if (!relay.loads().isEmpty()) {
-                relay.reportsBack(1);
-            }
-            later(relay, 12);
+            later(relay, 60);
+            relay.reportsBack(1);
+            later(relay, 600);
 
-            // Once: the usual move to the relay may follow it.
-            assertThat(relay.loads()).filteredOn(load -> load.startsWith("load(1,own")).containsExactly("load(1,own,play)");
+            assertThat(givenBack(relay)).containsExactly(BACK);
+        }
+    }
+
+    @Test
+    void aSpeakerThatPlayedItsOwnAddressAndComesBackStoppedGetsItsMusicBack() throws Exception {
+        try (RelayRig relay = new RelayRig(org.gregochr.home.sonos.testing.SonosRig.of(1))) {
+            relay.playsDirectly(1);
+            relay.rig.sonos.clearCalls();
+
+            offline(relay);
+            later(relay, 180);
+            online(relay);
+            relay.shows(1, TransportState.STOPPED, RelayRig.URI);
+            later(relay, 30);
+
+            assertThat(givenBack(relay)).containsExactly(BACK);
+        }
+    }
+
+    @Test
+    void pastTenMinutesItStaysQuiet() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            offline(relay);
+            ends(relay, EndReason.WRITE_STUCK);
+            later(relay, 660);
+
+            back(relay, TransportState.STOPPED);
+            later(relay, 120);
+
+            assertThat(relay.loads()).isEmpty();
+        }
+    }
+
+    @Test
+    void aPausePressedWhileItIsGoneWinsThoughItIsRefused() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            offline(relay);
+            ends(relay, EndReason.WRITE_STUCK);
+            ThrowingCallable pause = () -> relay.commands.transport(RelayDebtRulesTest.key(relay, 1),
+                TransportSpec.Action.PAUSE, "test");
+            org.assertj.core.api.Assertions.assertThatThrownBy(pause).isInstanceOf(CommandRejectedException.class);
+            later(relay, 60);
+
+            back(relay, TransportState.STOPPED);
+            later(relay, 120);
+
+            assertThat(relay.loads()).isEmpty();
+        }
+    }
+
+    @Test
+    void aStopInTheAppBeforeItWasLostLeavesItQuiet() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            relay.shows(1, TransportState.STOPPED, relay.relayUri());
+            offline(relay);
+            later(relay, 60);
+
+            back(relay, TransportState.STOPPED);
+            later(relay, 120);
+
+            assertThat(relay.loads()).isEmpty();
+        }
+    }
+
+    @Test
+    void backAndPlayingWithAListenerItIsLoadedNothing() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            // Deaf to us and sounding all along: the listener it had is still served.
+            relay.stations.get(0).oldListener = true;
+            offline(relay);
+            later(relay, 180);
+
+            back(relay, TransportState.PLAYING);
+            later(relay, 120);
+
+            assertThat(relay.loads()).isEmpty();
+            assertThat(room(relay).owed).isNull();
+        }
+    }
+
+    @Test
+    void aStopInTheAppOnceItHasPlayedAgainIsAPersons() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            offline(relay);
+            back(relay, TransportState.PLAYING);
+            later(relay, 60);
+
+            relay.shows(1, TransportState.STOPPED, relay.relayUri());
+            later(relay, 120);
+
+            assertThat(relay.loads()).isEmpty();
+            assertThat(relay.counts.silent(RelayScript.player(1))).isTrue();
+        }
+    }
+
+    @Test
+    void aListenerDroppedForTakingNothingThenAStopIsNobodysStopThoughItNeverWentOffline() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            ends(relay, EndReason.WRITE_STUCK);
+
+            relay.shows(1, TransportState.STOPPED, relay.relayUri());
+            assertThat(relay.counts.silent(RelayScript.player(1))).isFalse();
+            later(relay, 30);
+
+            assertThat(givenBack(relay)).containsExactly(BACK);
+        }
+    }
+
+    @Test
+    void aListenerTheSpeakerClosedThenAStopIsAPersons() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            ends(relay, EndReason.CLIENT_CLOSED);
+
+            relay.shows(1, TransportState.STOPPED, relay.relayUri());
+            later(relay, 120);
+
+            assertThat(relay.loads()).isEmpty();
+            assertThat(relay.counts.silent(RelayScript.player(1))).isTrue();
+        }
+    }
+
+    @Test
+    void backPlayingWithAHalfOpenListenerThatThenEndsItIsCollectedOnce() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            offline(relay);
+            // Written to during the spell, into its buffer, and nothing since.
+            later(relay, 60);
+            relay.stations.get(0).lastTook = relay.rig.time.ticker().getAsLong();
+            later(relay, 120);
+
+            back(relay, TransportState.PLAYING);
+            ends(relay, EndReason.WRITE_STUCK);
+            // Not to be moved to the relay again within this test: that is a load of its own.
+            room(relay).leftOff(relay.stations.get(0));
+            later(relay, 16);
+            // The load is heard, on the station's own address, and the speaker's network is well again.
+            relay.stations.get(0).connected = true;
+            relay.reportsBack(1);
+            later(relay, 120);
+
+            assertThat(givenBack(relay)).containsExactly(BACK);
+        }
+    }
+
+    @Test
+    void backPlayingWithItsOldListenerGoneAndANewOneWithinTenSecondsItIsLoadedNothing() throws Exception {
+        try (RelayRig relay = anHourOn()) {
+            offline(relay);
+            ends(relay, EndReason.WRITE_STUCK);
+            later(relay, 180);
+
+            back(relay, TransportState.PLAYING);
+            later(relay, 4);
+            relay.stations.get(0).connected = true;
+            later(relay, 120);
+
+            assertThat(relay.loads()).isEmpty();
+            assertThat(room(relay).owed).isNull();
         }
     }
 }
