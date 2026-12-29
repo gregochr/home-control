@@ -1,5 +1,8 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Delivery;
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -110,16 +113,19 @@ final class RoomDebts {
 
     /** A restore keeps the debt's age and cause, counts a try and waits longer. */
     private Owed restoreOf(Owed was, RoomEvent.LoadSent load) {
-        int tries = was.tries() + 1;
+        List<Long> tried = new ArrayList<>(was.tried());
+        tried.add(room.now);
         return new Owed(was.number(), room.number, load.key(), was.cause(), was.madeAt(), room.now,
-            room.now + Restore.waitAfter(tries).toNanos(), tries, load.loaded(), Delivery.UNSURE, was.by(),
+            room.now + Restore.waitAfter(tried.size()).toNanos(), List.copyOf(tried), load.loaded(),
+            Delivery.UNSURE, was.by(),
             was.pressAt(), load.replacedPlaying(), load.address(), load.replaced(), was.restored());
     }
 
     /** A load that is no restore of a debt is a new one. */
     private Owed loadOf(RoomEvent.LoadSent load) {
         return new Owed(room.at.seq(), room.number, load.key(), Cause.LOADED, room.now, room.now,
-            RoomFacts.firstDue(Cause.LOADED, load.loaded(), room.now), 0, load.loaded(), Delivery.UNSURE, load.by(),
+            RoomFacts.firstDue(Cause.LOADED, load.loaded(), room.now), List.of(), load.loaded(), Delivery.UNSURE,
+            load.by(),
             load.pressedAt(), load.replacedPlaying(), load.address(), load.replaced(), false);
     }
 
@@ -163,7 +169,7 @@ final class RoomDebts {
             return;
         }
         room.owed = new Owed(room.at.seq(), room.number, play.key(), Cause.PRESSED, room.now, room.now,
-            RoomFacts.firstDue(Cause.PRESSED, play.loaded(), room.now), 0, play.loaded(), Delivery.ANSWERED,
+            RoomFacts.firstDue(Cause.PRESSED, play.loaded(), room.now), List.of(), play.loaded(), Delivery.ANSWERED,
             RoomEvent.By.PRESS, play.pressedAt(), false, play.address(), null, false);
         room.restoreUntil = RoomFacts.NEVER;
         sent(play.key(), play.address(), play.loaded(), false);
@@ -200,7 +206,7 @@ final class RoomDebts {
         long due = dueNoEarlier(RoomFacts.firstDue(Cause.LOADED, sent.loaded(), room.now));
         // A joiner has the group's last station, and a group that never loaded has none: then what was sent.
         String key = room.lastKey == null ? sent.key() : room.lastKey;
-        return new Owed(room.at.seq(), sent.load(), key, Cause.LOADED, room.now, room.now, due, 0,
+        return new Owed(room.at.seq(), sent.load(), key, Cause.LOADED, room.now, room.now, due, List.of(),
             sent.loaded(), Delivery.ANSWERED, null, RoomFacts.NEVER, false, sent.address(), null, false);
     }
 
@@ -248,7 +254,7 @@ final class RoomDebts {
     private void becomes(Cause cause, long alive, long from, long due) {
         room.owed = room.owed.because(cause, from, due);
         if (alive - room.owed.madeAt() > 0) {
-            room.owed = room.owed.aged(alive, 0);
+            room.owed = room.owed.aged(alive);
         }
     }
 
@@ -263,7 +269,7 @@ final class RoomDebts {
 
     /** A debt of a cause with no load of ours, made now and counted from {@code from}. */
     private Owed fresh(String key, Cause cause, long from, long due, Loaded loaded, String address, long madeAt) {
-        return new Owed(room.at.seq(), 0, key, cause, madeAt, from, due, 0, loaded, Delivery.ANSWERED, null,
+        return new Owed(room.at.seq(), 0, key, cause, madeAt, from, due, List.of(), loaded, Delivery.ANSWERED, null,
             RoomFacts.NEVER, false, address, null, false);
     }
 
@@ -351,7 +357,8 @@ final class RoomDebts {
             return;
         }
         room.owed = room.owed == null ? handed
-            : handed.aged(Math.min(handed.madeAt(), room.owed.madeAt()), Math.max(handed.tries(), room.owed.tries()));
+            : handed.handed(Math.min(handed.madeAt(), room.owed.madeAt()),
+                handed.tries() >= room.owed.tries() ? handed.tried() : room.owed.tried());
         room.restoreUntil = from.restoreUntil();
         room.lastKey = from.lastKey();
         ownWord();

@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -79,7 +80,7 @@ final class Restore {
      * @param madeAt when the debt was made, as a ticker reading
      * @param from the one moment every "since" counts from
      * @param due when the present wait is over
-     * @param tries the restores made
+     * @param tried when each restore since {@code madeAt} was sent
      * @param loaded the address it was loaded with, or holds
      * @param delivery how that load was answered
      * @param by who sent the load: a press, a move, or for a cause without a load of ours, null
@@ -89,7 +90,7 @@ final class Restore {
      * @param replaced the address the load replaced, or null if not known
      * @param restored whether a restore of this debt has been answered: its cause then excuses no stop
      */
-    record Owed(long number, long load, String key, Cause cause, long madeAt, long from, long due, int tries,
+    record Owed(long number, long load, String key, Cause cause, long madeAt, long from, long due, List<Long> tried,
                 Loaded loaded, Delivery delivery, RoomEvent.By by, long pressAt, boolean replacedPlaying,
                 String address, String replaced, boolean restored) {
 
@@ -100,38 +101,54 @@ final class Restore {
 
         /** This debt with another cause, counted from another moment: an event of its own, not yet restored. */
         Owed because(Cause why, long since, long next) {
-            return new Owed(number, load, key, why, madeAt, since, next, tries, loaded, delivery, by, pressAt,
+            return new Owed(number, load, key, why, madeAt, since, next, tried, loaded, delivery, by, pressAt,
                 replacedPlaying, address, replaced, false);
         }
 
         /** This debt once its own load has landed late: whole, but counted from then, and answered. */
         Owed landed(long when) {
-            return new Owed(number, load, key, cause, madeAt, when, due, tries, loaded, Delivery.ANSWERED, by,
+            return new Owed(number, load, key, cause, madeAt, when, due, tried, loaded, Delivery.ANSWERED, by,
                 pressAt, replacedPlaying, address, replaced, restored);
         }
 
         /** This debt with its load's answer. */
         Owed answered(Delivery how) {
-            return new Owed(number, load, key, cause, madeAt, from, due, tries, loaded, how, by, pressAt,
+            return new Owed(number, load, key, cause, madeAt, from, due, tried, loaded, how, by, pressAt,
                 replacedPlaying, address, replaced, restored);
         }
 
         /** This debt, its restore answered. */
         Owed restoreAnswered() {
-            return new Owed(number, load, key, cause, madeAt, from, due, tries, loaded, delivery, by, pressAt,
+            return new Owed(number, load, key, cause, madeAt, from, due, tried, loaded, delivery, by, pressAt,
                 replacedPlaying, address, replaced, true);
         }
 
         /** This debt due at another moment. */
         Owed dueAt(long next) {
-            return new Owed(number, load, key, cause, madeAt, from, next, tries, loaded, delivery, by, pressAt,
+            return new Owed(number, load, key, cause, madeAt, from, next, tried, loaded, delivery, by, pressAt,
                 replacedPlaying, address, replaced, restored);
         }
 
-        /** This debt with an age of its own, and tries. */
-        Owed aged(long made, int count) {
-            return new Owed(number, load, key, cause, made, from, due, count, loaded, delivery, by, pressAt,
+        /**
+         * This debt with an age of its own, its tries the restores sent since: none at a press, and never none because
+         * a loss was told late.
+         */
+        Owed aged(long made) {
+            List<Long> since = new ArrayList<>(tried);
+            since.removeIf(sent -> sent - made < 0);
+            return new Owed(number, load, key, cause, made, from, due, List.copyOf(since), loaded, delivery, by,
+                pressAt, replacedPlaying, address, replaced, restored);
+        }
+
+        /** This debt with the age and the restores handed over with it. */
+        Owed handed(long made, List<Long> restores) {
+            return new Owed(number, load, key, cause, made, from, due, restores, loaded, delivery, by, pressAt,
                 replacedPlaying, address, replaced, restored);
+        }
+
+        /** The restores made. */
+        int tries() {
+            return tried.size();
         }
     }
 

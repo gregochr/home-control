@@ -255,6 +255,60 @@ class MemoryTest {
         assertThat(memory.of(ROOM).aliveAt()).isEqualTo(RoomFacts.NEVER);
     }
 
+    /** A press at 1 s whose load is answered, then restores at these seconds, each answered. */
+    private static Memory restoredAt(long... restores) {
+        Memory memory = tell(Memory.empty(), told(1, 1, new RoomEvent.Press(true, false, false)), 1);
+        memory = tell(memory, told(2, 1, load(RoomEvent.By.PRESS, RELAY, false)), 1);
+        memory = tell(memory, told(3, 1, new RoomEvent.Answered(2, Restore.Delivery.ANSWERED, false)), 1);
+        long seq = 4;
+        for (long at : restores) {
+            long debt = memory.of(ROOM).owed().number();
+            memory = tell(memory, told(seq, at, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT,
+                Loaded.DIRECT, RELAY, false, RoomFacts.NEVER, debt, seconds(at))), at);
+            memory = tell(memory, told(seq + 1, at, new RoomEvent.Answered(seq, Restore.Delivery.ANSWERED, false)), at);
+            seq += 2;
+        }
+        return memory;
+    }
+
+    private static RoomEvent lostWithSoundAt(long second) {
+        return new RoomEvent.Offline(KEY, DIRECT, Loaded.DIRECT, Doing.STOPPED, seconds(second));
+    }
+
+    @Test
+    void aNewAgeCountsTheRestoresSentSinceTheRoomWasLastAlive() {
+        Memory memory = tell(restoredAt(12, 30, 40), told(20, 45, lostWithSoundAt(15)), 45);
+
+        assertThat(memory.of(ROOM).owed().madeAt()).isEqualTo(seconds(15));
+        assertThat(memory.of(ROOM).owed().tries()).isEqualTo(2);
+    }
+
+    @Test
+    void soundAfterTheRestoresGivesALaterLossAllFiveAgain() {
+        Memory memory = tell(restoredAt(12, 30, 40), told(20, 55, lostWithSoundAt(50)), 55);
+
+        assertThat(memory.of(ROOM).owed().madeAt()).isEqualTo(seconds(50));
+        assertThat(memory.of(ROOM).owed().tries()).isZero();
+    }
+
+    @Test
+    void landingsOfRestoresCarryNoDebtPastTenMinutesFromTheLastSoundOrPress() {
+        Memory memory = restoredAt();
+        for (long at = 50, seq = 4; at < 550; at += 100, seq += 3) {
+            long debt = memory.of(ROOM).owed().number();
+            memory = tell(memory, told(seq, at, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT,
+                Loaded.DIRECT, RELAY, false, RoomFacts.NEVER, debt, seconds(at))), at);
+            memory = tell(memory, told(seq + 1, at, new RoomEvent.Answered(seq, Restore.Delivery.UNSURE, false)), at);
+            memory = tell(memory, told(seq + 2, at + 1, report(DIRECT, Doing.STOPPED)), at + 1);
+        }
+        memory = tell(memory, told(90, 560, lostWithSoundAt(1)), 560);
+
+        RoomFacts facts = memory.of(ROOM);
+        assertThat(facts.owed().madeAt()).isEqualTo(seconds(1));
+        assertThat(Restore.decide(facts, Restore.Observation.none(), Restore.Evidence.none(), seconds(601)))
+            .isEqualTo(new Restore.Leave(Restore.Why.EXPIRED));
+    }
+
     /** Tells these in turn, one a second from the first second, each with its place as its number. */
     private static RoomFacts after(RoomEvent... events) {
         Memory memory = Memory.empty();
