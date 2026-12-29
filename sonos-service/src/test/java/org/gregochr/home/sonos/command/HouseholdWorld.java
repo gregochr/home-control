@@ -1,0 +1,264 @@
+package org.gregochr.home.sonos.command;
+
+import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
+import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
+import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import org.gregochr.home.sonos.evening.Evening.Address;
+
+/**
+ * The world of a random story: two rooms' speakers, two stations, the relay's judgements, and the {@link Diary} of
+ * what happened in each room, asked the three checks of version 3, section 11, at every send.
+ */
+abstract class HouseholdWorld implements ShellWorld {
+
+    static final long HOUR = 3600;
+    static final List<Address> RADIO = List.of(Address.RADIO_RELAY, Address.SECOND_RELAY,
+        Address.RADIO_DIRECT, Address.SECOND_DIRECT);
+
+    /** A timed-out call that may still arrive. */
+    record Landing(EveningRoom room, Address address, long due) {
+    }
+
+    final long seed;
+    final Random random;
+    final Map<Integer, EveningRoom> rooms = new HashMap<>();
+    final Map<Integer, Diary> diaries = new HashMap<>();
+    final Book book = new Book();
+    final EveningShell shell = new EveningShell(this);
+    final Map<String, Boolean> alive = new HashMap<>(Map.of("radio", true, "second", true));
+    final Map<String, Long> diedAt = new HashMap<>(Map.of("radio", 0L, "second", 0L));
+    final Map<EveningRoom, Long> judgedDeath = new HashMap<>();
+    final List<Landing> landings = new ArrayList<>();
+    final Map<String, Integer> counted;
+    long t;
+    int slow = 3;
+    long judgements;
+    long regroupedAt = -HOUR;
+    /** How late the next person's act is told, or null for as late as chance has it. */
+    Integer forced;
+    String wrong;
+    final StringBuilder log;
+
+    HouseholdWorld(long seed, Map<String, Integer> counted, StringBuilder log) {
+        this.seed = seed;
+        this.random = new Random(seed);
+        this.counted = counted;
+        this.log = log;
+    }
+
+    @Override
+    public long second() {
+        return t;
+    }
+
+    @Override
+    public boolean stationAlive(EveningRoom room) {
+        return alive.get(EveningRoom.key(room.address));
+    }
+
+    @Override
+    public void trace(EveningRoom room, String what) {
+        if (log != null) {
+            log.append(t).append(" room ").append(room.number).append(' ').append(what).append('\n');
+        }
+    }
+
+    @Override
+    public void read(EveningRoom room, Restore.Doing doing) {
+        diaries.get(room.number).read(t, doing);
+    }
+
+    @Override
+    public void restored(EveningRoom room, Fate fate) {
+        Diary diary = diaries.get(room.number);
+        trace(room, "restore " + fate + " cause " + (room.facts().owed() == null ? "-"
+            : room.facts().owed().cause()));
+        String found = diary.restore(t, fate != Fate.NEVER_ARRIVED, shell.closing(),
+            book.playingOnItsWay(room.name()));
+        if (found != null && wrong == null) {
+            // The cause is for whoever reads the failure: no check looks at it.
+            wrong = "seed " + seed + " at " + t + " room " + room.number + " (" + (room.facts().owed() == null ? "-"
+                : room.facts().owed().cause()) + "): " + found;
+        }
+        if (fate == Fate.ANSWERED) {
+            diary.trouble = null;
+        }
+        if (fate == Fate.TIMED_OUT && room.doing != STOPPED) {
+            lands(room, EveningRoom.ownOf(room.facts().owed() == null ? "radio" : room.facts().owed().key()));
+        }
+    }
+
+    int late(RoomEvent event) {
+        if (forced != null) {
+            return forced;
+        }
+        boolean fromOutside = event instanceof RoomEvent.Report || event instanceof RoomEvent.SoundBegins
+            || event instanceof RoomEvent.Judged || event instanceof RoomEvent.Offline;
+        return fromOutside && random.nextInt(6) == 0 ? 1 + random.nextInt(25) : 0;
+    }
+
+    void arrived(Told told) {
+        Diary diary = diaries.get(Integer.parseInt(told.room()));
+        if (told.what() instanceof RoomEvent.Answered answer && answer.how() != null) {
+            diary.movingSeen = false;
+            diary.answerSeq = told.at().seq();
+        } else if (told.what() instanceof RoomEvent.Report report && told.at().seq() > diary.answerSeq
+                && (report.seen().doing() == PLAYING || report.seen().doing() == TRANSITIONING)) {
+            diary.movingSeen = true;
+        }
+    }
+
+    <T> T one(List<T> of) {
+        return of.get(random.nextInt(of.size()));
+    }
+
+    boolean chance(int in) {
+        return random.nextInt(in) == 0;
+    }
+
+    /** Time passes between two steps: mostly a little, sometimes past every limit, sometimes hours. */
+    void pass() {
+        int kind = random.nextInt(20);
+        if (kind < 9) {
+            advance(random.nextInt(6));
+        } else if (kind < 16) {
+            advance(5 + random.nextInt(40));
+        } else if (kind < 19) {
+            advance(60 + random.nextInt(600));
+        } else {
+            advance(700);
+            t += HOUR * (1 + random.nextInt(4));
+            advance(1);
+        }
+    }
+
+    void advance(int seconds) {
+        for (int i = 0; i < seconds && wrong == null; i++) {
+            t++;
+            book.deliver(t);
+            world();
+            leaders().forEach(shell::tick);
+        }
+    }
+
+    List<EveningRoom> leaders() {
+        return rooms.values().stream().filter(room -> room.leader == room.number).toList();
+    }
+
+    /** What happens with no one's doing. */
+    void world() {
+        for (Landing landing : List.copyOf(landings)) {
+            if (t >= landing.due() && landing.room().reachable) {
+                landings.remove(landing);
+                land(landing);
+            }
+        }
+        for (EveningRoom room : rooms.values()) {
+            if (room.lingerUntil != null && t >= room.lingerUntil) {
+                room.lingerUntil = null;
+                drop(room, Restore.Ended.STUCK);
+            }
+            opens(room);
+            starves(room);
+            if (room.listener && stationAlive(room)) {
+                room.lastAudio = t;
+            }
+        }
+        for (EveningRoom room : leaders()) {
+            watch(room);
+            diaries.get(room.number).shows(room.address, room.doing);
+            if (sounding(room)) {
+                diaries.get(room.number).sounds(t);
+            }
+        }
+    }
+
+    boolean sounding(EveningRoom room) {
+        return EveningRoom.radio(room.address) && room.reachable && room.doing == PLAYING && stationAlive(room)
+            && (EveningRoom.direct(room.address) || room.listener);
+    }
+
+    void drop(EveningRoom room, Restore.Ended how) {
+        if (room.listener && how == Restore.Ended.STUCK) {
+            diaries.get(room.number).trouble = "our relay dropped the listener";
+        }
+        room.drop(how);
+    }
+
+    void land(Landing landing) {
+        EveningRoom room = landing.room();
+        trace(room, "a timed-out call lands " + landing.address());
+        room.drop(Restore.Ended.BY_SPEAKER);
+        room.address = landing.address();
+        room.doing = STOPPED;
+        room.opening = false;
+        diaries.get(room.leader).allowed(t);
+        room.report(stationAlive(room), t);
+    }
+
+    void lands(EveningRoom room, Address address) {
+        if (chance(3)) {
+            return;
+        }
+        landings.add(new Landing(room, address, t + 1 + random.nextInt(chance(4) ? 500 : 60)));
+    }
+
+    /** A speaker fetching a dead station itself plays its buffer out, then stops. */
+    void starves(EveningRoom room) {
+        if (room.reachable && EveningRoom.direct(room.address) && room.doing == PLAYING && !stationAlive(room)
+                && t - diedAt.get(EveningRoom.key(room.address)) >= EveningRoom.BUFFER) {
+            room.doing = STOPPED;
+            room.report(false, t);
+        }
+    }
+
+    void opens(EveningRoom room) {
+        boolean due = room.opening && room.reachable && !room.refuses && t - room.openFrom >= slow;
+        if (!due || !stationAlive(room)) {
+            return;
+        }
+        room.opening = false;
+        if (!EveningRoom.relay(room.address) || !room.cantReach) {
+            room.connect(true, t);
+            room.doing = PLAYING;
+            room.report(true, t);
+        }
+    }
+
+    /** A station that has been dead for 10 s under a room that says it is on it is judged failed, once. */
+    private void watchStation(EveningRoom room) {
+        String key = EveningRoom.key(room.address);
+        boolean on = room.said == PLAYING || room.said == TRANSITIONING;
+        if (!alive.get(key) && on && t - diedAt.get(key) >= 10 && !diedAt.get(key).equals(judgedDeath.get(room))) {
+            judgedDeath.put(room, diedAt.get(key));
+            judge(room, Restore.Cause.STATION_FAILED, t);
+        }
+    }
+
+    /** What the service's tick judges of a room on the relay. */
+    void watch(EveningRoom room) {
+        boolean relayed = room.reachable && EveningRoom.relay(room.address);
+        if (relayed) {
+            watchStation(room);
+        }
+        if (!relayed || room.listener || room.said != PLAYING) {
+            room.deafSince = null;
+        } else if (room.deafSince == null) {
+            room.deafSince = t;
+        } else if (t - room.deafSince == 30) {
+            judge(room, Restore.Cause.LISTENER_LOST, room.deafSince);
+        }
+    }
+
+    void judge(EveningRoom room, Restore.Cause cause, long since) {
+        trace(room, "judged " + cause);
+        room.judge(cause, ++judgements, since, t);
+    }
+}

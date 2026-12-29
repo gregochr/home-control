@@ -20,7 +20,7 @@ import org.gregochr.home.sonos.evening.Evening.Step;
  * Plays an evening, second by second, against {@link Restore} and {@link RoomFacts}: the world, and a shell that only
  * does I/O.
  */
-final class EveningPlayer {
+final class EveningPlayer implements ShellWorld {
 
     private static final int OPENS_IN = 3;
     private static final int LINGERS = 10;
@@ -50,11 +50,13 @@ final class EveningPlayer {
         this.evening = evening;
     }
 
-    long second() {
+    @Override
+    public long second() {
         return t;
     }
 
-    boolean stationAlive() {
+    @Override
+    public boolean stationAlive(EveningRoom room) {
         return alive;
     }
 
@@ -137,7 +139,8 @@ final class EveningPlayer {
         report(room);
     }
 
-    void trace(EveningRoom room, String what) {
+    @Override
+    public void trace(EveningRoom room, String what) {
         if (Boolean.getBoolean("evening.trace")) {
             System.out.println(evening.id() + " " + t + " room " + room.number + " " + what);
         }

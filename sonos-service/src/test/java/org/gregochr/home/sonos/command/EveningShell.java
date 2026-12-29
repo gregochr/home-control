@@ -14,13 +14,13 @@ import org.gregochr.home.sonos.evening.Evening.Address;
 /** The shell of an evening: it only reads, asks {@link Restore}, tells {@link RoomFacts} and sends. */
 final class EveningShell {
 
-    private final EveningPlayer world;
+    private final ShellWorld world;
     /** What is still to happen while the next read is out. */
     private final List<Runnable> whileReading = new ArrayList<>();
     private boolean closing;
     private int restores;
 
-    EveningShell(EveningPlayer world) {
+    EveningShell(ShellWorld world) {
         this.world = world;
     }
 
@@ -51,6 +51,7 @@ final class EveningShell {
         }
         Restore.Observation seen = room.observation();
         tell(room, new RoomEvent.Read(seen, at(world.second())));
+        world.read(room, seen.doing());
         Restore.Decision decision = decide(room, seen);
         if (!whileReading.isEmpty()) {
             // The answer is applied only if the facts are still the same.
@@ -69,7 +70,7 @@ final class EveningShell {
     }
 
     private Restore.Decision decide(EveningRoom room, Restore.Observation seen) {
-        return Restore.decide(room.facts(), seen, room.heard(world.stationAlive()), at(world.second()));
+        return Restore.decide(room.facts(), seen, room.heard(world.stationAlive(room)), at(world.second()));
     }
 
     private void apply(EveningRoom room, Restore.Decision decision) {
@@ -102,7 +103,7 @@ final class EveningShell {
             }
             return;
         }
-        boolean joined = room.heard(world.stationAlive()).joined();
+        boolean joined = room.heard(world.stationAlive(room)).joined();
         left(room, why);
         boolean atRest = room.doing == STOPPED || room.doing == PAUSED;
         if (owed.loaded() == Restore.Loaded.RELAY && !joined && atRest && room.reachable
@@ -122,7 +123,7 @@ final class EveningShell {
         room.address = EveningRoom.ownOf(EveningRoom.key(room.address));
         room.doing = STOPPED;
         room.opening = false;
-        room.report(world.stationAlive(), world.second());
+        room.report(world.stationAlive(room), world.second());
     }
 
     private void send(EveningRoom room) {
@@ -134,20 +135,24 @@ final class EveningShell {
             room.address = own;
             room.doing = STOPPED;
             room.opening = false;
-            room.report(world.stationAlive(), world.second());
+            room.report(world.stationAlive(room), world.second());
             room.answered(load, Restore.Delivery.UNSURE, false, world.second());
             backOff(room);
+            world.restored(room, ShellWorld.Fate.TIMED_OUT);
         } else if (room.refuses) {
             room.answered(load, Restore.Delivery.ANSWERED, true, world.second());
             backOff(room);
+            world.restored(room, ShellWorld.Fate.REFUSED);
         } else if (room.sendFails) {
             room.sendFails = false;
             room.answered(load, null, false, world.second());
             backOff(room);
+            world.restored(room, ShellWorld.Fate.NEVER_ARRIVED);
         } else if (room.sendTimesOut) {
             room.sendTimesOut = false;
             room.answered(load, Restore.Delivery.UNSURE, false, world.second());
             backOff(room);
+            world.restored(room, ShellWorld.Fate.TIMED_OUT);
         } else {
             room.failures = 0;
             room.drop(Restore.Ended.BY_SPEAKER);
@@ -156,7 +161,8 @@ final class EveningShell {
             room.opening = true;
             room.openFrom = world.second();
             room.answered(load, Restore.Delivery.ANSWERED, false, world.second());
-            room.report(world.stationAlive(), world.second());
+            world.restored(room, ShellWorld.Fate.ANSWERED);
+            room.report(world.stationAlive(room), world.second());
         }
     }
 
