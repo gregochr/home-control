@@ -96,12 +96,14 @@ final class RoomSight {
     }
 
     private void report(RoomEvent.Seen what) {
-        switch (room.news.of(what.seen(), room.now)) {
+        Evidence heard = room.owed == null ? what.heard() : Restore.counted(room.owed, what.heard());
+        boolean sounds = what.seen().relayed() && heard.joinedSent();
+        switch (room.news.of(what.seen(), sounds, what.subscribed(), room.now)) {
             case OLD -> {
                 // About older music: no word about now.
             }
             case DOUBTED ->
-                room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.first()));
+                room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.subscribed()));
             case COUNTS -> {
                 room.news = room.news.settled();
                 look(what);
@@ -128,7 +130,7 @@ final class RoomSight {
         if (doubted != null && doubted.seen().doing() == what.seen().doing()
                 && doubted.seen().address().equals(what.seen().address())) {
             told = doubted.at();
-            look(new RoomEvent.Seen(what.seen(), what.heard(), RoomEvent.From.REPORT, doubted.first()));
+            look(new RoomEvent.Seen(what.seen(), what.heard(), RoomEvent.From.REPORT, doubted.subscribed()));
         } else {
             look(what);
         }
@@ -139,12 +141,15 @@ final class RoomSight {
         Doing doing = doubted.seen().doing();
         if (doing == Doing.STOPPED || doing == Doing.PAUSED) {
             told = doubted.at();
-            look(new RoomEvent.Seen(doubted.seen(), doubted.heard(), RoomEvent.From.REPORT, doubted.first()));
+            look(new RoomEvent.Seen(doubted.seen(), doubted.heard(), RoomEvent.From.REPORT, doubted.subscribed()));
         }
     }
 
     private void look(RoomEvent.Seen what) {
         Observation seen = what.seen();
+        if (what.from() == RoomEvent.From.REPORT) {
+            room.news = room.news.counted(seen);
+        }
         // The first word of a new subscription, or of a member come to lead, is a state and no change.
         final boolean first = what.first() || room.newLead;
         room.newLead = false;

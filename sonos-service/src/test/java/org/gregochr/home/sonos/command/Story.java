@@ -73,7 +73,7 @@ final class Story {
             }
             case 3 -> answer(room);
             case 4, 5, 6 -> add(number, room, new RoomEvent.Seen(Rooms.look(random), Rooms.counted(random, second),
-                one(List.of(RoomEvent.From.values())), random.nextInt(8) == 0));
+                one(List.of(RoomEvent.From.values())), random.nextInt(8) == 0 ? seconds(second) : RoomFacts.NEVER));
             case 7 -> add(number, room, new RoomEvent.Judged(one(List.of(Cause.values())),
                 seconds(second - random.nextInt(20)), KEY, RELAY, Loaded.RELAY,
                 seconds(second - random.nextInt(900))));

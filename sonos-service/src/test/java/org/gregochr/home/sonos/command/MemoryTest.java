@@ -322,7 +322,7 @@ class MemoryTest {
             ? new Restore.Evidence(from, true, true, true, true, true, false, Restore.Ended.NONE)
             : Restore.Evidence.none();
         memory = tell(memory, told(12, 30, new RoomEvent.Seen(Rooms.seen(movingAt, moving), heard,
-            RoomEvent.From.REPORT, false)), 30);
+            RoomEvent.From.REPORT, RoomFacts.NEVER)), 30);
         return tell(memory, told(13, 40, report(stoppedAt, Doing.STOPPED)), 40).of(ROOM).wish().last();
     }
 

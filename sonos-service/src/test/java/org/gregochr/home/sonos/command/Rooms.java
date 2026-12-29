@@ -148,12 +148,14 @@ final class Rooms {
 
         /** A read, with this evidence, as the shell tells one before it asks. */
         Room reads(long second, String address, Doing doing, Evidence heard) {
-            return at(second, new RoomEvent.Seen(seen(address, doing), counted(heard), RoomEvent.From.READ, false));
+            return at(second, new RoomEvent.Seen(seen(address, doing), counted(heard),
+                RoomEvent.From.READ, RoomFacts.NEVER));
         }
 
         /** A report heard with this evidence. */
         Room reports(long second, String address, Doing doing, Evidence heard) {
-            return at(second, new RoomEvent.Seen(seen(address, doing), counted(heard), RoomEvent.From.REPORT, false));
+            return at(second, new RoomEvent.Seen(seen(address, doing), counted(heard),
+                RoomEvent.From.REPORT, RoomFacts.NEVER));
         }
     }
 
@@ -200,7 +202,7 @@ final class Rooms {
     }
 
     static RoomEvent report(String address, Doing doing) {
-        return new RoomEvent.Seen(seen(address, doing), nobody(), RoomEvent.From.REPORT, false);
+        return new RoomEvent.Seen(seen(address, doing), nobody(), RoomEvent.From.REPORT, RoomFacts.NEVER);
     }
 
     static RoomEvent read(String address, Doing doing) {
@@ -208,7 +210,7 @@ final class Rooms {
     }
 
     static RoomEvent look(Observation seen) {
-        return new RoomEvent.Seen(seen, nobody(), RoomEvent.From.READ, false);
+        return new RoomEvent.Seen(seen, nobody(), RoomEvent.From.READ, RoomFacts.NEVER);
     }
 
     static RoomEvent plainPlay(String address) {

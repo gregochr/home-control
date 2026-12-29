@@ -175,7 +175,8 @@ final class EveningShell {
     /** The speaker is read, and what it shows told before anything is asked of it. */
     private Restore.Observation read(EveningRoom room) {
         Restore.Observation seen = room.observation();
-        tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)), RoomEvent.From.READ, false));
+        tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)),
+            RoomEvent.From.READ, RoomFacts.NEVER));
         world.read(room, seen.doing());
         return seen;
     }

@@ -17,11 +17,12 @@ import org.gregochr.home.sonos.command.Restore.Observation;
  * @param wasPlaying whether the room already played that very address then
  * @param former the addresses the room held before it, none of them seen again by a read
  * @param doubted a report that waits for a read to say whether it is so, or null
+ * @param held whether the room already held the load's address when it was sent, or what it held is not known
  */
-record News(String load, long sent, boolean wasPlaying, Set<String> former, Report doubted) {
+record News(String load, long sent, boolean wasPlaying, Set<String> former, Report doubted, boolean held) {
 
     /** A report held back: what it said, what the relay had seen then, and when it was stamped. */
-    record Report(Observation seen, Evidence heard, long at, boolean first) {
+    record Report(Observation seen, Evidence heard, long at, long subscribed) {
     }
 
     /** What a report is worth: it counts at once, it is about older music, or one read is to say. */
@@ -32,27 +33,27 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
     }
 
     static News none() {
-        return new News(null, RoomFacts.NEVER, false, Set.of(), null);
+        return new News(null, RoomFacts.NEVER, false, Set.of(), null, false);
     }
 
     /**
      * A load or Play went out for {@code address}, the room then holding {@code held}; {@code replaced} is what the
      * sender says it replaces. Either may be null.
      */
-    News sent(String address, String replaced, String held, boolean playing, long at) {
+    News sent(String address, String replaced, String had, boolean playing, long at) {
         Set<String> before = new HashSet<>(former);
         if (replaced != null) {
             before.add(replaced);
         }
-        if (held != null) {
-            before.add(held);
+        if (had != null) {
+            before.add(had);
         }
         before.remove(address);
-        return new News(address, at, playing, before, doubted);
+        return new News(address, at, playing, before, doubted, had == null || had.equals(address));
     }
 
-    Word of(Observation seen, long now) {
-        if (load == null) {
+    Word of(Observation seen, boolean sounds, long subscribed, long now) {
+        if (load == null || madeSince(subscribed)) {
             return Word.COUNTS;
         }
         boolean soon = now - sent <= RoomFacts.QUICK;
@@ -62,20 +63,35 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
         if (!load.equals(seen.address())) {
             return former.contains(seen.address()) ? Word.OLD : Word.COUNTS;
         }
-        boolean fits = seen.doing() == Doing.TRANSITIONING || seen.doing() == Doing.PLAYING && !wasPlaying;
+        // With sound on the relay, somebody connected since and was sent audio: it is not the music of before.
+        boolean fits = seen.doing() == Doing.TRANSITIONING
+            || seen.doing() == Doing.PLAYING && (!wasPlaying || sounds);
         return fits || !soon ? Word.COUNTS : Word.DOUBTED;
+    }
+
+    /** A subscription made after the load can't tell of anything older. */
+    private boolean madeSince(long subscribed) {
+        return subscribed != RoomFacts.NEVER && subscribed - sent > 0;
+    }
+
+    /**
+     * A report counted. One that names the load's address, where the room didn't hold it at the send, was sent after
+     * the load, and so was every later one of that subscription: nothing is doubted or dropped from then on.
+     */
+    News counted(Observation seen) {
+        return !held && seen.named() && seen.address().equals(load) ? none() : this;
     }
 
     /** Holds a report back; the same state told again keeps the time it was first told. */
     News doubting(Report report) {
         boolean again = doubted != null && doubted.seen().doing() == report.seen().doing()
             && doubted.seen().address().equals(report.seen().address());
-        return new News(load, sent, wasPlaying, former, again ? doubted : report);
+        return new News(load, sent, wasPlaying, former, again ? doubted : report, held);
     }
 
     /** Nothing waits for a read any more. */
     News settled() {
-        return doubted == null ? this : new News(load, sent, wasPlaying, former, null);
+        return doubted == null ? this : new News(load, sent, wasPlaying, former, null, held);
     }
 
     /** A read found the room at this address: what it reports of it from now is about now. */
@@ -85,6 +101,6 @@ record News(String load, long sent, boolean wasPlaying, Set<String> former, Repo
         }
         Set<String> before = new HashSet<>(former);
         before.remove(address);
-        return new News(load, sent, wasPlaying, before, doubted);
+        return new News(load, sent, wasPlaying, before, doubted, held);
     }
 }

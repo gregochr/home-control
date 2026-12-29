@@ -84,9 +84,16 @@ sealed interface RoomEvent {
     /**
      * The speaker is seen: what it says, however it was asked (section 12). Its number is the notify's or the read's;
      * a read's Mark is taken when it begins, so that what is told while it runs comes after it. {@code heard} was
-     * counted as it was seen. {@code first} says it is a new subscription's first report, a state and no change.
+     * counted as it was seen. {@code subscribed} is when the subscription was made, if this is a new one's first report
+     * (a state and no change), else {@link RoomFacts#NEVER}.
      */
-    record Seen(Observation seen, Evidence heard, From from, boolean first) implements RoomEvent {
+    record Seen(Observation seen, Evidence heard, From from, long subscribed) implements RoomEvent {
+
+        /** Whether this is a new subscription's first report. */
+        boolean first() {
+            return subscribed != RoomFacts.NEVER;
+        }
+
     }
 
     /** Audio began to reach a listener of a room that says it plays. */

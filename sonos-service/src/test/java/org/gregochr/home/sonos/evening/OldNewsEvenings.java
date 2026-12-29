@@ -12,10 +12,11 @@ final class OldNewsEvenings {
     }
 
     static void tell() {
-        overTheFirst("V1", "a second favourite pressed over a sounding one; the first's PLAYING comes late")
+        pressedOver("V1", "a second favourite pressed over a sounding one; the first's PLAYING comes late")
             .at(11, What.LATE_REPORT, "RADIO_RELAY PLAYING").hears(300, 1, Sound.SECOND_STATION);
         new Night("V2", "moved to the relay, the old address's PLAYING comes late and the relay load fails")
-            .room(Address.RADIO_DIRECT, State.PLAYING).at(9, What.CANT_REACH_RELAY).at(10, What.MOVE, "ANSWERED")
+            .room(Address.RADIO_DIRECT, State.PLAYING)
+                .at(9, What.CANT_REACH_RELAY).unreported(10, What.MOVE, "ANSWERED")
             .at(11, What.LATE_REPORT, "RADIO_DIRECT PLAYING").hears(300, 1, Sound.RADIO);
         stoppedThenTheOther("V3", "a second favourite pressed in a stopped room, the first's STOPPED comes late")
             .at(13, What.MUSIC_HEARD).hears(300, 0, Sound.SECOND_STATION);
@@ -24,7 +25,7 @@ final class OldNewsEvenings {
         new Night("V5", "the same favourite pressed twice; the first's PLAYING comes late, the second never opens")
             .sounding().at(9, What.CANT_REACH_RELAY).at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
             .at(11, What.LATE_REPORT, "RADIO_RELAY PLAYING").hears(300, 1, Sound.RADIO);
-        overTheFirst("V6", "as V1, the next read fails").at(11, What.NEXT_READ_FAILS)
+        pressedOver("V6", "as V1, the next read fails").at(11, What.NEXT_READ_FAILS)
             .at(11, What.LATE_REPORT, "RADIO_RELAY PLAYING").hears(300, 1, Sound.SECOND_STATION);
         new Night("V7", "as V3, the late STOPPED names no address")
             .room(Address.RADIO_RELAY, State.STOPPED).at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED")
@@ -36,10 +37,27 @@ final class OldNewsEvenings {
         new Night("V9", "a second favourite never opens; the first is started again in the app 10 s later")
             .sounding().at(9, What.STATION_SLOW, "1000").at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED")
             .at(12, What.SPEAKER_CONNECTS).at(20, What.APP_PLAY, "RADIO_RELAY").hears(300, 0, Sound.RADIO);
+        theDoubtEnds();
+    }
+
+    /** The doubt ends with the first report of an address the room didn't hold, or with sound on the relay. */
+    private static void theDoubtEnds() {
+        new Night("CH2", "a second favourite opens and plays over the first, then is stopped in the app")
+            .sounding().at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED").at(12, What.MUSIC_HEARD)
+            .at(18, What.APP_STOP).hears(300, 0, Sound.SILENT);
+        new Night("CH3", "as CH2, an hour later someone goes back to the first in the app and stops it")
+            .sounding().at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED").at(12, What.MUSIC_HEARD)
+            .at(3600, What.APP_PLAY, "RADIO_RELAY").at(3660, What.APP_STOP).hears(4200, 0, Sound.SILENT);
+        new Night("CH5", "the same favourite pressed again as it plays, heard, then stopped in the app")
+            .sounding().at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(12, What.MUSIC_HEARD)
+            .at(12, What.APP_STOP).hears(300, 0, Sound.SILENT);
+        new Night("CH6", "as CH5 on the station's own address: the one quick stop at most, then silence")
+            .room(Address.RADIO_DIRECT, State.PLAYING).at(10, What.PLAY_FAVOURITE, "RADIO_DIRECTLY ANSWERED")
+            .at(12, What.MUSIC_HEARD).at(12, What.APP_STOP).at(60, What.APP_STOP).hears(300, 1, Sound.SILENT);
     }
 
     /** A sounding room; a second favourite is pressed, and the speaker can't reach the relay for it. */
-    private static Night overTheFirst(String id, String title) {
+    private static Night pressedOver(String id, String title) {
         return new Night(id, title).sounding().at(9, What.CANT_REACH_RELAY)
             .at(10, What.PLAY_FAVOURITE, "SECOND ANSWERED");
     }

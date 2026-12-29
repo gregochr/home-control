@@ -176,7 +176,8 @@ final class EveningRoom {
             Restore.Observation at = observation(is, shows);
             Restore.Observation seen = new Restore.Observation(at.address(), at.relayed(), at.direct(), at.anyRelay(),
                 shows, named);
-            return new RoomEvent.Seen(seen, heard(stationAlive), RoomEvent.From.REPORT, first);
+            return new RoomEvent.Seen(seen, heard(stationAlive),
+                RoomEvent.From.REPORT, first ? at(second) : RoomFacts.NEVER);
         }, second);
     }
 

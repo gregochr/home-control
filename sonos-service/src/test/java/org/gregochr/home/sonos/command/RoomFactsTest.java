@@ -177,7 +177,8 @@ class RoomFactsTest {
     @Test
     void evidenceCountedFromAnotherMomentIsNoEvidence() {
         Room room = room().at(1, offline(Doing.PLAYING))
-            .at(100, new RoomEvent.Seen(seen(RELAY, Doing.PLAYING), listening(), RoomEvent.From.REPORT, false));
+            .at(100, new RoomEvent.Seen(seen(RELAY, Doing.PLAYING), listening(),
+                RoomEvent.From.REPORT, RoomFacts.NEVER));
 
         assertThat(room.owed()).isNotNull();
         assertThat(room.reports(101, RELAY, Doing.PLAYING, listening()).owed()).isNull();
@@ -413,7 +414,7 @@ class RoomFactsTest {
     }
 
     private static RoomEvent firstReport(Doing doing) {
-        return new RoomEvent.Seen(seen(RELAY, doing), nobody(), RoomEvent.From.REPORT, true);
+        return new RoomEvent.Seen(seen(RELAY, doing), nobody(), RoomEvent.From.REPORT, Rooms.seconds(0));
     }
 
     @Test

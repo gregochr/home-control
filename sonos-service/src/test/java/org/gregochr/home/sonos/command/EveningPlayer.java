@@ -16,10 +16,7 @@ import org.gregochr.home.sonos.evening.Evening.Anchor;
 import org.gregochr.home.sonos.evening.Evening.Sound;
 import org.gregochr.home.sonos.evening.Evening.Step;
 
-/**
- * Plays an evening, second by second, against {@link Restore} and {@link RoomFacts}: the world, and a shell that only
- * does I/O.
- */
+/** Plays an evening, second by second, against {@link Restore} and {@link RoomFacts}: the world, a shell of I/O. */
 final class EveningPlayer implements ShellWorld {
 
     private static final int OPENS_IN = 3;
@@ -36,7 +33,7 @@ final class EveningPlayer implements ShellWorld {
     private final Map<Integer, EveningRoom> rooms = new TreeMap<>();
     private final Book book = new Book();
     private final EveningShell shell = new EveningShell(this);
-    /** What the service is told later than it happened. */
+    /** What the service is told late. */
     private final Map<Long, Runnable> later = new TreeMap<>();
     private long t;
     private boolean alive = true;
@@ -190,7 +187,7 @@ final class EveningPlayer implements ShellWorld {
                 case "SECOND" -> Address.SECOND_RELAY;
                 default -> Address.RADIO_DIRECT;
             }, words[1]);
-            case MOVE -> move(leader, words[0]);
+            case MOVE -> move(leader, words[0], step.reportLost());
             case DECK_PAUSE -> {
                 long press = press(leader, false);
                 if (!words[0].equals("NEVER_REACHES")) {
@@ -374,7 +371,7 @@ final class EveningPlayer implements ShellWorld {
         room.report(alive, t);
     }
 
-    private void move(EveningRoom room, String answer) {
+    private void move(EveningRoom room, String answer, boolean reportLost) {
         long load = room.sent(By.MOVE, Address.RADIO_RELAY, RoomFacts.NEVER, t);
         if (answer.equals("TIMES_OUT")) {
             room.landing = Address.RADIO_RELAY;
@@ -384,7 +381,9 @@ final class EveningPlayer implements ShellWorld {
         room.address = Address.RADIO_RELAY;
         room.doing = TRANSITIONING;
         room.answered(load, Restore.Delivery.ANSWERED, false, t);
-        room.report(alive, t);
+        if (!reportLost) {
+            room.report(alive, t);
+        }
     }
 
     private void back(EveningRoom room, String[] words) {

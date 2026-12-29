@@ -30,7 +30,7 @@ class NewsTest {
     }
 
     private static News.Word word(News news, String address, Doing doing, long second) {
-        return news.of(seen(address, doing), seconds(second));
+        return news.of(seen(address, doing), false, RoomFacts.NEVER, seconds(second));
     }
 
     private static Observation unnamed(String address, Doing doing) {
@@ -39,7 +39,7 @@ class NewsTest {
     }
 
     private static RoomEvent told(Observation seen) {
-        return new RoomEvent.Seen(seen, nobody(), RoomEvent.From.REPORT, false);
+        return new RoomEvent.Seen(seen, nobody(), RoomEvent.From.REPORT, RoomFacts.NEVER);
     }
 
     @Test
@@ -81,8 +81,10 @@ class NewsTest {
 
     @Test
     void aReportThatNamesNoAddressIsDoubtedForThirtySecondsWhateverItSays() {
-        assertThat(loaded(false).of(unnamed(ALBUM, Doing.TRANSITIONING), seconds(130))).isEqualTo(News.Word.DOUBTED);
-        assertThat(loaded(false).of(unnamed(ALBUM, Doing.TRANSITIONING), seconds(131))).isEqualTo(News.Word.COUNTS);
+        assertThat(loaded(false).of(unnamed(ALBUM, Doing.TRANSITIONING), false,
+            RoomFacts.NEVER, seconds(130))).isEqualTo(News.Word.DOUBTED);
+        assertThat(loaded(false).of(unnamed(ALBUM, Doing.TRANSITIONING), false,
+            RoomFacts.NEVER, seconds(131))).isEqualTo(News.Word.COUNTS);
     }
 
     @Test
@@ -97,10 +99,10 @@ class NewsTest {
 
     @Test
     void theSameStateToldAgainKeepsTheTimeItWasFirstTold() {
-        News.Report first = new News.Report(seen(RELAY, Doing.STOPPED), nobody(), 1, false);
-        News.Report again = new News.Report(seen(RELAY, Doing.STOPPED), nobody(), 2, false);
-        News.Report other = new News.Report(seen(RELAY, Doing.PAUSED), nobody(), 3, false);
-        News.Report elsewhere = new News.Report(seen(ALBUM, Doing.PAUSED), nobody(), 4, false);
+        News.Report first = new News.Report(seen(RELAY, Doing.STOPPED), nobody(), 1, RoomFacts.NEVER);
+        News.Report again = new News.Report(seen(RELAY, Doing.STOPPED), nobody(), 2, RoomFacts.NEVER);
+        News.Report other = new News.Report(seen(RELAY, Doing.PAUSED), nobody(), 3, RoomFacts.NEVER);
+        News.Report elsewhere = new News.Report(seen(ALBUM, Doing.PAUSED), nobody(), 4, RoomFacts.NEVER);
 
         News held = loaded(false).doubting(first);
         assertThat(held.doubting(again).doubted()).isEqualTo(first);
@@ -239,5 +241,48 @@ class NewsTest {
         assertThat(afterAStopJustAfterTheAnswer(3, read(RELAY, Doing.STOPPED))).isEqualTo(Last.SILENCE);
         assertThat(afterAStopJustAfterTheAnswer(3, look(Observation.none()))).isEqualTo(Last.SILENCE);
         assertThat(afterAStopJustAfterTheAnswer(31, read(RELAY, Doing.TRANSITIONING))).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void soundOnTheRelaySaysAPlayingThatMightBeOldIsNot() {
+        News held = News.none().sent(RELAY, null, RELAY, true, seconds(100));
+
+        assertThat(held.of(seen(RELAY, Doing.PLAYING), true, RoomFacts.NEVER, seconds(101)))
+            .isEqualTo(News.Word.COUNTS);
+        assertThat(held.of(seen(RELAY, Doing.PLAYING), false, RoomFacts.NEVER, seconds(101)))
+            .isEqualTo(News.Word.DOUBTED);
+        assertThat(held.of(seen(RELAY, Doing.STOPPED), true, RoomFacts.NEVER, seconds(101)))
+            .isEqualTo(News.Word.DOUBTED);
+    }
+
+    @Test
+    void aSubscriptionMadeAfterTheSendTellsNothingOlder() {
+        for (String address : new String[] {ALBUM, RELAY, OTHER}) {
+            assertThat(loaded(true).of(seen(address, Doing.STOPPED), false, seconds(101), seconds(102)))
+                .isEqualTo(News.Word.COUNTS);
+        }
+        // Made before the send, or at its very instant, its first report may tell of before.
+        assertThat(loaded(false).of(seen(ALBUM, Doing.PLAYING), false, seconds(99), seconds(102)))
+            .isEqualTo(News.Word.OLD);
+        assertThat(loaded(false).of(seen(RELAY, Doing.STOPPED), false, seconds(100), seconds(102)))
+            .isEqualTo(News.Word.DOUBTED);
+    }
+
+    @Test
+    void theDoubtEndsWithAReportOfAnAddressTheRoomDidNotHold() {
+        News fresh = News.none().sent(RELAY, ALBUM, ALBUM, false, seconds(100));
+
+        assertThat(fresh.counted(seen(RELAY, Doing.PLAYING))).isEqualTo(News.none());
+        assertThat(fresh.counted(seen(OTHER, Doing.PLAYING))).isSameAs(fresh);
+        assertThat(fresh.counted(unnamed(RELAY, Doing.PLAYING))).isSameAs(fresh);
+    }
+
+    @Test
+    void theDoubtStandsWhereTheRoomHeldTheAddressOrNobodyKnowsWhatItHeld() {
+        for (String had : new String[] {RELAY, null}) {
+            News held = News.none().sent(RELAY, ALBUM, had, false, seconds(100));
+
+            assertThat(held.counted(seen(RELAY, Doing.PLAYING))).isSameAs(held);
+        }
     }
 }
