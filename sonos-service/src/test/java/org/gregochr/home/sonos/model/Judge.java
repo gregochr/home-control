@@ -44,7 +44,8 @@ final class Judge {
             return;
         }
         boolean usualMove = Household.isRelayAddress(target) && speaker.uri.equals(station);
-        if (usualMove) {
+        // Without a sure answer to our load, the station's own address may be the one it replaced.
+        if (usualMove || speaker.answerLost && speaker.uri.equals(station)) {
             return;
         }
         if (speaker.switchedAt - speaker.readAt > 0 && world.now() - speaker.readAt < 5_000_000_000L) {
@@ -54,12 +55,24 @@ final class Judge {
         }
     }
 
+    /** A command's own address reached the speaker: if it is what was last chosen, that is now what is due. */
+    void received(Speaker speaker, String uri) {
+        String held = behind.getOrDefault(uri, uri);
+        household.groups.of(speaker.number).forEach(member -> {
+            Room room = world.truth.room(member);
+            room.chosenSent |= room.chosen != null && contentOf(room.chosen).equals(held);
+        });
+    }
+
     /** A load of ours gives a room what it holds, or what was last chosen for it; never an earlier station. */
     private void replacesTheChoice(Speaker speaker, String station) {
         List<Integer> group = household.groups.of(speaker.number);
         String chosen = world.truth.room(group.get(0)).chosen;
         String held = behind.getOrDefault(speaker.uri, speaker.uri);
-        if (chosen == null || held.isEmpty() || held.startsWith("x-rincon:") || held.equals(station)) {
+        if (chosen == null || !world.truth.room(group.get(0)).chosenSent) {
+            return;
+        }
+        if (held.isEmpty() || held.startsWith("x-rincon:") || held.equals(station)) {
             return;
         }
         if (!contentOf(chosen).equals(station)) {

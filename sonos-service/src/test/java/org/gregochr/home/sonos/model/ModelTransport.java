@@ -91,6 +91,9 @@ final class ModelTransport extends QuietTransport {
             world.log(by + ": " + what + " to " + number(player)
                 + (fault == Fault.AFTER ? ", done, but no answer" : ""));
             CallResult<T> done = work.get();
+            if (step == Step.SET_URI) {
+                speaker(player).answerLost = fault == Fault.AFTER;
+            }
             return fault == Fault.AFTER ? new CallResult.TimedOut<>(step) : done;
         });
     }
@@ -124,6 +127,9 @@ final class ModelTransport extends QuietTransport {
                 stoppedByOurLoad(speaker, uri, moving, play);
             }
             speaker.uri = uri;
+            if (!reloading) {
+                judge.received(speaker, uri);
+            }
             speaker.ourUri = uri;
             speaker.switchedAway = false;
             speaker.relayedAt = Household.isRelayAddress(uri) ? world.now() : speaker.relayedAt;
