@@ -60,6 +60,8 @@ final class IdealService {
     /** How the next load ends. */
     Delivery next = Delivery.DONE;
     boolean refuses;
+    /** Every load from now on times out, the speaker taking the address and standing stopped. */
+    boolean takenUnanswered;
     boolean stopped;
     int restores;
     /** What the model's judge said against a load it had itself allowed. */
@@ -144,6 +146,7 @@ final class IdealService {
         Watch watch = watches.remove(from);
         if (watch != null) {
             watches.put(to, watch);
+            stage.extra(to).direct = stage.extra(from).direct;
         }
         regrouped(List.of(to));
     }
@@ -313,8 +316,12 @@ final class IdealService {
             }
         }
         int wait = BACK_OFF[Math.min(Math.max(watch.tries - 1, 0), BACK_OFF.length - 1)];
-        if (delivery == Delivery.DONE) {
-            stage.take(speaker, Household.FAVOURITE_URI, TransportState.TRANSITIONING);
+        if (delivery == Delivery.DONE && takenUnanswered) {
+            speaker.replacedByUs = true;
+            speaker.replaced = speaker.uri;
+            stage.take(speaker, stage.extra(speaker.number).direct, TransportState.STOPPED);
+        } else if (delivery == Delivery.DONE) {
+            stage.take(speaker, stage.extra(speaker.number).direct, TransportState.TRANSITIONING);
             stage.opening(speaker);
             stage.world.truth.restoreAnswered(group);
             wait = Math.max(wait, STILL_OPENING);

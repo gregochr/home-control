@@ -31,13 +31,13 @@ final class EveningPlayer {
 
     /** Seconds without good audio before a station is judged failed. */
     private static final int STATION_JUDGED = 10;
+    /** Seconds the relay goes on writing to a speaker that has gone, unless the evening says. */
+    private static final int LINGERS = 10;
     /** Seconds with nobody connected before a closed listener is a loss. */
     private static final int LOSS_JUDGED = 30;
     /** A load with nobody connected, and one with someone or a direct one, is first looked at after these. */
     private static final int DUE_ALONE = 5;
     private static final int DUE = 10;
-    /** A direct load, answered and still TRANSITIONING. */
-    private static final int DUE_STILL_OPENING = 30;
 
     /** What was heard at the end, and what the player could not do as written. */
     record Outcome(Map<Integer, Sound> heard, int restores, List<String> notes, List<String> ambiguous) {
@@ -47,8 +47,10 @@ final class EveningPlayer {
     private final IdealService service;
     private final Truth truth;
     private final List<Step> anchored = new ArrayList<>();
-    private final Map<Integer, Long> pressedAt = new HashMap<>();
     private int stationDiedAt = -1;
+    /** When the relay gives up writing to a speaker that went away. */
+    private final Map<Integer, Integer> dropAt = new HashMap<>();
+    private final EveningPresses presses;
     private final Map<Integer, Integer> lostAt = new HashMap<>();
     private boolean shutting;
 
@@ -57,6 +59,7 @@ final class EveningPlayer {
         this.truth = stage.world.truth;
         this.service = new IdealService(stage, givesWhenEither);
         service.afterRead = this::betweenReadAndSend;
+        this.presses = new EveningPresses(stage, service);
     }
 
     /** Plays the evening; {@code givesWhenEither} is the answer taken where a named ambiguity leaves both open. */
@@ -97,6 +100,7 @@ final class EveningPlayer {
 
     /** The relay's own judgements that fall due: a failed station, a lost listener. */
     private void judge() {
+        dropThoseAway();
         if (stationDiedAt >= 0 && stage.second - stationDiedAt == STATION_JUDGED && !stage.stationAlive) {
             for (Speaker speaker : stage.world.speakers) {
                 if (stage.household.groups.head(speaker.number) == speaker && speaker.onRelay() && speaker.moving()) {
@@ -111,6 +115,15 @@ final class EveningPlayer {
             // The relay knows nothing of the speaker: a stop it was not told of is found by the read.
             if (at == stage.second && speaker.onRelay() && speaker.station == null) {
                 owed(room, IdealService.AT_ONCE);
+            }
+        });
+    }
+
+    private void dropThoseAway() {
+        dropAt.forEach((room, at) -> {
+            Speaker speaker = stage.speaker(room);
+            if (at == stage.second && !speaker.reachable && speaker.station != null) {
+                listenerLost(speaker, EndReason.WRITE_STUCK);
             }
         });
     }
@@ -133,45 +146,14 @@ final class EveningPlayer {
 
     private void apply(Step step) {
         switch (step.what()) {
-            case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS -> press(step);
-            case APP_PLAY, APP_PAUSE, APP_STOP, GIVES_UP, SPEAKER_CONNECTS, MUSIC_HEARD, SAYS_PLAYING ->
+            case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS, PAUSE_QUEUED,
+                QUEUED_PAUSE_RUNS -> presses.press(step);
+            case APP_PLAY, APP_PAUSE, APP_STOP, GIVES_UP, SPEAKER_CONNECTS, MUSIC_HEARD, SAYS_PLAYING, REBUFFERS ->
                 atTheSpeaker(step);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS, CANT_REACH_RELAY, AUDIO_ONCE ->
                 atTheStation(step);
             default -> trouble(step);
         }
-    }
-
-    /** A press on the deck, or the usual move. */
-    private void press(Step step) {
-        int room = step.room();
-        Speaker speaker = stage.speaker(room);
-        List<Integer> group = stage.household.groups.of(room);
-        switch (step.what()) {
-            case PLAY_FAVOURITE -> favourite(speaker, group, step.arg());
-            case MOVE -> move(speaker, group, step.arg());
-            case DECK_PAUSE -> pause(speaker, group, step.arg());
-            case DECK_PLAY -> deckPlay(speaker, group, step.arg());
-            case TOGGLE_QUEUED -> {
-                service.queued(room, true);
-                pressedAt.put(room, stage.world.now());
-                truth.pressedSilence(group, stage.world.now(), "DECK_TOGGLE");
-            }
-            default -> {
-                service.queued(room, false);
-                queuedPlayRuns(speaker, group);
-            }
-        }
-    }
-
-    /** The toggle that waited runs as Play: it counts from now, unless a newer pause was pressed meanwhile. */
-    private void queuedPlayRuns(Speaker speaker, List<Integer> group) {
-        service.asked(speaker.number);
-        if (!truth.silencePressedAfter(group, pressedAt.get(speaker.number))) {
-            truth.pressedMusic(group, stage.world.now(), true);
-            truth.pressRan(group, stage.world.now());
-        }
-        playHeld(speaker, group);
     }
 
     private void atTheSpeaker(Step step) {
@@ -181,13 +163,31 @@ final class EveningPlayer {
             case APP_PAUSE -> appStop(step, TransportState.PAUSED);
             case APP_STOP -> appStop(step, TransportState.STOPPED);
             case GIVES_UP -> givesUp(step);
-            case SPEAKER_CONNECTS -> stage.connect(speaker);
+            case SPEAKER_CONNECTS -> connects(speaker);
+            case REBUFFERS -> rebuffers(step);
             case SAYS_PLAYING -> saysPlaying(step);
             default -> stage.heard(speaker);
         }
         if (!step.reportLost()) {
             service.reported(step.room());
         }
+    }
+
+    /** A listener connects to a room that may say PLAYING already: that is its sound beginning. */
+    private void connects(Speaker speaker) {
+        stage.connect(speaker);
+        if (speaker.state == TransportState.PLAYING) {
+            stage.heard(speaker);
+        }
+    }
+
+    /** It says TRANSITIONING and then PLAYING of what it plays: nothing connects and nothing is new. */
+    private void rebuffers(Step step) {
+        Speaker speaker = stage.speaker(step.room());
+        speaker.state = TransportState.TRANSITIONING;
+        shown(step);
+        speaker.state = TransportState.PLAYING;
+        shown(step);
     }
 
     /** The speaker says PLAYING of what it played before: nothing connects and nothing sounds. */
@@ -218,11 +218,10 @@ final class EveningPlayer {
         int room = step.room();
         Speaker speaker = stage.speaker(room);
         switch (step.what()) {
-            case AWAY -> away(room);
+            case AWAY -> away(room, step.arg());
             case BACK -> back(room, step.arg().split(" "));
-            case NEXT_SEND_FAILS -> service.next = IdealService.Delivery.NEVER_ARRIVED;
-            case NEXT_SEND_TIMES_OUT -> service.next = IdealService.Delivery.TIMED_OUT;
-            case REFUSES_ADDRESS -> service.refuses = true;
+            case NEXT_SEND_FAILS, NEXT_SEND_TIMES_OUT, REFUSES_ADDRESS, SENDS_TIME_OUT_TAKEN -> sends(step);
+            case SWAPS -> swaps(speaker);
             case SEND_LANDS -> lands(speaker);
             case LISTENER_LOST -> listenerLost(speaker, EndReason.valueOf(step.arg()));
             case SHUTDOWN -> shutting = true;
@@ -237,43 +236,32 @@ final class EveningPlayer {
         }
     }
 
-    private void away(int room) {
+    /** What becomes of the loads the service sends from here on. */
+    private void sends(Step step) {
+        switch (step.what()) {
+            case NEXT_SEND_FAILS -> service.next = IdealService.Delivery.NEVER_ARRIVED;
+            case NEXT_SEND_TIMES_OUT -> service.next = IdealService.Delivery.TIMED_OUT;
+            case REFUSES_ADDRESS -> service.refuses = true;
+            default -> service.takenUnanswered = true;
+        }
+    }
+
+    /** Our quiet swap: the station's own address for the relay's, no Play, and the speaker says so. */
+    private void swaps(Speaker speaker) {
+        stage.take(speaker, stage.extra(speaker.number).direct, TransportState.STOPPED);
+        stage.household.shown(speaker.number, speaker.state, speaker.sounding);
+    }
+
+    private void away(int room, String arg) {
         Speaker speaker = stage.speaker(room);
         stage.away(room);
+        if (speaker.onRelay() && speaker.station != null) {
+            dropAt.put(room, stage.second + (arg.startsWith("LINGERS") ? Integer.parseInt(arg.substring(8)) : LINGERS));
+        }
         // Section 2, OUT_OF_REACH: "while PLAYING or TRANSITIONING one of our stations".
         if (speaker.moving() && Stage.ours(speaker.uri)) {
             truth.outOfReach(stage.household.groups.of(room), stage.world.now());
         }
-    }
-
-    private void favourite(Speaker speaker, List<Integer> group, String arg) {
-        String[] words = arg.split(" ");
-        boolean relayed = words[0].equals("RADIO");
-        String uri = relayed ? Stage.RELAY_URI : Household.FAVOURITE_URI;
-        truth.pressedMusic(group, stage.world.now(), true);
-        truth.pressRan(group, stage.world.now());
-        // Section 5, wasThere: the address the load was to replace, that load unsure.
-        speaker.replacedByUs = words[1].equals("TIMES_OUT") && !speaker.uri.equals(uri);
-        speaker.replaced = speaker.uri;
-        switch (words[1]) {
-            case "ANSWERED" -> stage.take(speaker, uri, TransportState.TRANSITIONING);
-            case "TIMES_OUT_STOPPED" -> stage.take(speaker, uri, TransportState.STOPPED);
-            default -> stage.extra(speaker.number).inFlight = uri;
-        }
-        truth.armedByPress(group, stage.world.now(), true);
-        int direct = words[1].equals("ANSWERED") ? DUE_STILL_OPENING : DUE;
-        service.lookAfresh(speaker.number, relayed ? DUE_ALONE : direct);
-    }
-
-    private void move(Speaker speaker, List<Integer> group, String arg) {
-        if (arg.equals("ANSWERED")) {
-            stage.take(speaker, Stage.RELAY_URI, TransportState.TRANSITIONING);
-            truth.moved(group);
-            truth.ourFailure(group, stage.world.now(), true);
-        } else {
-            stage.extra(speaker.number).inFlight = Stage.RELAY_URI;
-        }
-        service.lookAfresh(speaker.number, DUE_ALONE);
     }
 
     private void lands(Speaker speaker) {
@@ -281,77 +269,6 @@ final class EveningPlayer {
         stage.take(speaker, uri, TransportState.STOPPED);
         truth.ourFailure(stage.household.groups.of(speaker.number), stage.world.now(), true);
         service.landed(speaker.number, uri.equals(Stage.RELAY_URI) ? DUE_ALONE : DUE);
-    }
-
-    private void pause(Speaker speaker, List<Integer> group, String arg) {
-        truth.pressedSilence(group, stage.world.now(), "DECK_PAUSE");
-        if (arg.equals("REACHES")) {
-            truth.pauseSent(group);
-            truth.silenceReached(group);
-            if (speaker.moving()) {
-                stage.stop(speaker, TransportState.PAUSED);
-                stage.household.shown(speaker.number, speaker.state, speaker.sounding);
-            }
-        }
-    }
-
-    private void deckPlay(Speaker speaker, List<Integer> group, String arg) {
-        service.asked(speaker.number);
-        truth.pressedMusic(group, stage.world.now(), true);
-        // Section 2: "A plain play of a room that has SOUND is HEARD at the press."
-        if (speaker.reachable && Stage.ours(speaker.uri) && !speaker.holdsReplaced()
-            && stage.sound(speaker.number) != Sound.SILENT) {
-            group.forEach(truth::playing);
-        }
-        if (!arg.equals("NEVER_REACHES")) {
-            truth.pressRan(group, stage.world.now());
-        }
-        if (arg.equals("REACHES")) {
-            playHeld(speaker, group);
-        } else if (arg.equals("TIMES_OUT") && pressedCounts(speaker)) {
-            truth.armedByPress(group, stage.world.now(), false);
-            service.lookAfresh(speaker.number, speaker.onRelay() ? DUE_ALONE : DUE);
-        }
-    }
-
-    /** Section 2, PRESSED: our relay's address, "or the station's own while a debt for it is open". */
-    private boolean pressedCounts(Speaker speaker) {
-        return speaker.onRelay()
-            || speaker.uri.equals(Household.FAVOURITE_URI) && truth.holdsDebt(speaker.number);
-    }
-
-    /** Play of what the speaker holds: nothing if it is heard already. */
-    private void playHeld(Speaker speaker, List<Integer> group) {
-        if (speaker.uri.isEmpty() || stage.sound(speaker.number) != Sound.SILENT) {
-            return;
-        }
-        if (speaker.onRelay()) {
-            stage.take(speaker, speaker.uri, TransportState.TRANSITIONING);
-            truth.armedByPress(group, stage.world.now(), false);
-            service.lookAfresh(speaker.number, DUE_ALONE);
-            if (!stage.relayUnreachable && opensNow()) {
-                stage.opening(speaker);
-            }
-        } else if (speaker.uri.equals(Household.FAVOURITE_URI)) {
-            if (truth.holdsDebt(speaker.number)) {
-                // New age: "a press that ran".
-                truth.armedByPress(group, stage.world.now(), false);
-                service.lookAfresh(speaker.number, DUE);
-            }
-            speaker.state = TransportState.TRANSITIONING;
-            // The press replaces whatever was still opening: one that cannot open does not open later by itself.
-            stage.extra(speaker.number).opensAt = -1;
-            if (opensNow()) {
-                stage.opening(speaker);
-            }
-        } else {
-            stage.heard(speaker);
-        }
-    }
-
-    /** A press that the station cannot open at once does not open later by itself. */
-    private boolean opensNow() {
-        return stage.stationAlive && stage.slow == 0;
     }
 
     private void appPlay(Speaker speaker, List<Integer> group, Address address) {
@@ -366,7 +283,8 @@ final class EveningPlayer {
         } else if (!same) {
             truth.switched(group, true, stage.world.now());
         }
-        if (uri.equals(Household.FAVOURITE_URI)) {
+        if (Stage.direct(uri)) {
+            stage.extra(speaker.number).direct = uri;
             stage.opening(speaker);
         } else {
             stage.heard(speaker);
@@ -403,14 +321,23 @@ final class EveningPlayer {
     private void back(int room, String[] words) {
         Speaker speaker = stage.speaker(room);
         speaker.reachable = true;
+        dropAt.remove(room);
         TransportState state = TransportState.valueOf(words[0]);
-        if (words.length > 1) {
+        boolean stale = words.length > 1 && words[1].equals("STALE");
+        if (words.length > 1 && !stale) {
             speaker.uri = Stage.uri(Address.valueOf(words[1]));
         }
         truth.backAndSilent(stage.household.groups.of(room));
         if (state == TransportState.STOPPED) {
             stage.stop(speaker, state);
+        } else if (stale) {
+            // The connection it had is gone, and it fetches nothing.
+            stage.cutOff(speaker, EndReason.CLIENT_CLOSED);
+            speaker.state = state;
         } else if (state == TransportState.PLAYING) {
+            // It says so before its connection is there.
+            speaker.state = state;
+            stage.household.shown(room, speaker.state, speaker.sounding);
             stage.heard(speaker);
         } else {
             stage.cutOff(speaker, EndReason.CLIENT_CLOSED);

@@ -85,18 +85,6 @@ class RelayModelFaultsTest {
             at(800, DECK_TOGGLE, 1, 168));
     }
 
-    /**
-     * Seed 3664, a silence that never reached the speaker ends what is owed (stand-in). Its whole run: cut short it
-     * breaks the same rule on today's service too, so no short story of it proves anything. Not shown red since the
-     * draws were split by purpose: a seed no longer tells that story, and none of 4000 finds the fault.
-     */
-    @Test
-    void aSilenceThatNeverReachedTheSpeakerDoesNotEndWhatIsOwed() {
-        World world = Sim.run(Scenario.of(3664));
-        assertThat(world.broken).as("seed 3664%n%s", String.join("\n", world.timeline())).isEmpty();
-    }
-
-    /** Seed 871; a pause seen to take is ignored (stand-in). */
     @Test
     void aPauseThatTookIsNotReadAsAnEarlierPlay() {
         holds(List.of(871L, 3L, 6L, 10L), 2, at(0, DECK_FAVOURITE, 1, 0),

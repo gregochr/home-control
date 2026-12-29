@@ -21,8 +21,8 @@ final class Stage {
     private static final String ALBUM_URI = "x-sonos-http:album:0.mp4?sid=204";
     private static final String LINE_IN_URI = "x-rincon-stream:line";
     private static final String TV_URI = "x-sonos-htastream:tv:spdif";
-    private static final String SECOND_RELAY_URI = "x-rincon-mp3radio://192.0.2.1:8791/relay/radio_two/1.mp3";
-    private static final String SECOND_DIRECT_URI = "x-sonosapi-stream:s3?sid=254";
+    static final String SECOND_RELAY_URI = "x-rincon-mp3radio://192.0.2.1:8791/relay/radio_two/1.mp3";
+    static final String SECOND_DIRECT_URI = "x-sonosapi-stream:s3?sid=254";
     /** Seconds a speaker needs to open an address, when the station is not slow. */
     private static final int OPENS = 3;
 
@@ -35,6 +35,8 @@ final class Stage {
         /** What an unsure load of ours was to replace. */
         /** The address of a load that timed out and may yet land. */
         String inFlight;
+        /** The station's own address of the favourite last wanted there. */
+        String direct = Household.FAVOURITE_URI;
     }
 
     final World world = new World(0, 3);
@@ -65,6 +67,9 @@ final class Stage {
             return;
         }
         speaker.uri = uri(start.address());
+        if (second(speaker.uri)) {
+            extra(start.room()).direct = SECOND_DIRECT_URI;
+        }
         speaker.state = TransportState.valueOf(start.state().name());
         if (speaker.state != TransportState.PLAYING) {
             return;
@@ -107,7 +112,16 @@ final class Stage {
 
     /** Whether an address is the favourite's station, by the relay or directly. */
     static boolean ours(String uri) {
-        return uri.equals(RELAY_URI) || uri.equals(Household.FAVOURITE_URI);
+        return uri.equals(RELAY_URI) || uri.equals(SECOND_RELAY_URI) || direct(uri);
+    }
+
+    /** Whether an address is a favourite station's own. */
+    static boolean direct(String uri) {
+        return uri.equals(Household.FAVOURITE_URI) || uri.equals(SECOND_DIRECT_URI);
+    }
+
+    private static boolean second(String uri) {
+        return uri.equals(SECOND_RELAY_URI) || uri.equals(SECOND_DIRECT_URI);
     }
 
     /** What the leader of a room's group is heard to play. */
@@ -118,7 +132,7 @@ final class Stage {
             return Sound.SILENT;
         }
         if (ours(speaker.uri)) {
-            return Sound.RADIO;
+            return second(speaker.uri) ? Sound.SECOND_STATION : Sound.RADIO;
         }
         return switch (speaker.uri) {
             case ALBUM_URI -> Sound.ALBUM;
