@@ -31,8 +31,6 @@ class RandomStoryTest {
         Map.entry("not someone's by section 3: our relay dropped the listener", 9),
         Map.entry("not someone's by section 3: our station failed", 8),
         Map.entry("not someone's by section 3: out of reach, nothing sounded since", 38),
-        Map.entry("not someone's by section 3: within 10 s of a regrouping", 11),
-        Map.entry("unknowable: a lost act that nothing has read yet", 3),
         Map.entry("unknowable: a lost act, gone before it was seen", 15),
         Map.entry("unknowable: a lost pause, found after a play that never arrived", 7),
         Map.entry("unknowable: a stop never seen moving since the answer", 12),

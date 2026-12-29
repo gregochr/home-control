@@ -1,6 +1,8 @@
 package org.gregochr.home.sonos.evening;
 
+import org.gregochr.home.sonos.evening.Evening.Address;
 import org.gregochr.home.sonos.evening.Evening.Sound;
+import org.gregochr.home.sonos.evening.Evening.State;
 import org.gregochr.home.sonos.evening.Evening.What;
 
 /** Evenings of a call that had no answer: what may still land, and a speaker that dies with it out. */
@@ -16,6 +18,30 @@ final class DeadCallEvenings {
     static void tell() {
         fromTheUnansweredAddress();
         diesWithTheCallOut();
+        backFromASpell();
+    }
+
+    /** R1 to R5 of the spell: whose a stop is once the speaker is back goes by the address it is on. */
+    private static void backFromASpell() {
+        awayAndBackWithTheAlbum("SR1", "a Roam away while the relay played, back with an album, stopped in the app")
+            .at(165, What.APP_STOP).hears(300, 0, Sound.SILENT);
+        awayAndBackWithTheAlbum("SR2", "as SR1, the report of the stop lost")
+            .unreported(165, What.APP_STOP, "").hears(300, 0, Sound.SILENT);
+        pressedOverTheAlbum("SR3", "a favourite pressed over an album, the Roam dies; back playing it, stopped")
+            .at(130, What.BACK, "PLAYING ALBUM").at(135, What.APP_STOP).hears(300, 0, Sound.SILENT);
+        pressedOverTheAlbum("SR4", "as SR3, back with the old album stopped at its first word")
+            .at(130, What.BACK, "STOPPED ALBUM").hears(300, 1, Sound.RADIO);
+        evening("SR5", "back opening our dead connection, which then runs out").sounding().at(100, What.AWAY)
+            .at(160, What.BACK, "TRANSITIONING").at(165, What.GIVES_UP).hears(300, 1, Sound.RADIO);
+    }
+
+    private static Night awayAndBackWithTheAlbum(String id, String title) {
+        return evening(id, title).sounding().at(100, What.AWAY).at(160, What.BACK, "PLAYING ALBUM");
+    }
+
+    private static Night pressedOverTheAlbum(String id, String title) {
+        return evening(id, title).room(Address.ALBUM, State.PLAYING).at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT")
+            .at(11, What.AWAY);
     }
 
     private static void fromTheUnansweredAddress() {

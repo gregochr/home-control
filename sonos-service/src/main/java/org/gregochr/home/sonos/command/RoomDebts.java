@@ -30,6 +30,7 @@ final class RoomDebts {
     private void since() {
         room.playedThere = false;
         room.playedElsewhere = false;
+        room.movedElsewhere = false;
         room.followsSince = RoomFacts.NEVER;
     }
 

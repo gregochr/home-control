@@ -427,8 +427,9 @@ final class Restore {
             return facts.closing() ? new Leave(Why.CHOSEN_ELSE) : new Wait(now + ASLEEP);
         }
         boolean playedThen = owed.replacedPlaying() || facts.playedThere();
-        // Never while the speaker has been out of reach and nothing has had sound since.
-        if (playedThen && owed.cause() != Cause.OUT_OF_REACH && !facts.otherPressSinceHeard(owed)) {
+        // Never while the speaker has been out of reach and nothing has had sound since, unless seen playing there.
+        boolean told = owed.cause() != Cause.OUT_OF_REACH || facts.playedThere();
+        if (playedThen && told && !facts.otherPressSinceHeard(owed)) {
             return new Leave(seen.doing() == Doing.PAUSED ? Why.PAUSED : Why.STOPPED_BY_PERSON);
         }
         return theLoad(facts, owed, seen, heard, now);

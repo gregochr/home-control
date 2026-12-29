@@ -75,6 +75,8 @@ final class Diary {
     String trouble;
     /** When a trouble began that excuses only a lost stop from before it (section 11); else never. */
     private long lostBefore = UNKNOWN;
+    /** Whether that trouble is a spell out of reach: a failure of ours too, but only on an address of ours. */
+    private boolean spell;
     /** The music owed to the ear, for check 4: when our station last sounded or was asked for, and which. */
     private long wantedAt = -UNKNOWN / 2;
     private String wanted;
@@ -280,17 +282,32 @@ final class Diary {
     void failed(String what) {
         trouble = what;
         lostBefore = UNKNOWN;
+        spell = false;
     }
 
-    /** A spell out of reach or a new run: it excuses only a lost stop made before it that no read had found. */
+    /** A new run: it excuses only a lost stop made before it that no read had found. */
     void cutOff(String what, long second) {
         trouble = what;
         lostBefore = second;
+        spell = false;
+    }
+
+    /**
+     * A spell out of reach: a lost stop from before it, and a stop on an address of ours or an empty one until the
+     * room has sound or a restore is answered, which can't be told from the dead connection running out.
+     */
+    void outOfReach(String what, long second) {
+        cutOff(what, second);
+        spell = true;
+    }
+
+    private boolean excusable(Address address) {
+        return lostBefore == UNKNOWN || spell && (EveningRoom.radio(address) || address == Address.EMPTY);
     }
 
     /** Why a stop made and told now is nobody's by design, or null. */
-    String excuseNow() {
-        return lostBefore == UNKNOWN ? trouble : null;
+    String excuseNow(Address address) {
+        return excusable(address) ? trouble : null;
     }
 
     void lost(Kind kind, long second, Address address, Doing doing, String excuse) {
@@ -323,6 +340,15 @@ final class Diary {
         }
     }
 
+    /** Why a stop now read is one no service could be held to, or what was said of it before. */
+    private String stopReadExcuse(Act act) {
+        if (trouble != null && (excusable(act.address) || act.at <= lostBefore)) {
+            // To a read this could as well be what the trouble does to a speaker: it can't tell.
+            return "unknowable: a stop read after " + trouble;
+        }
+        return movingSeen ? act.excuse : "unknowable: a stop never seen moving since the answer";
+    }
+
     /** A read found the room like this. */
     void read(long second, Doing doing) {
         for (Act act : acts) {
@@ -331,16 +357,10 @@ final class Diary {
             if (!unfound) {
                 continue;
             }
-            if (doing == Doing.STOPPED && trouble != null && (lostBefore == UNKNOWN || act.at <= lostBefore)) {
-                // To a read this could as well be what the trouble does to a speaker: it can't tell.
-                act.excuse = "unknowable: a stop read after " + trouble;
-                act.knownAt = second;
-            } else if (doing == Doing.STOPPED && !movingSeen) {
-                act.excuse = "unknowable: a stop never seen moving since the answer";
-                act.knownAt = second;
-            } else {
-                act.knownAt = second;
+            if (doing == Doing.STOPPED) {
+                act.excuse = stopReadExcuse(act);
             }
+            act.knownAt = second;
         }
         if (doing == Doing.PLAYING || doing == Doing.TRANSITIONING) {
             movingSeen = true;
@@ -432,17 +452,20 @@ final class Diary {
             }
             return null;
         }
-        unseen(second, act);
-        return null;
+        return unseen(second, act);
     }
 
-    /** What only the story knows says silence: no fault, and counted by why it could not be known. */
-    private void unseen(long second, Act known) {
+    /** What only the story knows says silence: a fault unless there is a name for why it could not be known. */
+    private String unseen(long second, Act known) {
         Act done = last(second, true);
         if (done != known && silence(done) && !quickStop(done)) {
-            excused.add(done.excuse == null ? "unknowable: a lost act that nothing has read yet" : done.excuse);
+            if (done.excuse == null) {
+                return "check 2: after a silence nothing has read";
+            }
+            excused.add(done.excuse);
             acts.remove(done);
         }
+        return null;
     }
 
     /** This room takes over from another, which leaves: of each, the later. */
@@ -458,6 +481,7 @@ final class Diary {
         if (trouble == null) {
             trouble = leaver.trouble;
             lostBefore = leaver.lostBefore;
+            spell = leaver.spell;
         }
         wantsAs(leaver);
     }

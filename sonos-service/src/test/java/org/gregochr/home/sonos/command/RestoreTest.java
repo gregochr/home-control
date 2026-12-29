@@ -194,6 +194,15 @@ class RestoreTest {
     }
 
     @Test
+    void rowSixteenAfterASpellNeedsItToHaveBeenSeenPlayingThereSince() {
+        Room away = unsure(RoomEvent.By.MOVE, true).at(10, offline(Doing.PLAYING)).at(20, report(ALBUM, Doing.STOPPED));
+        Room back = unsure(RoomEvent.By.MOVE, true).at(10, offline(Doing.PLAYING)).at(20, report(ALBUM, Doing.PLAYING));
+
+        assertThat(away.decide(40, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(new Send());
+        assertThat(back.decide(40, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+    }
+
+    @Test
     void rowSeventeenAsItWasAndNeverPlayingIsSentTo() {
         Room room = unsure(RoomEvent.By.MOVE, false);
 

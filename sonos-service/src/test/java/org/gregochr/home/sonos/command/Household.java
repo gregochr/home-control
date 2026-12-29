@@ -163,10 +163,7 @@ final class Household extends HouseholdDeck {
         if (landings.stream().anyMatch(landing -> landing.room() == room && landing.address() == room.address)) {
             return "it reads as our own late load";
         }
-        if (t - regroupedAt <= 10) {
-            return "within 10 s of a regrouping";
-        }
-        return diary.excuseNow();
+        return diary.excuseNow(room.address);
     }
 
     private void appStop(EveningRoom room) {
@@ -213,7 +210,7 @@ final class Household extends HouseholdDeck {
     private void spell(EveningRoom room) {
         if (room.reachable) {
             trace(room, "out of reach");
-            diaries.get(room.number).cutOff("out of reach, nothing sounded since", t);
+            diaries.get(room.number).outOfReach("out of reach, nothing sounded since", t);
             room.offline(stationAlive(room), t);
             room.reachable = false;
             room.lingerUntil = t + one(List.of(5, 10, 40));

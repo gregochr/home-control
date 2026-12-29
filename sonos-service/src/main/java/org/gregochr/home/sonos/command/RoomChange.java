@@ -31,6 +31,7 @@ final class RoomChange {
     RoomFacts.Kept kept;
     boolean playedThere;
     boolean playedElsewhere;
+    boolean movedElsewhere;
     long pausedSince;
     int missed;
     long followsSince;
@@ -67,6 +68,7 @@ final class RoomChange {
         kept = facts.kept();
         playedThere = facts.playedThere();
         playedElsewhere = facts.playedElsewhere();
+        movedElsewhere = facts.movedElsewhere();
         pausedSince = facts.pausedSince();
         missed = facts.missed();
         followsSince = facts.followsSince();
@@ -93,6 +95,7 @@ final class RoomChange {
 
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere,
+            movedElsewhere,
             pausedSince,
             missed, followsSince, regroupedAt, leads, waiting, judging, closing, resignedAt, address, awaitingWord,
             wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, restoreUntil,
@@ -191,6 +194,9 @@ final class RoomChange {
         }
         address = seen.address();
         since(seen);
+        if ((seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING) && notOurs(seen)) {
+            movedElsewhere = true;
+        }
         if (seen.doing() == Doing.PLAYING) {
             // Seen playing there: it has arrived.
             unanswered.remove(seen.address());
@@ -342,8 +348,13 @@ final class RoomChange {
     private void playing(Observation seen) {
         if (owed != null) {
             playedThere |= seen.address().equals(owed.replaced());
-            playedElsewhere |= !seen.relayed() && !seen.direct() && !seen.address().isEmpty();
+            playedElsewhere |= notOurs(seen);
         }
+    }
+
+    /** An address that is neither of ours, nor empty. */
+    private static boolean notOurs(Observation seen) {
+        return seen.address() != null && !seen.relayed() && !seen.direct() && !seen.address().isEmpty();
     }
 
     private void paused(Doing doing, long since) {
@@ -361,7 +372,9 @@ final class RoomChange {
         }
         Evidence counted = Restore.counted(owed, evidence);
         return switch (owed.cause()) {
-            case STATION_FAILED, LEFT_OVER, OUT_OF_REACH -> true;
+            case STATION_FAILED, LEFT_OVER -> true;
+            // Back and seen going elsewhere, what follows there is a person's; on ours it can't be told (W8).
+            case OUT_OF_REACH -> !(movedElsewhere && notOurs(seen));
             case LISTENER_LOST -> counted.ending() != Ended.BY_SPEAKER;
             case LOADED -> owed.by() == RoomEvent.By.MOVE && seen.relayed() && !counted.joined();
             case PRESSED, HANDED_BACK -> false;

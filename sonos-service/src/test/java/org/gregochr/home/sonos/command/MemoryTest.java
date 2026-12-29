@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import static org.gregochr.home.sonos.command.Rooms.DIRECT;
 import static org.gregochr.home.sonos.command.Rooms.plainPlay;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.command.Rooms.ALBUM;
 import static org.gregochr.home.sonos.command.Rooms.KEY;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
 import static org.gregochr.home.sonos.command.Rooms.judged;
@@ -307,6 +308,28 @@ class MemoryTest {
         assertThat(facts.owed().madeAt()).isEqualTo(seconds(1));
         assertThat(Restore.decide(facts, Restore.Observation.none(), Restore.Evidence.none(), seconds(601)))
             .isEqualTo(new Restore.Leave(Restore.Why.EXPIRED));
+    }
+
+    /** Out of reach with a debt, then seen like this, and then stopped there. */
+    private static RoomFacts stoppedAfterASpell(String movingAt, Doing moving, String stoppedAt) {
+        Memory memory = tell(restoredAt(), told(10, 20, lostWithSoundAt(15)), 20);
+        memory = tell(memory, told(11, 30, report(movingAt, moving)), 30);
+        return tell(memory, told(12, 40, report(stoppedAt, Doing.STOPPED)), 40).of(ROOM);
+    }
+
+    @Test
+    void afterASpellAStopOnAnAddressThatIsNotOursIsAPersons() {
+        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, ALBUM).wish().last()).isEqualTo(RoomFacts.Last.SILENCE);
+        assertThat(stoppedAfterASpell(ALBUM, Doing.TRANSITIONING, ALBUM).wish().last())
+            .isEqualTo(RoomFacts.Last.SILENCE);
+    }
+
+    @Test
+    void afterASpellAStopOnOursOrAnEmptyOneIsNobodys() {
+        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, DIRECT).wish().last()).isEqualTo(RoomFacts.Last.MUSIC);
+        assertThat(stoppedAfterASpell(ALBUM, Doing.PLAYING, "").wish().last()).isEqualTo(RoomFacts.Last.MUSIC);
+        assertThat(stoppedAfterASpell(DIRECT, Doing.TRANSITIONING, DIRECT).wish().last())
+            .isEqualTo(RoomFacts.Last.MUSIC);
     }
 
     /** Tells these in turn, one a second from the first second, each with its place as its number. */
