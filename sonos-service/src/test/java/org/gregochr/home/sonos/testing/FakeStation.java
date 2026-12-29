@@ -4,6 +4,7 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -110,6 +111,14 @@ public final class FakeStation implements RelayStation {
     @Override
     public boolean connectedSince(InetAddress from, long since) {
         return connectedFrom == null ? connected : connectedFrom.contains(from);
+    }
+
+    /** Whether a connected speaker takes audio: a test sets it false for one that connects and takes none. */
+    public volatile boolean taking = true;
+
+    @Override
+    public boolean tookSince(Predicate<InetAddress> from, long since) {
+        return taking && (connectedFrom == null ? connected : connectedFrom.stream().anyMatch(from));
     }
 
     /** Says which addresses have connected, in place of {@link #connected} for them all. */

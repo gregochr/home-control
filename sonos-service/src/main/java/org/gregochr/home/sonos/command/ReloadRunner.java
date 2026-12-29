@@ -205,6 +205,8 @@ final class ReloadRunner {
     private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, boolean play,
                          ReloadOnce done) {
         ReloadSend.Sent sent;
+        Runnable disarm = play && favourite != null
+            ? spec.gate().arm(spec.coordinator(), spec.favourite().key(), spec.move().resume()) : () -> { };
         spec.windows().begin(rooms);
         try {
             sent = favourite == null ? sends.clear(run, spec.coordinator())
@@ -215,6 +217,10 @@ final class ReloadRunner {
         // Nothing is loaded by a clear, which has no favourite.
         if (sent.loaded()) {
             states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
+        }
+        // Only a load that certainly never reached the speaker ends so after a Play was meant to follow.
+        if (sent.result() == ReloadSpec.Result.FAILED) {
+            disarm.run();
         }
         done.accept(sent.result());
         Outcome.Executed outcome = sent.failure() == null ? new Outcome.Succeeded(false, null)

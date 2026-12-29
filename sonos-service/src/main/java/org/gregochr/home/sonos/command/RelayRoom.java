@@ -150,6 +150,8 @@ final class RelayRoom {
     /** A check made for a relay address whose load has not gone out yet. */
     volatile Check coming;
     volatile Owed owed;
+    /** The debt whose load was found to have left the room without its music. */
+    private volatile RecoveryGate.Cause lostLoad;
     volatile Pending pending;
     /** The last press of play, by number, that a check has been made for. */
     long pressSeen;
@@ -335,7 +337,28 @@ final class RelayRoom {
         }
     }
 
-    /** The room has been heard playing: nothing is owed it. */
+    /** A new load: what it is owed replaces what was. */
+    synchronized void arm(Owed debt) {
+        owed = debt;
+    }
+
+    /** Takes back a debt armed for a load that never went out: what was owed before it is owed still. */
+    synchronized void disarm(RecoveryGate.Cause armed, Owed before) {
+        if (owed != null && owed.cause().equals(armed)) {
+            owed = before;
+        }
+    }
+
+    /** The load the room is owed for was found to have left it without its music. */
+    synchronized void loadFailed() {
+        lostLoad = owed == null ? null : owed.cause();
+    }
+
+    boolean failedLoad(RecoveryGate.Cause cause) {
+        return cause.equals(lostLoad);
+    }
+
+    /** Nothing is owed the room any more. */
     synchronized void paid() {
         owed = null;
     }

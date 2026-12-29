@@ -61,7 +61,7 @@ final class RelayHandBack {
     private void recover(PlayerId player, RelayRoom room, RelayKey key) {
         // A room is started again only if it was playing, or music has been asked of it since this run started; whether
         // it may still be is the gate's to say.
-        Set<TransportState> playIn = plays.musicAsked(player) ? ANY
+        Set<TransportState> playIn = plays.musicAsked(player) || room.owed != null ? ANY
             : room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
         // Counted before the reload is queued: it may run, and give the try back, before this returns.
         room.countRecovery();
@@ -115,11 +115,8 @@ final class RelayHandBack {
     /** A room owed its music, or stopped on a station it has not been heard on, is started if it may be. */
     private void startLeftStopped(PlayerId coordinator, RelayRoom room) {
         RelayRoom.Owed owed = room.owed;
-        RelayRoom.Check check = room.check;
         if (owed != null) {
             start(coordinator, owed.key(), owed.cause());
-        } else if (check != null && !room.heardSince(check) && room.transport == TransportState.STOPPED) {
-            start(coordinator, check.key(), RecoveryGate.Cause.load(check.load()));
         }
     }
 

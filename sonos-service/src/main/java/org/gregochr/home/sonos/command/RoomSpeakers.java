@@ -22,6 +22,11 @@ record RoomSpeakers(Set<InetAddress> mine, Set<InetAddress> household) {
             .orElseGet(() -> new RoomSpeakers(Set.of(), Set.of()));
     }
 
+    /** Whether a listener from the address may be the room's: one of its speakers, or of no known speaker. */
+    boolean mayBe(InetAddress from) {
+        return mine.contains(from) || !household.contains(from);
+    }
+
     /**
      * Whether the room is on the station now. A listener from an address of no known speaker may be the room's, so it
      * counts: a room that plays is not to look cut off for want of knowing who is listening.

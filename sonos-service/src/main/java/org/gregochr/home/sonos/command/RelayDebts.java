@@ -1,11 +1,16 @@
 package org.gregochr.home.sonos.command;
 
+import java.net.InetAddress;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayKey;
+import org.gregochr.home.sonos.room.RelayUris;
 
 /** How a room comes to be owed its music, and what is asked about its group when it does. */
 final class RelayDebts {
@@ -20,11 +25,54 @@ final class RelayDebts {
         this.ticker = ticker;
     }
 
-    /** The room is owed its music, for what {@code since} stamps. */
-    void owe(PlayerId coordinator, RelayKey key, Mark since, Set<PlayerId> group) {
-        owe(coordinator, key, new RecoveryGate.Cause(since, true, ticker.getAsLong()), 0, group);
+    /**
+     * A load that should play is going out, or a Play of the relay's address has: the room is owed its music until
+     * audio is seen to reach it, a person silences it, or the debt is too old. The only place a debt is made.
+     *
+     * @param collected whether this is a debt's own try, which keeps the debt's age and counts
+     * @return takes it back, for a load that certainly never reached the speaker: no load went out
+     */
+    Runnable arm(PlayerId coordinator, RelayKey key, Mark load, boolean collected) {
+        RelayRoom room = rooms.of(coordinator);
+        RelayRoom.Owed open = room.owed;
+        Set<PlayerId> group = groupOf(coordinator);
+        RelayRoom.Owed armed = collected && open != null && open.key().equals(key)
+            ? new RelayRoom.Owed(key, new RecoveryGate.Cause(load, false, open.cause().made()), open.tries() + 1,
+                open.standing())
+            : new RelayRoom.Owed(key, new RecoveryGate.Cause(load, false, load.at()), 0,
+                new RelayRoom.Standing(group, group, null, false, false));
+        room.arm(armed);
+        return () -> room.disarm(armed.cause(), open);
     }
 
+    /**
+     * Clears the debt if its load is seen to have reached the speaker: it has been paused since, or has played since
+     * and, on a relay address, a listener that may be the room's has been sent audio. On the station's own address its
+     * word is all there is.
+     */
+    boolean paid(PlayerId coordinator, Predicate<InetAddress> speakers, Stream<RelayStation> stations) {
+        RelayRoom room = rooms.of(coordinator);
+        RelayRoom.Owed owed = room.owed;
+        if (owed == null) {
+            return false;
+        }
+        Mark load = owed.cause().since();
+        boolean heard = room.speaker.pausedSince(load) || room.speaker.playedSince(load)
+            .filter(address -> RelayUris.key(address).isEmpty()
+                || stations.anyMatch(station -> station.tookSince(speakers, load.at())))
+            .isPresent();
+        if (heard) {
+            room.swapOwed(owed, null);
+        }
+        return heard;
+    }
+
+    /** Clears the debt on what the speaker's own word is enough for, with no listener to ask about. */
+    void heard(PlayerId coordinator) {
+        paid(coordinator, address -> false, Stream.empty());
+    }
+
+    /** Hands a debt to the player that has taken its room over. */
     void owe(PlayerId coordinator, RelayKey key, RecoveryGate.Cause cause, int tries, Set<PlayerId> group) {
         rooms.of(coordinator).owe(new RelayRoom.Owed(key, cause, tries,
             new RelayRoom.Standing(group, group, null, false, false)), counts.quietedAt(coordinator));
