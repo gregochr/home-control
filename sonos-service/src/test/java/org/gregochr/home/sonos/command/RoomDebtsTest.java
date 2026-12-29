@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.command.Rooms.ALBUM;
 import static org.gregochr.home.sonos.command.Rooms.DIRECT;
@@ -42,6 +43,22 @@ class RoomDebtsTest {
 
     private static Room restoreSent(Room room, long second) {
         return room.at(second, load(RoomEvent.By.RESTORE, DIRECT, false));
+    }
+
+    /**
+     * A restore is answered and the speaker is then found stopped on what it loaded. Seen opening since the answer,
+     * that stop is someone's: silence, and nothing more is sent. Never seen moving, it is the load not starting.
+     */
+    @Test
+    void aStopAfterARestoreSeenOpeningIsSilenceAndOneNeverSeenMovingIsNot() {
+        Room opened = restored().reads(6, DIRECT, Doing.TRANSITIONING, nobody())
+            .reads(7, DIRECT, Doing.STOPPED, nobody());
+        Room never = restored().reads(7, DIRECT, Doing.STOPPED, nobody());
+
+        assertThat(opened.facts().last()).isEqualTo(Last.SILENCE);
+        assertThat(opened.decide(300, seen(DIRECT, Doing.STOPPED), nobody())).isInstanceOf(Restore.Leave.class);
+        assertThat(never.facts().last()).isEqualTo(Last.NONE);
+        assertThat(never.decide(300, seen(DIRECT, Doing.STOPPED), nobody())).isInstanceOf(Restore.Send.class);
     }
 
     @Test
