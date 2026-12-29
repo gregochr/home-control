@@ -214,7 +214,7 @@ final class RelayFallbacks {
     private void sendBack(PlayerId coordinator, RelayRoom room, RelayRoom.Check check) {
         Recovery may = gate.recovery(coordinator, RecoveryGate.Cause.load(check.load())).orQuietly();
         // It may connect between this and the read: then it is left to the check of one that has.
-        ReloadSpec.Move back = new ReloadSpec.Move(null, ANY, TRIED, false, null, () -> !connected(coordinator, check));
+        var back = ReloadSpec.Move.toStation(ANY, TRIED).whileStill(() -> !connected(coordinator, check));
         reloads.send(coordinator, reloads.stationTarget(check.key()), back, may,
             result -> {
                 if (CHECK_OVER.contains(result)) {

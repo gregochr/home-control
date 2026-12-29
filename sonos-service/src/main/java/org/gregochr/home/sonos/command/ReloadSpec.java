@@ -120,6 +120,11 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Bool
             return new Move(null, from, playIn, false);
         }
 
+        /** This move, sent only while the condition holds as the speaker is read. */
+        Move whileStill(BooleanSupplier condition) {
+            return new Move(relayUri, from, playIn, resume, only, condition);
+        }
+
         /** Whether this moves the room onto the relay. */
         boolean relayed() {
             return relayUri != null;
