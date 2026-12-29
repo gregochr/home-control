@@ -51,7 +51,7 @@ class RandomStoryTest {
         System.out.println("stories " + SEEDS + ", red " + found.size() + ", with an excuse " + touched);
         System.out.println("stories: with a release " + released);
         System.out.println("stories: plain plays on the own address with no debt, not asked: " + plainOnOwn);
-        byName.forEach((name, count) -> System.out.println("excused " + count + " " + name));
+        printByName(byName);
         if (Boolean.getBoolean("stories.report")) {
             found.forEach(System.out::println);
         }
@@ -137,6 +137,21 @@ class RandomStoryTest {
             found.forEach(wrong -> System.out.println("self " + wrong));
         }
         assertThat(found).isEmpty();
+    }
+
+    /** What no service could know first, then, under their own heading, the limits we chose (section 11). */
+    private static void printByName(Map<String, Integer> byName) {
+        byName.forEach((name, count) -> {
+            if (!name.startsWith(Excuses.LIMIT)) {
+                System.out.println("excused " + count + " " + name);
+            }
+        });
+        System.out.println("stories: limits we chose:");
+        byName.forEach((name, count) -> {
+            if (name.startsWith(Excuses.LIMIT)) {
+                System.out.println("excused " + count + " " + name);
+            }
+        });
     }
 
     /** With {@code stories.report}, names each excused seed, so that two counts can be compared seed by seed. */

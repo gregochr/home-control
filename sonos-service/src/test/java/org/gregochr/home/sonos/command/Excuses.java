@@ -29,9 +29,11 @@ final class Excuses {
     static final String STALE_UNKNOWN = STALE + " that nothing could know for ours: its address used up, or a new run";
     static final String LANDS_LATE = "a timed-out call that lands more than 10 minutes after its send";
     static final String SELF_STOPPED = "a station that opens and stops by itself with a report";
+    // A limit we chose, not something no service could know (section 11): its names carry the heading.
+    static final String LIMIT = "a limit we chose: ";
     static final String DEAD_AFTER_PRESS =
-        "a station dead after a press whose quick stop is used up, nothing seen moving";
-    static final String DEAD_UNDER_RESTORE = "a station dead under a restore that was seen opening";
+        LIMIT + "a station dead after a press whose quick stop is used up, nothing seen moving";
+    static final String DEAD_UNDER_RESTORE = LIMIT + "a station dead under a restore that was seen opening";
     static final String KILLED_DEBT = "a debt open when a run was killed";
     static final String UNDELIVERED = "a debt that a shutdown could not deliver";
     private static final String NOT_SOMEONES = "not someone's by section 3: ";
@@ -57,7 +59,7 @@ final class Excuses {
         // No ceiling is agreed for these four yet: any story with one is over.
         Map.entry(CHOSE_WHAT_DOES_NOT_OPEN, 0), Map.entry(BACK_PAUSED, 0),
         Map.entry(THEIRS_ENDED_SETTLING, 0), Map.entry(THEIRS_ENDED_AFTER_A_SPELL, 0),
-        Map.entry("a station dead under a restore that was seen opening", 20),
+        Map.entry(DEAD_UNDER_RESTORE, 20),
         Map.entry("a station that opens and stops by itself with a report", 13),
         Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 28),
         Map.entry("not someone's by section 3: a new run", 21),
