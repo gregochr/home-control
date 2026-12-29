@@ -39,11 +39,43 @@ final class Book {
 
     /** An event on its way there, made when it arrives; its number is its own, or 0 for that of its mark. */
     private record Coming(long due, String room, long number, Class<?> kind, Supplier<RoomEvent> event,
-            boolean lost) {
+            boolean lost, Report report) {
 
         Coming asLost() {
-            return new Coming(due, room, number, kind, event, true);
+            return new Coming(due, room, number, kind, event, true, report);
         }
+    }
+
+    /**
+     * A report of a speaker's subscription: its place in it, its {@code SEQ}, and what to undo at the speaker's end
+     * should the service never be told what it said.
+     */
+    private record Report(long seq, Runnable unsaid) {
+    }
+
+    /** How far each room's speaker has counted, and how far the service has followed it. */
+    private final Map<String, Long> counted = new HashMap<>();
+    private final Map<String, Long> followed = new HashMap<>();
+    /** What reads a speaker in full, told its room, when a gap shows. */
+    private Consumer<String> gap = room -> {
+    };
+
+    /** From now, a gap in a subscription's {@code SEQ} is read in full by {@code read}. */
+    void onGap(Consumer<String> read) {
+        gap = read;
+    }
+
+    /** A report of the room's speaker that never gets here: the speaker counts on. */
+    void lost(String room) {
+        counted.merge(room, 1L, Long::sum);
+    }
+
+    /**
+     * A report as a speaker sends it, the next of its subscription. Should it show that one was lost, what it says is
+     * thrown away and the speaker read in full (SeqTracker, Lane, EventProcessor.gap), and {@code unsaid} run.
+     */
+    void report(String room, Supplier<RoomEvent> event, long second, Runnable unsaid) {
+        send(room, 0, event, second, new Report(counted.merge(room, 1L, Long::sum), unsaid));
     }
 
     /** A stamped event on its way to the memory. */
@@ -92,14 +124,42 @@ final class Book {
             // It never gets here; what it would have drawn on the way is drawn still, so that nothing reshuffles.
             inside.applyAsInt(event.event().get());
         } else {
-            stamp(event.room(), event.number(), event.event().get(), second, false);
+            land(event.room(), event.number(), event.event().get(), second, event.report());
         }
+    }
+
+    /** What has come from outside is stamped, unless it shows a gap. */
+    private long land(String room, long number, RoomEvent event, long second, Report report) {
+        if (report == null || !gapped(room, event, report)) {
+            return stamp(room, number, event, second, false);
+        }
+        // Thrown away: what it would have drawn on the way is drawn still, and it counts as a report that came.
+        inside.applyAsInt(event);
+        reported.merge(room, 1L, Long::sum);
+        report.unsaid().run();
+        gap.accept(room);
+        return 0;
+    }
+
+    /** Whether one before it never came; a new subscription's first starts afresh. */
+    private boolean gapped(String room, RoomEvent event, Report report) {
+        long last = followed.getOrDefault(room, 0L);
+        followed.put(room, report.seq());
+        boolean first = event instanceof RoomEvent.Seen said && said.first();
+        return !first && report.seq() > last + 1;
     }
 
     /**
      * The room's speaker goes out of reach: a report of its still on the way is lost (version 3, section 18).
      */
     void lostOnTheWay(String room) {
+        // Newest first, so that the speaker is left as the oldest of them found it.
+        for (int i = coming.size() - 1; i >= 0; i--) {
+            Coming event = coming.get(i);
+            if (event.room().equals(room) && !event.lost() && event.report() != null) {
+                event.report().unsaid().run();
+            }
+        }
         coming.replaceAll(event -> event.room().equals(room) && event.kind() == RoomEvent.Seen.class
             ? event.asLost() : event);
     }
@@ -155,7 +215,7 @@ final class Book {
      * none yet.
      */
     long tell(String room, RoomEvent event, long second) {
-        return send(room, 0, () -> event, second);
+        return send(room, 0, () -> event, second, null);
     }
 
     /**
@@ -173,7 +233,7 @@ final class Book {
 
     /** As above, for what is made of what happened only when the service takes it in. */
     long tell(String room, Supplier<RoomEvent> event, long second) {
-        return send(room, 0, event, second);
+        return send(room, 0, event, second, null);
     }
 
     /** Stamps something now, and holds it until {@code due}. */
@@ -193,10 +253,10 @@ final class Book {
 
     /** Tells something with a number of its own. */
     void tell(String room, long number, RoomEvent event, long second) {
-        send(room, number, () -> event, second);
+        send(room, number, () -> event, second, null);
     }
 
-    private long send(String room, long number, Supplier<RoomEvent> made, long second) {
+    private long send(String room, long number, Supplier<RoomEvent> made, long second, Report counts) {
         RoomEvent event = made.get();
         long due = second + outside.applyAsInt(event);
         if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
@@ -205,10 +265,10 @@ final class Book {
             reportsDue.put(room, due);
         }
         if (due > second) {
-            coming.add(new Coming(due, room, number, event.getClass(), made, false));
+            coming.add(new Coming(due, room, number, event.getClass(), made, false, counts));
             return 0;
         }
-        return stamp(room, number, event, second, false);
+        return land(room, number, event, second, counts);
     }
 
     private long stamp(String room, long number, RoomEvent event, long second, boolean own) {
@@ -262,5 +322,8 @@ final class Book {
         reportsDue.clear();
         toldDue.clear();
         held.clear();
+        // A new run subscribes anew: SEQ starts again.
+        counted.clear();
+        followed.clear();
     }
 }

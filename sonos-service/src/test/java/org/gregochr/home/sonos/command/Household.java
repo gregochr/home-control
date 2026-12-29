@@ -134,8 +134,6 @@ final class Household extends HouseholdDeck {
         String byRule = kind != Diary.Kind.STOP ? null : diary.excuseNow(room.address);
         forced = chance(Draw.TELLING, Weights.ACT_REPORT_LATE) ? draw(Draw.TELLING, Weights.ACT_LATE_BY) : 0;
         int by = forced;
-        report(room, lost);
-        forced = null;
         if (kind != Diary.Kind.START) {
             diary.wantsNothing();
         }
@@ -147,6 +145,9 @@ final class Household extends HouseholdDeck {
         } else {
             diary.acted(kind, t, t + by, room.address, room.doing, why);
         }
+        // Sent once the diary has it: should it show a gap, the read is what tells of this.
+        report(room, lost);
+        forced = null;
     }
 
     void appStop(EveningRoom room) {

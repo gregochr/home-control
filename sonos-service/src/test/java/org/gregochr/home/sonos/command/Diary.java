@@ -225,6 +225,15 @@ final class Diary extends Checks {
         }
     }
 
+    /** The report that would have told of it now is thrown away: only a read can tell of it. */
+    void notTold(long second) {
+        for (Act act : acts) {
+            if (act.knownAt == second) {
+                act.knownAt = UNKNOWN;
+            }
+        }
+    }
+
     /** A read found the room like this. */
     void read(long second, Doing doing) {
         read(second, second, doing, true);

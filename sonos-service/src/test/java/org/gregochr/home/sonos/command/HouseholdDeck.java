@@ -181,7 +181,9 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
     }
 
     void report(EveningRoom room, boolean lost) {
-        if (!lost) {
+        if (lost) {
+            room.reportLost();
+        } else {
             room.report(stationAlive(room), t);
         }
     }

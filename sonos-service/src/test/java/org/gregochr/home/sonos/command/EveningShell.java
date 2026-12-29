@@ -198,6 +198,30 @@ final class EveningShell {
         return seen;
     }
 
+    /** The speaker check asks: a state that differs from the last told is read in full. */
+    void check(EveningRoom room) {
+        if (room.reachable && room.said != room.doing) {
+            room.probed(world.second(), newRead(room));
+        }
+    }
+
+    /**
+     * The full read a gap asks for, told like any read; it draws from a stream of its own. Only one that is answered
+     * says anything to the story.
+     */
+    Restore.Observation gapRead(EveningRoom room) {
+        world.readingAGap(true);
+        Restore.Observation seen = room.observation();
+        tell(room, new RoomEvent.Seen(seen, room.heard(world.stationAlive(room)),
+            RoomEvent.From.READ, RoomFacts.NEVER));
+        if (seen.address() != null) {
+            world.read(room, seen.doing());
+            room.probed(world.second(), seen);
+        }
+        world.readingAGap(false);
+        return seen;
+    }
+
     /** The speaker is read, and what it shows told before anything is asked of it. */
     private Restore.Observation read(EveningRoom room) {
         Restore.Observation seen = room.observation();

@@ -25,5 +25,19 @@ final class RulingEvenings {
         new Night("KE2", "a favourite chosen in a sounding room, the speaker drops three seconds later")
             .sounding().at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.AWAY).at(20, What.BACK, "STOPPED")
             .hears(300, Evening.ANY, Sound.RADIO);
+        lostReport();
+    }
+
+    /** Section 14: a lost report leaves a gap, and the next one is thrown away for a full read. */
+    private static void lostReport() {
+        unreportedPause("GP2", "paused at the speaker, that report lost; at the next event a read finds it paused")
+            .at(18, What.SAYS_PLAYING).at(30, What.AWAY).at(60, What.BACK, "STOPPED").hears(300, 0, Sound.SILENT);
+        unreportedPause("GP3", "as GP2, but the read fails and nothing more is told: the speaker check finds it paused")
+            .at(18, What.NEXT_READ_FAILS).at(18, What.SAYS_PLAYING).at(40, What.SPEAKER_CHECK).at(50, What.AWAY)
+            .at(80, What.BACK, "STOPPED").hears(300, 0, Sound.SILENT);
+    }
+
+    private static Night unreportedPause(String id, String title) {
+        return new Night(id, title).sounding().unreported(10, What.APP_PAUSE, "");
     }
 }

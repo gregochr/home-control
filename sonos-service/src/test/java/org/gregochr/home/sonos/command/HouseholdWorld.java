@@ -32,7 +32,7 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE, CHECK }
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE, CHECK, GAP }
 
     /** A speaker check's read on its way: what it saw at the look, and how many reports had come by then. */
     private record Check(EveningRoom room, long due, long looked, Mark mark, long reports, RoomEvent.Seen seen) {
@@ -49,8 +49,8 @@ abstract class HouseholdWorld implements ShellWorld {
     final Map<Integer, EveningRoom> rooms = new HashMap<>();
     /** When in each round of the probe a room is asked, by its number. */
     private final Map<Integer, Integer> probedAt = new HashMap<>();
-    /** Whether a read the stories have newly gained is being told: it draws from a stream of its own. */
-    boolean apart;
+    /** The stream a read the stories have newly gained draws from as it is told, or null. */
+    Draw apart;
     final Map<Integer, Diary> diaries = new HashMap<>();
     final Book book = new Book();
     final EveningShell shell = new EveningShell(this);
@@ -94,6 +94,7 @@ abstract class HouseholdWorld implements ShellWorld {
             probedAt.put(number, next(Draw.PROBE, Weights.PROBE_EVERY));
         }
         book.someNameNoAddress(() -> chance(Draw.NAMELESS, Weights.REPORT_NAMES_NO_ADDRESS));
+        book.onGap(this::gap);
     }
 
     @Override
@@ -287,7 +288,20 @@ abstract class HouseholdWorld implements ShellWorld {
 
     @Override
     public void readingApart(boolean is) {
-        apart = is;
+        apart = is ? Draw.PROBE : null;
+    }
+
+    @Override
+    public void readingAGap(boolean is) {
+        apart = is ? Draw.GAP : null;
+    }
+
+    /** A report showed that one before it was lost: it tells nothing, and a full read takes its place. */
+    private void gap(String name) {
+        EveningRoom room = rooms.get(Integer.parseInt(name));
+        diaries.get(room.number).notTold(t);
+        trace(room, "a gap: read");
+        shell.gapRead(room);
     }
 
     /** What a room that leads sounds, and whether it has been left silent too long. */

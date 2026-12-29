@@ -18,6 +18,10 @@ interface ShellWorld {
     default void readingApart(boolean is) {
     }
 
+    /** While it is so, the read being told is the one a gap asked for (and draws apart). */
+    default void readingAGap(boolean is) {
+    }
+
     /** A read has been made and told. */
     default void read(EveningRoom room, Restore.Doing doing) {
     }

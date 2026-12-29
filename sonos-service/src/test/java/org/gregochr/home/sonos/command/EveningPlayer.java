@@ -5,6 +5,7 @@ import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 import static org.gregochr.home.sonos.command.Restore.Doing.STOPPED;
 import static org.gregochr.home.sonos.command.Restore.Doing.TRANSITIONING;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -42,9 +43,13 @@ final class EveningPlayer implements ShellWorld {
     private boolean judged;
     private long judgements;
     private boolean closed;
+    /** The rooms a gap asks to be read in full. */
+    private final List<EveningRoom> gaps = new ArrayList<>();
 
     EveningPlayer(Evening evening) {
         this.evening = evening;
+        // Read once the step is done: what a step has a speaker say for a moment is not what it does.
+        book.onGap(name -> gaps.add(rooms.get(Integer.parseInt(name))));
     }
 
     @Override
@@ -65,6 +70,8 @@ final class EveningPlayer implements ShellWorld {
                     shell.whileReading(() -> step(step));
                 } else {
                     step(step);
+                    gaps.forEach(shell::gapRead);
+                    gaps.clear();
                 }
             });
             Runnable told = later.remove(t);
@@ -153,6 +160,7 @@ final class EveningPlayer implements ShellWorld {
             case LATE_REPORT -> leader.lateReport(Address.valueOf(words[0]), Restore.Doing.valueOf(words[1]),
                 words.length == 2, alive, t);
             case NEXT_READ_FAILS -> leader.readFails = true;
+            case SPEAKER_CHECK -> shell.check(leader);
             case AUDIO_ONCE, CANT_REACH_RELAY, LISTENER_LOST -> listener(leader, step, words);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS -> station(step, words);
             case DECK_ALBUM_NEVER_REACHES -> {
@@ -299,9 +307,7 @@ final class EveningPlayer implements ShellWorld {
         leader.opening = false;
         leader.doing = PLAYING;
         leader.connect(alive, t);
-        if (!step.reportLost()) {
-            leader.report(alive, t);
-        }
+        report(leader, step.reportLost());
     }
 
     private void listener(EveningRoom leader, Step step, String[] words) {
@@ -344,10 +350,17 @@ final class EveningPlayer implements ShellWorld {
     private void become(EveningRoom room, Restore.Doing doing, Step step) {
         room.doing = doing;
         room.opening = false;
-        if (!step.reportLost()) {
+        report(room, step.reportLost());
+    }
+
+    private void report(EveningRoom room, boolean lost) {
+        if (lost) {
+            room.reportLost();
+        } else {
             room.report(alive, t);
         }
     }
+
 
     private void favourite(EveningRoom room, Address target, String answer) {
         long press = tell(room, new RoomEvent.Press(true, false, false));
@@ -381,9 +394,7 @@ final class EveningPlayer implements ShellWorld {
         room.address = Address.RADIO_RELAY;
         room.doing = TRANSITIONING;
         room.answered(load, Restore.Delivery.ANSWERED, false, t);
-        if (!reportLost) {
-            room.report(alive, t);
-        }
+        report(room, reportLost);
     }
 
     private void back(EveningRoom room, String[] words) {

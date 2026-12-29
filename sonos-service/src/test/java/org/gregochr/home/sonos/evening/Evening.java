@@ -12,7 +12,9 @@ import java.util.Map;
  * service opens it in 3 s, while the station is alive, opens in time and the speaker accepts the address. A press to
  * play what a speaker holds makes it play it, on the same conditions, and a relay address only if it can reach the
  * relay. A press that loads a favourite, and a move, wait for a step. Every change a speaker makes is reported at
- * once unless the step says the report is lost.
+ * once unless the step says the report is lost. A
+ * lost report leaves a gap in the subscription's SEQ: the next one that arrives tells nothing, and a full read of the
+ * speaker takes its place.
  *
  * <p>When a speaker falls silent: it is heard only while audio reaches it. After its station dies, or the relay drops
  * its connection, it plays out its buffer and is silent 20 s later; it goes on saying what it said, and only a step
@@ -150,6 +152,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         LATE_REPORT,
         /** The next read of the speaker gets no answer. */
         NEXT_READ_FAILS,
+        /** The 60 s speaker check asks: a state that differs from the last told is read. */
+        SPEAKER_CHECK,
         /** A new run starts, knowing nothing. */
         NEW_RUN,
         /** The room joins the group of the room in arg. */

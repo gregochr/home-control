@@ -4,6 +4,7 @@ import static org.gregochr.home.sonos.command.Restore.Doing.PLAYING;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.gregochr.home.sonos.command.RoomEvent.By;
 import org.gregochr.home.sonos.evening.Evening;
@@ -32,6 +33,8 @@ final class EveningRoom {
     boolean listener;
     long connectedAt = LONG_AGO;
     long lastAudio = LONG_AGO;
+    /** How many reports it has sent. */
+    private long reports;
     /** When it was last seen playing its station's own address. */
     long seenPlaying = LONG_AGO;
     boolean cantReach;
@@ -157,15 +160,31 @@ final class EveningRoom {
 
     /** A report; {@code first} says it is a new subscription's first. */
     void report(boolean stationAlive, long second, boolean first) {
-        if (reachable) {
-            // It played until this look, if the last one found it playing.
-            if (direct(address) && (doing == PLAYING || said == PLAYING)) {
-                seenPlaying = second;
-            }
-            said = doing;
-            // What the speaker said is fixed now; what it is to the debt is judged when the service takes it in.
-            tellReport(address, doing, !book.namesNoAddress(), stationAlive, second, first);
+        if (!reachable) {
+            reportLost();
+            return;
         }
+        final Restore.Doing was = said;
+        final long wasSeen = seenPlaying;
+        final long sent = ++reports;
+        // It played until this look, if the last one found it playing.
+        if (direct(address) && (doing == PLAYING || said == PLAYING)) {
+            seenPlaying = second;
+        }
+        said = doing;
+        // What the speaker said is fixed now; what it is to the debt is judged when the service takes it in.
+        book.report(name(), seen(address, doing, !book.namesNoAddress(), stationAlive, second, first), second, () -> {
+            // The service was never told this, unless it has said something since.
+            if (sent == reports) {
+                said = was;
+                seenPlaying = wasSeen;
+            }
+        });
+    }
+
+    /** A change the speaker reports and the service never gets. */
+    void reportLost() {
+        book.lost(name());
     }
 
     /**
@@ -173,19 +192,20 @@ final class EveningRoom {
      * says it names that address; one that doesn't is given the one last known.
      */
     void lateReport(Address holds, Restore.Doing shows, boolean named, boolean stationAlive, long second) {
-        tellReport(holds, shows, named, stationAlive, second, false);
+        book.tell(name(), seen(holds, shows, named, stationAlive, second, false), second);
     }
 
-    private void tellReport(Address holds, Restore.Doing shows, boolean named, boolean stationAlive, long second,
-            boolean first) {
-        book.tell(name(), () -> {
+    /** A report as it is when the service takes it in. */
+    private Supplier<RoomEvent> seen(Address holds, Restore.Doing shows, boolean named, boolean stationAlive,
+            long second, boolean first) {
+        return () -> {
             Address is = named ? holds : lastKnown(holds);
             Restore.Observation at = observation(is, shows);
             Restore.Observation seen = new Restore.Observation(at.address(), at.relayed(), at.direct(), at.anyRelay(),
                 shows, named);
             return new RoomEvent.Seen(seen, heard(stationAlive),
                 RoomEvent.From.REPORT, first ? at(second) : RoomFacts.NEVER);
-        }, second);
+        };
     }
 
     private Address lastKnown(Address otherwise) {
