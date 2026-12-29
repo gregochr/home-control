@@ -179,14 +179,14 @@ final class Weights {
     }
 
     /**
-     * Section 14: what the thread that holds the coordinator's lock, or that accepts the command, did itself is told
-     * in the same step, through no queue.
+     * Sections 14 and 15: what the thread that holds the coordinator's lock, or that accepts the command, did itself,
+     * and that it is closing, is told in the same step, through no queue.
      */
     private static boolean underTheLock(RoomEvent event) {
         return switch (event) {
             case RoomEvent.Press _, RoomEvent.Waiting _, RoomEvent.PressRan _, RoomEvent.PlainPlay _,
                 RoomEvent.LoadSent _, RoomEvent.Answered _, RoomEvent.OtherPlayed _, RoomEvent.Left _,
-                RoomEvent.Inherit _, RoomEvent.QuietSwap _ -> true;
+                RoomEvent.Inherit _, RoomEvent.QuietSwap _, RoomEvent.Closing _ -> true;
             default -> false;
         };
     }
