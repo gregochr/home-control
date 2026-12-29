@@ -30,6 +30,7 @@ public final class Evenings {
         moreFromTheRecheck();
         fromTheCoreReview();
         fromTheSwap();
+        siblingsOfX1();
         fromTheSecondLens();
     }
 
@@ -357,6 +358,27 @@ public final class Evenings {
     }
 
     /** pr220-core-review.md: M is its first lens, H its second; R are version 3's two steps of the last intent. */
+    private static void siblingsOfX1() {
+        evening("X1b", "as X1, the restore seen opening, then stopped in the app, the report lost").sounding()
+            .at(5, What.STATION_SLOW, "999").at(10, What.LISTENER_LOST, "WRITE_STUCK")
+            .unreported(12, What.APP_STOP, "").hears(200, 1, Sound.SILENT);
+        favouriteLanded("X1c").unreported(22, What.APP_STOP, "").hears(300, 1, Sound.SILENT);
+        favouriteLanded("X1d").at(22, What.APP_STOP).hears(300, 1, Sound.SILENT);
+        evening("X1e-station", "X1b, the station failed").sounding().at(10, What.STATION_DIES)
+            .unreported(45, What.APP_STOP, "").at(50, What.STATION_RECOVERS).hears(300, 1, Sound.SILENT);
+        evening("X1e-reach", "X1b, out of reach").sounding().at(90, What.STATION_SLOW, "999").at(100, What.AWAY)
+            .at(120, What.BACK, "STOPPED").unreported(132, What.APP_STOP, "").hears(400, 1, Sound.SILENT);
+        evening("X1e-left", "X1b, left over by the last run").sounding().at(3, What.STATION_SLOW, "999")
+            .at(5, What.NEW_RUN).unreported(7, What.APP_STOP, "").hears(200, 1, Sound.SILENT);
+        evening("X1e-move", "X1b, a move").room(Address.RADIO_DIRECT, State.PLAYING).at(15, What.STATION_SLOW, "999")
+            .at(20, What.MOVE, "ANSWERED").unreported(32, What.APP_STOP, "").hears(200, 1, Sound.SILENT);
+    }
+
+    private static Night favouriteLanded(String id) {
+        return evening(id, "a favourite's call times out and lands, restored, stopped in the app while it opens")
+            .quiet().at(5, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT_STOPPED");
+    }
+
     private static void fromTheSwap() {
         swapped("Y1", "paused in the app, swapped without Play, played in the app an hour later")
             .hears(3900, 0, Sound.RADIO);
