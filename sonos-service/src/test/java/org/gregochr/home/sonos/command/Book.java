@@ -66,7 +66,7 @@ final class Book {
         for (int i = 0; i < coming.size();) {
             if (coming.get(i).due() <= second) {
                 Coming event = coming.remove(i);
-                stamp(event.room(), event.number(), event.event().get(), second);
+                stamp(event.room(), event.number(), event.event().get(), second, false);
             } else {
                 i++;
             }
@@ -117,6 +117,19 @@ final class Book {
         return send(room, 0, () -> event, second);
     }
 
+    /**
+     * What the shell sent and what came of it, told to the memory at once, before the room is asked again (section
+     * 15). Its delay is drawn and thrown away, so that no other event's delay shifts.
+     */
+    long tellOwn(String room, RoomEvent event, long second) {
+        return stamp(room, 0, event, second, true);
+    }
+
+    /** As above, with a number of its own. */
+    void tellOwn(String room, long number, RoomEvent event, long second) {
+        stamp(room, number, event, second, true);
+    }
+
     /** As above, for what is made of what happened only when the service takes it in. */
     long tell(String room, Supplier<RoomEvent> event, long second) {
         return send(room, 0, event, second);
@@ -145,16 +158,16 @@ final class Book {
             coming.add(new Coming(due, room, number, made));
             return 0;
         }
-        return stamp(room, number, event, second);
+        return stamp(room, number, event, second, false);
     }
 
-    private long stamp(String room, long number, RoomEvent event, long second) {
+    private long stamp(String room, long number, RoomEvent event, long second, boolean own) {
         Mark mark = mark(second);
         Told told = new Told(mark, number == 0 ? mark.seq() : number, room, event);
         String source = room + " " + source(event);
         long due = Math.max(second + inside.applyAsInt(event), toldDue.getOrDefault(source, second));
         toldDue.put(source, due);
-        if (due > second) {
+        if (due > second && !own) {
             held.add(new Held(due, told));
         } else {
             tell(told, second);

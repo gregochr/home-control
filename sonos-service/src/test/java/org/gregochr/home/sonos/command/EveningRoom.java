@@ -51,6 +51,8 @@ final class EveningRoom {
     Address landing;
     /** The number of the load still out. */
     long out;
+    /** The number of the shell's own load last sent to this room. */
+    private long restore;
     Restore.Ended ending = Restore.Ended.NONE;
     Long deafSince;
     /** Until when the relay has not judged a loss it has had. */
@@ -144,6 +146,11 @@ final class EveningRoom {
         return book.tell(name(), event, second);
     }
 
+    /** What the shell did, told before the room is asked again. */
+    void tellOwn(RoomEvent event, long second) {
+        book.tellOwn(name(), event, second);
+    }
+
     void report(boolean stationAlive, long second) {
         report(stationAlive, second, false);
     }
@@ -217,12 +224,22 @@ final class EveningRoom {
         restored = by == By.RESTORE;
         // A restore is decided on a read made as it goes.
         Restore.Owed owed = by == By.RESTORE ? facts().owed() : null;
-        return tell(new RoomEvent.LoadSent(by, key(target), name(target), loaded(target), name(address),
-            doing == PLAYING, pressedAt, at(second)), second);
+        RoomEvent load = new RoomEvent.LoadSent(by, key(target), name(target), loaded(target), name(address),
+            doing == PLAYING, pressedAt, at(second));
+        if (by != By.RESTORE) {
+            return tell(load, second);
+        }
+        restore = book.tellOwn(name(), load, second);
+        return restore;
     }
 
     void answered(long load, Restore.Delivery how, boolean failed, long second) {
-        book.tell(name(), load, new RoomEvent.Answered(load, how, failed), second);
+        RoomEvent answer = new RoomEvent.Answered(load, how, failed);
+        if (load == restore) {
+            book.tellOwn(name(), load, answer, second);
+        } else {
+            book.tell(name(), load, answer, second);
+        }
     }
 
     /** The connection a speaker that went away had lingers, and then is dropped. */

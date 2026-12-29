@@ -117,7 +117,7 @@ final class EveningShell {
 
     /** The quiet swap: the station's own address, without Play, which the speaker tells of. */
     void swap(EveningRoom room) {
-        tell(room, new RoomEvent.QuietSwap());
+        room.tellOwn(new RoomEvent.QuietSwap(), world.second());
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = EveningRoom.ownOf(EveningRoom.key(room.address));
         room.doing = STOPPED;
