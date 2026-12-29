@@ -323,13 +323,13 @@ abstract class HouseholdWorld implements ShellWorld {
         }
     }
 
-    /** A new run has no read of the last one's on its way. */
+    /** A new run has no read of the last one's on its way, and every player starts as marked offline (section 18). */
     void forgetChecks() {
         checks.clear();
         rooms.values().forEach(room -> {
-            room.markedOffline = false;
+            room.markedOffline = true;
             room.askNow = false;
-            room.quickFrom = Long.MIN_VALUE / 2;
+            room.quickFrom = t;
         });
     }
 
