@@ -28,6 +28,7 @@ public final class Evenings {
         deadStation();
         fromTheCoreReview();
         fromTheSwap();
+        fromTheUnansweredAddress();
         siblingsOfX1();
         fromTheSecondLens();
     }
@@ -395,6 +396,19 @@ public final class Evenings {
     private static Night swapped(String id, String title) {
         return evening(id, title).sounding().at(10, What.APP_PAUSE).at(20, What.SWAPS)
             .at(3620, What.APP_PLAY, "RADIO_DIRECT");
+    }
+
+    private static void fromTheUnansweredAddress() {
+        unanswered("U1", "a call to the own address times out; hours later our quiet swap goes there")
+            .at(3610, What.SWAPS).hears(3900, 0, Sound.SILENT);
+        unanswered("U2", "as U1, no swap: the call lands after an hour").at(3610, What.SEND_LANDS, "")
+            .hears(3900, 0, Sound.SILENT);
+    }
+
+    /** A call to the station's own address times out, the station is started in the app, and the speaker goes. */
+    private static Night unanswered(String id, String title) {
+        return evening(id, title).quiet().at(10, What.PLAY_FAVOURITE, "RADIO_DIRECTLY TIMES_OUT")
+            .at(12, What.APP_PLAY, "RADIO_RELAY").at(100, What.AWAY).at(3600, What.BACK, "STOPPED");
     }
 
     private static void fromTheCoreReview() {

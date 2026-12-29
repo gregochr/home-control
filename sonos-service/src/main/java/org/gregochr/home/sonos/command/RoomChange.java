@@ -114,12 +114,20 @@ final class RoomChange {
         switch (what) {
             case RoomEvent.Waiting is -> waiting = Math.max(0, waiting + (is.is() ? 1 : -1));
             case RoomEvent.Judging is -> judging = is.is();
+            case RoomEvent.QuietSwap _ -> swapping();
             case RoomEvent.Regrouped group -> {
                 leads = group.leads();
                 regroupedAt = now;
             }
             default -> new RoomDebts(this).apply(what);
         }
+    }
+
+    /** Our own swap: what it brings is no landing of an earlier call, and no one's stop. */
+    private void swapping() {
+        unanswered.clear();
+        pauseExplains = true;
+        playExplains = false;
     }
 
     /** A room that joined a group: that group's record but for what was its leader's alone. */
@@ -187,7 +195,7 @@ final class RoomChange {
             // Seen playing there: it has arrived.
             unanswered.remove(seen.address());
             loads.replaceAll((load, sent) -> sent.address().equals(seen.address())
-                ? new Sent(load, sent.key(), sent.address(), sent.loaded(), true) : sent);
+                ? sent.seenArrived() : sent);
         }
     }
 

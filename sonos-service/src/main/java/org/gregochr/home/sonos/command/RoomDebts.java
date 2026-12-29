@@ -45,7 +45,7 @@ final class RoomDebts {
     }
 
     private void sent(String key, String address, Loaded loaded) {
-        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false));
+        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now));
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
@@ -181,7 +181,8 @@ final class RoomDebts {
             return false;
         }
         Sent sent = room.unanswered.remove(seen.address());
-        if (sent == null) {
+        // A call may land for 10 minutes from its send; after that the stop is anyone's.
+        if (sent == null || room.now - sent.at() >= Restore.OWED_FOR) {
             return false;
         }
         Owed was = room.owed;
