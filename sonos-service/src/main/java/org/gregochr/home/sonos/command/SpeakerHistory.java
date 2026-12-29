@@ -278,6 +278,8 @@ final class SpeakerHistory {
         // What it says when it is found again is no report of a stop: it may have happened either way.
         armed = false;
         known = null;
+        // Nor is its first word a change into playing made in front of us: a pause pressed here stands.
+        settled = null;
     }
 
     /**
