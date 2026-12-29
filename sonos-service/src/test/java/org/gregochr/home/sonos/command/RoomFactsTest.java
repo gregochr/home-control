@@ -412,4 +412,20 @@ class RoomFactsTest {
     private static RoomEvent firstReport(Doing doing) {
         return new RoomEvent.Seen(seen(RELAY, doing), nobody(), RoomEvent.From.REPORT, true);
     }
+
+    @Test
+    void anHeirWaitsForNoFirstWordOfTheOldLeader() {
+        RoomFacts old = room().at(10, gone(10)).facts();
+
+        Restore.Owed within = room().inherits(40, old).owed();
+        Room away = room().at(30, new RoomEvent.Offline(KEY, null, Loaded.RELAY, Doing.STOPPED, RoomFacts.NEVER))
+            .inherits(40, old);
+
+        assertThat(within.from()).isEqualTo(seconds(40));
+        assertThat(within.due()).isEqualTo(seconds(50));
+        assertThat(within.madeAt()).isEqualTo(seconds(10));
+        assertThat(away.owed().from()).isEqualTo(seconds(10));
+        assertThat(away.owed().due()).isEqualTo(seconds(10) + Restore.OWED_FOR);
+        assertThat(away.reports(100, RELAY, Doing.STOPPED, nobody()).owed().due()).isEqualTo(seconds(110));
+    }
 }

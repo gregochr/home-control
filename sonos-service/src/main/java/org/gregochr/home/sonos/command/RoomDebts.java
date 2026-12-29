@@ -339,5 +339,21 @@ final class RoomDebts {
             : handed.aged(Math.min(handed.madeAt(), room.owed.madeAt()), Math.max(handed.tries(), room.owed.tries()));
         room.restoreUntil = from.restoreUntil();
         room.lastKey = from.lastKey();
+        ownWord();
+    }
+
+    /**
+     * An inherited out of reach debt waits for no first word of the OLD leader: an heir within reach counts from the
+     * hand-over, one that is out of reach itself from its own first word.
+     */
+    private void ownWord() {
+        if (room.owed.cause() != Cause.OUT_OF_REACH) {
+            return;
+        }
+        if (room.awaitingWord) {
+            room.owed = room.owed.because(Cause.OUT_OF_REACH, room.owed.from(), room.owed.madeAt() + Restore.OWED_FOR);
+        } else {
+            firstWord();
+        }
     }
 }

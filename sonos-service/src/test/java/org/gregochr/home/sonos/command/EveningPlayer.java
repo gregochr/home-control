@@ -419,7 +419,7 @@ final class EveningPlayer implements ShellWorld {
             .filter(room -> room != leaver && room.leader == leaver.leader).toList();
         EveningRoom next = rest.getFirst();
         next.address = leaver.address;
-        next.doing = leaver.doing;
+        next.doing = words.length > 2 && words[2].equals("REST_STOPPED") ? STOPPED : leaver.doing;
         next.opening = leaver.opening;
         next.openFrom = leaver.openFrom;
         next.said = leaver.said;
