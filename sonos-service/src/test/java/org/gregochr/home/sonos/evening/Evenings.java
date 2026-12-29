@@ -1,0 +1,273 @@
+package org.gregochr.home.sonos.evening;
+
+import static org.gregochr.home.sonos.evening.Evening.ANY;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.gregochr.home.sonos.evening.Evening.Address;
+import org.gregochr.home.sonos.evening.Evening.Anchor;
+import org.gregochr.home.sonos.evening.Evening.Sound;
+import org.gregochr.home.sonos.evening.Evening.Start;
+import org.gregochr.home.sonos.evening.Evening.State;
+import org.gregochr.home.sonos.evening.Evening.Step;
+import org.gregochr.home.sonos.evening.Evening.What;
+
+/** The acceptance evenings of PR 220: what people hear. */
+public final class Evenings {
+
+    private static final List<Evening> ALL = new ArrayList<>();
+
+    static {
+        wrongOnVersion1();
+        rightOnVersion1();
+        fromTheSecondReview();
+    }
+
+    private Evenings() {
+    }
+
+    /**
+     * All of them.
+     *
+     * @return the evenings
+     */
+    public static List<Evening> all() {
+        return List.copyOf(ALL);
+    }
+
+    /** An evening being written; a step with no room is room 1's. */
+    private static final class Night {
+        private final String id;
+        private final String title;
+        private final List<Start> start = new ArrayList<>();
+        private final List<Step> steps = new ArrayList<>();
+        private final Map<Integer, Sound> heard = new LinkedHashMap<>();
+
+        private Night(String id, String title) {
+            this.id = id;
+            this.title = title;
+        }
+
+        private Night room(Address address, State state) {
+            return room(start.size() + 1, address, state, start.size() + 1);
+        }
+
+        private Night room(int room, Address address, State state, int leader) {
+            start.add(new Start(room, address, state, leader));
+            return this;
+        }
+
+        private Night sounding() {
+            return room(Address.RADIO_RELAY, State.PLAYING);
+        }
+
+        private Night quiet() {
+            return room(Address.ALBUM, State.STOPPED);
+        }
+
+        private Night at(int second, What what) {
+            return at(second, what, "");
+        }
+
+        private Night at(int second, What what, String arg) {
+            steps.add(new Step(second, 1, what, arg, false, Anchor.AT_SECOND));
+            return this;
+        }
+
+        private Night unreported(int second, What what, String arg) {
+            steps.add(new Step(second, 1, what, arg, true, Anchor.AT_SECOND));
+            return this;
+        }
+
+        private Night between(int second, What what, String arg) {
+            steps.add(new Step(second, 1, what, arg, false, Anchor.BETWEEN_READ_AND_SEND));
+            return this;
+        }
+
+        private Night of(int second, int room, What what, String arg) {
+            steps.add(new Step(second, room, what, arg, false, Anchor.AT_SECOND));
+            return this;
+        }
+
+        private void hears(int end, int restores, Sound... sounds) {
+            for (int i = 0; i < sounds.length; i++) {
+                heard.put(i + 1, sounds[i]);
+            }
+            ALL.add(new Evening(id, title, List.copyOf(start), List.copyOf(steps), end, Map.copyOf(heard), restores));
+        }
+    }
+
+    private static Night evening(String id, String title) {
+        return new Night(id, title);
+    }
+
+    /** A leader and a member of its group, both on an album and stopped. */
+    private static Night pair(String id, String title) {
+        return evening(id, title).room(1, Address.ALBUM, State.STOPPED, 1).room(2, Address.ALBUM, State.STOPPED, 1);
+    }
+
+    private static void wrongOnVersion1() {
+        evening("A", "radio replaces an album, the album picked again in the app before PLAYING")
+            .room(Address.ALBUM, State.PLAYING).at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(12, What.APP_PLAY, "ALBUM").hears(120, 0, Sound.ALBUM);
+        evening("B", "a favourite over an album times out; the station started in the app at its own address")
+            .room(Address.ALBUM, State.PLAYING).at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT")
+            .at(12, What.APP_PLAY, "RADIO_DIRECT").hears(120, 0, Sound.RADIO);
+        evening("C", "relay sounding for hours; the station dies on us").sounding().at(10, What.STATION_DIES)
+            .at(25, What.STATION_RECOVERS).hears(60, 1, Sound.RADIO);
+        evening("D1", "out of reach 3 min, back stopped, play pressed 5 s before").sounding().at(100, What.AWAY)
+            .at(275, What.DECK_PLAY, "NEVER_REACHES").at(280, What.BACK, "STOPPED").hears(400, 1, Sound.RADIO);
+        evening("D2", "out of reach 20 s, back stopped, the first restore's send fails").sounding()
+            .at(100, What.AWAY).at(119, What.NEXT_SEND_FAILS).at(120, What.BACK, "STOPPED")
+            .hears(400, ANY, Sound.RADIO);
+        evening("E1", "a release, room sounding on the relay").sounding().at(10, What.SHUTDOWN)
+            .hears(60, 1, Sound.RADIO);
+        evening("E2", "a release, room owed and not yet due").quiet().at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(12, What.SHUTDOWN).hears(60, 1, Sound.RADIO);
+        evening("F", "moved, the speaker connects, stopped in the app before PLAYING, report lost")
+            .room(Address.RADIO_DIRECT, State.PLAYING).at(20, What.MOVE, "ANSWERED").at(22, What.SPEAKER_CONNECTS)
+            .unreported(23, What.APP_STOP, "").hears(120, 0, Sound.SILENT);
+        pair("G1", "the owed room's leader leaves for something else; the others keep the music")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.LEAVE_GROUP, "OTHER_DIRECT PLAYING")
+            .hears(120, 1, Sound.OTHER_STATION, Sound.RADIO);
+        pair("G2", "the owed room's leader leaves, stopped, still showing our address")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.LEAVE_GROUP, "RADIO_RELAY STOPPED")
+            .hears(120, 1, Sound.SILENT, Sound.RADIO);
+    }
+
+    private static void rightOnVersion1() {
+        evening("1a", "paused on the deck, then the listener is lost").sounding().at(10, What.DECK_PAUSE, "REACHES")
+            .at(20, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
+        evening("1b", "paused on the deck, then the station dies").sounding().at(10, What.DECK_PAUSE, "REACHES")
+            .at(20, What.STATION_DIES).hears(200, 0, Sound.SILENT);
+        evening("1c", "paused on the deck, then a release").sounding().at(10, What.DECK_PAUSE, "REACHES")
+            .at(20, What.SHUTDOWN).hears(60, 0, Sound.SILENT);
+        evening("2a", "paused in the app, then the station dies").sounding().at(10, What.APP_PAUSE)
+            .at(20, What.STATION_DIES).hears(200, 0, Sound.SILENT);
+        evening("2b", "paused on the speaker, then the listener is lost").sounding().at(10, What.APP_PAUSE)
+            .at(20, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
+        evening("3a", "stopped in the app after the music was heard").sounding().at(10, What.APP_STOP)
+            .at(20, What.STATION_DIES).hears(200, 0, Sound.SILENT);
+        evening("3b", "stopped on the speaker, then the listener is lost").sounding().at(10, What.APP_STOP)
+            .at(11, What.LISTENER_LOST, "CLIENT_CLOSED").hears(200, 0, Sound.SILENT);
+        evening("4a", "a quick stop 20 s after a press never seen playing").quiet().at(10, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(32, What.STATION_OPENS)
+            .hears(300, ANY, Sound.RADIO);
+        evening("4b", "a quick stop, then a second one").quiet().at(10, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(30, What.APP_STOP).at(35, What.APP_STOP)
+            .at(36, What.STATION_OPENS).hears(300, ANY, Sound.SILENT);
+        evening("4c", "a stop 31 s after the press").quiet().at(10, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(41, What.APP_STOP).at(43, What.STATION_OPENS)
+            .hears(300, ANY, Sound.SILENT);
+        evening("5", "offline while playing, pause then play, both refused, back at 3 min").sounding()
+            .at(100, What.AWAY).at(110, What.DECK_PAUSE, "NEVER_REACHES").at(115, What.DECK_PLAY, "NEVER_REACHES")
+            .at(280, What.BACK, "STOPPED").hears(400, 1, Sound.RADIO);
+        evening("6", "offline while playing, play then pause, both refused").sounding().at(100, What.AWAY)
+            .at(110, What.DECK_PLAY, "NEVER_REACHES").at(115, What.DECK_PAUSE, "NEVER_REACHES")
+            .at(280, What.BACK, "STOPPED").hears(400, 0, Sound.SILENT);
+        evening("7", "offline while silent, play refused").room(Address.RADIO_RELAY, State.STOPPED)
+            .at(100, What.AWAY).at(110, What.DECK_PLAY, "NEVER_REACHES").at(280, What.BACK, "STOPPED")
+            .hears(400, 0, Sound.SILENT);
+        owedThenChosen("8a", "another station in the app while owed", Address.ALBUM, Address.OTHER_DIRECT,
+            Sound.OTHER_STATION);
+        owedThenChosen("8b", "an album in the app while owed", Address.TV, Address.ALBUM, Sound.ALBUM);
+        owedThenChosen("8c", "line-in while owed", Address.ALBUM, Address.LINE_IN, Sound.LINE_IN);
+        owedThenChosen("8d", "the TV while owed", Address.ALBUM, Address.TV, Sound.TV);
+        evening("9", "the same station in the app after an answered relay load").quiet().at(10, What.STATION_SLOW, "8")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(15, What.APP_PLAY, "RADIO_DIRECT")
+            .hears(300, 0, Sound.RADIO);
+        evening("10a", "away 20 s, back playing with audio").sounding().at(100, What.AWAY)
+            .at(120, What.BACK, "PLAYING").hears(300, 0, Sound.RADIO);
+        evening("10b", "away 3 min, back playing with audio").sounding().at(100, What.AWAY)
+            .at(280, What.BACK, "PLAYING").hears(400, 0, Sound.RADIO);
+        evening("11", "away 11 min, back stopped").sounding().at(100, What.AWAY).at(760, What.BACK, "STOPPED")
+            .hears(900, 0, Sound.SILENT);
+        evening("12", "a station that never recovers").quiet().at(5, What.STATION_DIES)
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").hears(900, 5, Sound.SILENT);
+        evening("13", "another room joins an owed leader that still leads").quiet().quiet()
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").of(12, 2, What.JOIN, "1")
+            .hears(120, 1, Sound.RADIO, Sound.RADIO);
+        evening("14a", "a release with the room paused").sounding().at(10, What.APP_PAUSE).at(20, What.SHUTDOWN)
+            .hears(60, 0, Sound.SILENT);
+        evening("14b", "a release with the room stopped").sounding().at(10, What.APP_STOP).at(20, What.SHUTDOWN)
+            .hears(60, 0, Sound.SILENT);
+        evening("15a", "a new run first hears STOPPED").room(Address.RADIO_RELAY, State.STOPPED)
+            .at(5, What.NEW_RUN).hears(200, 0, Sound.SILENT);
+        evening("15b", "a new run first hears PAUSED").room(Address.RADIO_RELAY, State.PAUSED).at(5, What.NEW_RUN)
+            .hears(200, 0, Sound.SILENT);
+        evening("16", "pause on the deck between the read and the send").quiet().at(10, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").between(12, What.DECK_PAUSE, "REACHES")
+            .at(100, What.STATION_OPENS).hears(300, 0, Sound.SILENT);
+    }
+
+    private static void owedThenChosen(String id, String title, Address before, Address chosen, Sound sound) {
+        evening(id, title).room(before, State.STOPPED).at(10, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(14, What.STATION_OPENS)
+            .unreported(15, What.APP_PLAY, chosen.name()).hears(300, 0, sound);
+    }
+
+    private static void fromTheSecondReview() {
+        evening("H1", "fine for an hour, listener lost, still says PLAYING").sounding()
+            .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").hears(120, 1, Sound.RADIO);
+        evening("H2", "the listener dropped as stuck, then STOPPED").sounding()
+            .at(10, What.LISTENER_LOST, "WRITE_STUCK").at(11, What.GIVES_UP).hears(120, 1, Sound.RADIO);
+        evening("H3", "the speaker closed the connection itself and reads STOPPED, report lost").sounding()
+            .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").unreported(11, What.APP_STOP, "")
+            .hears(200, 0, Sound.SILENT);
+        evening("I", "pressed again on the relay, the old connection gets a buffer, the new load fails").sounding()
+            .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT_STOPPED").at(11, What.AUDIO_ONCE)
+            .hears(200, 1, Sound.RADIO);
+        evening("J", "album replaced, chosen again and paused, then its own play").room(Address.ALBUM, State.PLAYING)
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(12, What.APP_PLAY, "ALBUM").at(13, What.APP_PAUSE)
+            .at(20, What.DECK_PLAY, "REACHES").hears(120, 0, Sound.ALBUM);
+        evening("K1", "the toggle waits, the speaker stops, the toggle runs as play").sounding()
+            .at(10, What.TOGGLE_QUEUED, "PLAYING").at(11, What.GIVES_UP).at(12, What.QUEUED_PLAY_RUNS)
+            .hears(120, ANY, Sound.RADIO);
+        evening("K2", "a pause refused while owed, the speaker never away; then play").quiet()
+            .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(12, What.DECK_PAUSE, "NEVER_REACHES").at(20, What.DECK_PLAY, "NEVER_REACHES")
+            .at(25, What.STATION_OPENS).hears(300, ANY, Sound.RADIO);
+        pair("L", "the owed leader is taken out and reads empty; the other leads")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").at(13, What.LEAVE_GROUP, "EMPTY STOPPED")
+            .hears(120, 1, Sound.SILENT, Sound.RADIO);
+        evening("M1", "play pressed on a stopped relay address, the speaker never connects")
+            .room(Address.RADIO_RELAY, State.STOPPED).at(5, What.CANT_REACH_RELAY)
+            .at(10, What.DECK_PLAY, "REACHES").hears(120, 1, Sound.RADIO);
+        evening("M2", "play pressed at 9:55 of an open debt and it ran, no sound").quiet()
+            .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(605, What.DECK_PLAY, "REACHES").at(620, What.STATION_OPENS).hears(900, ANY, Sound.RADIO);
+        evening("M3", "paused on our address, play pressed, that call times out")
+            .room(Address.RADIO_RELAY, State.PAUSED).at(10, What.DECK_PLAY, "TIMES_OUT").hears(200, ANY, Sound.RADIO);
+        evening("N", "a failed station whose address the speaker refuses for 10 minutes").sounding()
+            .at(5, What.REFUSES_ADDRESS).at(10, What.STATION_DIES).at(700, What.STATION_RECOVERS)
+            .hears(1500, 0, Sound.SILENT);
+        evening("O", "loaded directly, plays at 3 s, stopped in the app at 4 s, report lost").quiet()
+            .at(10, What.PLAY_FAVOURITE, "RADIO_DIRECTLY ANSWERED").at(13, What.MUSIC_HEARD)
+            .unreported(14, What.APP_STOP, "").hears(300, 0, Sound.SILENT);
+        evening("P", "play pressed while the read is out, the read finds an earlier stop").sounding()
+            .at(10, What.LISTENER_LOST, "CLIENT_CLOSED").unreported(11, What.APP_STOP, "")
+            .between(12, What.DECK_PLAY, "NEVER_REACHES").hears(200, ANY, Sound.RADIO);
+        evening("Q", "the speaker connects between the read and the send").quiet().at(10, What.STATION_SLOW, "999")
+            .at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED").between(12, What.MUSIC_HEARD, "")
+            .hears(200, 0, Sound.RADIO);
+        evening("R1", "a move times out, plays on, the address lands 2 min later and stops it")
+            .room(Address.RADIO_DIRECT, State.PLAYING).at(20, What.MOVE, "TIMES_OUT").at(140, What.SEND_LANDS, "")
+            .hears(400, 1, Sound.RADIO);
+        evening("R2", "a direct load times out, a relay load is answered, then the direct one lands").quiet()
+            .at(10, What.PLAY_FAVOURITE, "RADIO_DIRECTLY TIMES_OUT").at(20, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(22, What.MUSIC_HEARD).at(60, What.SEND_LANDS).hears(300, ANY, Sound.RADIO);
+        evening("S", "the speaker cannot reach the relay, the person pauses, plays an hour later").quiet()
+            .at(5, What.CANT_REACH_RELAY).at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(20, What.DECK_PAUSE, "REACHES").at(3620, What.DECK_PLAY, "REACHES").hears(3900, ANY, Sound.RADIO);
+        evening("T", "a slow station, 25 s to open, loaded directly").quiet().at(5, What.STATION_SLOW, "25")
+            .at(10, What.PLAY_FAVOURITE, "RADIO_DIRECTLY ANSWERED").at(35, What.MUSIC_HEARD)
+            .hears(120, 0, Sound.RADIO);
+        evening("U", "switched off and on, reads an empty address").sounding().at(100, What.AWAY)
+            .at(200, What.BACK, "STOPPED EMPTY").hears(400, 1, Sound.RADIO);
+        evening("V", "a release 3 s after a play").quiet().at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
+            .at(13, What.SHUTDOWN).hears(60, 1, Sound.RADIO);
+    }
+}
