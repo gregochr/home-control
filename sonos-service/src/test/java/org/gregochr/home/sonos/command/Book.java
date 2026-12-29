@@ -35,7 +35,12 @@ final class Book {
     private final Map<String, Long> toldDue = new HashMap<>();
 
     /** An event on its way there, made when it arrives; its number is its own, or 0 for that of its mark. */
-    private record Coming(long due, String room, long number, Class<?> kind, Supplier<RoomEvent> event) {
+    private record Coming(long due, String room, long number, Class<?> kind, Supplier<RoomEvent> event,
+            boolean lost) {
+
+        Coming asLost() {
+            return new Coming(due, room, number, kind, event, true);
+        }
     }
 
     /** A stamped event on its way to the memory. */
@@ -65,8 +70,7 @@ final class Book {
     void deliver(long second) {
         for (int i = 0; i < coming.size();) {
             if (coming.get(i).due() <= second) {
-                Coming event = coming.remove(i);
-                stamp(event.room(), event.number(), event.event().get(), second, false);
+                arrive(coming.remove(i), second);
             } else {
                 i++;
             }
@@ -80,6 +84,23 @@ final class Book {
         }
     }
 
+    private void arrive(Coming event, long second) {
+        if (event.lost()) {
+            // It never gets here; what it would have drawn on the way is drawn still, so that nothing reshuffles.
+            inside.applyAsInt(event.event().get());
+        } else {
+            stamp(event.room(), event.number(), event.event().get(), second, false);
+        }
+    }
+
+    /**
+     * The room's speaker goes out of reach: a report of its still on the way is lost (version 3, section 18).
+     */
+    void lostOnTheWay(String room) {
+        coming.replaceAll(event -> event.room().equals(room) && event.kind() == RoomEvent.Seen.class
+            ? event.asLost() : event);
+    }
+
     /**
      * After a return, whose first report is on its way or already told: a silence noticed at or after it is never told,
      * as PlayerHealth voids one begun before a sign of life.
@@ -87,7 +108,7 @@ final class Book {
     void voidedByWord(String room) {
         long word = Long.MIN_VALUE;
         for (Coming event : coming) {
-            if (event.room().equals(room) && event.kind() == RoomEvent.Seen.class) {
+            if (event.room().equals(room) && event.kind() == RoomEvent.Seen.class && !event.lost()) {
                 word = Math.max(word, event.due());
             }
         }
@@ -98,7 +119,8 @@ final class Book {
 
     /** Whether a report that the room plays is still on its way. */
     boolean playingOnItsWay(String room) {
-        return coming.stream().anyMatch(event -> event.room().equals(room) && saysItPlays(event.event().get()))
+        return coming.stream().anyMatch(event -> !event.lost() && event.room().equals(room)
+                && saysItPlays(event.event().get()))
             || held.stream().anyMatch(event -> event.told().room().equals(room) && saysItPlays(event.told().what()));
     }
 
@@ -171,7 +193,7 @@ final class Book {
             reportsDue.put(room, due);
         }
         if (due > second) {
-            coming.add(new Coming(due, room, number, event.getClass(), made));
+            coming.add(new Coming(due, room, number, event.getClass(), made, false));
             return 0;
         }
         return stamp(room, number, event, second, false);
