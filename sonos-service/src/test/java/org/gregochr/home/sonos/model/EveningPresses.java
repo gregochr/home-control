@@ -41,6 +41,12 @@ final class EveningPresses {
                 pauseReaches(speaker, group, step);
             }
             case DECK_PLAY -> deckPlay(speaker, group, step.arg());
+            case DECK_ALBUM_NEVER_REACHES -> {
+                // Version 3, section 1: the last press "like any other"; it reached nothing, so nothing is replaced.
+                service.asked(speaker.number);
+                truth.pressedMusic(group, stage.world.now(), false);
+            }
+            case SEND_NEVER_ARRIVED -> neverArrived(speaker);
             case PAUSE_QUEUED -> {
                 service.queued(room, true);
                 truth.pressedSilence(group, stage.world.now(), "DECK_PAUSE");
@@ -119,6 +125,13 @@ final class EveningPresses {
                 stage.household.shown(speaker.number, speaker.state, speaker.sounding);
             }
         }
+    }
+
+    /** Section 2: "A send that certainly never arrived is taken out of the memory as if never sent". */
+    private void neverArrived(Speaker speaker) {
+        stage.extra(speaker.number).inFlight = null;
+        stage.extra(speaker.number).direct = Stage.second(speaker.uri) ? Stage.SECOND_DIRECT_URI
+            : Household.FAVOURITE_URI;
     }
 
     /** A pause that reaches leaves the speaker paused, or saying stopped, as a radio pause may. */

@@ -304,11 +304,17 @@ final class IdealService {
         askedAt.remove(speaker.number);
         watch.loadedAt = -1;
         List<Integer> group = stage.household.groups.of(speaker.number);
-        judged.addAll(speaker.moving() ? stage.world.truth.startOfPlaying(group)
-            : stage.world.truth.startOfStopped(group, stage.world.now()));
         restores++;
         Delivery delivery = refuses ? Delivery.REFUSED : next;
         next = Delivery.DONE;
+        // Section 2: a send that never arrived is "as if never sent": it uses up no quickStop either.
+        if (delivery != Delivery.NEVER_ARRIVED) {
+            if (speaker.state == TransportState.STOPPED) {
+                stage.world.truth.stoodStopped(group);
+            }
+            judged.addAll(speaker.moving() ? stage.world.truth.startOfPlaying(group)
+                : stage.world.truth.startOfStopped(group, stage.world.now()));
+        }
         if (delivery != Delivery.NEVER_ARRIVED) {
             watch.tries++;
             if (!stopped) {

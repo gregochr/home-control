@@ -147,7 +147,8 @@ final class EveningPlayer {
     private void apply(Step step) {
         switch (step.what()) {
             case PLAY_FAVOURITE, MOVE, DECK_PAUSE, DECK_PLAY, TOGGLE_QUEUED, QUEUED_PLAY_RUNS, PAUSE_QUEUED,
-                QUEUED_PAUSE_RUNS -> presses.press(step);
+                QUEUED_PAUSE_RUNS, DECK_ALBUM_NEVER_REACHES,
+                SEND_NEVER_ARRIVED -> presses.press(step);
             case APP_PLAY, APP_PAUSE, APP_STOP, GIVES_UP, SPEAKER_CONNECTS, MUSIC_HEARD, SAYS_PLAYING, REBUFFERS ->
                 atTheSpeaker(step);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS, CANT_REACH_RELAY, AUDIO_ONCE ->

@@ -120,7 +120,7 @@ final class Stage {
         return uri.equals(Household.FAVOURITE_URI) || uri.equals(SECOND_DIRECT_URI);
     }
 
-    private static boolean second(String uri) {
+    static boolean second(String uri) {
         return uri.equals(SECOND_RELAY_URI) || uri.equals(SECOND_DIRECT_URI);
     }
 

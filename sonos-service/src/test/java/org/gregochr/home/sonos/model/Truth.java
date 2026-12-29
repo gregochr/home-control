@@ -240,7 +240,19 @@ final class Truth extends Ledger {
     /** Version 3: a later event "changes cause and from and keeps madeAt and tries". */
     @Override
     void cause(List<Integer> group, Room.Cause cause) {
-        group.forEach(number -> room(number).cause = cause);
+        // Section 2: "OUT_OF_REACH holds for the whole spell, and until the room has SOUND or a restore is answered: a
+        // listener dropped or a station judged failed meanwhile ... changes neither cause nor from".
+        boolean consequence = cause == Room.Cause.STATION_FAILED || cause.name().startsWith("LOST");
+        group.stream().map(this::room).filter(room -> !consequence || room.cause != Room.Cause.OUT_OF_REACH)
+            .forEach(room -> room.cause = cause);
+    }
+
+    /**
+     * A restore finds the speaker stopped: section 3, "ANY restore of a room that was STOPPED since that press uses"
+     * the quickStop "up", whoever or whatever stopped it, our own load's landing too.
+     */
+    void stoodStopped(List<Integer> group) {
+        group.forEach(number -> room(number).stoppedSincePress = true);
     }
 
     /**
