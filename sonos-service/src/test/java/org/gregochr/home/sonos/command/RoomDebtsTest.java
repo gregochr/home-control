@@ -230,7 +230,7 @@ class RoomDebtsTest {
     void aRoomThatJoinsAGroupTakesOverItsRecordAndItsOwnEnds() {
         RoomFacts group = moved().facts();
 
-        RoomFacts joined = room().refused(5, false).facts().joining(group, new Mark(99, seconds(10)));
+        RoomFacts joined = room().refused(5, false).facts().joining("1", group, new Mark(99, seconds(10)));
 
         assertThat(joined.last()).isEqualTo(group.last());
         assertThat(joined.owed()).isNull();
@@ -288,8 +288,9 @@ class RoomDebtsTest {
             .at(30, judged(Cause.STATION_FAILED, 30));
         assertThat(refused.owed().cause()).isEqualTo(Cause.OUT_OF_REACH);
 
+        // The first word is where an out of reach debt counts from, so the sound is what is heard after it.
         Room sounded = moved().at(1, offline(Doing.PLAYING)).reports(20, RELAY, Doing.PLAYING, listening())
-            .at(30, judged(Cause.STATION_FAILED, 30));
+            .reports(21, RELAY, Doing.PLAYING, listening()).at(30, judged(Cause.STATION_FAILED, 30));
         assertThat(sounded.owed() == null ? null : sounded.owed().cause()).isEqualTo(Cause.STATION_FAILED);
     }
 
@@ -315,7 +316,7 @@ class RoomDebtsTest {
 
         assertThat(renewed.at(11, restoreOf(owed.number(), 9)).owed()).isEqualTo(owed);
         assertThat(renewed.at(12, restoreOf(owed.number() + 1, 12)).owed()).isEqualTo(owed);
-        assertThat(renewed.facts().loads()).hasSize(3);
+        assertThat(renewed.facts().loads()).hasSize(2);
         assertThat(renewed.at(13, restoreOf(owed.number(), 10)).owed().tries()).isEqualTo(1);
         assertThat(room().at(1, restoreOf(7, 1)).owed()).isNull();
         assertThat(room().at(1, restoreOf(7, 1)).facts().loads()).hasSize(1);

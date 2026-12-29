@@ -156,11 +156,16 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
         RoomFacts next = switch (told.what()) {
             case RoomEvent.Inherit from -> was.inheriting(rooms.getOrDefault(from.from(), RoomFacts.fresh()),
                 told.at());
-            case RoomEvent.Joined group -> was.joining(rooms.getOrDefault(group.leader(), RoomFacts.fresh()),
-                told.at());
+            case RoomEvent.Joined group -> was.joining(group.leader(),
+                rooms.getOrDefault(group.leader(), RoomFacts.fresh()), told.at());
             default -> was.on(told.what(), told.at(), told.number());
         };
         rooms.put(told.room(), next);
+        if (!next.wish().equals(was.wish())) {
+            // Every press for the group, and every act seen at its leader, is written for all the rooms in it.
+            rooms.replaceAll((room, facts) -> told.room().equals(facts.follows())
+                ? facts.wishing(next.wish(), told.at()) : facts);
+        }
         if (told.what() instanceof RoomEvent.Inherit from) {
             rooms.computeIfPresent(from.from(), (room, old) -> old.handedOn(told.at()));
         } else if (told.what() instanceof RoomEvent.Answered answer) {

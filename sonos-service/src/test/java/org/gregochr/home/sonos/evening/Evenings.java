@@ -31,6 +31,7 @@ public final class Evenings {
         DeadCallEvenings.tell();
         siblingsOfX1();
         fromTheSecondLens();
+        HeirEvenings.tell();
     }
 
     private Evenings() {

@@ -49,7 +49,8 @@ final class RoomDebts {
     }
 
     private void sent(String key, String address, Loaded loaded, boolean restore) {
-        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now, restore));
+        boolean stood = room.said == Doing.STOPPED && address.equals(room.address);
+        room.loads.put(room.number, new Sent(room.number, key, address, loaded, false, room.now, restore, stood));
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
@@ -187,9 +188,14 @@ final class RoomDebts {
         if (seen.doing() != Doing.STOPPED) {
             return false;
         }
-        Sent sent = room.unanswered.remove(seen.address());
+        Sent sent = room.unanswered.get(seen.address());
+        // Standing stopped there as when it went out is no landing: the address stays unanswered.
+        if (sent == null || sent.stood()) {
+            return false;
+        }
+        room.unanswered.remove(seen.address());
         // A call may land for 10 minutes from its send; after that the stop is anyone's.
-        if (sent == null || room.now - sent.at() >= Restore.OWED_FOR) {
+        if (room.now - sent.at() >= Restore.OWED_FOR) {
             return false;
         }
         Owed was = room.owed;
@@ -347,8 +353,12 @@ final class RoomDebts {
         room.heardAt = Math.max(room.heardAt, from.heardAt());
         room.movedAt = Math.max(room.movedAt, from.movedAt());
         room.aliveAt = Math.max(room.aliveAt, from.aliveAt());
-        room.said = from.said();
-        room.settled = from.settled();
+        // What a room last said is its own, but that one which has never reported takes the old leader's.
+        if (room.said == null) {
+            room.said = from.said();
+            room.settled = from.settled();
+        }
+        room.comeToLead();
         from.judged().forEach((cause, number) -> room.judged.merge(cause, number, Math::max));
         take(from, ownPressWins);
     }

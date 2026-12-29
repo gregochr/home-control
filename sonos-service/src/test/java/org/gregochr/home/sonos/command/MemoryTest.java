@@ -49,6 +49,31 @@ class MemoryTest {
         assertThat(Memory.empty().of(ROOM)).isEqualTo(RoomFacts.fresh());
     }
 
+    private static Memory tellRoom(Memory memory, long seq, String room, RoomEvent what) {
+        return tell(memory, new Told(new Mark(seq, seconds(seq)), seq, room, what), seq);
+    }
+
+    @Test
+    void whatIsWantedOfALeaderIsWantedOfEveryRoomThatJoinedItAndOfNoOther() {
+        Memory joined = tellRoom(Memory.empty(), 1, "2", new RoomEvent.Joined(ROOM));
+
+        Memory paused = tellRoom(joined, 2, ROOM, new RoomEvent.Press(false, false, false));
+        assertThat(paused.of("2").last()).isEqualTo(Last.SILENCE);
+        assertThat(paused.of("3").last()).isEqualTo(Last.NONE);
+        // An act seen at the leader is the group's too.
+        Memory started = tellRoom(tellRoom(paused, 3, ROOM, report(RELAY, Doing.STOPPED)), 4, ROOM,
+            report(RELAY, Doing.PLAYING));
+        assertThat(started.of("2").last()).isEqualTo(Last.MUSIC);
+        // Out of the group, it takes its own.
+        Memory left = tellRoom(tellRoom(started, 5, "2", new RoomEvent.Regrouped(true)), 6, ROOM,
+            new RoomEvent.Press(false, false, false));
+        assertThat(left.of("2").last()).isEqualTo(Last.MUSIC);
+        // One that is told it does not lead is still of the group it joined.
+        Memory still = tellRoom(tellRoom(started, 5, "2", new RoomEvent.Regrouped(false)), 6, ROOM,
+            new RoomEvent.Press(false, false, false));
+        assertThat(still.of("2").last()).isEqualTo(Last.SILENCE);
+    }
+
     @Test
     void anEventToldLateGoesToItsPlace() {
         Told pause = press(2, 2, false);

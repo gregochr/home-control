@@ -55,6 +55,8 @@ final class RoomChange {
     long restoreUntil;
     long loadedAt;
     String lastKey;
+    String follows;
+    boolean newLead;
 
     RoomChange(RoomFacts facts, Mark at, long number) {
         this.at = at;
@@ -93,13 +95,15 @@ final class RoomChange {
         restoreUntil = facts.restoreUntil();
         loadedAt = facts.loadedAt();
         lastKey = facts.lastKey();
+        follows = facts.follows();
+        newLead = facts.newLead();
     }
 
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, movedAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere,
             playedElsewhere, elsewhere, pausedSince, missed, followsSince, regroupedAt, leads, waiting, judging,
             closing, resignedAt, address, awaitingWord, wordAt, loads, unanswered, said, settled, pauseExplains,
-            playExplains, judged, restoreUntil, loadedAt, lastKey);
+            playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead);
     }
 
     void apply(RoomEvent what) {
@@ -119,10 +123,21 @@ final class RoomChange {
             case RoomEvent.Judging is -> judging = is.is();
             case RoomEvent.QuietSwap _ -> swapping();
             case RoomEvent.Regrouped group -> {
+                if (group.leads()) {
+                    comeToLead();
+                }
                 leads = group.leads();
                 regroupedAt = now;
             }
             default -> new RoomDebts(this).apply(what);
+        }
+    }
+
+    /** A member comes to lead: what it said as a member was its leader's state, so its next word is a state too. */
+    void comeToLead() {
+        if (follows != null) {
+            follows = null;
+            newLead = true;
         }
     }
 
@@ -140,11 +155,18 @@ final class RoomChange {
         restoreUntil = RoomFacts.NEVER;
     }
 
-    /** The group's record is taken on; what was sent to the joiner's own speaker stays with it. */
-    void joined(RoomFacts own) {
+    /**
+     * The group's record is taken on; what was sent to the joiner's own speaker stays with it, and so does what it last
+     * said.
+     */
+    void joined(String leader, RoomFacts own) {
         owed = null;
         kept = null;
         leads = false;
+        follows = leader;
+        newLead = false;
+        said = own.said();
+        settled = own.settled();
         loads.clear();
         loads.putAll(own.loads());
         unanswered.clear();
@@ -194,12 +216,23 @@ final class RoomChange {
         }
         address = seen.address();
         since(seen);
+        movedFromWhereItStood(seen);
         if (seen.doing() == Doing.PLAYING) {
             // Seen playing there: it has arrived.
             unanswered.remove(seen.address());
             loads.replaceAll((load, sent) -> sent.address().equals(seen.address())
                 ? sent.seenArrived() : sent);
         }
+    }
+
+    /** A room seen anywhere but stopped at a load's address: stopped there again is a change, and a landing. */
+    private void movedFromWhereItStood(Observation seen) {
+        loads.replaceAll((load, sent) -> stands(sent, seen) ? sent : sent.seenOtherwise());
+        unanswered.replaceAll((where, sent) -> stands(sent, seen) ? sent : sent.seenOtherwise());
+    }
+
+    private static boolean stands(Sent sent, Observation seen) {
+        return seen.doing() == Doing.STOPPED && sent.address().equals(seen.address());
     }
 
     /** Since when it follows another player, and when it was last seen quiet. */
@@ -234,6 +267,9 @@ final class RoomChange {
         if (what.from() == RoomEvent.From.READ && !answered(seen)) {
             return;
         }
+        // The first word of a new subscription, or of a member come to lead, is a state and no change.
+        final boolean first = what.first() || newLead;
+        newLead = false;
         final boolean spellWord = word();
         final Doing was = said;
         final Doing wasSettled = settled;
@@ -250,9 +286,9 @@ final class RoomChange {
             return;
         }
         switch (seen.doing()) {
-            case PLAYING -> playingSeen(what, wasSettled, spellWord);
-            case PAUSED -> pausedSeen(what, was);
-            case STOPPED -> stoppedSeen(what, was, spellWord);
+            case PLAYING -> playingSeen(what, first, wasSettled, spellWord);
+            case PAUSED -> pausedSeen(first, was);
+            case STOPPED -> stoppedSeen(what, first, was, spellWord);
             case TRANSITIONING -> {
                 // Opening says nothing of anyone's doing.
             }
@@ -266,14 +302,14 @@ final class RoomChange {
         }
     }
 
-    private void pausedSeen(RoomEvent.Seen what, Doing was) {
+    private void pausedSeen(boolean first, Doing was) {
         if (pauseExplains) {
             pauseExplains = false;
             return;
         }
         playExplains = false;
         wish = wish.silenceReached();
-        if (was != Doing.PAUSED && !what.first()) {
+        if (was != Doing.PAUSED && !first) {
             wish = wish.did(Wish.Kind.PAUSE, now);
         }
     }
@@ -282,7 +318,7 @@ final class RoomChange {
      * A stop is ours (our pause, our load not yet answered, or one the debt's cause excuses until a restore of it has
      * been answered), or it is no change, or it is a person's.
      */
-    private void stoppedSeen(RoomEvent.Seen what, Doing was, boolean spellWord) {
+    private void stoppedSeen(RoomEvent.Seen what, boolean first, Doing was, boolean spellWord) {
         if (pauseExplains) {
             pauseExplains = false;
             return;
@@ -292,7 +328,7 @@ final class RoomChange {
         }
         playExplains = false;
         wish = wish.silenceReached();
-        boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !what.first();
+        boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !first;
         // A read can't say when: music pressed since it was last heard makes an old stop older than the press.
         boolean older = what.from() == RoomEvent.From.READ && owed != null && facts().otherPressSinceMoving(owed);
         if (stopping && !older) {
@@ -313,10 +349,10 @@ final class RoomChange {
         return !first && (press.ranAt() == RoomFacts.NEVER || quietAt - press.ranAt() >= 0);
     }
 
-    private void playingSeen(RoomEvent.Seen what, Doing wasSettled, boolean spellWord) {
+    private void playingSeen(RoomEvent.Seen what, boolean first, Doing wasSettled, boolean spellWord) {
         playing(what.seen());
         pay(what.seen(), what.heard());
-        if (!what.first() && aStart(wasSettled, spellWord)) {
+        if (!first && aStart(wasSettled, spellWord)) {
             wish = wish.did(Wish.Kind.START, now);
             aliveAt = now;
         }

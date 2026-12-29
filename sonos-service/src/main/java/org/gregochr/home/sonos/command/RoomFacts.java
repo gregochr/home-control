@@ -48,6 +48,8 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param restoreUntil when the last restore's wait ends
  * @param loadedAt when a load last went out
  * @param lastKey the station last loaded, or null
+ * @param follows the room that leads the group this one has joined, or null if it leads itself
+ * @param newLead whether it has come to lead from being a member and said nothing since: what it says next is a state
  */
 record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stoppedAt, long quietAt, Owed owed,
                  Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
@@ -55,7 +57,8 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  boolean closing, long resignedAt, String address, boolean awaitingWord, long wordAt,
                  Map<Long, Sent> loads,
                  Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
-                 Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey) {
+                 Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey, String follows,
+                 boolean newLead) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -68,13 +71,21 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
 
     /**
      * A load sent: its address, the station, which of the two addresses, and whether the speaker has been seen playing
-     * there since, when it has arrived whatever its answer says. {@code at} is when it was sent.
+     * there since, when it has arrived whatever its answer says. {@code at} is when it was sent. {@code stood} says the
+     * room stood stopped at the address when it went out, and has been seen nowhere else since: standing so still is
+     * then no landing.
      */
-    record Sent(long load, String key, String address, Loaded loaded, boolean arrived, long at, boolean restore) {
+    record Sent(long load, String key, String address, Loaded loaded, boolean arrived, long at, boolean restore,
+                boolean stood) {
 
         /** This load, seen playing at its address. */
         Sent seenArrived() {
-            return new Sent(load, key, address, loaded, true, at, restore);
+            return new Sent(load, key, address, loaded, true, at, restore, stood);
+        }
+
+        /** This load, once the room has been seen other than stopped at its address. */
+        Sent seenOtherwise() {
+            return new Sent(load, key, address, loaded, arrived, at, restore, false);
         }
     }
 
@@ -86,7 +97,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
     static RoomFacts fresh() {
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false,
-            false, Map.of(), NEVER, NEVER, null);
+            false, Map.of(), NEVER, NEVER, null, null, false);
     }
 
     /** When it was last alive: the latest of what is known here and the sound the event carries. */
@@ -221,9 +232,16 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
     }
 
     /** The next facts when it joins another's group: that group's record, its own ended, and the debt stays there. */
-    RoomFacts joining(RoomFacts group, Mark at) {
+    RoomFacts joining(String leader, RoomFacts group, Mark at) {
         RoomChange next = new RoomChange(group, at, at.seq());
-        next.joined(this);
+        next.joined(leader, this);
+        return next.facts();
+    }
+
+    /** The next facts of a member when its leader's intents change: they are the group's (section 4). */
+    RoomFacts wishing(Wish group, Mark at) {
+        RoomChange next = new RoomChange(this, at, at.seq());
+        next.wish = group;
         return next.facts();
     }
 }

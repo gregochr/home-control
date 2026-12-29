@@ -428,4 +428,65 @@ class RoomFactsTest {
         assertThat(away.owed().due()).isEqualTo(seconds(10) + Restore.OWED_FOR);
         assertThat(away.reports(100, RELAY, Doing.STOPPED, nobody()).owed().due()).isEqualTo(seconds(110));
     }
+
+    /** What a member's facts make of it once it leads, and of what it says then. */
+    private static RoomFacts leadingAfterAGroup(RoomFacts own) {
+        RoomFacts group = moved().reports(1, RELAY, Doing.PLAYING, listening()).facts();
+        return own.joining("1", group, new Mark(90, seconds(2)))
+            .on(report(RELAY, Doing.PLAYING), new Mark(91, seconds(3)), 91)
+            .on(new RoomEvent.Regrouped(true), new Mark(92, seconds(4)), 92);
+    }
+
+    private static RoomFacts says(RoomFacts facts, long seq, Doing doing) {
+        return facts.on(report(RELAY, doing), new Mark(seq, seconds(seq)), seq);
+    }
+
+    @Test
+    void theFirstWordOfAMemberComeToLeadIsAStateAndTheNextAChange() {
+        RoomFacts heir = leadingAfterAGroup(RoomFacts.fresh());
+
+        RoomFacts stopped = says(heir, 93, Doing.STOPPED);
+        assertThat(stopped.last()).isNotEqualTo(Last.SILENCE);
+        assertThat(says(says(stopped, 94, Doing.PLAYING), 95, Doing.STOPPED).last()).isEqualTo(Last.SILENCE);
+        // One that never joined anybody said what it says for itself.
+        RoomFacts alone = says(RoomFacts.fresh(), 1, Doing.PLAYING)
+            .on(new RoomEvent.Regrouped(true), new Mark(2, seconds(2)), 2);
+        assertThat(says(alone, 3, Doing.STOPPED).last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void whatARoomLastSaidIsNotCopiedToAJoinerOrAnHeirThatHasSaidSomething() {
+        RoomFacts group = moved().reports(1, RELAY, Doing.PLAYING, listening()).facts();
+        RoomFacts own = says(RoomFacts.fresh(), 1, Doing.PAUSED);
+
+        assertThat(own.joining("1", group, new Mark(2, seconds(2))).said()).isEqualTo(Doing.PAUSED);
+        assertThat(own.inheriting(group, new Mark(2, seconds(2))).said()).isEqualTo(Doing.PAUSED);
+        assertThat(RoomFacts.fresh().inheriting(group, new Mark(2, seconds(2))).said()).isEqualTo(Doing.PLAYING);
+    }
+
+    /** Whether a load's time-out leaves it to land as a stop at its address, told what the room said around it. */
+    private static boolean lands(Doing before, Doing between) {
+        Room room = room().at(0, report(RELAY, before)).at(1, load(RoomEvent.By.PRESS, RELAY, false))
+            .answered(2, Delivery.UNSURE, false);
+        if (between != null) {
+            room.at(3, report(RELAY, between));
+        }
+        room.at(4, report(RELAY, Doing.STOPPED));
+        return room.facts().unanswered().isEmpty();
+    }
+
+    @Test
+    void standingStoppedWhereItStoodWhenTheLoadWentOutIsNoLanding() {
+        assertThat(lands(Doing.STOPPED, null)).isFalse();
+        assertThat(lands(Doing.STOPPED, Doing.TRANSITIONING)).isTrue();
+        assertThat(lands(Doing.PLAYING, null)).isTrue();
+    }
+
+    @Test
+    void stoppedAtAnotherAddressWhenTheLoadWentOutIsNoStandingThere() {
+        Room room = room().at(0, report(DIRECT, Doing.STOPPED)).at(1, load(RoomEvent.By.PRESS, RELAY, false))
+            .answered(2, Delivery.UNSURE, false).at(4, report(RELAY, Doing.STOPPED));
+
+        assertThat(room.facts().unanswered()).isEmpty();
+    }
 }
