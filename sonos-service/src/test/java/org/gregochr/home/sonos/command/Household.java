@@ -117,7 +117,6 @@ final class Household extends HouseholdDeck {
         diaries.get(room.number).asks(t, EveningRoom.key(target), target);
         long load = room.sent(RoomEvent.By.PRESS, target, EveningRoom.at(t), t);
         overUnseenPause(room);
-        timedOut(room, target);
         lands(room, target);
         spell(room);
         advance(draw(Weights.DIES_WITH_THE_CALL_OUT_AFTER));
@@ -132,7 +131,7 @@ final class Household extends HouseholdDeck {
     private void person(EveningRoom room, Diary.Kind kind) {
         Diary diary = diaries.get(room.number);
         boolean lost = chance(Draw.REPORTS, Weights.ACT_REPORT_LOST);
-        String byRule = kind != Diary.Kind.STOP ? null : excused(room, diary);
+        String byRule = kind != Diary.Kind.STOP ? null : diary.excuseNow(room.address);
         forced = chance(Draw.TELLING, Weights.ACT_REPORT_LATE) ? draw(Draw.TELLING, Weights.ACT_LATE_BY) : 0;
         int by = forced;
         report(room, lost);
@@ -148,12 +147,6 @@ final class Household extends HouseholdDeck {
         } else {
             diary.acted(kind, t, t + by, room.address, room.doing, why);
         }
-    }
-
-    /** Why a stop now is nobody's by design, or null. */
-    private String excused(EveningRoom room, Diary diary) {
-        boolean landing = diary.readsAsALanding(t, room.address);
-        return Excuses.byRule(landing, landing ? null : diary.excuseNow(room.address));
     }
 
     void appStop(EveningRoom room) {
@@ -311,7 +304,6 @@ final class Household extends HouseholdDeck {
         }
         trace(room, "quiet swap");
         shell.swap(room);
-        diaries.get(room.number).usedUp();
     }
 
     void speaker(EveningRoom room) {

@@ -35,7 +35,6 @@ final class Excuses {
     static final String KILLED_DEBT = "a debt open when a run was killed";
     static final String UNDELIVERED = "a debt that a shutdown could not deliver";
     private static final String NOT_SOMEONES = "not someone's by section 3: ";
-    private static final String READS_AS_LANDING = "it reads as that call landing";
     static final String LOST_PAUSE = "unknowable: a lost pause, found after a play that never arrived";
     static final String FORGOTTEN_BY_A_KILL =
         "a silence that never reached the speaker, forgotten by a run that was killed";
@@ -62,7 +61,6 @@ final class Excuses {
         Map.entry("a station that opens and stops by itself with a report", 13),
         Map.entry("a timed-out call lands that nothing could know for ours: its address used up, or a new run", 28),
         Map.entry("not someone's by section 3: a new run", 21),
-        Map.entry("not someone's by section 3: it reads as that call landing", 3),
         Map.entry("not someone's by section 3: moved, nobody connected yet", 16),
         Map.entry("not someone's by section 3: our relay dropped the listener", 9),
         Map.entry("not someone's by section 3: our station failed", 8),
@@ -117,16 +115,6 @@ final class Excuses {
         boolean explains(boolean theirs) {
             return lostBefore == Long.MAX_VALUE || spell && !theirs;
         }
-    }
-
-    /** Whether a person's stop reads as a call landing: the address has one, out less than it counts for. */
-    static boolean readsAsALanding(Long sent, long second) {
-        return sent != null && second - sent < Checks.OWED_FOR;
-    }
-
-    /** Why a person's stop made now is nobody's by design, or null. */
-    static String byRule(boolean readsAsALanding, String standing) {
-        return readsAsALanding ? READS_AS_LANDING : standing;
     }
 
     static String notSomeones(String why) {

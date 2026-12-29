@@ -83,7 +83,6 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         }
         if (answer.equals("TIMES_OUT")) {
             overUnseenPause(room);
-            timedOut(room, target);
             lands(room, target);
             room.answered(load, Restore.Delivery.UNSURE, false, t);
             return;
@@ -95,7 +94,7 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         room.doing = answer.equals("STOPPED") ? STOPPED : TRANSITIONING;
         room.answered(load, answer.equals("STOPPED") ? Restore.Delivery.UNSURE : Restore.Delivery.ANSWERED, false, t);
         if (!answer.equals("STOPPED")) {
-            answeredAt(room, target);
+            overtake(room, target);
         }
         room.report(stationAlive(room), t);
         if (answer.equals("STOPS_AFTER")) {
@@ -178,10 +177,6 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         room.doing = EveningRoom.radio(room.address)
                 && chance(Draw.ANSWERS, Weights.PAUSE_LEAVES_A_RADIO_STOPPED) ? STOPPED : PAUSED;
         room.opening = false;
-        // Our own stop there is read as the landing too, and uses the address up.
-        if (room.doing == STOPPED) {
-            diaries.get(room.number).usedUp(room.address);
-        }
         report(room, chance(Draw.REPORTS, Weights.DECK_PAUSE_REPORT_LOST));
     }
 
@@ -208,7 +203,6 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         long load = room.plainPlay(EveningRoom.at(t), t);
         if (timesOut) {
             overUnseenPause(room);
-            timedOut(room, room.address);
         }
         room.answered(load, timesOut ? Restore.Delivery.UNSURE : Restore.Delivery.ANSWERED, false, t);
         if (!timesOut && room.doing != PLAYING) {
@@ -249,13 +243,12 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         trace(room, "moved to the relay" + (timesOut ? ", times out" : ""));
         long load = room.sent(By.MOVE, target, RoomFacts.NEVER, t);
         if (timesOut) {
-            timedOut(room, target);
             lands(room, target);
             room.answered(load, Restore.Delivery.UNSURE, false, t);
             return;
         }
         diaries.get(room.number).failed(Excuses.MOVED);
-        answeredAt(room, target);
+        overtake(room, target);
         room.address = target;
         room.doing = TRANSITIONING;
         room.opening = true;

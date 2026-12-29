@@ -1,12 +1,9 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
-import org.gregochr.home.sonos.evening.Evening.Address;
 
 /** What a story's diary of one room holds; {@link Checks} judges by it and {@link Diary} writes it. */
 abstract class DiaryState {
@@ -48,9 +45,6 @@ abstract class DiaryState {
     String silenceExcuse;
     /** Whether a stale call's one silence has been given: quiet, then, until play is pressed. */
     boolean staleQuiet;
-
-    /** The addresses of this speaker that have a timed-out call still unanswered, with when each was sent. */
-    final Map<Address, Long> calls = new EnumMap<>(Address.class);
 
     DiaryState(Set<String> excused) {
         this.excused = excused;

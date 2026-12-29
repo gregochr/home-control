@@ -20,28 +20,6 @@ final class Diary extends Checks {
         super(excused);
     }
 
-    /** A call to load this address has ended without an answer. */
-    void timedOut(long second, Address address) {
-        calls.put(address, second);
-    }
-
-    /** The address is used up (section 2): answered again, seen playing, landed on, or swapped quietly. */
-    void usedUp(Address address) {
-        calls.remove(address);
-    }
-
-    void usedUp() {
-        calls.clear();
-    }
-
-    /**
-     * Whether a person's stop here reads as a call landing (section 11, the other direction of the late call): once
-     * per call, as that uses the address up. A call counts for 10 minutes.
-     */
-    boolean readsAsALanding(long second, Address address) {
-        return Excuses.readsAsALanding(calls.remove(address), second);
-    }
-
     /** From here until our station is next heard or asked for, check 4's verdict has this explanation. */
     void excuseSilence(String why) {
         silenceExcuse = why;
