@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
@@ -21,6 +22,8 @@ final class Book {
     private Consumer<Told> heard = told -> {
     };
     private final List<Held> held = new ArrayList<>();
+    /** Whether the next report leaves its address out: none has been seen to, so rarely. */
+    private BooleanSupplier nameless = () -> false;
 
     /** What has happened and not yet reached the service: it is stamped when it does. */
     private final List<Coming> coming = new ArrayList<>();
@@ -47,6 +50,15 @@ final class Book {
         outside = before;
         inside = after;
         heard = arrived;
+    }
+
+    /** From now, a report may leave its address out. */
+    void someNameNoAddress(BooleanSupplier which) {
+        nameless = which;
+    }
+
+    boolean namesNoAddress() {
+        return nameless.getAsBoolean();
     }
 
     /** Stamps what has reached the service, and tells what is due. */

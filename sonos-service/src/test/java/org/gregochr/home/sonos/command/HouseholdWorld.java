@@ -35,7 +35,7 @@ abstract class HouseholdWorld implements ShellWorld {
      * Each purpose draws its own sequence, from the seed and its name, so that a new kind of draw for one leaves the
      * others' stories as they were.
      */
-    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE }
+    enum Draw { SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS }
 
     /** What a targeted run draws thickly (section 13), or nothing. */
     enum Aim { NONE, STALE_CALL, SELF_STOP, RELEASE, INSIDE }
@@ -82,6 +82,7 @@ abstract class HouseholdWorld implements ShellWorld {
         }
         this.excused = excused;
         this.log = log;
+        book.someNameNoAddress(() -> chance(Draw.NAMELESS, 200));
     }
 
     @Override
@@ -140,7 +141,7 @@ abstract class HouseholdWorld implements ShellWorld {
     void arrived(Told told) {
         Diary diary = diaries.get(Integer.parseInt(told.room()));
         // Seen playing there: the call's address is used up.
-        if (told.what() instanceof RoomEvent.Seen seen && seen.seen().doing() == PLAYING) {
+        if (told.what() instanceof RoomEvent.Seen seen && seen.seen().named() && seen.seen().doing() == PLAYING) {
             RADIO.stream().filter(address -> address.name().equals(seen.seen().address())).forEach(diary::usedUp);
         }
         if (told.what() instanceof RoomEvent.Answered answer && answer.how() != null) {

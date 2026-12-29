@@ -157,10 +157,7 @@ final class EveningRoom {
             }
             said = doing;
             // What the speaker said is fixed now; what it is to the debt is judged when the service takes it in.
-            Address holds = address;
-            Restore.Doing shows = doing;
-            book.tell(name(), () -> new RoomEvent.Seen(observation(holds, shows), heard(stationAlive),
-                RoomEvent.From.REPORT, first), second);
+            tellReport(address, doing, !book.namesNoAddress(), stationAlive, second, first);
         }
     }
 
@@ -169,12 +166,17 @@ final class EveningRoom {
      * says it names that address; one that doesn't is given the one last known.
      */
     void lateReport(Address holds, Restore.Doing shows, boolean named, boolean stationAlive, long second) {
+        tellReport(holds, shows, named, stationAlive, second, false);
+    }
+
+    private void tellReport(Address holds, Restore.Doing shows, boolean named, boolean stationAlive, long second,
+            boolean first) {
         book.tell(name(), () -> {
             Address is = named ? holds : lastKnown(holds);
             Restore.Observation at = observation(is, shows);
             Restore.Observation seen = new Restore.Observation(at.address(), at.relayed(), at.direct(), at.anyRelay(),
                 shows, named);
-            return new RoomEvent.Seen(seen, heard(stationAlive), RoomEvent.From.REPORT, false);
+            return new RoomEvent.Seen(seen, heard(stationAlive), RoomEvent.From.REPORT, first);
         }, second);
     }
 
