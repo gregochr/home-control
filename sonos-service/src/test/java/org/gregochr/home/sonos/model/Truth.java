@@ -41,11 +41,17 @@ final class Truth extends Ledger {
         }
     }
 
+    /** Whether silence was pressed for any of them after {@code at}: "a play that runs late" after it is not music. */
+    boolean silencePressedAfter(List<Integer> group, long at) {
+        return group.stream().anyMatch(number -> room(number).silenced && room(number).silencedAt - at > 0);
+    }
+
     /** A deck play, next, previous, favourite, item or stream (R2); it starts a new play of a person. */
     void pressedMusic(List<Integer> group, long now, boolean newPlay) {
         for (int number : group) {
             Room room = room(number);
-            // Section 1, ORDER: "a press older than the last intent changes nothing".
+            // Section 1, LAST INTENT: "the later of the two is the last intent", the press counted from {@code now}:
+            // "when it RAN, if it ran, else from when it was pressed".
             if (room.why == Room.Why.PERSON_STOPPED && room.stoppedAt - now > 0
                     || room.silenced && room.silencedAt - now > 0) {
                 continue;
@@ -91,6 +97,12 @@ final class Truth extends Ledger {
         for (int number : group) {
             Room room = room(number);
             if (!room.silenced) {
+                // A play that ran after the person's stop is the later of the two: "a toggle that runs as Play after
+                // the speaker stopped is music (evening K1)".
+                if (room.why == Room.Why.PERSON_STOPPED) {
+                    room.why = Room.Why.NEVER;
+                    room.over = false;
+                }
                 room.pressAt = now;
                 room.tries = 0;
                 room.cause = Room.Cause.PERSON_CAN_STOP;

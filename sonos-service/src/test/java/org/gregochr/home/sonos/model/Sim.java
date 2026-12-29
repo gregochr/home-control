@@ -310,7 +310,8 @@ final class Sim {
             Press press = presses.get(i);
             if (press.id().equals(transport.running)) {
                 if (press.toggle() && press.music() != play && latestForItsRooms(i)) {
-                    meant(press.group(), play, press.at(), "DECK_TOGGLE, sent as pause");
+                    // "The press counts from when it RAN".
+                    meant(press.group(), play, world.now(), "DECK_TOGGLE, sent as pause");
                     presses.set(i, new Press(press.id(), press.group(), play, true, press.at()));
                 }
                 return;

@@ -159,12 +159,19 @@ final class EveningPlayer {
             }
             default -> {
                 service.queued(room, false);
-                service.asked(room);
-                truth.pressedMusic(group, pressedAt.get(room), true);
-                truth.pressRan(group, stage.world.now());
-                playHeld(speaker, group);
+                queuedPlayRuns(speaker, group);
             }
         }
+    }
+
+    /** The toggle that waited runs as Play: it counts from now, unless a newer pause was pressed meanwhile. */
+    private void queuedPlayRuns(Speaker speaker, List<Integer> group) {
+        service.asked(speaker.number);
+        if (!truth.silencePressedAfter(group, pressedAt.get(speaker.number))) {
+            truth.pressedMusic(group, stage.world.now(), true);
+            truth.pressRan(group, stage.world.now());
+        }
+        playHeld(speaker, group);
     }
 
     private void atTheSpeaker(Step step) {
