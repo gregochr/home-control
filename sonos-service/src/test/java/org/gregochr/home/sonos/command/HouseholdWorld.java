@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.gregochr.home.sonos.evening.Evening.Address;
 
@@ -42,6 +43,8 @@ abstract class HouseholdWorld implements ShellWorld {
     final Set<String> excused;
     long t;
     int slow = 3;
+    /** A targeted story (section 13): a timed-out call lands after a newer load of its address, nearly always. */
+    boolean targeted;
     long judgements;
     long regroupedAt = -HOUR;
     /** How late the next person's act is told, or null for as late as chance has it. */
@@ -102,7 +105,7 @@ abstract class HouseholdWorld implements ShellWorld {
         if (forced != null) {
             return forced;
         }
-        boolean fromOutside = event instanceof RoomEvent.Report || event instanceof RoomEvent.SoundBegins
+        boolean fromOutside = event instanceof RoomEvent.Seen || event instanceof RoomEvent.SoundBegins
             || event instanceof RoomEvent.Judged || event instanceof RoomEvent.Offline;
         return fromOutside && random.nextInt(6) == 0 ? 1 + random.nextInt(25) : 0;
     }
@@ -112,7 +115,7 @@ abstract class HouseholdWorld implements ShellWorld {
         if (told.what() instanceof RoomEvent.Answered answer && answer.how() != null) {
             diary.movingSeen = false;
             diary.answerSeq = told.at().seq();
-        } else if (told.what() instanceof RoomEvent.Report report && told.at().seq() > diary.answerSeq
+        } else if (told.what() instanceof RoomEvent.Seen report && told.at().seq() > diary.answerSeq
                 && (report.seen().doing() == PLAYING || report.seen().doing() == TRANSITIONING)) {
             diary.movingSeen = true;
         }
@@ -220,13 +223,23 @@ abstract class HouseholdWorld implements ShellWorld {
 
     /** The address is used up (section 2): a landing of an earlier call now looks like anyone's stop. */
     void overtake(EveningRoom room, Address address) {
-        landings.stream().filter(landing -> landing.room() == room && landing.address() == address)
-            .forEach(overtaken::add);
+        passed(landing -> landing.room() == room && landing.address() == address);
     }
 
     /** A new run knows nothing of the last one's calls. */
     void overtakeAll() {
-        overtaken.addAll(landings);
+        passed(landing -> true);
+    }
+
+    private void passed(Predicate<Landing> which) {
+        for (Landing landing : List.copyOf(landings)) {
+            if (which.test(landing) && !overtaken.contains(landing)) {
+                Landing now = targeted ? new Landing(landing.room(), landing.address(), t + 1 + random.nextInt(15))
+                    : landing;
+                landings.set(landings.indexOf(landing), now);
+                overtaken.add(now);
+            }
+        }
     }
 
     boolean sounding(EveningRoom room) {
@@ -245,7 +258,7 @@ abstract class HouseholdWorld implements ShellWorld {
         EveningRoom room = landing.room();
         trace(room, "a timed-out call lands " + landing.address());
         // A call that a later one has passed is mostly lost, not merely late.
-        if (overtaken.contains(landing) && !chance(4)) {
+        if (overtaken.contains(landing) && (targeted ? chance(10) : !chance(4))) {
             overtaken.remove(landing);
             return;
         }
@@ -256,12 +269,17 @@ abstract class HouseholdWorld implements ShellWorld {
         diaries.get(room.leader).allowed(t);
         if (overtaken.remove(landing)) {
             diaries.get(room.leader).excuseSilence(
-                "a timed-out call lands that nothing could know for ours: its address used up, or a new run");
+                Diary.STALE + " that nothing could know for ours: its address used up, or a new run");
         }
         room.report(stationAlive(room), t);
     }
 
     void lands(EveningRoom room, Address address) {
+        if (targeted) {
+            // Held until something has passed it.
+            landings.add(new Landing(room, address, t + 660));
+            return;
+        }
         if (chance(3)) {
             return;
         }

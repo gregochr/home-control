@@ -17,6 +17,8 @@ final class Diary {
     static final long OWED_FOR = 600;
     /** A lost listener is judged 30 s after it went, and the debt's age starts there. */
     static final long JUDGED_LATE = 30;
+    /** The start of the name of the one silence a stale call is excused. */
+    static final String STALE = "a timed-out call lands";
     private static final long UNKNOWN = Long.MAX_VALUE;
 
     /** What a person can do at the speaker. */
@@ -79,6 +81,8 @@ final class Diary {
     private final Set<String> excused;
     /** Why silence now, should check 4 find it, is not to be held against the service; or null. */
     private String silenceExcuse;
+    /** Whether a stale call's one silence has been given: quiet, then, until play is pressed. */
+    private boolean staleQuiet;
 
     Diary(Set<String> excused) {
         this.excused = excused;
@@ -174,6 +178,7 @@ final class Diary {
         }
         if (silenceExcuse != null) {
             excused.add(silenceExcuse);
+            staleQuiet |= silenceExcuse.startsWith(STALE);
             wantsNothing();
             return null;
         }
@@ -191,6 +196,7 @@ final class Diary {
     }
 
     void pressed(long second, boolean music) {
+        staleQuiet &= !music;
         press = new Press(second, music);
     }
 
@@ -210,6 +216,7 @@ final class Diary {
     void acted(Kind kind, long second, long knownAt, Address address, Doing doing, String excuse) {
         Act act = new Act(kind, second, knownAt, address, doing);
         act.excuse = excuse;
+        staleQuiet &= kind != Kind.START;
         acts.add(act);
         if (kind == Kind.STOP && press != null) {
             press.stops++;
@@ -304,7 +311,7 @@ final class Diary {
         // Shutdown's one load may come after the five (section 8: "after 5 tries unless closing").
         boolean endless = arrived && ++restores > (closing ? 6 : 5);
         if (wrong == null) {
-            wrong = quiet;
+            wrong = staleQuiet ? "check 2: a restore after the one silence of a stale call, no play since" : quiet;
         }
         return wrong == null && endless ? "check 3: restore " + restores + " since anything allowed one" : wrong;
     }

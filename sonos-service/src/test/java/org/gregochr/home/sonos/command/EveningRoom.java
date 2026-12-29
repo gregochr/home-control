@@ -125,9 +125,14 @@ final class EveningRoom {
     }
 
     void report(boolean stationAlive, long second) {
+        report(stationAlive, second, false);
+    }
+
+    /** A report; {@code first} says it is a new subscription's first. */
+    void report(boolean stationAlive, long second, boolean first) {
         if (reachable) {
             said = doing;
-            tell(new RoomEvent.Report(observation(), heard(stationAlive)), second);
+            tell(new RoomEvent.Seen(observation(), heard(stationAlive), RoomEvent.From.REPORT, first), second);
         }
     }
 

@@ -60,12 +60,15 @@ sealed interface RoomEvent {
     record OtherPlayed() implements RoomEvent {
     }
 
-    /** The speaker reports; its number is the notify's. {@code heard} was counted when the report was taken. */
-    record Report(Observation seen, Evidence heard) implements RoomEvent {
-    }
+    /** How a speaker is seen: it reports, or it is read. */
+    enum From { REPORT, READ }
 
-    /** A read of the speaker, answered or not: the Told's mark is when it began. */
-    record Read(Observation seen, long ended) implements RoomEvent {
+    /**
+     * The speaker is seen: what it says, however it was asked (section 12). Its number is the notify's or the read's;
+     * a read's Mark is taken when it begins, so that what is told while it runs comes after it. {@code heard} was
+     * counted as it was seen. {@code first} says it is a new subscription's first report, a state and no change.
+     */
+    record Seen(Observation seen, Evidence heard, From from, boolean first) implements RoomEvent {
     }
 
     /** Audio began to reach a listener of a room that says it plays. */

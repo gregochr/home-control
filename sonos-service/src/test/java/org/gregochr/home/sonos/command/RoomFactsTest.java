@@ -161,17 +161,17 @@ class RoomFactsTest {
 
     @Test
     void theFirstWordAfterASpellDatesTheDebtAndTheNextDoesNot() {
-        Room room = room().at(1, offline(Doing.PLAYING)).at(100, read(RELAY, Doing.STOPPED, 100));
+        Room room = room().at(1, offline(Doing.PLAYING)).at(100, read(RELAY, Doing.STOPPED));
 
         assertThat(room.owed().from()).isEqualTo(seconds(100));
         assertThat(room.owed().due()).isEqualTo(seconds(110));
-        assertThat(room.at(120, read(RELAY, Doing.STOPPED, 120)).owed().from()).isEqualTo(seconds(100));
+        assertThat(room.at(120, read(RELAY, Doing.STOPPED)).owed().from()).isEqualTo(seconds(100));
     }
 
     @Test
     void evidenceCountedFromAnotherMomentIsNoEvidence() {
         Room room = room().at(1, offline(Doing.PLAYING))
-            .at(100, new RoomEvent.Report(seen(RELAY, Doing.PLAYING), listening()));
+            .at(100, new RoomEvent.Seen(seen(RELAY, Doing.PLAYING), listening(), RoomEvent.From.REPORT, false));
 
         assertThat(room.owed()).isNotNull();
         assertThat(room.reports(101, RELAY, Doing.PLAYING, listening()).owed()).isNull();
@@ -249,8 +249,9 @@ class RoomFactsTest {
             .at(0, plainPlay(RELAY)).answered(0, Delivery.ANSWERED, false);
 
         assertThat(room.facts().heardAt()).isZero();
+        room.at(1, report(RELAY, Doing.TRANSITIONING)).at(14, read(RELAY, Doing.STOPPED));
         assertThat(room.decide(14, seen(RELAY, Doing.STOPPED), nobody()))
-            .isEqualTo(new Restore.Leave(Why.STOPPED_BY_PERSON));
+            .isEqualTo(new Restore.Leave(Why.SILENCED));
     }
 
     @Test
@@ -300,7 +301,7 @@ class RoomFactsTest {
             .at(11, report(RELAY, Doing.TRANSITIONING)).at(12, report(RELAY, Doing.PLAYING));
         assertThat(playing.facts().last()).isEqualTo(Last.SILENCE);
         Room read = room().at(0, report(RELAY, Doing.PLAYING)).refused(10, false)
-            .at(11, read(RELAY, Doing.STOPPED, 11)).at(12, report(RELAY, Doing.PLAYING));
+            .at(11, read(RELAY, Doing.STOPPED)).at(12, report(RELAY, Doing.PLAYING));
         assertThat(read.facts().last()).isEqualTo(Last.MUSIC);
     }
 

@@ -85,7 +85,10 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
         return one.number() == other.number() && one.room().equals(other.room())
             && one.what().getClass() == other.what().getClass()
             && !(one.what() instanceof RoomEvent.Judged first && other.what() instanceof RoomEvent.Judged second
-                && first.cause() != second.cause());
+                && first.cause() != second.cause())
+            // A read and a notify are numbered apart.
+            && !(one.what() instanceof RoomEvent.Seen seen && other.what() instanceof RoomEvent.Seen again
+                && seen.from() != again.from());
     }
 
     /** The presses that ran and did nothing: as though they had never been. */

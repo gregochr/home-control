@@ -53,7 +53,6 @@ final class RoomChange {
     long restoreUntil;
     long loadedAt;
     String lastKey;
-    boolean ownStop;
 
     RoomChange(RoomFacts facts, Mark at, long number) {
         this.at = at;
@@ -90,22 +89,20 @@ final class RoomChange {
         restoreUntil = facts.restoreUntil();
         loadedAt = facts.loadedAt();
         lastKey = facts.lastKey();
-        ownStop = facts.ownStop();
     }
 
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere, pausedSince,
             missed, followsSince, regroupedAt, leads, waiting, judging, closing, resignedAt, address, awaitingWord,
             wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, before, restoreUntil,
-            loadedAt, lastKey, ownStop);
+            loadedAt, lastKey);
     }
 
     void apply(RoomEvent what) {
         switch (what) {
             case RoomEvent.Press press -> press(press);
             case RoomEvent.PressRan ran -> ran(ran);
-            case RoomEvent.Report report -> report(report);
-            case RoomEvent.Read read -> read(read);
+            case RoomEvent.Seen seen -> seen(seen);
             case RoomEvent.SoundBegins sound -> pay(sound.seen(), sound.heard());
             default -> applyRest(what);
         }
@@ -130,7 +127,6 @@ final class RoomChange {
         kept = null;
         before = null;
         leads = false;
-        ownStop = false;
         loads.clear();
         unanswered.clear();
         regroupedAt = now;
@@ -169,19 +165,14 @@ final class RoomChange {
         return true;
     }
 
-    /** What any look at the speaker shows, reported or read. */
+    /** What any look at the speaker shows. */
     private void looked(Observation seen) {
         if (address != null && !address.equals(seen.address())) {
             // Another address: what was given up on is no longer there.
             resignedAt = RoomFacts.NEVER;
         }
         address = seen.address();
-        if (seen.doing() == Doing.STOPPED) {
-            stoppedAt = now;
-        }
-        if (seen.doing() == Doing.STOPPED || seen.doing() == Doing.PAUSED) {
-            quietAt = now;
-        }
+        since(seen);
         if (seen.doing() == Doing.PLAYING) {
             // Seen playing there: it has arrived.
             unanswered.remove(seen.address());
@@ -190,9 +181,39 @@ final class RoomChange {
         }
     }
 
-    private void report(RoomEvent.Report report) {
-        Observation seen = report.seen();
-        final boolean first = word();
+    /** Since when it follows another player, and when it was last seen quiet. */
+    private void since(Observation seen) {
+        if (seen.address() == null || !seen.address().startsWith("x-rincon:")) {
+            followsSince = RoomFacts.NEVER;
+        } else if (followsSince == RoomFacts.NEVER) {
+            followsSince = now;
+        }
+        if (seen.doing() == Doing.STOPPED) {
+            stoppedAt = now;
+        }
+        if (seen.doing() == Doing.STOPPED || seen.doing() == Doing.PAUSED) {
+            quietAt = now;
+        }
+    }
+
+    /** Whether a read was answered; one that was not says nothing. */
+    private boolean answered(Observation seen) {
+        if (seen.address() == null) {
+            missed++;
+            return false;
+        }
+        missed = 0;
+        judging = false;
+        return true;
+    }
+
+    /** The speaker, reported or read: one and the same, and what a stop was is found here and nowhere else. */
+    private void seen(RoomEvent.Seen what) {
+        Observation seen = what.seen();
+        if (what.from() == RoomEvent.From.READ && !answered(seen)) {
+            return;
+        }
+        final boolean spellWord = word();
         final Doing was = said;
         final Doing wasSettled = settled;
         said = seen.doing();
@@ -205,46 +226,45 @@ final class RoomChange {
             return;
         }
         switch (seen.doing()) {
-            case PLAYING -> reportedPlaying(seen, report.heard(), wasSettled, first);
-            case PAUSED -> reportedPaused(was);
-            case STOPPED -> reportedStopped(seen, report.heard(), was);
+            case PLAYING -> playingSeen(what, wasSettled, spellWord);
+            case PAUSED -> pausedSeen(what, was);
+            case STOPPED -> stoppedSeen(what, was, spellWord);
             case TRANSITIONING -> {
                 // Opening says nothing of anyone's doing.
             }
         }
     }
 
-    private void reportedPaused(Doing was) {
+    private void pausedSeen(RoomEvent.Seen what, Doing was) {
         if (pauseExplains) {
             pauseExplains = false;
             return;
         }
         playExplains = false;
         wish = wish.silenceReached();
-        if (was != Doing.PAUSED) {
+        if (was != Doing.PAUSED && !what.first()) {
             wish = wish.did(Wish.Kind.PAUSE, now);
         }
     }
 
-    private void reportedStopped(Observation seen, Evidence heard, Doing was) {
-        boolean ours = !loads.isEmpty();
+    /**
+     * A stop is ours (our pause, our load not yet answered, or one the debt's cause excuses until a restore of it has
+     * been answered), or it is no change, or it is a person's.
+     */
+    private void stoppedSeen(RoomEvent.Seen what, Doing was, boolean spellWord) {
         if (pauseExplains) {
             pauseExplains = false;
             return;
         }
-        if (ours) {
-            ownStop = true;
-            return;
-        }
-        boolean stopping = was == Doing.PLAYING || was == Doing.TRANSITIONING;
-        // A new stop is not the one of ours that the speaker stood in; the same one told again is.
-        ownStop &= !stopping;
-        if (exempt(seen, heard)) {
+        if (!loads.isEmpty() || exempt(what.seen(), what.heard())) {
             return;
         }
         playExplains = false;
         wish = wish.silenceReached();
-        if (stopping) {
+        boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !what.first();
+        // A read can't say when: music pressed since it was last heard makes an old stop older than the press.
+        boolean older = what.from() == RoomEvent.From.READ && owed != null && facts().otherPressSinceHeard(owed);
+        if (stopping && !older) {
             wish = wish.did(Wish.Kind.STOP, now);
         }
     }
@@ -262,10 +282,10 @@ final class RoomChange {
         return !first && (press.ranAt() == RoomFacts.NEVER || quietAt - press.ranAt() >= 0);
     }
 
-    private void reportedPlaying(Observation seen, Evidence evidence, Doing wasSettled, boolean first) {
-        playing(seen);
-        pay(seen, evidence);
-        if (aStart(wasSettled, first)) {
+    private void playingSeen(RoomEvent.Seen what, Doing wasSettled, boolean spellWord) {
+        playing(what.seen());
+        pay(what.seen(), what.heard());
+        if (!what.first() && aStart(wasSettled, spellWord)) {
             wish = wish.did(Wish.Kind.START, now);
         }
         playExplains = false;
@@ -278,8 +298,10 @@ final class RoomChange {
         if (owed == null) {
             sounds = RoomFacts.heard(seen, evidence);
         } else {
-            // A room that no longer leads this music is not where it would sound.
-            sounds = leads && Restore.sound(owed, seen, evidence, now);
+            // A room that no longer leads this music is not where it would sound, and the relay's dies with shutdown.
+            // Nor is what the load was to replace, still playing: its load has not been seen (section 1).
+            sounds = leads && !(closing && seen.relayed()) && !Restore.wasThere(seen, owed)
+                && Restore.sound(owed, seen, evidence, now);
             if (sounds) {
                 owed = null;
                 restoreUntil = RoomFacts.NEVER;
@@ -287,7 +309,6 @@ final class RoomChange {
         }
         if (sounds) {
             heardAt = now;
-            ownStop = false;
         }
     }
 
@@ -318,34 +339,5 @@ final class RoomChange {
             case LOADED -> owed.by() == RoomEvent.By.MOVE && seen.relayed() && !counted.joined();
             case PRESSED, HANDED_BACK -> false;
         };
-    }
-
-    private void read(RoomEvent.Read read) {
-        Observation seen = read.seen();
-        if (seen.address() == null) {
-            missed++;
-            return;
-        }
-        missed = 0;
-        word();
-        judging = false;
-        if (!seen.address().startsWith("x-rincon:")) {
-            followsSince = RoomFacts.NEVER;
-        } else if (followsSince == RoomFacts.NEVER) {
-            followsSince = read.ended();
-        }
-        paused(seen.doing(), read.ended());
-        looked(seen);
-        if (seen.doing() != Doing.TRANSITIONING) {
-            settled = seen.doing();
-        }
-        if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING) {
-            said = seen.doing();
-        } else {
-            pauseExplains = false;
-        }
-        if (!new RoomDebts(this).landed(seen) && seen.doing() == Doing.PLAYING) {
-            playing(seen);
-        }
     }
 }

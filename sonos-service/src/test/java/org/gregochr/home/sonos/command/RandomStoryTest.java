@@ -73,4 +73,27 @@ class RandomStoryTest {
             byName.forEach((name, count) -> assertThat(count).as(name).isLessThanOrEqualTo(COULD_NOT_KNOW.get(name)));
         }
     }
+
+    /**
+     * Section 13: a timed-out call that lands after a newer load of its address was answered, or in a new run, nearly
+     * always. What it excuses is counted apart from the 5 in 100; every other verdict passes.
+     */
+    @Test
+    void noStoryOfAStaleCallBreaksTheFourChecks() {
+        int touched = 0;
+        List<String> found = new ArrayList<>();
+        for (long seed = 0; seed < 400; seed++) {
+            Set<String> excused = new TreeSet<>();
+            String wrong = Household.live(seed, excused, null, true);
+            if (wrong != null) {
+                found.add(wrong);
+            }
+            touched += excused.stream().anyMatch(name -> name.startsWith(Diary.STALE)) ? 1 : 0;
+        }
+        System.out.println("targeted 400, red " + found.size() + ", excused by the stale call " + touched);
+        if (Boolean.getBoolean("stories.report")) {
+            found.forEach(wrong -> System.out.println("stale " + wrong));
+        }
+        assertThat(found).isEmpty();
+    }
 }

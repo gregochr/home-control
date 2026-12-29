@@ -46,14 +46,13 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param restoreUntil when the last restore's wait ends
  * @param loadedAt when a load last went out
  * @param lastKey the station last loaded, or null
- * @param ownStop whether the stop the speaker stands in is our own load's doing, and so nobody's
  */
 record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owed, Kept kept, boolean playedThere,
                  boolean playedElsewhere, long pausedSince, int missed, long followsSince, long regroupedAt,
                  boolean leads, int waiting, boolean judging, boolean closing, long resignedAt, String address,
                  boolean awaitingWord, long wordAt, Map<Long, Sent> loads, Map<String, Sent> unanswered, Doing said,
                  Doing settled, boolean pauseExplains, boolean playExplains, Map<Cause, Long> judged, Before before,
-                 long restoreUntil, long loadedAt, String lastKey, boolean ownStop) {
+                 long restoreUntil, long loadedAt, String lastKey) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -81,12 +80,11 @@ record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owe
      * @param load the load's number, 0 until it is sent
      */
     record Before(long load, Owed owed, Wish wish, boolean playedThere, boolean playedElsewhere, long followsSince,
-                  long restoreUntil, boolean ownStop, long at) {
+                  long restoreUntil, long at) {
 
         /** This, now that the send it was kept for has its number. */
         Before sentAs(long number, long when) {
-            return new Before(number, owed, wish, playedThere, playedElsewhere, followsSince, restoreUntil,
-            ownStop, when);
+            return new Before(number, owed, wish, playedThere, playedElsewhere, followsSince, restoreUntil, when);
         }
     }
 
@@ -100,7 +98,7 @@ record RoomFacts(Wish wish, long heardAt, long stoppedAt, long quietAt, Owed owe
     static RoomFacts fresh() {
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, null, null, false, false, NEVER, 0, NEVER, NEVER, true,
             0, false, false, NEVER, null, false, NEVER, Map.of(), Map.of(), null, null, false, false, Map.of(), null,
-            NEVER, NEVER, null, false);
+            NEVER, NEVER, null);
     }
 
     Last last() {

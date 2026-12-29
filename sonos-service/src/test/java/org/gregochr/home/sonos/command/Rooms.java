@@ -114,9 +114,14 @@ final class Rooms {
             return facts.owed() == null ? heard : from(facts.owed(), heard);
         }
 
+        /** A read, with this evidence, as the shell tells one before it asks. */
+        Room reads(long second, String address, Doing doing, Evidence heard) {
+            return at(second, new RoomEvent.Seen(seen(address, doing), counted(heard), RoomEvent.From.READ, false));
+        }
+
         /** A report heard with this evidence. */
         Room reports(long second, String address, Doing doing, Evidence heard) {
-            return at(second, new RoomEvent.Report(seen(address, doing), counted(heard)));
+            return at(second, new RoomEvent.Seen(seen(address, doing), counted(heard), RoomEvent.From.REPORT, false));
         }
     }
 
@@ -163,11 +168,15 @@ final class Rooms {
     }
 
     static RoomEvent report(String address, Doing doing) {
-        return new RoomEvent.Report(seen(address, doing), nobody());
+        return new RoomEvent.Seen(seen(address, doing), nobody(), RoomEvent.From.REPORT, false);
     }
 
-    static RoomEvent read(String address, Doing doing, long second) {
-        return new RoomEvent.Read(seen(address, doing), seconds(second));
+    static RoomEvent read(String address, Doing doing) {
+        return look(seen(address, doing));
+    }
+
+    static RoomEvent look(Observation seen) {
+        return new RoomEvent.Seen(seen, nobody(), RoomEvent.From.READ, false);
     }
 
     static RoomEvent plainPlay(String address) {

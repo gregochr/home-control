@@ -30,7 +30,12 @@ final class Household extends HouseholdDeck {
      * @return the first thing a check found wrong, or null
      */
     static String live(long seed, Set<String> excused, StringBuilder log) {
+        return live(seed, excused, log, false);
+    }
+
+    static String live(long seed, Set<String> excused, StringBuilder log, boolean targeted) {
         Household household = new Household(seed, excused, log);
+        household.targeted = targeted;
         household.play();
         return household.wrong;
     }
@@ -368,7 +373,7 @@ final class Household extends HouseholdDeck {
             } else {
                 diary.wantsNothing();
             }
-            room.report(stationAlive(room), t);
+            room.report(stationAlive(room), t, true);
             if (EveningRoom.relay(room.address) && moving(room) && room.reachable) {
                 judge(room, Restore.Cause.LEFT_OVER, t);
             }

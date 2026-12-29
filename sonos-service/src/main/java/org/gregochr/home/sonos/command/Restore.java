@@ -417,7 +417,7 @@ final class Restore {
         return theLoad(facts, owed, seen, heard, now);
     }
 
-    /** Rows 19 to 21: the speaker holds one of our two addresses. */
+    /** Rows 19 and 20: the speaker holds one of our two addresses. What a stop was, the facts have said already. */
     private static Decision holdingOurs(RoomFacts facts, Owed owed, Observation seen, Evidence heard, long now) {
         if (seen.doing() == Doing.PLAYING && (seen.direct()
                 || !facts.closing() && sound(owed, seen, heard, now))) {
@@ -426,49 +426,7 @@ final class Restore {
         if (seen.doing() == Doing.PAUSED && !facts.pausedBeforePress()) {
             return new Leave(Why.PAUSED);
         }
-        if (seen.doing() == Doing.STOPPED && !facts.quickStop() && personsStop(facts, owed, heard, now)) {
-            return new Leave(Why.STOPPED_BY_PERSON);
-        }
         return theLoad(facts, owed, seen, heard, now);
-    }
-
-    /** Whether a stop found by a read is a person's, as the cause's column says. */
-    static boolean personsStop(RoomFacts facts, Owed owed, Evidence heard, long now) {
-        // A stop of our own is nobody's; and music pressed since it was last heard makes an old stop older than it.
-        if (facts.ownStop() || facts.otherPressSinceHeard(owed)) {
-            return false;
-        }
-        if (owed.by() != RoomEvent.By.PRESS) {
-            return byItsColumn(owed, heard);
-        }
-        // A press in a room with sound is heard at the press; else only a load or a press has the 30 s.
-        boolean thirty = owed.restored() || owed.cause() == Cause.LOADED || owed.cause() == Cause.PRESSED;
-        return facts.heardSincePress() || thirty && quickStopGone(facts, owed, now) || byItsColumn(owed, heard);
-    }
-
-    private static boolean byItsColumn(Owed owed, Evidence heard) {
-        if (owed.restored()) {
-            // Judged as after any load: what excused a stop for its cause is over.
-            return owed.movedSounding() && heard.joined();
-        }
-        return switch (owed.cause()) {
-            case LOADED -> owed.movedSounding() && heard.joined();
-            case LISTENER_LOST -> heard.ending() == Ended.BY_SPEAKER;
-            case HANDED_BACK -> true;
-            // What was heard has paid its debt; a station that failed and a room left over never stop by a person.
-            case PRESSED, OUT_OF_REACH, STATION_FAILED, LEFT_OVER -> false;
-        };
-    }
-
-    /**
-     * Whether the one stop after a press that may be undone is no longer to be had: used up, or too late. Nothing
-     * pressed since the debt's load.
-     */
-    private static boolean quickStopGone(RoomFacts facts, Owed owed, long now) {
-        boolean pressedSince = facts.pressedAt() != RoomFacts.NEVER && facts.pressedAt() - owed.from() > 0;
-        Wish.Press press = facts.wish().press();
-        boolean undone = press != null && facts.wish().undone() == press.number();
-        return !pressedSince && (undone || now - facts.pressedAt() > RoomFacts.QUICK);
     }
 
     /** Rows 22 to 24: the wait, the limit and the load. */

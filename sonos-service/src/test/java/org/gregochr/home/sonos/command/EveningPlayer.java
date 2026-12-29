@@ -389,7 +389,7 @@ final class EveningPlayer implements ShellWorld {
         closed = false;
         shell.restart();
         room.listener = false;
-        report(room);
+        room.report(alive, t, true);
         if (room.address == Address.RADIO_RELAY && (room.doing == PLAYING || room.doing == TRANSITIONING)) {
             judge(room, Restore.Cause.LEFT_OVER, t);
         }

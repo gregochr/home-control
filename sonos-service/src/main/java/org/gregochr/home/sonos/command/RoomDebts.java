@@ -47,8 +47,7 @@ final class RoomDebts {
     /** What the send may change, kept so that one that never arrived gives it all back. */
     private void keepBefore(long load) {
         room.before = new RoomFacts.Before(load, room.owed, room.wish, room.playedThere, room.playedElsewhere,
-            room.followsSince, room.restoreUntil, room.ownStop,
-            room.now);
+            room.followsSince, room.restoreUntil, room.now);
     }
 
     private void sent(String key, String address, Loaded loaded) {
@@ -56,7 +55,6 @@ final class RoomDebts {
         room.loadedAt = room.now;
         room.lastKey = key;
         room.kept = null;
-        room.ownStop = false;
     }
 
     /** What the service and the relay say of a room's debt. */
@@ -139,6 +137,8 @@ final class RoomDebts {
         room.owed = room.owed.answered(answer.how());
         if (answer.how() == Delivery.ANSWERED && !answer.failed() && room.owed.tries() > 0) {
             room.owed = room.owed.restoreAnswered();
+            // From here a stop is someone's only once it has been seen moving since this answer.
+            room.said = null;
         }
         if (answer.failed()) {
             room.owed = room.owed.dueAt(room.now);
@@ -157,7 +157,6 @@ final class RoomDebts {
         room.playedElsewhere = was.playedElsewhere();
         room.followsSince = was.followsSince();
         room.restoreUntil = was.restoreUntil();
-        room.ownStop = was.ownStop();
         // What a person or a press has done since the send stands.
         if (room.wish.act() == null) {
             room.wish = room.wish.withAct(was.wish().act());
@@ -199,7 +198,6 @@ final class RoomDebts {
         Owed was = room.owed;
         // The open debt's own load keeps the debt whole; another's makes a new one of what was loaded last.
         room.owed = was != null && was.address().equals(sent.address()) ? was.landed(room.now) : landedAsNew(sent);
-        room.ownStop = true;
         since();
         return true;
     }
