@@ -223,15 +223,21 @@ final class Household extends HouseholdDeck {
         if (doing == STOPPED && chance(3)) {
             room.address = Address.EMPTY;
         }
+        // A speaker that holds nothing plays nothing; what was drawn is still drawn from, so that nothing reshuffles.
+        boolean holds = room.address != Address.EMPTY;
+        room.doing = holds ? doing : STOPPED;
         trace(room, "back " + doing + " " + room.address);
         if (doing == TRANSITIONING) {
-            settling.put(room, t + 1 + next(60));
+            long due = t + 1 + next(60);
+            if (holds) {
+                settling.put(room, due);
+            }
         }
-        if (doing == PAUSED) {
+        if (doing == PAUSED && holds) {
             diaries.get(room.number).wantsNothing();
         }
         room.report(stationAlive(room), t);
-        if (doing == PLAYING && chance(2)) {
+        if (doing == PLAYING && chance(2) && holds) {
             room.connect(stationAlive(room), t);
         }
     }
