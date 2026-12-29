@@ -138,6 +138,13 @@ final class Diary extends Checks {
         }
     }
 
+    /** A plain play ran on a room that has sound: it is heard at the press (section 2). */
+    void heardAtThePress() {
+        if (press != null) {
+            press.heard = true;
+        }
+    }
+
     void pressed(long second, boolean music) {
         staleQuiet &= !music;
         press = new DiaryPress(second, music);

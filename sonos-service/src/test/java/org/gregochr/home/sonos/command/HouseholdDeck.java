@@ -202,6 +202,9 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
 
     void playRuns(EveningRoom room, long press, boolean timesOut) {
         ran(room, press, RoomEvent.Did.PLAYED);
+        if (sounding(room)) {
+            diaries.get(room.number).heardAtThePress();
+        }
         long load = room.plainPlay(EveningRoom.at(t), t);
         if (timesOut) {
             overUnseenPause(room);
