@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -12,6 +13,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RoomStates;
 
@@ -44,14 +46,14 @@ final class PlayRelay {
         if (offer != null) {
             note(coordinator(run), spec, offer.source().favouriteUri());
         }
-        PlayLoad load = new PlayLoad(states, station);
+        PlayLoad load = new PlayLoad(states, station, ownAddress(spec, station));
         return new PlayMark() {
             @Override
             public void begin(PlayerId coordinator) {
                 relay.begin(coordinator, offer == null ? null : offer.source().relayUri());
                 // With an offer, which address is sent is decided in the gate, below.
                 if (offer == null) {
-                    load.sending(coordinator, station == null ? null : station.uri());
+                    load.sendingDirect(coordinator);
                 }
             }
 
@@ -67,7 +69,9 @@ final class PlayRelay {
 
             @Override
             public RelaySource relay() {
-                return offer == null ? null : offer.source();
+                // A play that cannot use the relay sends the favourite's own address: it says so first.
+                return offer == null ? null : offer.source().telling(failure -> load.instead(
+                    offer.source().favouriteUri(), failure == null || neverLoaded(failure)));
             }
 
             @Override
@@ -79,32 +83,38 @@ final class PlayRelay {
                     load.sending(coordinator, offer.source().relayUri());
                     return relayed.get();
                 }, () -> {
-                    load.sending(coordinator, station == null ? null : station.uri());
+                    load.sendingDirect(coordinator);
                     return direct.get();
                 });
             }
 
             @Override
             public void played(PlayerId coordinator, PlaySpec played, FavouritePlay result) {
-                mark(coordinator, played, result, load);
+                mark(coordinator, played, result);
                 relay.played(coordinator, played, result, offer);
             }
         };
     }
 
-    private void mark(PlayerId coordinator, PlaySpec played, FavouritePlay result, PlayLoad load) {
-        switch (played) {
-            case FavouriteSpec favourite -> states.playedFavourite(coordinator, favourite.alias(), result.uri());
-            case StreamSpec stream -> states.playedStream(coordinator, stream.stream().title(), result.uri());
-            case ItemSpec item -> {
-                // State reads the item from the speaker's address; a station's record, written before the load, has
-                // it name no favourite. The relay lets go of the room, or takes note of it.
-                if (item.isStation() && !result.relayed()) {
-                    // A play that could not use the relay gave the speaker the station's own address.
-                    load.addressed(result.uri());
-                }
-            }
+    private void mark(PlayerId coordinator, PlaySpec played, FavouritePlay result) {
+        // State reads an item from the speaker's address; a station's note, written before the load, has it name no
+        // favourite. The relay lets go of the room, or takes note of it.
+        if (played instanceof FavouriteSpec favourite) {
+            states.playedFavourite(coordinator, favourite.alias(), result.uri());
+        } else if (played instanceof StreamSpec stream) {
+            states.playedStream(coordinator, stream.stream().title(), result.uri());
         }
+    }
+
+    /** The address a play sends when the relay has no part, as far as it is known beforehand. */
+    private String ownAddress(PlaySpec spec, Favourite station) {
+        return switch (spec) {
+            case StreamSpec stream -> stream.stream().uri();
+            case FavouriteSpec favourite -> states.catalogue().favourites().stream()
+                .filter(entry -> entry.id().equals(favourite.favouriteId())).map(Catalogue.FavouriteEntry::uri)
+                .filter(Objects::nonNull).findFirst().orElse(null);
+            case ItemSpec _ -> station == null ? null : station.uri();
+        };
     }
 
     private void ended(PlayerId coordinator, PlayLoad load, CallResult<FavouritePlay> result) {
@@ -114,7 +124,7 @@ final class PlayRelay {
         if (never) {
             relay.unstamp(coordinator);
         }
-        load.ended(coordinator, result, never);
+        load.ended(result, never);
     }
 
     /**

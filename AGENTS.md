@@ -524,12 +524,15 @@ Where a decision has an architecture decision record, the entry links to it (`do
   (STEP-12B section 3). A station is also an item (`global-player` / `station`) played by its number with no favourite:
   its relay name is `/radio/global_svc_<n>`, its identity is service 279 and the number (never the whole address, which
   a speaker rewrites), it counts as a favourite's play does, and it names no `favourite` in state (for a direct play that
-  is remembered in memory only: not across a restart or a change of leader). It is called by the
+  is remembered in memory only, not across a restart). It is called by the
   caller's `title`, else by a favourite of the station, else by its id, and later loads of the same music keep that
-  title (in memory; after a restart the favourite's name or the id). The title and the null `favourite` belong to one
-  load of one player (`LoadRecords`): written before the load is sent, taken back only if the outcome says nothing was
-  loaded, and ended by other media only once the speaker has reported the loaded address (STEP-11 3.5's rule); a player
-  takes its leader's title, and no mark, when it joins a group. Identity and state never depend on
+  title (in memory; after a restart the favourite's name or the id). `LoadRecords` keeps, for each player, the last
+  eight addresses sent to it, each noted before its send (a relay try and its direct fallback are two), and the
+  speaker's reports pick: the newest note of the reported address decides the null `favourite`, and the newest note of a
+  station its title. An outcome that loaded nothing takes away its own note only. Other media takes away the notes the
+  speaker has already reported, not the unreported ones, and a note older than a reported one is dropped 10 seconds
+  after that report, so a late report still matches. A player takes its leader's notes, without the mark, when it joins
+  a group; only its own reports end them, and a change of topology alone does not. Identity and state never depend on
   it, and `shuffle` is ignored. A station address
   can carry a token, so it is never in state, events, problems, logs or a `toString`. A favourite's play makes the same
   calls as before. A station that no favourite lists is learned from a speaker found playing its address, whoever

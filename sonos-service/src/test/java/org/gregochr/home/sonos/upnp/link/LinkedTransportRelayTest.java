@@ -10,6 +10,7 @@ import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.testing.Fixtures;
@@ -33,6 +34,8 @@ class LinkedTransportRelayTest {
             assertThat(rig.transport.playing(rig.player(1), rig::later)).isInstanceOf(CallResult.Ok.class);
             rig.transport.load(rig.player(1), favourite, RELAY, false, rig::later);
             rig.transport.clear(rig.player(1), rig.later());
+            assertThat(rig.transport.playStation(rig.player(1), GlobalPlayer.station("global_svc_901", "", null),
+                null, rig::later)).isNotNull();
             rig.transport.playFavourite(rig.player(1), "0123456789abcdef",
                 new RelaySource("x-sonosapi-stream:s1", RELAY), rig::later);
 

@@ -9,7 +9,6 @@ package org.gregochr.home.sonos.room;
  * @param favourite the favourite's key, or null for a stream
  * @param streamTitle the stream's title, or null for a favourite
  * @param uri the media URI that was played
- * @param relayed whether that load of a station gave the player the relay's address
  */
 record Played(String favourite, String streamTitle, String uri) {
 

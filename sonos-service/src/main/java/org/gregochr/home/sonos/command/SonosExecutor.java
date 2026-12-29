@@ -99,6 +99,7 @@ public final class SonosExecutor implements CommandExecutor {
                          RelayHook relay, CommandCounts counts) {
         this.relativeLockWait = timing.relativeLockWait();
         this.states = states;
+        states.loads().clockedBy(counts.ticker());
         RampRunners ramps = new RampRunners(transport, states, locks, ramp, counts);
         this.runners = new CommandRunners(transport, states, locks, ramps, new TopologyRunners(transport, states,
             locks, refreshFavourites, waiter, timing.verifyCap(), ramps.ramps(), relay,

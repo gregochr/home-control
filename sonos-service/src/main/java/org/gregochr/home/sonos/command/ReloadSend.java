@@ -57,11 +57,11 @@ final class ReloadSend {
         PlayerId coordinator = spec.coordinator();
         String relayUri = spec.move().relayUri();
         // Taken before Play can go out: what is reported from here on is of this load.
-        Mark stamp = spec.gate().loading(coordinator, relayUri == null ? favourite.uri() : relayUri);
+        String address = relayUri == null ? favourite.uri() : relayUri;
+        Mark stamp = spec.gate().loading(coordinator, address);
         boolean number = GlobalPlayer.isNumber(spec.favourite().id());
         // Written before the load can be reported, so that state never says of it what is not so.
-        LoadRecords.Writing writing = states.loads().writing(coordinator, number ? favourite : null,
-            number ? relayUri == null ? favourite.uri() : relayUri : null);
+        LoadRecords.Writing writing = states.loads().writing(coordinator, number ? favourite : null, address);
         boolean took = false;
         boolean nothing = false;
         try {
@@ -76,6 +76,13 @@ final class ReloadSend {
                 writing.loaded();
             }
             spec.gate().ended(coordinator, took, play);
+        }
+    }
+
+    /** A load of the station's own address that the speaker refused, or never got, is not noted. */
+    private static void forgetUnlessSet(CallResult.Failure<?> failure, LoadRecords.Writing writing) {
+        if (failure.step() == Step.SET_URI && DeviceOutcomes.notDelivered(failure)) {
+            writing.nothingLoaded();
         }
     }
 
@@ -180,19 +187,21 @@ final class ReloadSend {
         }
         // The station's own address is a load of its own to the speaker's reports.
         spec.gate().begin(coordinator, favourite.uri());
-        writing.addressed(favourite.uri());
-        if (hold.load(run, coordinator, favourite, null, true) instanceof CallResult.Ok<Void>) {
+        writing.alsoSending(favourite.uri());
+        CallResult<Void> own = hold.load(run, coordinator, favourite, null, true);
+        if (!(own instanceof CallResult.Failure<Void> refused)) {
             return fellBack;
         }
+        forgetUnlessSet(refused, writing);
         Optional<Playing> now = read(run, spec);
         if (now.isEmpty() || now.get().mediaUri() == null) {
             return owed(failure, true);
         }
-        boolean own = RelayUris.sameMedia(favourite.uri(), now.get().mediaUri());
-        if (!own && !RelayUris.sameMedia(relayTarget, now.get().mediaUri())) {
+        boolean stationSet = RelayUris.sameMedia(favourite.uri(), now.get().mediaUri());
+        if (!stationSet && !RelayUris.sameMedia(relayTarget, now.get().mediaUri())) {
             return new Sent(ReloadSpec.Result.MOVED_ON, failure, false);
         }
-        boolean leftBe = now.get().transport() == TransportState.PAUSED || own && heard(now.get());
+        boolean leftBe = now.get().transport() == TransportState.PAUSED || stationSet && heard(now.get());
         return leftBe ? fellBack : owed(failure, true);
     }
 

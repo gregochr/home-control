@@ -73,6 +73,8 @@ class RelayStationLoadTest {
             assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(NAMED);
             relay.rig.sonos.clearCalls();
 
+            // Long after the relay's address was reported, so no late report of the direct play.
+            relay.advance(Duration.ofSeconds(10));
             reportsOther(relay, 1, FAVOURITE_URI);
 
             assertNamesTheFavourite(relay.reported(1));

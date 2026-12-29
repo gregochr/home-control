@@ -1,15 +1,15 @@
 package org.gregochr.home.sonos.room;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
+import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.GlobalPlayer;
@@ -17,108 +17,133 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Topology;
 
 /**
- * For each player, the station by its number that this service last loaded it with: the address, what it was called,
- * and whether the speaker has said it holds it. Both what state says of it (a play by number names no favourite) and
- * what a later load of the same music is called belong to that one load, so they are kept together and end together.
+ * For each player, the last few addresses this service sent it, and for those of a station played by its number what
+ * that station was called. The speaker's reports pick among them: what state says of an address, and what a later load
+ * of the same station is called.
  *
- * <p>A record is written before the load is sent, so that no report of the load can come before it, and is taken back
- * only if the outcome says nothing was loaded. Until the speaker has reported the address, other media says nothing:
- * it is what the load replaces, or a late report of an earlier load. After that, other media ends the record, as a
- * room's intent ends (docs/STEP-11.md 3.5). A player that joins another group takes its leader's title and no mark:
- * whoever takes the music over calls it what it was called, and names a favourite of its address again.
+ * <p>Every address is noted before it is sent, so that no report of it can come first; the relay's address and the
+ * station's own are two addresses, also when one play sends both. An address is known by the media it names, as
+ * {@link RelayUris#sameMedia} says, and where two loads name the same media the newest decides. A load whose outcome
+ * says nothing was loaded takes its own note away and no other.
  *
- * <p>All in memory, one record for each player at most; a title is a caller's text and an address can carry a token,
+ * <p>A player's own report of media none of its notes names ends the notes it has reported before; those not reported
+ * yet stay, as they may still arrive. A note older than one that has been reported is kept for ten seconds more, for a
+ * late report of it. A player that joins another group takes its leader's notes in place of its own, without their
+ * say over the favourite: whoever takes the music over calls it what it was called, and names a favourite of its
+ * address again.
+ *
+ * <p>All in memory, at most eight notes for each player; a title is a caller's text and an address can carry a token,
  * so no text of this class shows either. Every method is quick and calls nothing, so it may be asked under any lock.
  */
 public final class LoadRecords {
 
+    /** The most notes kept for a player: a press can take two, and presses can follow each other quickly. */
+    static final int KEPT = 8;
+
+    /** How long a note older than a reported one still matches a late report. */
+    private static final long LATE_NANOS = Duration.ofSeconds(10).toNanos();
+
     /** What a player that follows another reports it is loaded with: its leader, not any media. */
     private static final String FOLLOWS = "x-rincon:";
 
-    private static final class Load {
-        private String address;
-        private final String number;
-        private final String title;
+    private static final class Note {
+        private final String address;
+        /** The station as it was sent, if it was played by its number; else null. */
+        private final Favourite station;
         /** Whether state is to name no favourite: the player was loaded as it leads, not only as a follower. */
         private final boolean mark;
         private boolean seen;
+        private long seenAt;
 
-        private Load(String address, String number, String title, boolean mark, boolean seen) {
+        private Note(String address, Favourite station, boolean mark) {
             this.address = address;
-            this.number = number;
-            this.title = title;
+            this.station = station;
             this.mark = mark;
-            this.seen = seen;
         }
 
-        private Load joinedBy() {
-            return new Load(address, number, title, false, seen);
+        private Note joinedBy() {
+            Note copy = new Note(address, station, false);
+            copy.seen = seen;
+            copy.seenAt = seenAt;
+            return copy;
         }
     }
 
-    private final Map<PlayerId, Load> loads = new HashMap<>();
+    private final Map<PlayerId, List<Note>> notes = new HashMap<>();
     private final Map<PlayerId, String> reports = new HashMap<>();
     /** Whom each player of the last household read followed. */
     private final Map<PlayerId, PlayerId> leaders = new HashMap<>();
-    private final Set<Writing> pending = new HashSet<>();
+    private LongSupplier ticker = Ticker.system();
 
-    /** A load on its way: its records are in place, and what they replaced is kept until its outcome is known. */
+    /** One load on its way: the note of the address sent last, which its outcome can take away. */
     public final class Writing {
         private final PlayerId coordinator;
-        private final Map<PlayerId, Load> before = new HashMap<>();
-        private final Map<PlayerId, Load> written = new HashMap<>();
+        private final Favourite station;
+        private final Map<PlayerId, Note> written = new HashMap<>();
 
-        private Writing(PlayerId coordinator) {
+        private Writing(PlayerId coordinator, Favourite station) {
             this.coordinator = coordinator;
+            this.station = station;
         }
 
         /**
-         * The speaker is given another address of the same load: the station's own, after the relay's.
+         * A further address of the same load is about to be sent, the station's own after the relay's; what was
+         * noted before stays.
          *
-         * @param address the address
+         * @param address the address, or null if none is known
          */
-        public void addressed(String address) {
+        public void alsoSending(String address) {
             synchronized (LoadRecords.this) {
-                written.values().forEach(load -> {
-                    load.address = address;
-                    load.seen = false;
+                written.clear();
+                if (address == null) {
+                    return;
+                }
+                for (PlayerId player : withFollowers(coordinator)) {
+                    Note note = new Note(address, station, player.equals(coordinator));
+                    List<Note> list = notes.computeIfAbsent(player, key -> new ArrayList<>());
+                    list.add(note);
+                    if (list.size() > KEPT) {
+                        list.removeFirst();
+                    }
+                    written.put(player, note);
+                }
+            }
+        }
+
+        /** The load is out, or may still arrive: the note stays. */
+        public void loaded() {
+            synchronized (LoadRecords.this) {
+                // Loading the address a player already reports brings no new report.
+                written.forEach((player, note) -> {
+                    if (RelayUris.sameMedia(note.address, reports.get(coordinator))) {
+                        see(note);
+                    }
                 });
             }
         }
 
-        /** The load is out, or may still arrive: the records stay. */
-        public void loaded() {
-            synchronized (LoadRecords.this) {
-                pending.remove(this);
-                // Loading the address a player already reports brings no new report.
-                written.forEach((player, load) -> load.seen |= same(load.address, reports.get(coordinator)));
-            }
-        }
-
         /**
-         * Nothing was loaded: what was there is there still, unless a report has ended it meanwhile.
+         * The address noted last was not loaded.
          *
-         * @return whether a record is back that the load had put aside
+         * @return whether there was a note of it to take away
          */
         public boolean nothingLoaded() {
             synchronized (LoadRecords.this) {
-                pending.remove(this);
-                boolean back = false;
-                for (PlayerId player : players()) {
-                    if (loads.get(player) == written.get(player)) {
-                        put(loads, player, before.get(player));
-                        back |= before.containsKey(player);
-                    }
-                }
-                return back;
+                written.forEach((player, note) -> notes.getOrDefault(player, new ArrayList<>()).remove(note));
+                boolean taken = !written.isEmpty();
+                written.clear();
+                return taken;
             }
         }
+    }
 
-        private Set<PlayerId> players() {
-            Set<PlayerId> players = new LinkedHashSet<>(before.keySet());
-            players.addAll(written.keySet());
-            return players;
-        }
+    /**
+     * Sets the ticker the ten seconds are measured on.
+     *
+     * @param nanos a monotonic count of nanoseconds
+     */
+    public synchronized void clockedBy(LongSupplier nanos) {
+        this.ticker = Objects.requireNonNull(nanos, "nanos");
     }
 
     /** The favourite of the last browse with this hashed id, if it is listed at this URI. */
@@ -134,24 +159,16 @@ public final class LoadRecords {
     }
 
     /**
-     * Notes a load before it is sent.
+     * Notes an address before it is sent.
      *
      * @param coordinator the player that is sent it; those that follow it are given it too
-     * @param station the station loaded by its number, or null for anything else
-     * @param address the address sent, or null for anything else
+     * @param station the station, if it is played by its number; else null
+     * @param address the address, or null if none is known, which notes nothing
      * @return the load on its way, to be told its outcome
      */
-    public synchronized Writing writing(PlayerId coordinator, Favourite station, String address) {
-        Objects.requireNonNull(coordinator, "coordinator");
-        Writing writing = new Writing(coordinator);
-        for (PlayerId player : withFollowers(coordinator)) {
-            Load load = station == null ? null
-                : new Load(address, station.id(), station.title(), player.equals(coordinator), false);
-            put(writing.before, player, loads.get(player));
-            put(writing.written, player, load);
-            put(loads, player, load);
-        }
-        pending.add(writing);
+    public Writing writing(PlayerId coordinator, Favourite station, String address) {
+        Writing writing = new Writing(Objects.requireNonNull(coordinator, "coordinator"), station);
+        writing.alsoSending(address);
         return writing;
     }
 
@@ -166,10 +183,15 @@ public final class LoadRecords {
             return;
         }
         reports.put(player, address);
-        // Those that follow it hold what it holds, and report only that they follow.
-        for (PlayerId each : withFollowers(player)) {
-            heard(loads, each, address);
-            pending.forEach(writing -> heard(writing.before, each, address));
+        Optional<Note> named = newest(player, address);
+        if (named.isEmpty()) {
+            notes.getOrDefault(player, new ArrayList<>()).removeIf(note -> note.seen);
+            return;
+        }
+        see(named.get());
+        // Those that follow it report only that they follow.
+        for (PlayerId follower : withFollowers(player)) {
+            newest(follower, address).ifPresent(this::see);
         }
     }
 
@@ -180,18 +202,16 @@ public final class LoadRecords {
                 PlayerId leader = group.coordinator();
                 PlayerId before = leaders.put(player, leader);
                 if (!leader.equals(player) && !leader.equals(before)) {
-                    Load load = loads.get(leader);
-                    put(loads, player, load == null ? null : load.joinedBy());
+                    List<Note> taken = new ArrayList<>();
+                    notes.getOrDefault(leader, List.of()).forEach(note -> taken.add(note.joinedBy()));
+                    notes.put(player, taken);
                 }
             }));
     }
 
-    /** Whether the player leads a station loaded by its number and the address is one of that station's. */
+    /** Whether what the player reports is, by the newest note of it, a station it was loaded with by number. */
     synchronized boolean byNumber(PlayerId player, String address) {
-        Load load = loads.get(player);
-        return load != null && load.mark && address != null
-            && (RelayUris.favouriteId(address).filter(load.number::equals).isPresent()
-                || GlobalPlayer.read(address).filter(item -> item.id().equals(load.number)).isPresent());
+        return newest(player, address).filter(note -> note.station != null && note.mark).isPresent();
     }
 
     /**
@@ -199,12 +219,39 @@ public final class LoadRecords {
      *
      * @param player the player that leads the group
      * @param station the station as it would be loaded
-     * @return it under the title the player was given it with, else unchanged
+     * @return it under the title of the newest load of that number, else unchanged
      */
     public synchronized Favourite titled(PlayerId player, Favourite station) {
-        Load load = loads.get(player);
-        return load == null || !load.number.equals(station.id()) ? station
-            : GlobalPlayer.station(station.id(), load.title, station.artUri());
+        return current(player).reversed().stream()
+            .filter(note -> note.station != null && note.station.id().equals(station.id())).findFirst()
+            .map(note -> GlobalPlayer.station(station.id(), note.station.title(), station.artUri()))
+            .orElse(station);
+    }
+
+    private Optional<Note> newest(PlayerId player, String address) {
+        return current(player).reversed().stream()
+            .filter(note -> RelayUris.sameMedia(note.address, address)).findFirst();
+    }
+
+    /** The player's notes, oldest first, without those a reported one has outlived. */
+    private List<Note> current(PlayerId player) {
+        List<Note> list = notes.getOrDefault(player, new ArrayList<>());
+        long now = ticker.getAsLong();
+        for (int index = list.size() - 1; index > 0; index--) {
+            Note note = list.get(index);
+            if (note.seen && now - note.seenAt >= LATE_NANOS) {
+                list.subList(0, index).clear();
+                break;
+            }
+        }
+        return list;
+    }
+
+    private void see(Note note) {
+        if (!note.seen) {
+            note.seen = true;
+            note.seenAt = ticker.getAsLong();
+        }
     }
 
     /** The player and those that followed it at the last household read. */
@@ -218,32 +265,8 @@ public final class LoadRecords {
         return players;
     }
 
-    private static void heard(Map<PlayerId, Load> loads, PlayerId player, String address) {
-        Load load = loads.get(player);
-        if (load == null) {
-            return;
-        }
-        if (same(load.address, address)) {
-            load.seen = true;
-        } else if (load.seen) {
-            loads.remove(player);
-        }
-    }
-
-    private static boolean same(String loaded, String reported) {
-        return reported != null && RelayUris.sameMedia(loaded, reported);
-    }
-
-    private static void put(Map<PlayerId, Load> loads, PlayerId player, Load load) {
-        if (load == null) {
-            loads.remove(player);
-        } else {
-            loads.put(player, load);
-        }
-    }
-
     @Override
     public synchronized String toString() {
-        return "LoadRecords[players=" + loads.size() + "]";
+        return "LoadRecords[players=" + notes.size() + "]";
     }
 }

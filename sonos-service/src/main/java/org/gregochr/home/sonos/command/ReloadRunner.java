@@ -128,9 +128,8 @@ final class ReloadRunner {
      * lock held, so that a play that was still being sent when the reload was decided on has given its own.
      */
     private Optional<Favourite> titled(ReloadSpec spec, Optional<Favourite> favourite) {
-        Favourite copy = spec.favourite().copy();
-        return copy == null || !GlobalPlayer.isStation(copy) ? favourite
-            : favourite.map(found -> states.loads().titled(spec.coordinator(), found));
+        // Only a station of the number that was loaded is titled: no favourite's id is one.
+        return favourite.map(found -> states.loads().titled(spec.coordinator(), found));
     }
 
     /**
@@ -228,15 +227,9 @@ final class ReloadRunner {
         } finally {
             spec.windows().sent(rooms);
         }
-        boolean number = GlobalPlayer.isNumber(spec.favourite().id());
-        if (number) {
-            states.stationLoad(spec.coordinator(), sent.loaded());
-        }
         // Nothing is loaded by a clear, which has no favourite.
         if (sent.loaded()) {
-            if (!number) {
-                states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
-            }
+            states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
         }
         done.accept(sent.result());
         Outcome.Executed outcome = sent.failure() == null ? new Outcome.Succeeded(false, null)

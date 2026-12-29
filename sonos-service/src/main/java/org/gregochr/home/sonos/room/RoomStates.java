@@ -234,19 +234,11 @@ public final class RoomStates implements DeviceListener {
     }
 
     /**
-     * A load by number has had its outcome: what state says of it may have changed with no report from a speaker.
-     * Whatever was marked as played on the coordinator before is no longer what it holds, if something was loaded.
-     *
-     * @param coordinator the coordinator
-     * @param loaded whether the station was loaded
+     * Works the states out again and publishes what has changed, for a change no speaker reports: a station's load
+     * has had its outcome.
      */
-    public void stationLoad(PlayerId coordinator, boolean loaded) {
-        lock.run(() -> {
-            if (loaded) {
-                played.remove(coordinator);
-            }
-            publish();
-        });
+    public void republish() {
+        lock.run(this::publish);
     }
 
     /**

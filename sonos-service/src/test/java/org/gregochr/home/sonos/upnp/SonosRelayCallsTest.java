@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -14,6 +15,7 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.GlobalPlayer;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.RelaySource;
@@ -229,5 +231,34 @@ class SonosRelayCallsTest {
             assertThat(playing.mediaUri()).isNull();
             assertThat(playing.trackUri()).isNull();
         });
+    }
+
+    @Test
+    void aStationGoesThroughTheRelayOrAsItIsAndWithNoPictureNamesNone() {
+        Favourite station = GlobalPlayer.station("global_svc_901", "Calm", null);
+
+        CallResult<FavouritePlay> direct = calls.playStation(PLAYER, station, null, deadlines());
+        CallResult<FavouritePlay> relayed = calls.playStation(PLAYER, station,
+            new RelaySource(station.uri(), RELAY), deadlines());
+
+        assertThat(((CallResult.Ok<FavouritePlay>) direct).value().uri()).isEqualTo(station.uri());
+        assertThat(((CallResult.Ok<FavouritePlay>) relayed).value().relayed()).isTrue();
+        assertThat(actions()).containsExactly("SetAVTransportURI", "Play", "SetAVTransportURI", "Play");
+        assertThat(speaker.requests()).noneMatch(request -> request.body().contains("albumArtURI"));
+    }
+
+    /** The service notes the address before it is sent, so it has to be told first. */
+    @Test
+    void theAddressItselfSentAfterOrInPlaceOfTheRelaysIsToldFirst() {
+        List<String> told = new ArrayList<>();
+        RelaySource source = new RelaySource(OWN, RELAY).telling(failure -> told.add(
+            (failure == null ? "never sent" : failure.step().label()) + " after " + speaker.requests().size()));
+        speaker.once("Play", new Answer(500, Fixtures.text("soap/fault-701.xml")));
+
+        calls.playFavourite(PLAYER, favouriteId(1), source, deadlines());
+        calls.playFavourite(PLAYER, favouriteId(1),
+            new RelaySource("x-sonosapi-stream:other", RELAY).telling(source.missed()), deadlines());
+
+        assertThat(told).containsExactly("play after 3", "never sent after 6");
     }
 }

@@ -48,8 +48,14 @@ final class FavouritePlays {
 
     /** Plays a favourite already in hand, or a station, by its route. */
     CallResult<FavouritePlay> play(PlayerId coordinator, Favourite favourite, RelaySource relay, Deadlines deadlines) {
-        return switch (FavouriteRouting.of(favourite)) {
-            case FavouriteRouting.Route.Direct direct -> relay != null && relay.favouriteUri().equals(direct.uri())
+        FavouriteRouting.Route route = FavouriteRouting.of(favourite);
+        boolean throughRelay = relay != null && route instanceof FavouriteRouting.Route.Direct direct
+            && relay.favouriteUri().equals(direct.uri());
+        if (relay != null && !throughRelay) {
+            relay.missed().accept(null);
+        }
+        return switch (route) {
+            case FavouriteRouting.Route.Direct direct -> throughRelay
                 ? relayed(coordinator, favourite, direct, relay, deadlines)
                 : direct(coordinator, favourite, direct, deadlines);
             case FavouriteRouting.Route.Queued queued -> queued(coordinator, queued, deadlines);
@@ -75,10 +81,13 @@ final class FavouritePlays {
                                               FavouriteRouting.Route.Direct direct, RelaySource relay,
                                               Deadlines deadlines) {
         CallResult<Void> started = load(coordinator, favourite, relay.relayUri(), true, deadlines);
-        return started instanceof CallResult.Ok<Void>
-            ? new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), favourite, false))
-            : direct(coordinator, favourite, direct, deadlines)
-                .map(played -> new FavouritePlay(played.kind(), played.uri(), null, true));
+        if (!(started instanceof CallResult.Failure<Void> failure)) {
+            return new CallResult.Ok<>(
+                new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), favourite, false));
+        }
+        relay.missed().accept(failure);
+        return direct(coordinator, favourite, direct, deadlines)
+            .map(played -> new FavouritePlay(played.kind(), played.uri(), null, true));
     }
 
     CallResult<Void> stream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {

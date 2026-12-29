@@ -19,10 +19,10 @@ class PlayLoadTest {
     @Test
     void aPlayThatThrewAfterItsLoadWasNotedKeepsIt() {
         try (SonosRig rig = SonosRig.of(1)) {
-            PlayLoad load = new PlayLoad(rig.states, STATION);
-            load.sending(ONE, STATION.uri());
+            PlayLoad load = new PlayLoad(rig.states, STATION, STATION.uri());
+            load.sendingDirect(ONE);
 
-            load.ended(ONE, null, false);
+            load.ended(null, false);
 
             assertThat(rig.states.loads().titled(ONE, UNTITLED).title()).isEqualTo("Mine");
         }
@@ -31,9 +31,9 @@ class PlayLoadTest {
     @Test
     void aPlayThatThrewBeforeAnythingWasNotedNotesNothing() {
         try (SonosRig rig = SonosRig.of(1)) {
-            PlayLoad load = new PlayLoad(rig.states, STATION);
+            PlayLoad load = new PlayLoad(rig.states, STATION, STATION.uri());
 
-            load.ended(ONE, null, false);
+            load.ended(null, false);
 
             assertThat(rig.states.loads().titled(ONE, UNTITLED)).isSameAs(UNTITLED);
         }

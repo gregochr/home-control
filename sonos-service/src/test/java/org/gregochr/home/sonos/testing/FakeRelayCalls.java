@@ -110,6 +110,7 @@ abstract class FakeRelayCalls implements SonosTransport {
         CallResult<FavouritePlay> found = playedFavourite(favouriteId, deadlines);
         if (!(found instanceof CallResult.Ok<FavouritePlay> ok)
                 || !relay.favouriteUri().equals(ok.value().uri())) {
+            relay.missed().accept(null);
             return found;
         }
         CallResult<Void> started = setAndPlay(coordinator, "playFavourite(" + FakeSonos.number(coordinator)
@@ -118,6 +119,7 @@ abstract class FakeRelayCalls implements SonosTransport {
             return new CallResult.Ok<>(new FavouritePlay(ok.value().kind(), ok.value().uri(),
                 listed(favouriteId, relay.favouriteUri()), false));
         }
+        relay.missed().accept((CallResult.Failure<?>) started);
         return setAndPlay(coordinator, "playFavourite(" + FakeSonos.number(coordinator) + ",direct)",
             relay.favouriteUri(), true, deadlines)
             .map(done -> new FavouritePlay(ok.value().kind(), ok.value().uri(), null, true));
@@ -135,6 +137,7 @@ abstract class FakeRelayCalls implements SonosTransport {
                 return new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), station,
                     false));
             }
+            relay.missed().accept((CallResult.Failure<?>) started);
         }
         return setAndPlay(coordinator, player + "direct)", station.uri(), true, deadlines)
             .map(done -> new FavouritePlay(FavouritePlay.Kind.PLAYED, station.uri(), null, relay != null));

@@ -185,6 +185,9 @@ class SmallRoomPartsTest {
 
         CatalogueBody grouped = CatalogueBody.of(catalogue, Topologies.grouped(1, 1, 2));
         CatalogueBody unknown = CatalogueBody.of(catalogue, null);
+        assertThat(unknown.items()).extracting(CatalogueBody.PlayableBody::provider)
+            .containsExactly("apple-music", "global-player");
+        assertThat(unknown.items().get(1).types()).containsExactly("station");
 
         assertThat(grouped.rooms()).extracting(CatalogueBody.RoomBody::coordinator).containsExactly("kitchen",
             "kitchen");
