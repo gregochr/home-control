@@ -128,6 +128,8 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         SEND_LANDS,
         /** The relay drops the speaker's connection; arg: CLIENT_CLOSED or WRITE_STUCK. */
         LISTENER_LOST,
+        /** The service gives the room the station's own address for the relay's, without Play. */
+        SWAPS,
         /** A clean stop begins; what it does of its own, it does at the end of that second. */
         SHUTDOWN,
         /** A new run starts, knowing nothing. */

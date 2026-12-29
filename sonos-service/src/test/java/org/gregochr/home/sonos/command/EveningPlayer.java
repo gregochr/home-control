@@ -167,6 +167,7 @@ final class EveningPlayer {
     private void household(EveningRoom room, Step step, String[] words) {
         switch (step.what()) {
             case SHUTDOWN -> shell.close();
+            case SWAPS -> shell.swap(rooms.get(room.leader));
             case NEW_RUN -> newRun(rooms.get(room.leader));
             case JOIN -> {
                 room.leader = Integer.parseInt(words[0]);
@@ -382,6 +383,8 @@ final class EveningPlayer {
 
     private void newRun(EveningRoom room) {
         book.forget();
+        closed = false;
+        shell.restart();
         room.listener = false;
         report(room);
         if (room.address == Address.RADIO_RELAY && (room.doing == PLAYING || room.doing == TRANSITIONING)) {

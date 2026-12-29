@@ -29,6 +29,7 @@ public final class Evenings {
         fromTheRecheck();
         moreFromTheRecheck();
         fromTheCoreReview();
+        fromTheSwap();
         fromTheSecondLens();
     }
 
@@ -356,6 +357,23 @@ public final class Evenings {
     }
 
     /** pr220-core-review.md: M is its first lens, H its second; R are version 3's two steps of the last intent. */
+    private static void fromTheSwap() {
+        swapped("Y1", "paused in the app, swapped without Play, played in the app an hour later")
+            .hears(3900, 0, Sound.RADIO);
+        swapped("Y2", "as Y1, then the connection is lost while it says PLAYING").at(3700, What.AWAY)
+            .at(3720, What.BACK, "STOPPED").hears(4100, 1, Sound.RADIO);
+        evening("Y3", "as Y1, a release between the swap and the play in the app").sounding().at(10, What.APP_PAUSE)
+            .at(20, What.SWAPS).at(30, What.SHUTDOWN).at(60, What.NEW_RUN).at(3620, What.APP_PLAY, "RADIO_DIRECT")
+            .hears(3900, 0, Sound.RADIO);
+        swapped("Y4", "as Y1, then stopped in the app 10 s after that play").at(3630, What.APP_STOP)
+            .hears(3900, 0, Sound.SILENT);
+    }
+
+    private static Night swapped(String id, String title) {
+        return evening(id, title).sounding().at(10, What.APP_PAUSE).at(20, What.SWAPS)
+            .at(3620, What.APP_PLAY, "RADIO_DIRECT");
+    }
+
     private static void fromTheCoreReview() {
         evening("C-M1", "a play times out, the speaker takes it and plays, a person stops it an hour later").quiet()
             .at(10, What.PLAY_FAVOURITE, "RADIO TIMES_OUT").at(12, What.APP_PLAY, "RADIO_RELAY")

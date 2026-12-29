@@ -127,6 +127,17 @@ class MemoryTest {
     }
 
     @Test
+    void aDebtHandedOnIsOwedInOneRoomOnly() {
+        Memory memory = tell(Memory.empty(), told(1, 1, load(RoomEvent.By.MOVE, RELAY, false)), 1);
+        memory = tell(memory, new Told(new Mark(2, seconds(2)), 2, "2", new RoomEvent.Inherit(ROOM)), 2);
+        long debt = memory.of(ROOM).owed().number();
+        memory = tell(memory, told(3, 3, new RoomEvent.Left(Restore.Why.HANDED_ON, debt, seconds(3))), 3);
+
+        assertThat(memory.of(ROOM).owed()).isNull();
+        assertThat(memory.of("2").owed().number()).isEqualTo(debt);
+    }
+
+    @Test
     void aRoomThatJoinsHasTheGroupsRecordFromThen() {
         Memory memory = tell(Memory.empty(), told(1, 1, report(RELAY, Doing.PLAYING)), 1);
         memory = tell(memory, press(2, 2, false), 2);

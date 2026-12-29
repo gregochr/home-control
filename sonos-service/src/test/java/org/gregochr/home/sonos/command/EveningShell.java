@@ -111,12 +111,18 @@ final class EveningShell {
         }
     }
 
-    /** The quiet swap: the station's own address, without Play. */
-    private void swap(EveningRoom room) {
+    /** A new run: nothing is closing. */
+    void restart() {
+        closing = false;
+    }
+
+    /** The quiet swap: the station's own address, without Play, which the speaker tells of. */
+    void swap(EveningRoom room) {
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = EveningRoom.ownOf(EveningRoom.key(room.address));
         room.doing = STOPPED;
         room.opening = false;
+        room.report(world.stationAlive(), world.second());
     }
 
     private void send(EveningRoom room) {
