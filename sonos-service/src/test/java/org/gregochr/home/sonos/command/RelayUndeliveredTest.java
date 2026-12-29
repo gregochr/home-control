@@ -122,7 +122,8 @@ class RelayUndeliveredTest {
             RelayRoom.Owed first = room(relay).owed;
             assertThat(first).isNotNull();
 
-            for (int tick = 0; tick < RelayFallbacks.OWED_TRIES + 2; tick++) {
+            // Within the 5 minutes the silent station rests: past them the room may be moved again as well.
+            for (int tick = 0; tick < 3; tick++) {
                 relay.advance(Duration.ofSeconds(61));
                 relay.tick();
             }
