@@ -59,4 +59,37 @@ class RefusedAddressTest {
     void anAddressFoundRefusedMoreThanThirtySecondsOnLeavesTheDoubtAsItWas() {
         assertThat(refusedAt(33, true).of(ROOM).news().load()).isEqualTo(DIRECT);
     }
+
+    /** A debt for the relay's address; then a restore for the station's own, refused at the address or at its Play. */
+    private static Restore.Owed afterARefusedRestore(boolean theAddressItself) {
+        Memory memory = tell(Memory.empty(), 1, 1, 1, Rooms.judged(Restore.Cause.LISTENER_LOST, 1));
+        memory = tell(memory, 2, 2, 2, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Loaded.DIRECT,
+            RELAY, false, RoomFacts.NEVER, seconds(2)));
+        memory = tell(memory, 3, 3, 2,
+            new RoomEvent.Answered(2, Restore.Delivery.ANSWERED, true, theAddressItself));
+        return memory.of(ROOM).owed();
+    }
+
+    /** Section 3: a refused restore changes nothing. It was a try, and the next is due at once. */
+    @Test
+    void aRestoreRefusedAtTheAddressLeavesTheDebtsAddressAsItWas() {
+        Restore.Owed owed = afterARefusedRestore(true);
+
+        assertThat(owed.address()).isEqualTo(RELAY);
+        assertThat(owed.loaded()).isEqualTo(Loaded.RELAY);
+        assertThat(owed.delivery()).isEqualTo(Restore.Delivery.ANSWERED);
+        assertThat(owed.replaced()).isNull();
+        assertThat(owed.tries()).isEqualTo(1);
+        assertThat(owed.due()).isEqualTo(seconds(3));
+        assertThat(owed.restored()).isFalse();
+    }
+
+    @Test
+    void oneRefusedAtItsPlayHasChangedTheAddress() {
+        Restore.Owed owed = afterARefusedRestore(false);
+
+        assertThat(owed.address()).isEqualTo(DIRECT);
+        assertThat(owed.loaded()).isEqualTo(Loaded.DIRECT);
+        assertThat(owed.restored()).isFalse();
+    }
 }

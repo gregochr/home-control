@@ -432,6 +432,10 @@ final class Restore {
     /** Rows 15 to 17: the speaker is as it was before a load that had no answer. */
     private static Decision wasThereRows(RoomFacts facts, Owed owed, Observation seen, Evidence heard, long now) {
         if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING) {
+            // On a relay address of ours that no connected listener of the room gets audio from, nobody hears it.
+            if (seen.anyRelay() && !heard.connectedSent()) {
+                return theLoad(facts, owed, seen, heard, now);
+            }
             return facts.closing() ? new Leave(Why.CHOSEN_ELSE) : new Wait(now + ASLEEP);
         }
         boolean playedThen = owed.replacedPlaying() || facts.playedThere();

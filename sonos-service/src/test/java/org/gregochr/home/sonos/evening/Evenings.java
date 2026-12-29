@@ -34,6 +34,7 @@ public final class Evenings {
         HeirEvenings.tell();
         RulingEvenings.tell();
         OldNewsEvenings.tell();
+        TriageEvenings.tell();
     }
 
     private Evenings() {

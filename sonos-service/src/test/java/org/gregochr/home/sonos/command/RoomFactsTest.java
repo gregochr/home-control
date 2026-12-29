@@ -299,8 +299,10 @@ class RoomFactsTest {
         Room opening = room().at(0, report(RELAY, Doing.STOPPED)).at(1, report(RELAY, Doing.TRANSITIONING))
             .pressed(3, false).at(4, report(RELAY, Doing.PLAYING));
         assertThat(opening.facts().last()).isEqualTo(Last.SILENCE);
-        assertThat(opening.at(5, report(RELAY, Doing.PAUSED)).at(6, report(RELAY, Doing.PLAYING)).facts().last())
-            .isEqualTo(Last.MUSIC);
+        // So soon after our pause, the report alone says nothing yet: the read does.
+        opening.at(5, report(RELAY, Doing.PAUSED)).at(6, report(RELAY, Doing.PLAYING));
+        assertThat(opening.facts().last()).isEqualTo(Last.SILENCE);
+        assertThat(opening.at(7, read(RELAY, Doing.PLAYING)).facts().last()).isEqualTo(Last.MUSIC);
     }
 
     @Test

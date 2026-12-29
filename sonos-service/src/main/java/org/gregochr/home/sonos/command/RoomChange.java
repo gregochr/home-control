@@ -214,7 +214,9 @@ final class RoomChange {
         if (paused) {
             pauseExplains = said != Doing.PAUSED && said != Doing.STOPPED;
             playExplains = false;
+            news = news.pausedByUs(now);
         } else {
+            news = news.playedByUs();
             playExplains = said != Doing.PLAYING;
             aliveAt = now;
         }

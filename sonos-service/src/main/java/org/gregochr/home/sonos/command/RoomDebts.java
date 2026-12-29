@@ -128,8 +128,15 @@ final class RoomDebts {
     private Owed restoreOf(Owed was, RoomEvent.LoadSent load) {
         List<Long> tried = new ArrayList<>(was.tried());
         tried.add(room.now);
+        long due = room.now + Restore.waitAfter(tried.size()).toNanos();
+        if (load.replacedNothing()) {
+            // The speaker refused the address: a try, and everything about what it holds is as it was.
+            return new Owed(was.number(), room.number, load.key(), was.cause(), was.madeAt(), room.now, due,
+                List.copyOf(tried), was.loaded(), was.delivery(), was.by(), was.pressAt(), was.replacedPlaying(),
+                was.address(), was.replaced(), was.restored());
+        }
         return new Owed(was.number(), room.number, load.key(), was.cause(), was.madeAt(), room.now,
-            room.now + Restore.waitAfter(tried.size()).toNanos(), List.copyOf(tried), load.loaded(),
+            due, List.copyOf(tried), load.loaded(),
             Delivery.UNSURE, was.by(),
             was.pressAt(), load.replacedPlaying(), load.address(), load.replaced(), was.restored());
     }
@@ -165,7 +172,9 @@ final class RoomDebts {
     }
 
     void answeredDebt(RoomEvent.Answered answer) {
-        room.owed = room.owed.answered(answer.how());
+        if (!answer.replacedNothing()) {
+            room.owed = room.owed.answered(answer.how());
+        }
         if (answer.how() == Delivery.ANSWERED && !answer.failed() && room.owed.tries() > 0) {
             room.owed = room.owed.restoreAnswered();
             // From here a stop is someone's only once it has been seen moving since this answer.
