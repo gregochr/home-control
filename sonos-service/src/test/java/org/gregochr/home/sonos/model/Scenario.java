@@ -19,7 +19,7 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
         DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE,
         APP_PLAY, APP_STOP, APP_PAUSE, APP_GROUP, APP_UNGROUP, APP_SWITCH,
         UNREACHABLE, VANISH, STATION_SILENT, FAIL_BEFORE, FAIL_AFTER, STALL,
-        LOSE_REPORTS, RESTART, CRASH, WALL_STEP, SETTLE, HOLLOW, SAYS_AGAIN
+        LOSE_REPORTS, RESTART, CRASH, WALL_STEP, SETTLE, HOLLOW, SAYS_AGAIN, STATION_STALE, FAIL_LATE
     }
 
     /** One event, {@code gap} milliseconds after the one before it, on a room, with a number it may use. */
@@ -56,6 +56,9 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
     }
 
     static Scenario of(long seed) {
+        if (seed % 8 == 5) {
+            return LongScenarios.of(seed);
+        }
         Random random = new Random(seed * 0x9E3779B97F4A7C15L);
         boolean tilted = seed % 3 != 0;
         int rooms = 1 + random.nextInt(3);

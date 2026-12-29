@@ -43,6 +43,7 @@ final class Service {
     final CommandQueues queues;
     private final World world;
     private final RelaySupervisor supervisor;
+    private final RelayDirectory directory;
     private final Map<String, ModelStation> stations = new ConcurrentHashMap<>();
     private boolean dead;
     private boolean pumping;
@@ -60,7 +61,7 @@ final class Service {
             locks.stateLock());
         this.rooms = new RoomLookup(states);
         CommandCounts counts = new CommandCounts(transport, world.ticker);
-        RelayDirectory directory = new RelayDirectory(world.ticker, address -> {
+        directory = new RelayDirectory(world.ticker, address -> {
             ModelStation made = new ModelStation(world.ticker);
             stations.put(address.url() + "#" + stations.size(), made);
             return made;
@@ -88,6 +89,12 @@ final class Service {
         supervisor.listener().topologyChanged(household.groups.topology());
         household.speakers().forEach(household::report);
         world.in(1_000, this::tick);
+    }
+
+    /** The station behind a relay address is offered no more: it gave no audio, or its address is out of date. */
+    void stationGoesStale(String uri) {
+        RelayUris.key(uri).ifPresent(key -> directory.served(key)
+            .ifPresent(station -> directory.stale(directory.stationOf(key), station)));
     }
 
     private CommandQueues queues() {

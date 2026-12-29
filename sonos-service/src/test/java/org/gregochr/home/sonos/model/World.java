@@ -8,6 +8,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -29,6 +31,8 @@ final class World {
     final Truth truth = new Truth();
     final List<Speaker> speakers = new ArrayList<>();
     final List<String> broken = new ArrayList<>();
+    /** The kinds of thing this run reached that an even run seldom does. */
+    final Set<String> reached = new TreeSet<>();
     private final List<String> timeline = new ArrayList<>();
     private final PriorityQueue<Happening> happenings =
         new PriorityQueue<>(Comparator.comparingLong(Happening::at).thenComparingLong(Happening::order));
@@ -66,6 +70,10 @@ final class World {
 
     List<String> timeline() {
         return timeline;
+    }
+
+    void reach(String kind) {
+        reached.add(kind);
     }
 
     void violated(String what) {

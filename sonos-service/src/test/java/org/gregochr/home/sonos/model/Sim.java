@@ -73,6 +73,12 @@ final class Sim {
     }
 
     private void act(Scenario.Event event, Scenario scenario) throws InterruptedException {
+        if (event.gap() >= 3_600_000) {
+            world.reach("hours of quiet");
+        }
+        if (event.kind() == Scenario.Kind.DECK_FAVOURITE && event.value() % 4 == 1) {
+            world.reach("two stations");
+        }
         world.log("== " + event.kind() + " room " + event.room() + " (" + event.value() + ")");
         apply(event, scenario.rooms());
         service.pump();
@@ -195,6 +201,8 @@ final class Sim {
             case APP_SWITCH -> new AppSwitch(household).to(number, value);
             case HOLLOW -> household.goHollow(number, value);
             case SAYS_AGAIN -> household.report(household.groups.head(number));
+            case STATION_STALE -> service.stationGoesStale(household.groups.head(number).uri);
+            case FAIL_LATE -> transport.timesOutAndLands(number, 3_000 + value * 420L);
             case STALL -> service.stalledUntil = world.now() + Duration.ofMillis(1_000 + value * 40L).toNanos();
             case LOSE_REPORTS -> world.losingUntil = world.now() + Duration.ofMillis(2_000 + value * 8L).toNanos();
             case RESTART -> restart(true);

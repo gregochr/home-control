@@ -20,8 +20,8 @@ final class Household {
     static final String TRACK = "aac://" + "https://stream.example.com/one";
     static final String OTHER_URI = "x-sonosapi-stream:s2?sid=254";
     static final String OTHER_TRACK = "aac://" + "https://stream.example.com/two";
-    static final String ITEM_URI = "x-sonos-http:track.mp4?sid=204";
-    static final String STREAM = "http://stream.example.net/three.mp3";
+    static final String ITEM_URI = "x-sonos-http:track:0.mp4?sid=204";
+    static final String STREAM = "http://" + "stream.example.com/three.mp3";
 
     final World world;
     final Groups groups;
@@ -310,6 +310,9 @@ final class Household {
     }
 
     private void appStarted(Speaker speaker, ModelStation station, int silences) {
+        if (speaker.swappedAt > 0 && world.now() - speaker.swappedAt < 120_000_000_000L) {
+            world.reach("a quiet swap and then a start in the app");
+        }
         if (station != null) {
             station.connect(speaker.address);
             speaker.station = station;
@@ -385,6 +388,9 @@ final class Household {
     }
 
     private void report(Speaker speaker, boolean ownStop) {
+        if (!scripted && unheard(speaker) && speaker.state == TransportState.STOPPED) {
+            world.reach("a lost stop report");
+        }
         if (scripted || unheard(speaker)) {
             return;
         }

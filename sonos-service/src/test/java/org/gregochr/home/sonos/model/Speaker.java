@@ -34,6 +34,8 @@ import org.gregochr.home.sonos.relay.EndReason;
  * PLAYING or TRANSITIONING with no sound; connected, taking none  assumed; all three drawn
  * A failed command may or may not have been carried out           our own client's time-out; both drawn
  * One never sent is known so (no route) or only times out        CallResult's kinds; both drawn
+ * An address timed out here is still taken, later                  the timeout is ours alone, so it can happen; how
+ *   and the speaker stands stopped, no Play having followed        late (3 s to 7 min) and how often are assumed
  * </pre>
  */
 final class Speaker {
@@ -67,6 +69,8 @@ final class Speaker {
     /** What the next run was first told or read of a left-over room; and whether a press there wants music. */
     TransportState firstHeard;
     boolean wantedSince;
+    /** When a load without a Play last gave it its station's own address for the relay's. */
+    long swappedAt;
     /** Raised by every change that ends a start under way. */
     int generation;
     /** The person's play whose music is sounding, or -1. */

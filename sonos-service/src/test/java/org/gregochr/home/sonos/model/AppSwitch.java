@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.model;
 
+import org.gregochr.home.sonos.testing.FakeIds;
+
 import java.util.List;
 
 import org.gregochr.home.sonos.device.SourceKind;
@@ -12,9 +14,9 @@ import org.gregochr.home.sonos.device.TransportState;
  */
 final class AppSwitch {
 
-    private static final String QUEUE = "x-rincon-queue:RINCON_000#0";
-    private static final String LINE_IN = "x-rincon-stream:RINCON_000";
-    private static final String TV = "x-sonos-htastream:RINCON_000:spdif";
+    private static final String QUEUE = "x-rincon-queue:" + FakeIds.PLAYER_1 + "#0";
+    private static final String LINE_IN = "x-rincon-stream:" + FakeIds.PLAYER_1;
+    private static final String TV = "x-sonos-htastream:" + FakeIds.PLAYER_1 + ":spdif";
 
     private final Household household;
     private final World world;

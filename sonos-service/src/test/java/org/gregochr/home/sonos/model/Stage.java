@@ -18,9 +18,11 @@ import org.gregochr.home.sonos.relay.EndReason;
 final class Stage {
 
     static final String RELAY_URI = "x-rincon-mp3radio://192.0.2.1:8791/relay/radio_one/1.mp3";
-    private static final String ALBUM_URI = "x-sonos-http:album.mp4?sid=204";
+    private static final String ALBUM_URI = "x-sonos-http:album:0.mp4?sid=204";
     private static final String LINE_IN_URI = "x-rincon-stream:line";
     private static final String TV_URI = "x-sonos-htastream:tv:spdif";
+    private static final String SECOND_RELAY_URI = "x-rincon-mp3radio://192.0.2.1:8791/relay/radio_two/1.mp3";
+    private static final String SECOND_DIRECT_URI = "x-sonosapi-stream:s3?sid=254";
     /** Seconds a speaker needs to open an address, when the station is not slow. */
     private static final int OPENS = 3;
 
@@ -99,6 +101,8 @@ final class Stage {
             case LINE_IN -> LINE_IN_URI;
             case TV -> TV_URI;
             case EMPTY -> "";
+            case SECOND_RELAY -> SECOND_RELAY_URI;
+            case SECOND_DIRECT -> SECOND_DIRECT_URI;
         };
     }
 

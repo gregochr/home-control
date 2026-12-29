@@ -31,6 +31,7 @@ final class ModelTransport extends QuietTransport {
     enum Fault { NONE, BEFORE, AFTER }
 
     final Fault[] faults;
+    private final long[] landsAfter;
     /** Whether the command running now is one of the service's own reloads. */
     boolean reloading;
     /** Told what a command really sent: true for a Play, false for a Pause. */
@@ -54,6 +55,7 @@ final class ModelTransport extends QuietTransport {
         this.world = household.world;
         this.favourites = favourites;
         this.faults = new Fault[world.speakers.size()];
+        this.landsAfter = new long[world.speakers.size()];
         java.util.Arrays.fill(faults, Fault.NONE);
     }
 
@@ -103,6 +105,32 @@ final class ModelTransport extends QuietTransport {
         return world.random.nextBoolean() ? CallResult.noRoute(step) : new CallResult.TimedOut<>(step);
     }
 
+    /** The room's next address is timed out here and taken by the speaker so much later. */
+    void timesOutAndLands(int number, long after) {
+        landsAfter[number - 1] = after;
+    }
+
+    /** The address a timed-out load sent arrives: the speaker takes it and stands stopped, with no Play. */
+    private void lands(Speaker speaker, String uri) {
+        if (speaker.vanished || !speaker.reachable) {
+            return;
+        }
+        world.log("the timed-out load lands on " + speaker.number + ": " + Household.kind(uri));
+        world.reach("late landing" + (speaker.ourUri.equals(uri) ? "" : " of an older load"));
+        boolean moving = speaker.moving();
+        household.stop(speaker, TransportState.STOPPED);
+        world.truth.either(household.groups.of(speaker.number), "late-landing");
+        speaker.uri = uri;
+        speaker.track = Household.trackOf(uri);
+        speaker.setAt = world.now();
+        speaker.playAnsweredAt = Long.MIN_VALUE;
+        speaker.replacedByUs = false;
+        if (moving) {
+            household.report(speaker);
+        }
+        household.report(speaker);
+    }
+
     /** Something done {@code after} milliseconds into a load of ours. */
     record Anchored(long after, Runnable what) {
     }
@@ -112,6 +140,16 @@ final class ModelTransport extends QuietTransport {
     }
 
     private CallResult<Void> setUri(PlayerId player, String uri, boolean play) {
+        Speaker to = speaker(player);
+        long late = landsAfter[to.number - 1];
+        if (late > 0 && to.reachable && !to.vanished) {
+            landsAfter[to.number - 1] = 0;
+            to.replacedByUs = true;
+            to.ourUri = uri;
+            world.log("set " + Household.kind(uri) + " to " + to.number + " times out, and will land");
+            world.in(late, () -> lands(to, uri));
+            return call(player, Step.SET_URI, () -> new CallResult.TimedOut<>(Step.SET_URI));
+        }
         return write(player, Step.SET_URI, "set " + Household.kind(uri), () -> {
             Speaker speaker = speaker(player);
             boolean moving = speaker.moving();
@@ -222,6 +260,9 @@ final class ModelTransport extends QuietTransport {
         Speaker speaker = speaker(coordinator);
         world.log("reload of " + speaker.number + ": load " + Household.kind(uri) + (play ? " and play" : ", keep"));
         sentByRelay(relayUri, favourite);
+        if (!play && relayUri == null && speaker.onRelay()) {
+            speaker.swappedAt = world.now();
+        }
         boolean move = relayUri != null && !speaker.onRelay() && speaker.audible();
         CallResult<Void> set = setUriJudged(coordinator, favourite, uri, play);
         if (play && !move) {
