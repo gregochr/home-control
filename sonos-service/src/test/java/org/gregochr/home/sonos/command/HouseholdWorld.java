@@ -370,6 +370,6 @@ abstract class HouseholdWorld implements ShellWorld {
 
     void judge(EveningRoom room, Restore.Cause cause, long since) {
         trace(room, "judged " + cause);
-        room.judge(cause, ++judgements, since, t);
+        room.judge(cause, ++judgements, since, stationAlive(room), t);
     }
 }

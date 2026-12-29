@@ -24,6 +24,7 @@ final class RoomChange {
     final long number;
     Wish wish;
     long heardAt;
+    long aliveAt;
     long stoppedAt;
     long quietAt;
     Owed owed;
@@ -59,6 +60,7 @@ final class RoomChange {
         this.number = number;
         wish = facts.wish();
         heardAt = facts.heardAt();
+        aliveAt = facts.aliveAt();
         stoppedAt = facts.stoppedAt();
         quietAt = facts.quietAt();
         owed = facts.owed();
@@ -90,7 +92,8 @@ final class RoomChange {
     }
 
     RoomFacts facts() {
-        return new RoomFacts(wish, heardAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere, pausedSince,
+        return new RoomFacts(wish, heardAt, aliveAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere,
+            pausedSince,
             missed, followsSince, regroupedAt, leads, waiting, judging, closing, resignedAt, address, awaitingWord,
             wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, restoreUntil,
             loadedAt, lastKey);
@@ -157,6 +160,7 @@ final class RoomChange {
             playExplains = false;
         } else {
             playExplains = said != Doing.PLAYING;
+            aliveAt = now;
         }
     }
 
@@ -228,6 +232,7 @@ final class RoomChange {
         }
         paused(seen.doing(), now);
         looked(seen);
+        heardAtStart(what);
         if (new RoomDebts(this).landed(seen)) {
             return;
         }
@@ -238,6 +243,13 @@ final class RoomChange {
             case TRANSITIONING -> {
                 // Opening says nothing of anyone's doing.
             }
+        }
+    }
+
+    /** A new run that hears the room playing, or about to, at its start: it is alive. */
+    private void heardAtStart(RoomEvent.Seen what) {
+        if (what.first() && (what.seen().doing() == Doing.PLAYING || what.seen().doing() == Doing.TRANSITIONING)) {
+            aliveAt = now;
         }
     }
 
@@ -293,6 +305,7 @@ final class RoomChange {
         pay(what.seen(), what.heard());
         if (!what.first() && aStart(wasSettled, spellWord)) {
             wish = wish.did(Wish.Kind.START, now);
+            aliveAt = now;
         }
         playExplains = false;
         pauseExplains = false;

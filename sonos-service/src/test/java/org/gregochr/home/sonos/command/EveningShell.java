@@ -169,7 +169,7 @@ final class EveningShell {
 
     void shutdown(List<EveningRoom> leaders) {
         leaders.forEach(room -> {
-            room.closing(world.second());
+            room.closing(world.stationAlive(room), world.second());
             tick(room);
             // A quiet swap, or nothing: the relay's address dies with the service.
             if (EveningRoom.relay(room.address) && room.reachable) {

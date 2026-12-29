@@ -32,6 +32,8 @@ final class EveningRoom {
     boolean listener;
     long connectedAt = LONG_AGO;
     long lastAudio = LONG_AGO;
+    /** When it was last seen playing its station's own address. */
+    long seenPlaying = LONG_AGO;
     boolean cantReach;
     boolean opening;
     long openFrom;
@@ -45,6 +47,8 @@ final class EveningRoom {
     long out;
     Restore.Ended ending = Restore.Ended.NONE;
     Long deafSince;
+    /** Until when the relay has not judged a loss it has had. */
+    long untoldUntil = LONG_AGO;
     final Book book;
     /** How often the room had been told of when last asked about: while it is the same, a wait is slept. */
     int asked = -1;
@@ -134,6 +138,10 @@ final class EveningRoom {
     /** A report; {@code first} says it is a new subscription's first. */
     void report(boolean stationAlive, long second, boolean first) {
         if (reachable) {
+            // It played until this look, if the last one found it playing.
+            if (direct(address) && (doing == PLAYING || said == PLAYING)) {
+                seenPlaying = second;
+            }
             said = doing;
             tell(new RoomEvent.Seen(observation(), heard(stationAlive), RoomEvent.From.REPORT, first), second);
         }
@@ -157,9 +165,10 @@ final class EveningRoom {
         }
     }
 
-    void judge(Restore.Cause cause, long judgement, long since, long second) {
+    void judge(Restore.Cause cause, long judgement, long since, boolean stationAlive, long second) {
         book.tell(name(), judgement, new RoomEvent.Judged(cause, at(since), key(address), name(address),
-            loaded(address)), second);
+            loaded(address),
+            sound(stationAlive, second)), second);
     }
 
     long sent(By by, Address target, long pressedAt, long second) {
@@ -190,6 +199,7 @@ final class EveningRoom {
             case NEXT_SEND_TIMES_OUT -> sendTimesOut = true;
             case REFUSES_ADDRESS -> refuses = true;
             case SENDS_TIME_OUT_TAKEN -> sendsTimeOutTaken = true;
+            case TAKES_LOADS -> refuses = false;
             default -> throw new IllegalArgumentException("not of a send: " + what);
         }
     }
@@ -207,12 +217,25 @@ final class EveningRoom {
         return tell(new RoomEvent.PlainPlay(key(address), name(address), loaded(address), pressedAt), second);
     }
 
-    void offline(long second) {
-        tell(new RoomEvent.Offline(key(address), radio(address) ? name(address) : null, loaded(address), said), second);
+    /** When it last had sound, as who tells of a loss knows it. */
+    long sound(boolean stationAlive, long second) {
+        if (relay(address)) {
+            return lastAudio == LONG_AGO ? RoomFacts.NEVER : at(lastAudio);
+        }
+        if (direct(address) && said == PLAYING && stationAlive) {
+            return at(second);
+        }
+        return direct(address) && seenPlaying != LONG_AGO ? at(seenPlaying) : RoomFacts.NEVER;
     }
 
-    void closing(long second) {
-        tell(new RoomEvent.Closing(key(address), radio(address) ? name(address) : null, loaded(address)), second);
+    void offline(boolean stationAlive, long second) {
+        tell(new RoomEvent.Offline(key(address), radio(address) ? name(address) : null, loaded(address), said,
+            sound(stationAlive, second)), second);
+    }
+
+    void closing(boolean stationAlive, long second) {
+        tell(new RoomEvent.Closing(key(address), radio(address) ? name(address) : null, loaded(address),
+            sound(stationAlive, second)), second);
     }
 
     /** What the room sounds: from a dead station, only while its buffer lasts. */

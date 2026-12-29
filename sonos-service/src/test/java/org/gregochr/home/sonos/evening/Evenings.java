@@ -28,6 +28,7 @@ public final class Evenings {
         moreFromTheSecondReview();
         fromTheRecheck();
         moreFromTheRecheck();
+        lastAlive();
         fromTheCoreReview();
         fromTheSwap();
         siblingsOfX1();
@@ -332,6 +333,24 @@ public final class Evenings {
         evening("X4", "owed and no sound yet, an album chosen in the app, which ends by itself 5 minutes later").quiet()
             .at(10, What.STATION_SLOW, "999").at(10, What.PLAY_FAVOURITE, "RADIO ANSWERED")
             .at(12, What.APP_PLAY, "ALBUM").at(312, What.GIVES_UP).hears(900, 0, Sound.SILENT);
+    }
+
+    /** Last alive: a debt of a loss is as old as the room's last life, and made only within 10 minutes of it. */
+    private static void lastAlive() {
+        evening("L1", "quiet for 9 h, back saying PLAYING, nobody connected").room(Address.RADIO_RELAY, State.STOPPED)
+            .at(32400, What.AWAY).at(32410, What.BACK, "PLAYING STALE").hears(32600, 0, Sound.SILENT);
+        evening("L2", "as L1, heard until 3 min before").sounding().at(32220, What.AWAY)
+            .at(32400, What.BACK, "PLAYING STALE").hears(32600, 1, Sound.RADIO);
+        evening("L3", "direct for 5 h without a word, away 2 min").room(Address.RADIO_DIRECT, State.PLAYING)
+            .at(18000, What.AWAY).at(18120, What.BACK, "STOPPED").hears(18300, 1, Sound.RADIO);
+        evening("L4", "on the relay for 5 h, the station dies and comes back").sounding()
+            .at(18000, What.STATION_DIES).at(18015, What.STATION_RECOVERS).hears(18100, 1, Sound.RADIO);
+        evening("L5", "no sound for 3.5 h, says TRANSITIONING, the service shuts down")
+            .room(Address.RADIO_RELAY, State.STOPPED).at(12600, What.AWAY).at(12601, What.BACK, "TRANSITIONING")
+            .at(12602, What.SHUTDOWN).hears(12700, 0, Sound.SILENT);
+        evening("L6", "the loss told after 9 min, the speaker taking no load until 11 min").sounding()
+            .at(1, What.REFUSES_ADDRESS).at(2, What.LISTENER_LOST, "CLIENT_CLOSED 540").at(550, What.AWAY)
+            .at(659, What.TAKES_LOADS).at(660, What.BACK, "STOPPED").hears(900, ANY, Sound.SILENT);
     }
 
     private static void moreFromTheRecheck() {

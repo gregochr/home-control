@@ -132,7 +132,10 @@ public record Evening(String id, String title, List<Start> start, List<Step> ste
         SENDS_TIME_OUT_TAKEN,
         /** A load that timed out arrives now: its address is there, and the speaker stopped. */
         SEND_LANDS,
-        /** The relay drops the speaker's connection; arg: CLIENT_CLOSED or WRITE_STUCK. */
+        /** The speaker takes loads again. */
+        TAKES_LOADS,
+        /** The relay drops the speaker's connection; arg: CLIENT_CLOSED or WRITE_STUCK, and optionally how many
+         * seconds later the loss is told, if it is judged only then. */
         LISTENER_LOST,
         /** The service gives the room the station's own address for the relay's, without Play. */
         SWAPS,

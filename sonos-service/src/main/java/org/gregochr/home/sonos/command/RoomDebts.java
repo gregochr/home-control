@@ -188,6 +188,8 @@ final class RoomDebts {
         // The open debt's own load keeps the debt whole; another's makes a new one of what was loaded last.
         room.owed = was != null && was.address().equals(sent.address()) ? was.landed(room.now) : landedAsNew(sent);
         since();
+        // An allowed load of ours has landed: the room is alive.
+        room.aliveAt = room.now;
         return true;
     }
 
@@ -206,15 +208,38 @@ final class RoomDebts {
         if (silenced() || room.facts().resigned() || outOfReach()) {
             return;
         }
-        room.judged.put(verdict.cause(), room.number);
         Cause cause = verdict.cause();
+        // A room a new run hears at its start is alive then; the others may have been quiet for hours.
+        long alive = cause == Cause.LEFT_OVER ? room.now : room.facts().lastAlive(verdict.sound());
         long due = dueNoEarlier(RoomFacts.firstDue(cause, verdict.loaded(), verdict.since()));
+        if (owe(cause, alive, verdict.since(), due,
+                fresh(verdict.key(), cause, verdict.since(), due, verdict.loaded(), verdict.address(), alive))) {
+            room.judged.put(cause, room.number);
+        }
+    }
+
+    /**
+     * What a loss owes, by when the room was last alive: a debt is made only if that is 10 minutes back at most, and is
+     * as old as that; an open one takes the cause and, if the room has been alive since it was made, starts its age
+     * again.
+     */
+    private boolean owe(Cause cause, long alive, long from, long due, Owed made) {
+        boolean recent = room.now - alive <= Restore.OWED_FOR;
         if (room.owed == null || soundedSinceMade()) {
-            room.owed = fresh(verdict.key(), cause, verdict.since(), due, verdict.loaded(), verdict.address());
+            if (!recent) {
+                return false;
+            }
+            room.owed = made;
+            room.restoreUntil = RoomFacts.NEVER;
+            room.kept = null;
         } else {
-            room.owed = room.owed.because(cause, verdict.since(), due);
+            room.owed = room.owed.because(cause, from, due);
+            if (alive - room.owed.madeAt() > 0) {
+                room.owed = room.owed.aged(alive, 0);
+            }
         }
         since();
+        return true;
     }
 
     /**
@@ -227,10 +252,8 @@ final class RoomDebts {
     }
 
     /** A debt of a cause with no load of ours, made now and counted from {@code from}. */
-    private Owed fresh(String key, Cause cause, long from, long due, Loaded loaded, String address) {
-        room.restoreUntil = RoomFacts.NEVER;
-        room.kept = null;
-        return new Owed(room.at.seq(), 0, key, cause, room.now, from, due, 0, loaded, Delivery.ANSWERED, null,
+    private Owed fresh(String key, Cause cause, long from, long due, Loaded loaded, String address, long madeAt) {
+        return new Owed(room.at.seq(), 0, key, cause, madeAt, from, due, 0, loaded, Delivery.ANSWERED, null,
             RoomFacts.NEVER, false, address, null, false);
     }
 
@@ -238,13 +261,10 @@ final class RoomDebts {
         boolean ours = offline.address() != null
             && (offline.doing() == Doing.PLAYING || offline.doing() == Doing.TRANSITIONING);
         if (ours && !silenced() && !room.facts().resigned()) {
-            if (room.owed == null || soundedSinceMade()) {
-                room.owed = fresh(offline.key(), Cause.OUT_OF_REACH, room.now, room.now + Restore.OWED_FOR,
-                    offline.loaded(), offline.address());
-            } else {
-                room.owed = room.owed.because(Cause.OUT_OF_REACH, room.now, room.now + Restore.OWED_FOR);
-            }
-            since();
+            long alive = room.facts().lastAlive(offline.sound());
+            long due = room.now + Restore.OWED_FOR;
+            owe(Cause.OUT_OF_REACH, alive, room.now, due, fresh(offline.key(), Cause.OUT_OF_REACH, room.now, due,
+                offline.loaded(), offline.address(), alive));
         }
         room.awaitingWord = true;
     }
@@ -261,9 +281,10 @@ final class RoomDebts {
     private void closing(RoomEvent.Closing shut) {
         room.closing = true;
         boolean sounding = shut.address() != null && (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING);
+        long alive = room.facts().lastAlive(shut.sound());
         if (room.owed == null && sounding && room.wish.last() != Last.SILENCE) {
-            room.owed = fresh(shut.key(), Cause.HANDED_BACK, room.now, room.now, shut.loaded(), shut.address());
-            since();
+            owe(Cause.HANDED_BACK, alive, room.now, room.now, fresh(shut.key(), Cause.HANDED_BACK, room.now,
+                room.now, shut.loaded(), shut.address(), alive));
         }
     }
 
@@ -299,6 +320,7 @@ final class RoomDebts {
             room.wish = theirs - mine > 0 || room.wish.press() == null ? room.wish.merged(from.wish()) : room.wish;
         }
         room.heardAt = Math.max(room.heardAt, from.heardAt());
+        room.aliveAt = Math.max(room.aliveAt, from.aliveAt());
         room.said = from.said();
         room.settled = from.settled();
         from.judged().forEach((cause, number) -> room.judged.merge(cause, number, Math::max));

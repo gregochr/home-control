@@ -88,17 +88,21 @@ sealed interface RoomEvent {
 
     /**
      * A station is judged failed, a listener lost, or a room found left over. The Told's mark is when it was judged and
-     * its number this cause's own; {@code since} is when the thing judged happened.
+     * its number this cause's own; {@code since} is when the thing judged happened. {@code sound} here, and on
+     * {@link Offline} and {@link Closing}, is when the room last had sound as whoever tells it knows, or NEVER: on the
+     * relay's address when audio from the station was last sent to a listener of the room; on the station's own, this
+     * event's time if it was last seen PLAYING there and the station is not judged failed, else when it was seen so.
      */
-    record Judged(Cause cause, long since, String key, String address, Loaded loaded) implements RoomEvent {
+    record Judged(Cause cause, long since, String key, String address, Loaded loaded, long sound)
+            implements RoomEvent {
     }
 
     /** The speaker has gone offline; {@code address} is the station's it last held, or null if it was not ours. */
-    record Offline(String key, String address, Loaded loaded, Doing doing) implements RoomEvent {
+    record Offline(String key, String address, Loaded loaded, Doing doing, long sound) implements RoomEvent {
     }
 
     /** Shutdown begins; {@code address} is one of this run's that it holds, or null. */
-    record Closing(String key, String address, Loaded loaded) implements RoomEvent {
+    record Closing(String key, String address, Loaded loaded, long sound) implements RoomEvent {
     }
 
     /** Its group changed; whether it leads this music now. */

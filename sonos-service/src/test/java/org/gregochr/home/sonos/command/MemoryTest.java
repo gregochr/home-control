@@ -262,7 +262,7 @@ class MemoryTest {
     @Test
     void whatElseHappenedWhileItWasOutStands() {
         RoomFacts facts = after(playing(), load(RoomEvent.By.PRESS, DIRECT, true),
-            new RoomEvent.Offline(Rooms.KEY, RELAY, Restore.Loaded.RELAY, Doing.PLAYING), neverArrived(2));
+            new RoomEvent.Offline(Rooms.KEY, RELAY, Restore.Loaded.RELAY, Doing.PLAYING, seconds(3)), neverArrived(2));
 
         assertThat(facts.owed().cause()).isEqualTo(Restore.Cause.OUT_OF_REACH);
         assertThat(facts.owed().tries()).isZero();

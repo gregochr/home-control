@@ -191,7 +191,7 @@ final class Household extends HouseholdDeck {
         if (room.reachable) {
             trace(room, "out of reach");
             diaries.get(room.number).trouble = "out of reach, nothing sounded since";
-            room.offline(t);
+            room.offline(stationAlive(room), t);
             room.reachable = false;
             room.lingerUntil = t + one(List.of(5, 10, 40));
             return;

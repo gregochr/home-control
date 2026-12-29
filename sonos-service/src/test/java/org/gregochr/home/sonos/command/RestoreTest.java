@@ -81,7 +81,7 @@ class RestoreTest {
         assertThat(moved().at(1, new RoomEvent.Judging(true)).decide(9, STOPPED_ON_RELAY, nobody()))
             .isEqualTo(until(10));
         assertThat(moved().at(1, new RoomEvent.Judging(true)).at(2, new RoomEvent.Closing(Rooms.KEY, null,
-            Restore.Loaded.RELAY)).decide(9, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
+            Restore.Loaded.RELAY, Rooms.NOW)).decide(9, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
     }
 
     @Test
@@ -98,7 +98,7 @@ class RestoreTest {
             .at(30, report(RELAY, Doing.STOPPED));
 
         assertThat(back.decide(31, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.SILENCED));
-        assertThat(away.at(21, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+        assertThat(away.at(21, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY, Rooms.NOW))
             .decide(22, STOPPED_ON_RELAY, nobody())).isEqualTo(leave(Why.SILENCED));
     }
 
@@ -137,7 +137,7 @@ class RestoreTest {
             .at(11, Rooms.look(Observation.none()));
 
         assertThat(room.decide(11, Observation.none(), nobody())).isEqualTo(until(21));
-        assertThat(room.at(12, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+        assertThat(room.at(12, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY, Rooms.NOW))
             .decide(12, Observation.none(), nobody())).isEqualTo(leave(Why.UNREACHABLE));
     }
 
@@ -178,7 +178,7 @@ class RestoreTest {
 
         assertThat(room.decide(30, seen(ALBUM, Doing.PLAYING), nobody())).isEqualTo(until(90));
         assertThat(room.decide(30, seen(ALBUM, Doing.TRANSITIONING), nobody())).isEqualTo(until(90));
-        assertThat(room.at(31, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+        assertThat(room.at(31, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY, Rooms.NOW))
             .decide(31, seen(ALBUM, Doing.PLAYING), nobody())).isEqualTo(leave(Why.CHOSEN_ELSE));
     }
 
@@ -215,7 +215,7 @@ class RestoreTest {
         assertThat(moved().decide(30, seen(RELAY, Doing.PLAYING), listening())).isEqualTo(leave(Why.PAID));
         assertThat(loaded(RoomEvent.By.MOVE, DIRECT, false).decide(30, seen(DIRECT, Doing.PLAYING), nobody()))
             .isEqualTo(leave(Why.PAID));
-        assertThat(moved().at(20, new RoomEvent.Closing(Rooms.KEY, RELAY, Restore.Loaded.RELAY))
+        assertThat(moved().at(20, new RoomEvent.Closing(Rooms.KEY, RELAY, Restore.Loaded.RELAY, Rooms.NOW))
             .decide(30, seen(RELAY, Doing.PLAYING), listening())).isEqualTo(new Send());
     }
 
@@ -308,7 +308,8 @@ class RestoreTest {
 
     @Test
     void anOutOfReachRoomOnTheStationsOwnAddressIsOwedToo() {
-        Room room = room().at(1, new RoomEvent.Offline(Rooms.KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING))
+        Room room = room()
+            .at(1, new RoomEvent.Offline(Rooms.KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING, Rooms.NOW))
             .at(20, report(DIRECT, Doing.STOPPED));
 
         assertThat(room.decide(30, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(new Send());
@@ -334,13 +335,13 @@ class RestoreTest {
         }
 
         assertThat(room.decide(300, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(leave(Why.GAVE_UP));
-        assertThat(room.at(301, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY))
+        assertThat(room.at(301, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY, Rooms.NOW))
             .decide(301, seen(DIRECT, Doing.STOPPED), nobody())).isEqualTo(new Send());
     }
 
     @Test
     void rowTwentyFourShutdownDoesNotWait() {
-        Room room = moved().at(1, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY));
+        Room room = moved().at(1, new RoomEvent.Closing(Rooms.KEY, null, Restore.Loaded.RELAY, Rooms.NOW));
 
         assertThat(room.decide(1, STOPPED_ON_RELAY, nobody())).isEqualTo(new Send());
         assertThat(room.decide(1, seen(RELAY, Doing.TRANSITIONING), nobody())).isEqualTo(new Send());
