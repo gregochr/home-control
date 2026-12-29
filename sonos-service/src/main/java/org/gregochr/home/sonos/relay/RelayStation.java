@@ -50,9 +50,10 @@ public interface RelayStation {
      *
      * @param from which addresses count
      * @param since a ticker reading; only audio sent at or after it counts
+     * @param connectedSince whether only a listener that connected at or after it counts
      * @return true if some has
      */
-    boolean tookSince(Predicate<InetAddress> from, long since);
+    boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince);
 
     /** The latest connections that ended, oldest first. */
     List<Ending> endings();

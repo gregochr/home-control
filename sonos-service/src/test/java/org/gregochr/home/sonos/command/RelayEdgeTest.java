@@ -87,7 +87,7 @@ class RelayEdgeTest {
             }
 
             // The recovery, whose load may yet have arrived, then the tries at the music it then owes.
-            assertThat(relay.reloads()).hasSize(1 + RelayFallbacks.OWED_TRIES);
+            assertThat(relay.reloads()).hasSize(1 + RelayCollector.OWED_TRIES);
         }
     }
 
@@ -275,6 +275,7 @@ class RelayEdgeTest {
     @Test
     void aRoomWhoseReloadFailsIsNotTriedAgainForFiveSeconds() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.onNewStation = station -> station.hungUp = true;
             relay.moved(1);
             Current.replaced(relay.directory, RelayRig.id());
             relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));

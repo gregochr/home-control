@@ -231,7 +231,14 @@ public final class RelayPlays implements RelayHook {
     public void found(PlayerId coordinator, TransportState state, String uri) {
         var at = counts.mark();
         RelayRoom room = rooms.of(coordinator);
+        RelayOutages outages = rooms.notes.outages;
+        if (outages != null) {
+            outages.before(coordinator, state);
+        }
         rooms.notes.heard(coordinator, state, room.speaker.found(state, at, uri), at);
+        if (outages != null) {
+            outages.read(coordinator, state, uri, at);
+        }
         stoppedByPerson(coordinator, room, state, at);
         debts().heard(coordinator);
     }

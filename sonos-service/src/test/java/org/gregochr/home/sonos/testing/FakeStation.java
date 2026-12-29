@@ -116,9 +116,20 @@ public final class FakeStation implements RelayStation {
     /** Whether a connected speaker takes audio: a test sets it false for one that connects and takes none. */
     public volatile boolean taking = true;
 
+    /** A speaker that connected, and is on the line no longer: nothing is being served. */
+    public volatile boolean hungUp;
+    /** The listener connected before anything a test asks about. */
+    public volatile boolean oldListener;
+    /** The last time audio went to the speaker, or null while it goes on going. */
+    public volatile Long lastTook;
+
     @Override
-    public boolean tookSince(Predicate<InetAddress> from, long since) {
-        return taking && (connectedFrom == null ? connected : connectedFrom.stream().anyMatch(from));
+    public boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
+        if (connectedSince && oldListener) {
+            return false;
+        }
+        boolean someone = connectedFrom == null ? connected : connectedFrom.stream().anyMatch(from);
+        return taking && someone && (lastTook == null || lastTook - since >= 0);
     }
 
     /** Says which addresses have connected, in place of {@link #connected} for them all. */
@@ -133,7 +144,8 @@ public final class FakeStation implements RelayStation {
 
     @Override
     public Set<InetAddress> listeningFrom() {
-        return from.isEmpty() && listening ? Set.of(SOMEONE) : from;
+        boolean someone = listening || connected && connectedFrom == null && !hungUp;
+        return from.isEmpty() && someone ? Set.of(SOMEONE) : from;
     }
 
     @Override

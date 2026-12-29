@@ -94,8 +94,11 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Bool
      * @param playIn the states of those after which the reload starts playing
      * @param resume whether it starts again a room this service left stopped: the room may then hold either the
      *     favourite or its relay address
+     * @param only the one address the speaker must be read to hold, or null: any other is a person's choice
+     * @param still asked after that read, or null; false sends nothing
      */
-    public record Move(String relayUri, Set<TransportState> from, Set<TransportState> playIn, boolean resume) {
+    public record Move(String relayUri, Set<TransportState> from, Set<TransportState> playIn, boolean resume,
+                       String only, BooleanSupplier still) {
 
         /**
          * Copies the states.
@@ -103,6 +106,10 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Bool
         public Move {
             from = Set.copyOf(from);
             playIn = Set.copyOf(playIn);
+        }
+
+        Move(String relayUri, Set<TransportState> from, Set<TransportState> playIn, boolean resume) {
+            this(relayUri, from, playIn, resume, null, null);
         }
 
         static Move toRelay(String relayUri, Set<TransportState> from) {

@@ -45,9 +45,10 @@ final class History {
         took.put(from, now);
     }
 
-    boolean tookSince(Predicate<InetAddress> from, long since) {
+    boolean tookSince(Predicate<InetAddress> from, long since, boolean connectedSince) {
         return took.entrySet().stream()
-            .anyMatch(entry -> entry.getValue() - since >= 0 && from.test(entry.getKey()));
+            .anyMatch(entry -> entry.getValue() - since >= 0 && from.test(entry.getKey())
+                && (!connectedSince || connectedSince(entry.getKey(), since)));
     }
 
     void ended(Ending ending) {

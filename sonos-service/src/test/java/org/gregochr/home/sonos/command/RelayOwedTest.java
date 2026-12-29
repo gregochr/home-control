@@ -166,7 +166,7 @@ class RelayOwedTest {
 
     @Test
     void afterFiveTriesTheRoomIsGivenUpWithOneWarning() throws Exception {
-        try (RelayRig relay = quiet(); LogCapture log = new LogCapture(RelayFallbacks.class)) {
+        try (RelayRig relay = quiet(); LogCapture log = new LogCapture(RelayCollector.class)) {
             relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));
             relay.tick();
             relay.reportsBack(1);
@@ -177,7 +177,7 @@ class RelayOwedTest {
                 relay.tick();
             }
 
-            assertThat(sends(relay).stream().filter(BACK::equals)).hasSize(RelayFallbacks.OWED_TRIES);
+            assertThat(sends(relay).stream().filter(BACK::equals)).hasSize(RelayCollector.OWED_TRIES);
             assertThat(log.messages()).containsExactly(
                 "A room the relay left stopped could not be started again after 5 tries");
         }

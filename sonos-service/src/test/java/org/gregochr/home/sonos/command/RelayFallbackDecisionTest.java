@@ -79,7 +79,7 @@ class RelayFallbackDecisionTest {
     void aCommandThatArrivesDuringTheLastSilentReloadKeepsThatTickFromSendingAgain() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.STOPPED);
-            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayCollector.OWED_TRIES);
             script.then = spec -> {
                 script.relay.counts.accepted(Set.of(RelayScript.player(1)));
                 spec.done().accept(ReloadSpec.Result.SKIPPED);
@@ -130,7 +130,7 @@ class RelayFallbackDecisionTest {
     void givingUpOnARoomHeardPlayingItsOwnStationLeavesItWatchedAsBefore() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, RelayRig.URI, TransportState.PLAYING);
-            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayCollector.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -144,7 +144,7 @@ class RelayFallbackDecisionTest {
     void givingUpOnARoomHeardOnAFailedStationSendsItNothingNotEvenInTheSameTick() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayCollector.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 

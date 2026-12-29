@@ -50,6 +50,8 @@ class RelayRoomStationTest {
         NonRoom partner = new NonRoom(FakeNumbers.partner(), NonRoom.Kind.INVISIBLE,
             new InetSocketAddress(PARTNER, 1400), players.get(0).id());
         relay.rig.sonos.publish(new Topology(players, now.groups(), List.of(partner), List.of(), now.readSeq() + 1));
+        // What is asked here is who is on which station: a test says so, and otherwise nobody is.
+        relay.onNewStation = station -> station.hungUp = true;
         for (int room : rooms) {
             relay.moved(room);
         }
