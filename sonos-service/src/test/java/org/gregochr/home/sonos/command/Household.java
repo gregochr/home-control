@@ -412,22 +412,27 @@ final class Household extends HouseholdDeck {
         shell.restart();
         overtakeAll();
         for (EveningRoom room : leaders()) {
-            Diary diary = diaries.get(room.number);
-            diary.trouble = "a new run";
-            if (!clean) {
-                diary.killed(moving(room));
-            }
-            if (room.reachable && moving(room)) {
-                diary.allowed(t);
-            } else if (!clean) {
-                diary.excuseSilence("a debt open when a run was killed");
-            } else if (!room.reachable || undelivered.contains(room)) {
-                diary.excuseSilence("a debt that a shutdown could not deliver");
-            }
+            startsAnew(room, clean);
             room.report(stationAlive(room), t, true);
             if (EveningRoom.relay(room.address) && moving(room) && room.reachable) {
                 judge(room, Restore.Cause.LEFT_OVER, t);
             }
+        }
+    }
+
+    /** What the diary still asks for once a new run has started. */
+    private void startsAnew(EveningRoom room, boolean clean) {
+        Diary diary = diaries.get(room.number);
+        diary.trouble = "a new run";
+        if (!clean) {
+            diary.killed(moving(room));
+        }
+        if (room.reachable && moving(room)) {
+            diary.allowed(t);
+        } else if (!clean) {
+            diary.excuseSilence("a debt open when a run was killed");
+        } else if (!room.reachable || undelivered.contains(room)) {
+            diary.excuseSilence("a debt that a shutdown could not deliver");
         }
     }
 }

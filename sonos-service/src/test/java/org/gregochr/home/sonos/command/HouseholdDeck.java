@@ -40,7 +40,7 @@ abstract class HouseholdDeck extends HouseholdWorld {
                     || own && diary.owes(EveningRoom.key(room.address), t)) {
                 diary.wants(t, EveningRoom.key(room.address));
             } else {
-                // A plain play of the station's own address with no debt is like any on a Sonos: not asked (section 11).
+                // A plain play on the own address with no debt is like any on a Sonos: not asked (section 11).
                 plainOnOwn += own ? 1 : 0;
                 diary.wantsNothing();
             }

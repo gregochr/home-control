@@ -278,8 +278,8 @@ abstract class HouseholdWorld implements ShellWorld {
     private void passed(Predicate<Landing> which) {
         for (Landing landing : List.copyOf(landings)) {
             if (which.test(landing) && !overtaken.contains(landing)) {
-                Landing now = aim == Aim.STALE_CALL ? new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15))
-                    : landing;
+                Landing now = aim != Aim.STALE_CALL ? landing
+                    : new Landing(landing.room(), landing.address(), t + 1 + next(Draw.LANDINGS, 15));
                 landings.set(landings.indexOf(landing), now);
                 overtaken.add(now);
             }
@@ -302,7 +302,8 @@ abstract class HouseholdWorld implements ShellWorld {
         EveningRoom room = landing.room();
         trace(room, "a timed-out call lands " + landing.address());
         // A call that a later one has passed is mostly lost, not merely late.
-        if (overtaken.contains(landing) && (aim == Aim.STALE_CALL ? chance(Draw.LANDINGS, 10) : !chance(Draw.LANDINGS, 4))) {
+        boolean stale = aim == Aim.STALE_CALL;
+        if (overtaken.contains(landing) && (stale ? chance(Draw.LANDINGS, 10) : !chance(Draw.LANDINGS, 4))) {
             overtaken.remove(landing);
             return;
         }
@@ -358,9 +359,7 @@ abstract class HouseholdWorld implements ShellWorld {
             return;
         }
         room.opening = false;
-        // About one load in a hundred, assumed: only on its own address, where the speaker alone knows it ended.
-        boolean selfStop = EveningRoom.direct(room.address)
-            && next(Draw.SELF_STOP, aim == Aim.SELF_STOP ? 10 : 100) < (aim == Aim.SELF_STOP ? 9 : 1);
+        boolean selfStop = drawsSelfStop(room);
         if (selfStop && chance(Draw.SELF_STOP, 2)) {
             stopsByItself(room);
         } else if (!EveningRoom.relay(room.address) || !room.cantReach) {
@@ -371,6 +370,12 @@ abstract class HouseholdWorld implements ShellWorld {
                 stopping.put(room, new Stopping(room.address, t + 1 + next(Draw.SELF_STOP, 10)));
             }
         }
+    }
+
+    /** About one load in a hundred, assumed: only on its own address, where the speaker alone knows it ended. */
+    private boolean drawsSelfStop(EveningRoom room) {
+        return EveningRoom.direct(room.address)
+            && (aim == Aim.SELF_STOP ? !chance(Draw.SELF_STOP, 10) : chance(Draw.SELF_STOP, 100));
     }
 
     /** A station that played for a moment stops by itself, if the speaker is still on it. */
