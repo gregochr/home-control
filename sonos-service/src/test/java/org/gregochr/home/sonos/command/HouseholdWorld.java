@@ -202,9 +202,15 @@ abstract class HouseholdWorld implements ShellWorld {
     /** What happens with no one's doing. */
     void world() {
         for (Landing landing : List.copyOf(landings)) {
-            if (t >= landing.due() && landing.room().reachable) {
+            if (t >= landing.due()) {
                 landings.remove(landing);
-                land(landing);
+                // A speaker that is away when a call is due never gets it: nothing keeps it for its return.
+                if (landing.room().reachable) {
+                    land(landing);
+                } else {
+                    overtaken.remove(landing);
+                    seenThere.remove(landing);
+                }
             }
         }
         for (EveningRoom room : rooms.values()) {
