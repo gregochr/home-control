@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Objects;
 import java.util.Set;
 
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -32,11 +33,16 @@ final class Diary extends Checks {
     }
 
     /** What is wanted, to give back if the play that changed it never arrives. */
-    record Wanted(long at, String key, int reached, long askedAt) {
+    record Wanted(long at, String key, int reached, long askedAt, String excuse) {
+        /** Whether it is the same asking: what excuses a silence is no part of it. */
+        boolean same(Wanted other) {
+            return at == other.at && Objects.equals(key, other.key) && reached == other.reached
+                && askedAt == other.askedAt;
+        }
     }
 
     Wanted asWanted() {
-        return new Wanted(wantedAt, wanted, reached, askedAt);
+        return new Wanted(wantedAt, wanted, reached, askedAt, silenceExcuse);
     }
 
     void wantsAsBefore(Wanted was) {
@@ -44,6 +50,7 @@ final class Diary extends Checks {
         wanted = was.key();
         reached = was.reached();
         askedAt = was.askedAt();
+        silenceExcuse = was.excuse();
     }
 
     /** Our station of this key sounds, or is asked for. */

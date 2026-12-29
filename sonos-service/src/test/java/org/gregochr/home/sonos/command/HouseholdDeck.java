@@ -111,7 +111,7 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         advance(draw(Draw.ANSWERS, Weights.NEVER_ARRIVES_AFTER));
         room.answered(load, null, false, t);
         // Whoever leads by now was handed what was asked for: it was never asked.
-        diaries.values().stream().filter(diary -> diary.asWanted().equals(asked))
+        diaries.values().stream().filter(diary -> diary.asWanted().same(asked))
             .forEach(diary -> diary.wantsAsBefore(before));
     }
 
