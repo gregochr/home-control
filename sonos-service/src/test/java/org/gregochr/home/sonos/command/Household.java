@@ -423,7 +423,8 @@ final class Household extends HouseholdDeck {
             shell.close();
             shell.shutdown(leaders());
         }
-        rooms.values().forEach(room -> room.listener = false);
+        rooms.values().forEach(EveningRoom::processEnds);
+        judgedDeath.clear();
         t += 5;
         book.forget();
         shell.restart();

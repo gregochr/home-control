@@ -297,6 +297,27 @@ final class EveningRoom {
         return direct(address) && seenPlaying != LONG_AGO ? at(seenPlaying) : RoomFacts.NEVER;
     }
 
+    /**
+     * The process ends, and what only its memory held with it: the relay's listeners and what each was sent
+     * (relay/History), what the speakers last told it, and what its supervisor and shell kept of the room. Nothing of
+     * the relay's is on disk.
+     */
+    void processEnds() {
+        listener = false;
+        connectedAt = LONG_AGO;
+        lastAudio = LONG_AGO;
+        ending = Restore.Ended.NONE;
+        lingerUntil = null;
+        said = null;
+        seenPlaying = LONG_AGO;
+        deafSince = null;
+        failures = 0;
+        notBefore = 0;
+        waitUntil = 0;
+        asked = -1;
+        heir = null;
+    }
+
     /** A read of the probe's found it so: what it is doing has now been told. */
     void probed(long second) {
         said = doing;
