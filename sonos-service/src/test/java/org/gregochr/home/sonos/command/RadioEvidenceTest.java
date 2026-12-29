@@ -228,4 +228,13 @@ class RadioEvidenceTest {
 
         assertThat(since(later())).isEqualTo(Heard.NO);
     }
+    @Test
+    void aStopSaidAgainIsNoNewStopHoweverMuchLater() {
+        says(TransportState.PLAYING);
+        says(TransportState.STOPPED);
+        long from = later();
+        says(TransportState.STOPPED);
+
+        assertThat(evidence.stopped(GROUP, from, later())).isEmpty();
+    }
 }

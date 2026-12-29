@@ -7,6 +7,8 @@ import java.util.List;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.room.ItemValue;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** What one occurrence says of the cuts gathered into it. */
 class RadioBatchTest {
@@ -72,5 +74,16 @@ class RadioBatchTest {
         assertThat(batch.occurrence().hidden()).isNull();
         assertThat(batch.occurrence().durationMs()).isNull();
         assertThat(batch.occurrence().count()).isEqualTo(3);
+    }
+    /** Heard by one is not hidden; not heard by any is hidden only if every one could be told. */
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, true", "cannot tell, ", "true cannot tell, false", "false cannot tell, ",
+        "cannot tell true, false", "true false, false"})
+    void whetherItsCutsWereHiddenIsSaidOnlyWhenThatIsKnown(String cuts, Boolean hidden) {
+        for (String one : cuts.replace("cannot tell", "unknown").split(" ")) {
+            batch.add(1, NOON, Duration.ZERO, "unknown".equals(one) ? null : Boolean.valueOf(one), List.of());
+        }
+
+        assertThat(batch.occurrence().hidden()).isEqualTo(hidden);
     }
 }

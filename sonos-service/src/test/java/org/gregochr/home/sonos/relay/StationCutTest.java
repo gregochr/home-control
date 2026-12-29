@@ -279,6 +279,58 @@ class StationCutTest {
     }
 
     @Test
+    void aCutIsToldWhenTheStationsThreadDies() {
+        rig.upstream.connection().chunks(BEFORE, PART).end();
+        rig.upstream.connection().then((connection, into, timeout) -> {
+            throw new AssertionError("the thread dies, as this test means it to");
+        });
+        Station station = playing();
+        long began = rig.ticker.getAsLong();
+
+        station.listen(Rig.SPEAKER).orElseThrow();
+
+        assertThat(taken(1)).containsExactly(
+            new Cut(1L, 1, began, OptionalLong.empty(), true, Set.of(Rig.SPEAKER)));
+        assertThat(rig.stations.openCuts()).isEmpty();
+    }
+
+    @Test
+    void aSecondCutNamesOnlyThoseListeningToItAndLeavesTheFirstAsItWas() {
+        ScriptedUpstream.Gate between = new ScriptedUpstream.Gate();
+        ScriptedUpstream.Gate during = new ScriptedUpstream.Gate();
+        rig.upstream.connection().chunks(BEFORE, PART).end();
+        rig.upstream.connection().chunks(ON, PART).gate(between).end();
+        rig.upstream.connection().openingAt(during);
+        Station station = playing();
+        Listener first = station.listen(Rig.SPEAKER).orElseThrow();
+        between.awaitReached();
+        List<Cut> healed = rig.stations.takeCuts().cuts();
+
+        station.listen(OTHER).orElseThrow();
+        first.close();
+        between.release();
+        during.awaitReached();
+
+        assertThat(rig.stations.openCuts()).extracting(Cut::speakers).containsExactly(Set.of(OTHER));
+        assertThat(healed).extracting(Cut::speakers).containsExactly(Set.of(Rig.SPEAKER));
+        during.release();
+    }
+
+    /** A station that has played and is then found to send far faster than it plays. */
+    @Test
+    void aStationFoundUnsuitableAfterItHasPlayedIsNoCut() {
+        rig.upstream.connection().data(Frames.audio(Codec.AAC, 1, 2_000));
+        Station station = rig.station();
+
+        station.listen(Rig.SPEAKER).orElseThrow();
+        rig.awaitStopped(station);
+        station.close();
+
+        assertThat(station.verdict()).isEqualTo(Verdict.UNSUITABLE);
+        assertNoCut();
+    }
+
+    @Test
     void aFullQueueCountsAgainstEachStationWhatItDoesNotKeepOfIt() {
         for (int number = 1; number <= Stations.CUTS_MOST; number++) {
             rig.stations.offer(new Cut("one", number, number, OptionalLong.of(1), true, Set.of()));
