@@ -7,7 +7,6 @@ import java.util.function.Function;
 
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.PlayerReport;
-import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayUris;
@@ -255,6 +254,7 @@ final class Household {
             speaker.station = station;
             world.truth.connected(groups.of(speaker.number));
         }
+        groups.of(speaker.number).forEach(member -> world.speaker(member).wantedSince = true);
         Truth.Room room = world.truth.room(speaker.number);
         if (room.silences != silences) {
             world.truth.startCrossedPause(groups.of(speaker.number));
@@ -322,7 +322,7 @@ final class Household {
                 // 3.5's list: our own stop after a report of the address it replaced is taken for a person's.
                 world.truth.either(groups.of(speaker.number), "our-own-stop-arrives-late");
             }
-            PlayerReport report = new PlayerReport(state, uri, SourceKind.RADIO, null, null, track,
+            PlayerReport report = new PlayerReport(state, uri, AppSwitch.sourceOf(uri), null, null, track,
                 TrackState.ABSENT, null, null, null);
             listeners.forEach(listener -> listener.playerReport(FakeIds.player(speaker.number), report));
         });

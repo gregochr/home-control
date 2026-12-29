@@ -85,6 +85,8 @@ final class Groups {
         household.stop(speaker, TransportState.STOPPED);
         household.report(speaker);
         speaker.uri = "x-rincon:" + FakeIds.player(into.get(0)).uuid();
+        // Holding nothing of its own now, whatever was chosen on it before.
+        speaker.switchedAway = false;
         world.truth.takeOver(into.get(0), number);
         tell();
     }
@@ -115,6 +117,7 @@ final class Groups {
         } else {
             household.stop(speaker, TransportState.STOPPED);
             speaker.uri = "";
+            speaker.switchedAway = false;
             household.report(speaker);
         }
     }
@@ -126,6 +129,10 @@ final class Groups {
         to.track = from.track;
         to.sounding = from.sounding;
         to.usStartedAt = from.usStartedAt;
+        to.switchedAway = from.switchedAway;
+        to.switchedAt = from.switchedAt;
+        to.ourUri = from.ourUri;
+        from.switchedAway = false;
         world.truth.takeOver(from.number, to.number);
         household.stop(from, TransportState.STOPPED);
         household.report(from);

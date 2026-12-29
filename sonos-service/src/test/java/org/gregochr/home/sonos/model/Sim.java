@@ -169,6 +169,7 @@ final class Sim {
                 press(number, event.kind(), value);
             case DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE -> grouping(number, event.kind(), 1 + value % rooms);
             case APP_PLAY -> household.appPlay(number);
+            case APP_SWITCH -> new AppSwitch(household).to(number, value);
             case HOLLOW -> household.goHollow(number, value);
             case SAYS_AGAIN -> household.report(household.groups.head(number));
             case APP_STOP -> household.appStop(number, TransportState.STOPPED);
@@ -355,7 +356,10 @@ final class Sim {
         String alias = value % 4 == 1 ? OTHER_ALIAS : ALIAS;
         meant(group, music, at, kind.name());
         if (music) {
-            group.forEach(member -> world.speaker(member).wantedSince = true);
+            group.forEach(member -> {
+                world.speaker(member).wantedSince = true;
+                world.speaker(member).switchedAway = false;
+            });
         }
         choose(group, kind, alias);
         try {

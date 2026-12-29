@@ -194,6 +194,19 @@ final class Truth {
         return room.checkOpen && !room.connectedSinceMove;
     }
 
+    /** Another source chosen in the app: nothing of ours is owed there, and what it plays is a person's (R2). */
+    void switched(List<Integer> group, boolean plays, long now) {
+        if (plays) {
+            appPlayed(group, now);
+        }
+        for (int number : group) {
+            Room room = room(number);
+            room.why = Why.NEVER;
+            room.checkOpen = false;
+            room.chosen = null;
+        }
+    }
+
     /** What happened cannot be told apart by the service: both answers are allowed, under this name. */
     void either(List<Integer> group, String name) {
         for (int number : group) {
@@ -208,6 +221,10 @@ final class Truth {
         for (int number : group) {
             Room room = room(number);
             room.failedMoves += ofAMove && room.move > 0 ? 1 : 0;
+            // Silence asked of a room: what we do to it then is owed to nobody.
+            if (room.silenced && room.doubt == null) {
+                continue;
+            }
             if (room.why != Why.PERSON_STOPPED && room.why != Why.EITHER) {
                 if (ofAMove && room.why != Why.OURS) {
                     room.debtAt = now;

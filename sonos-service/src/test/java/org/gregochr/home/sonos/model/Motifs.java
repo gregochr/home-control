@@ -4,6 +4,7 @@ import static org.gregochr.home.sonos.model.Scenario.Kind.APP_GROUP;
 import static org.gregochr.home.sonos.model.Scenario.Kind.APP_PAUSE;
 import static org.gregochr.home.sonos.model.Scenario.Kind.APP_PLAY;
 import static org.gregochr.home.sonos.model.Scenario.Kind.APP_STOP;
+import static org.gregochr.home.sonos.model.Scenario.Kind.APP_SWITCH;
 import static org.gregochr.home.sonos.model.Scenario.Kind.APP_UNGROUP;
 import static org.gregochr.home.sonos.model.Scenario.Kind.DECK_FAVOURITE;
 import static org.gregochr.home.sonos.model.Scenario.Kind.DECK_PAUSE;
@@ -53,7 +54,7 @@ final class Motifs {
             this::stopBeforeTheSend, this::aroundTheMove, this::coordinatorLeaves, this::stationSwitch,
             this::vanishing, this::oneStationTwoRooms, this::soundless, this::soundless, this::quietLoadThenApp,
             this::quietLoadThenApp, this::regroupThenTrouble, this::regroupThenTrouble, this::saidAgain,
-            this::saidAgain);
+            this::saidAgain, this::switchedWhileAway, this::switchedWhileAway);
         drawn.get(random.nextInt(drawn.size())).run();
     }
 
@@ -189,6 +190,20 @@ final class Motifs {
         add(random.nextBoolean() ? soon() : moved(), any(UNREACHABLE, FAIL_BEFORE), 1);
         add(soon(), DECK_PAUSE, 1);
         add(moved(), any(STATION_SILENT, RESTART, SETTLE), 1);
+    }
+
+    /**
+     * Another source chosen in the app while nobody of the room is on the relay, or the speaker is out of reach, and
+     * about when the next try of what is owed falls due.
+     */
+    private void switchedWhileAway() {
+        long[] due = {0, 5_000, 9_000, 19_000, 29_000, 39_000, 79_000};
+        add(moved(), any(HOLLOW, UNREACHABLE, STATION_SILENT, FAIL_BEFORE, VANISH), 1);
+        if (random.nextInt(3) == 0) {
+            add(soon(), LOSE_REPORTS, 1);
+        }
+        add(due[random.nextInt(due.length)], APP_SWITCH, 1);
+        add(moved(), any(SETTLE, RESTART, STATION_SILENT, APP_STOP), 1);
     }
 
     private void oneStationTwoRooms() {

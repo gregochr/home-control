@@ -51,6 +51,13 @@ final class Speaker {
     /** When a favourite was last played on the direct address, and when a relay address was last loaded. */
     long directAt = Long.MIN_VALUE / 2;
     long relayedAt = Long.MIN_VALUE / 2;
+    /** A person has chosen another source in the app since our last load of it, and nobody has pressed here since. */
+    boolean switchedAway;
+    long switchedAt = Long.MIN_VALUE / 2;
+    /** When the service last read it, and the address and station our last load gave it. */
+    long readAt = Long.MIN_VALUE / 2;
+    String ourUri = "";
+    String ourStation = "";
     /** A load of ours timed out unsent: the address still held counts to the service as the replaced one. */
     boolean replacedByUs;
     boolean leftOver;

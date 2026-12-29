@@ -124,6 +124,8 @@ final class ModelTransport extends QuietTransport {
                 stoppedByOurLoad(speaker, uri, moving, play);
             }
             speaker.uri = uri;
+            speaker.ourUri = uri;
+            speaker.switchedAway = false;
             speaker.relayedAt = Household.isRelayAddress(uri) ? world.now() : speaker.relayedAt;
             speaker.setAt = world.now();
             speaker.replacedByUs = false;
@@ -205,6 +207,10 @@ final class ModelTransport extends QuietTransport {
         List<Integer> group = household.groups.of(speaker.number);
         boolean moving = speaker.moving();
         judge.load(speaker, favourite.uri(), uri, play);
+        if (reloading) {
+            judge.leftAsSwitched(speaker, favourite.uri(), uri);
+        }
+        speaker.ourStation = favourite.uri();
         if (Household.isRelayAddress(uri)) {
             // While the last intent is silence a room is left as it is: no move at all, with or without a Play.
             world.truth.moveOfSilenced(group).forEach(world::violated);
@@ -262,6 +268,7 @@ final class ModelTransport extends QuietTransport {
             Speaker speaker = speaker(coordinator);
             household.shown(speaker.number, speaker.state, speaker.sounding);
             speaker.loadSeen |= speaker.state == TransportState.PLAYING;
+            speaker.readAt = world.now();
             world.log("read of " + speaker.number + ": " + speaker.state + " " + Household.kind(speaker.uri));
             return new CallResult.Ok<>(new Playing(speaker.state, speaker.uri, speaker.track));
         });

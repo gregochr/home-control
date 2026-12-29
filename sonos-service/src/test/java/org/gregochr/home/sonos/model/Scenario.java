@@ -17,7 +17,7 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
     enum Kind {
         DECK_FAVOURITE, DECK_PLAY, DECK_PAUSE, DECK_TOGGLE, DECK_NEXT, DECK_PREVIOUS, DECK_ITEM, DECK_STREAM,
         DECK_GROUP, DECK_UNGROUP, DECK_GROUP_TOGGLE,
-        APP_PLAY, APP_STOP, APP_PAUSE, APP_GROUP, APP_UNGROUP,
+        APP_PLAY, APP_STOP, APP_PAUSE, APP_GROUP, APP_UNGROUP, APP_SWITCH,
         UNREACHABLE, VANISH, STATION_SILENT, FAIL_BEFORE, FAIL_AFTER, STALL,
         LOSE_REPORTS, RESTART, CRASH, WALL_STEP, SETTLE, HOLLOW, SAYS_AGAIN
     }
@@ -38,7 +38,7 @@ record Scenario(long seed, int rooms, List<Scenario.Event> events) {
     private static Kind[] weighted() {
         List<Kind> kinds = new ArrayList<>();
         add(kinds, 6, Kind.DECK_FAVOURITE, Kind.DECK_PAUSE, Kind.APP_STOP);
-        add(kinds, 4, Kind.DECK_PLAY, Kind.DECK_TOGGLE, Kind.APP_PLAY);
+        add(kinds, 4, Kind.DECK_PLAY, Kind.DECK_TOGGLE, Kind.APP_PLAY, Kind.APP_SWITCH);
         add(kinds, 2, Kind.APP_PAUSE, Kind.APP_GROUP, Kind.APP_UNGROUP, Kind.UNREACHABLE, Kind.FAIL_BEFORE,
             Kind.FAIL_AFTER, Kind.STALL, Kind.LOSE_REPORTS, Kind.RESTART, Kind.VANISH, Kind.STATION_SILENT);
         add(kinds, 3, Kind.SETTLE, Kind.HOLLOW, Kind.SAYS_AGAIN);

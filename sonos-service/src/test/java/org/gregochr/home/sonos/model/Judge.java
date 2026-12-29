@@ -35,6 +35,25 @@ final class Judge {
         }
     }
 
+    /**
+     * Once a person has put something else there, only a press here or the usual move of a station we relay may load
+     * the room. One switched after the service read it and before it sent cannot be helped.
+     */
+    void leftAsSwitched(Speaker speaker, String station, String target) {
+        if (!speaker.switchedAway || speaker.uri.equals(speaker.ourUri)) {
+            return;
+        }
+        boolean usualMove = Household.isRelayAddress(target) && speaker.uri.equals(station);
+        if (usualMove) {
+            return;
+        }
+        if (speaker.switchedAt - speaker.readAt > 0 && world.now() - speaker.readAt < 5_000_000_000L) {
+            world.truth.ambiguous("source-switched-between-read-and-send");
+        } else {
+            world.violated("SWITCH: a load of ours replaces what was chosen in the app since, room " + speaker.number);
+        }
+    }
+
     /** A load of ours gives a room what it holds, or what was last chosen for it; never an earlier station. */
     private void replacesTheChoice(Speaker speaker, String station) {
         List<Integer> group = household.groups.of(speaker.number);
