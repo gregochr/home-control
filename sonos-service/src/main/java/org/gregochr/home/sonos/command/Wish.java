@@ -25,8 +25,15 @@ record Wish(Press press, Act act, long musicPressedAt, long musicPressedSeq, lon
     /** What a person can do at the speaker. */
     enum Kind { PAUSE, STOP, START }
 
-    /** A thing done at the speaker; a stop keeps what was done before it, should it turn out to be no one's. */
-    record Act(Kind kind, long at, Act before) {
+    /**
+     * A thing done at the speaker; a stop keeps what was done before it, should it turn out to be no one's.
+     * {@code handed} says it is a stop seen at the leader this room has since taken over from (section 21).
+     */
+    record Act(Kind kind, long at, Act before, boolean handed) {
+
+        Act(Kind kind, long at, Act before) {
+            this(kind, at, before, false);
+        }
     }
 
     static Wish none() {
@@ -91,6 +98,16 @@ record Wish(Press press, Act act, long musicPressedAt, long musicPressedSeq, lon
         long used = kind == Kind.STOP && stopSeen() && press != null ? press.number() : undone;
         Act before = kind == Kind.STOP && act != null ? new Act(act.kind(), act.at(), null) : null;
         return new Wish(press, new Act(kind, at, before), musicPressedAt, musicPressedSeq, used);
+    }
+
+    /** Whether the stop seen is one handed down by the room that led before. */
+    boolean stopHanded() {
+        return stopSeen() && act.handed();
+    }
+
+    /** The stop seen, marked as handed down by the room that led before. */
+    Wish handedDown() {
+        return withAct(new Act(act.kind(), act.at(), act.before(), true));
     }
 
     /** A silence already asked is now known to have reached the speaker. */

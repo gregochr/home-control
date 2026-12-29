@@ -1,0 +1,146 @@
+package org.gregochr.home.sonos.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.command.Rooms.DIRECT;
+import static org.gregochr.home.sonos.command.Rooms.KEY;
+import static org.gregochr.home.sonos.command.Rooms.RELAY;
+import static org.gregochr.home.sonos.command.Rooms.nobody;
+import static org.gregochr.home.sonos.command.Rooms.report;
+import static org.gregochr.home.sonos.command.Rooms.seconds;
+import static org.gregochr.home.sonos.command.Rooms.seen;
+
+import org.gregochr.home.sonos.command.Restore.Doing;
+import org.gregochr.home.sonos.command.RoomFacts.Last;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/** Version 3, section 21: a leader's STOPPED, and its leaving. */
+class HandedStopTest {
+
+    private static final String LEADER = "1";
+    private static final String HEIR = "2";
+
+    private long seq;
+    private Memory memory = Memory.empty();
+
+    private void tell(String room, long second, RoomEvent what) {
+        memory = memory.tell(new Told(new Mark(++seq, seconds(second)), seq, room, what), seconds(second));
+    }
+
+    private Last last(String room) {
+        return memory.of(room).last();
+    }
+
+    private void reads(String room, long second, String address, Doing doing) {
+        tell(room, second, new RoomEvent.Seen(seen(address, doing), nobody(), RoomEvent.From.READ, RoomFacts.NEVER));
+    }
+
+    private void leaves(long second) {
+        tell(LEADER, second, new RoomEvent.Regrouped(false));
+        tell(HEIR, second, new RoomEvent.Regrouped(true));
+    }
+
+    private void inherits(long second) {
+        tell(HEIR, second, new RoomEvent.Inherit(LEADER));
+    }
+
+    @BeforeEach
+    void aPairPlayingARestoredStation() {
+        tell(LEADER, 1, report(RELAY, Doing.PLAYING));
+        tell(HEIR, 2, new RoomEvent.Joined(LEADER));
+        tell(LEADER, 3, new RoomEvent.Press(true, false, false));
+        long load = seq + 1;
+        tell(LEADER, 3, new RoomEvent.LoadSent(RoomEvent.By.PRESS, KEY, DIRECT, Restore.Loaded.DIRECT, RELAY, true,
+            seconds(3)));
+        tell(LEADER, 3, new RoomEvent.Answered(load, Restore.Delivery.ANSWERED, false));
+        tell(LEADER, 4, report(DIRECT, Doing.PLAYING));
+    }
+
+    @Test
+    void aStopToldBeforeTheLeavingIsTheWholeGroups() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(43);
+        inherits(43);
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+        assertThat(last(LEADER)).isEqualTo(Last.SILENCE);
+    }
+
+    /**
+     * The same station loaded again, just now, so the report is held back for a read: the leaving overtakes the read.
+     */
+    @Test
+    void soIsOneStillWaitingForItsRead() {
+        long load = seq + 1;
+        tell(LEADER, 5, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Restore.Loaded.DIRECT, DIRECT, true,
+            RoomFacts.NEVER, seconds(5)));
+        tell(LEADER, 5, new RoomEvent.Answered(load, Restore.Delivery.ANSWERED, false));
+        reads(LEADER, 5, DIRECT, Doing.PLAYING);
+        tell(LEADER, 6, report(DIRECT, Doing.STOPPED));
+        leaves(7);
+        inherits(7);
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void oneToldAfterItIsTheLeaversOnly() {
+        leaves(40);
+        tell(LEADER, 41, report(DIRECT, Doing.STOPPED));
+        inherits(42);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Doing.class, names = {"PLAYING", "TRANSITIONING"})
+    void anHeirReadPlayingSinceWasNotStopped(Doing doing) {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(41);
+        inherits(41);
+
+        reads(HEIR, 42, DIRECT, doing);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+        assertThat(last(LEADER)).isEqualTo(Last.SILENCE);
+    }
+
+    /** It may have been sent before the stop. */
+    @Test
+    void aReportFromTheHeirOnlyAsksForThatRead() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(41);
+        inherits(41);
+
+        tell(HEIR, 42, report(DIRECT, Doing.PLAYING));
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+        assertThat(memory.of(HEIR).news().doubted()).isNotNull();
+        reads(HEIR, 43, DIRECT, Doing.PLAYING);
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void anHeirReadStoppedStaysSilent() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(41);
+        inherits(41);
+
+        reads(HEIR, 42, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void anHeirReadPlayingWhatIsNotOursShowsNothing() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(41);
+        inherits(41);
+
+        reads(HEIR, 42, Rooms.ALBUM, Doing.PLAYING);
+
+        assertThat(memory.of(HEIR).wish().stopHanded()).isTrue();
+    }
+}

@@ -98,6 +98,11 @@ final class RoomSight {
     private void report(RoomEvent.Seen what) {
         Evidence heard = room.owed == null ? what.heard() : Restore.counted(room.owed, what.heard());
         boolean sounds = what.seen().relayed() && heard.joinedSent();
+        if (room.wish.stopHanded() && playsOurs(what.seen())) {
+            // It may have been sent before the stop that was handed down: a read is to say.
+            doubted(what);
+            return;
+        }
         switch (room.news.of(what.seen(), sounds, what.subscribed(), room.now)) {
             case OLD -> older(what);
             case DOUBTED -> doubted(what);
@@ -207,6 +212,10 @@ final class RoomSight {
             return;
         }
         room.news = room.news.found(what.seen().address()).looked(what.seen().doing(), room.at.seq());
+        if (room.wish.stopHanded() && playsOurs(what.seen()) && room.now - room.wish.act().at() > 0) {
+            // Read playing since that stop: the group was not stopped, and the debt goes on (section 21).
+            room.wish = room.wish.withAct(room.wish.act().before());
+        }
         if (doubted != null && doubted.seen().doing() == what.seen().doing()
                 && doubted.seen().address().equals(what.seen().address())) {
             told = doubted.at();
@@ -223,6 +232,23 @@ final class RoomSight {
             told = doubted.at();
             look(new RoomEvent.Seen(doubted.seen(), doubted.heard(), RoomEvent.From.REPORT, doubted.subscribed()));
         }
+    }
+
+    /**
+     * The room leads this music no more. A STOPPED that still waited for a read was told before the leaving, so it is
+     * taken as told: it was the whole group's (section 21).
+     */
+    void leaving() {
+        News.Report doubted = room.loads.isEmpty() ? room.news.doubted() : null;
+        if (doubted != null && doubted.seen().doing() == Doing.STOPPED) {
+            room.news = room.news.settled();
+            takenAsTold(doubted);
+        }
+    }
+
+    private static boolean playsOurs(Observation seen) {
+        return (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING)
+            && (seen.direct() || seen.anyRelay());
     }
 
     private void look(RoomEvent.Seen what) {

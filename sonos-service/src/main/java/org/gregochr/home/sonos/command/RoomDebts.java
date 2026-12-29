@@ -375,11 +375,21 @@ final class RoomDebts {
 
     /** The debt, and the intents, of the room that led this music before: the later intent wins. */
     void inherit(RoomFacts from) {
+        Wish left = from.wish();
+        if (left.stopSeen()) {
+            // Section 21: a stop after the leaving was seen is the leave's own, and the leaver's only; one before it
+            // was the group's, unless this room is read playing since.
+            boolean after = left.act().at() - from.regroupedAt() > 0;
+            if (left.act().equals(room.wish.act())) {
+                room.wish = after ? room.wish.withAct(left.act().before()) : room.wish.handedDown();
+            }
+            left = after ? left.withAct(left.act().before()) : left.handedDown();
+        }
         long mine = room.wish.since();
-        long theirs = from.wish().since();
+        long theirs = left.since();
         boolean ownPressWins = room.wish.press() != null && room.wish.pressedAt() - theirs > 0;
         if (!ownPressWins) {
-            room.wish = theirs - mine > 0 || room.wish.press() == null ? room.wish.merged(from.wish()) : room.wish;
+            room.wish = theirs - mine > 0 || room.wish.press() == null ? room.wish.merged(left) : room.wish;
         }
         room.heardAt = Math.max(room.heardAt, from.heardAt());
         room.movedAt = Math.max(room.movedAt, from.movedAt());

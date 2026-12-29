@@ -139,6 +139,7 @@ final class RoomChange {
                 if (group.leads()) {
                     comeToLead();
                 } else {
+                    new RoomSight(this).leaving();
                     leads = false;
                 }
                 regroupedAt = now;
