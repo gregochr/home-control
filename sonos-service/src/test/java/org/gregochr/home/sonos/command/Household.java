@@ -310,7 +310,14 @@ final class Household extends HouseholdDeck {
         if (!room.reachable) {
             return;
         }
-        if (room.doing == PLAYING) {
+        if (room.doing == TRANSITIONING && EveningRoom.relay(room.address)) {
+            // On the relay's address this is no excuse: there the relay knows that the station ended (section 13).
+            trace(room, "the speaker gives up");
+            room.drop(Restore.Ended.BY_SPEAKER);
+            room.doing = STOPPED;
+            room.opening = false;
+            room.report(stationAlive(room), t);
+        } else if (room.doing == PLAYING) {
             trace(room, "rebuffers");
             room.doing = TRANSITIONING;
             room.report(stationAlive(room), t);
