@@ -31,8 +31,6 @@ final class ModelTransport extends QuietTransport {
     enum Fault { NONE, BEFORE, AFTER }
 
     final Fault[] faults;
-    /** The loads that time out and land later. */
-    final LateLoads late;
     /** Whether the command running now is one of the service's own reloads. */
     boolean reloading;
     /** Told what a command really sent: true for a Play, false for a Pause. */
@@ -56,7 +54,6 @@ final class ModelTransport extends QuietTransport {
         this.world = household.world;
         this.favourites = favourites;
         this.faults = new Fault[world.speakers.size()];
-        this.late = new LateLoads(household);
         java.util.Arrays.fill(faults, Fault.NONE);
     }
 
@@ -116,7 +113,7 @@ final class ModelTransport extends QuietTransport {
 
     private CallResult<Void> setUri(PlayerId player, String uri, boolean play) {
         Speaker to = speaker(player);
-        if (late.takes(to, uri)) {
+        if (household.late.takes(to, uri)) {
             return call(player, Step.SET_URI, () -> new CallResult.TimedOut<>(Step.SET_URI));
         }
 

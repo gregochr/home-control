@@ -37,11 +37,15 @@ final class Household {
      */
     boolean scripted;
 
+    /** The loads that time out and land later. */
+    final LateLoads late;
+
     Household(World world) {
         this.world = world;
         this.groups = new Groups(this);
         this.cutOffSince = new long[world.speakers.size()];
         java.util.Arrays.fill(cutOffSince, Long.MIN_VALUE);
+        this.late = new LateLoads(this);
     }
 
     /** A speaker starts towards what it holds; {@code byUs} when the service sent it. */

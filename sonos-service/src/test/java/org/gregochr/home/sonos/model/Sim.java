@@ -221,7 +221,7 @@ final class Sim {
             case VANISH -> household.groups.vanish(number, 3_000 + value * 60L);
             case STATION_SILENT -> silence(number, value);
             case FAIL_BEFORE -> transport.faults[number - 1] = ModelTransport.Fault.BEFORE;
-            case FAIL_LATE -> transport.late.next(number, 3_000 + value * 420L);
+            case FAIL_LATE -> household.late.next(number, 3_000 + value * 420L);
             case STATION_STALE -> service.stationGoesStale(household.groups.head(number).uri);
             default -> transport.faults[number - 1] = ModelTransport.Fault.AFTER;
         }
