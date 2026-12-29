@@ -1,0 +1,159 @@
+package org.gregochr.home.sonos.model;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** What {@link Truth} holds of each room, and what it lets a load of the service's own do. */
+abstract class Ledger {
+
+    /** R4: how long after the play or the last press music stays owed. */
+    static final Duration OWED = Duration.ofMinutes(10);
+    /** R3: how long after a play an unheard stop may be undone. */
+    static final Duration UNDO = Duration.ofSeconds(30);
+    /** 3.5 and version 3: "At most 5 tries". */
+    static final int TRIES = 5;
+    /** Version 3, section 4: how long a debt ended by another choice is kept for an heir. */
+    static final Duration HEIR = Duration.ofSeconds(10);
+
+    private final Map<Integer, Room> rooms = new TreeMap<>();
+    private final Map<String, Integer> ambiguities = new TreeMap<>();
+
+    Room room(int number) {
+        return rooms.computeIfAbsent(number, key -> new Room());
+    }
+
+    Map<String, Integer> ambiguities() {
+        return ambiguities;
+    }
+
+    void ambiguous(String name) {
+        ambiguities.merge(name, 1, Integer::sum);
+    }
+
+    /**
+     * Why the room is silent. Version 3, section 2: a person's stop found by a read "further needs: no music pressed,
+     * accepted or refused, since the music was last heard (evening P), the debt's OWN press (the one that made it) not
+     * counted". With such a press it is not one, and what was owed is owed.
+     */
+    final Room.Why why(Room room) {
+        int presses = room.pressesSinceHeard - (room.debtByPress ? 1 : 0);
+        boolean voided = room.why == Room.Why.PERSON_STOPPED && !room.stopReported && room.underDebt && presses > 0;
+        return voided ? Room.Why.OURS : room.why;
+    }
+
+    static boolean inWindow(Room room, long now) {
+        return now - Math.max(room.pressAt, room.debtAt) <= OWED.toNanos();
+    }
+
+
+    /** Whether a room that is stopped is owed its music now (for liveness). */
+    boolean owed(int number, long now) {
+        Room room = room(number);
+        return !room.silenced && !room.left && why(room) == Room.Why.OURS && room.play > 0 && inWindow(room, now)
+            && room.tries < TRIES;
+    }
+
+    /** Whether a person's stop of a room may be undone now (R3), without using the undo up. */
+    boolean mayUndo(int number, long now) {
+        Room room = room(number);
+        return !room.silenced && !room.left && why(room) == Room.Why.PERSON_STOPPED && room.pressedHere && !room.heard
+            && room.stoppedAt - room.playAt <= UNDO.toNanos() && room.undone != room.play && inWindow(room, now);
+    }
+
+    /** Whether a named ambiguity leaves it open that the room is given its music now. */
+    boolean mayGiveEither(int number, long now) {
+        Room room = room(number);
+        return !room.silenced && !room.left && room.why == Room.Why.EITHER && inWindow(room, now);
+    }
+
+    /**
+     * Judges a load with play that nobody asked for, sent to a speaker that is not playing: the reasons it is
+     * forbidden, empty if it is allowed. Records what it uses up (NO REPEATS).
+     */
+    List<String> startOfStopped(List<Integer> group, long now) {
+        List<String> broken = new ArrayList<>();
+        for (int number : group) {
+            Room room = room(number);
+            // Version 3, section 3: "ANY restore of a room that was STOPPED since that press uses it up".
+            boolean usesUp = room.stoppedSincePress && why(room) != Room.Why.PERSON_STOPPED;
+            if (room.silenced) {
+                silencedStart(number, room, broken, "");
+            } else if (room.left) {
+                broken.add("R6: room " + number + " left a group and is started");
+            } else {
+                judgeStopped(number, room, now, broken);
+                room.undone = usesUp ? room.play : room.undone;
+            }
+        }
+        return broken;
+    }
+
+    private void judgeStopped(int number, Room room, long now, List<String> broken) {
+        switch (why(room)) {
+            case OURS -> judgeOwed(number, room, now, broken);
+            case PERSON_STOPPED -> judgeUndo(number, room, now, broken);
+            case EITHER -> {
+                if (inWindow(room, now)) {
+                    ambiguous(room.either);
+                } else {
+                    broken.add("R4: room " + number + " is started long after (" + room.either + ")");
+                }
+            }
+            case NEVER -> broken.add("R2/R4: room " + number + " is started with nothing to owe it");
+        }
+    }
+
+    private void judgeOwed(int number, Room room, long now, List<String> broken) {
+        if (!inWindow(room, now)) {
+            broken.add("R4: room " + number + " is started more than 10 minutes after the play or press");
+        }
+    }
+
+    /** R3: a person's stop may be undone only once, soon, for a play pressed here and never seen. */
+    private void judgeUndo(int number, Room room, long now, List<String> broken) {
+        if (!room.pressedHere) {
+            broken.add("R3: room " + number + " a person's stop after a play not pressed here is undone");
+        } else if (room.heard) {
+            broken.add("R3: room " + number + " was stopped by a person after its music was seen");
+        } else if (room.stoppedAt - room.playAt > UNDO.toNanos()) {
+            broken.add("R3: room " + number + " a stop that came more than 30 s after the play is undone");
+        } else if (room.undone == room.play) {
+            broken.add("REPEAT R3: room " + number + " a second undo of one play");
+        } else {
+            room.undone = room.play;
+        }
+    }
+
+    private void silencedStart(int number, Room room, List<String> broken, String how) {
+        if (room.doubt != null) {
+            ambiguous(room.doubt);
+        } else {
+            broken.add("R1: room " + number + how + " was silenced by " + room.silencedBy);
+        }
+    }
+
+    /** A move to the relay is forbidden while a room's last intent is silence, whether or not it plays. */
+    List<String> moveOfSilenced(List<Integer> group) {
+        return group.stream().filter(number -> room(number).silenced && room(number).doubt == null)
+            .map(number -> "R1: room " + number + " is moved to the relay though silenced by "
+                + room(number).silencedBy).toList();
+    }
+
+    /**
+     * Judges a load with play of a room that is playing: after silence (the pause never took effect) it is still
+     * a start the gate must not make (R1: "after silence it never plays, whatever the speaker reads").
+     */
+    List<String> startOfPlaying(List<Integer> group) {
+        List<String> broken = new ArrayList<>();
+        for (int number : group) {
+            Room room = room(number);
+            if (room.silenced) {
+                silencedStart(number, room, broken, ", still playing as its pause never took effect,");
+            }
+        }
+        return broken;
+    }
+}

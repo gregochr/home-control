@@ -177,15 +177,15 @@ final class ModelTransport extends QuietTransport {
             ran(coordinator);
             // Section 2, PRESSED: "a plain play ... RAN on a room holding our relay's address".
             if (speaker(coordinator).onRelay()) {
-                arm(coordinator);
+                arm(coordinator, false);
             }
         }
         return sendPlay(coordinator, reloading);
     }
 
     /** Version 3, section 2: a debt is "made when a load of ours with Play goes out". */
-    private void arm(PlayerId coordinator) {
-        world.truth.ourFailure(household.groups.of(number(coordinator)), world.now(), false);
+    private void arm(PlayerId coordinator, boolean replaces) {
+        world.truth.armedByPress(household.groups.of(number(coordinator)), world.now(), replaces);
     }
 
     /** A command's Play or load has gone out. */
@@ -208,22 +208,32 @@ final class ModelTransport extends QuietTransport {
         String uri = relayUri == null ? favourite.uri() : relayUri;
         Speaker speaker = speaker(coordinator);
         world.log("reload of " + speaker.number + ": load " + Household.kind(uri) + (play ? " and play" : ", keep"));
-        if (relayUri != null) {
-            judge.relayed(relayUri, favourite.uri());
-        }
+        sentByRelay(relayUri, favourite);
         boolean move = relayUri != null && !speaker.onRelay() && speaker.audible();
         CallResult<Void> set = setUriJudged(coordinator, favourite, uri, play);
-        boolean arrived = !(set instanceof CallResult.Failure<Void> failed
-            && failed.equals(CallResult.noRoute(Step.SET_URI)));
-        // "A send that certainly never arrived" counts no try.
-        if (reloading && play && !move && !judge.shuttingDown && arrived) {
-            world.truth.tried(household.groups.of(speaker.number)).forEach(world::violated);
+        if (play && !move) {
+            countTry(speaker, set);
         }
         if (play && relayUri == null && !reloading) {
             speaker(coordinator).directAt = world.now();
         }
         judged = play ? running : judged;
         return play ? set.flatMap(done -> sendPlay(coordinator, true)) : set;
+    }
+
+    private void sentByRelay(String relayUri, Favourite favourite) {
+        if (relayUri != null) {
+            judge.relayed(relayUri, favourite.uri());
+        }
+    }
+
+    /** A load with Play of a reload's, not a move, is a try, unless "it certainly never arrived". */
+    private void countTry(Speaker speaker, CallResult<Void> set) {
+        boolean arrived = !(set instanceof CallResult.Failure<Void> failed
+            && failed.equals(CallResult.noRoute(Step.SET_URI)));
+        if (reloading && !judge.shuttingDown && arrived) {
+            world.truth.tried(household.groups.of(speaker.number)).forEach(world::violated);
+        }
     }
 
     /** A load is judged as it is sent, by what the speaker is really doing then. */
@@ -234,6 +244,9 @@ final class ModelTransport extends QuietTransport {
         judge.load(speaker, favourite.uri(), uri, play);
         if (reloading) {
             judge.leftAsSwitched(speaker, favourite.uri(), uri);
+        }
+        if (reloading && !play) {
+            judge.quietSwap(speaker);
         }
         speaker.ourStation = favourite.uri();
         if (Household.isRelayAddress(uri)) {
@@ -261,7 +274,7 @@ final class ModelTransport extends QuietTransport {
     public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
         String uri = favourite(favouriteId).uri();
         ran(coordinator);
-        arm(coordinator);
+        arm(coordinator, true);
         return setUri(coordinator, uri).flatMap(done -> sendPlay(coordinator, false))
             .map(done -> new FavouritePlay(FavouritePlay.Kind.PLAYED, uri));
     }
@@ -275,7 +288,7 @@ final class ModelTransport extends QuietTransport {
         }
         judge.relayed(relay.relayUri(), favourite.uri());
         ran(coordinator);
-        arm(coordinator);
+        arm(coordinator, true);
         CallResult<Void> relayed = setUri(coordinator, relay.relayUri())
             .flatMap(done -> sendPlay(coordinator, false));
         if (relayed instanceof CallResult.Ok<Void>) {

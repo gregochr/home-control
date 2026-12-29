@@ -113,6 +113,7 @@ final class EveningPlayer {
         Speaker speaker = stage.speaker(step.room());
         if (!step.reportLost()) {
             stage.household.shown(step.room(), speaker.state, speaker.sounding);
+            truth.stopReported(step.room());
             if (speaker.state == TransportState.STOPPED) {
                 service.reportedStopped(step.room());
             }
@@ -183,13 +184,7 @@ final class EveningPlayer {
         int room = step.room();
         Speaker speaker = stage.speaker(room);
         switch (step.what()) {
-            case AWAY -> {
-                stage.away(room);
-                // "PLAYING or TRANSITIONING our station".
-                if (speaker.moving() && Stage.ours(speaker.uri)) {
-                    truth.outOfReach(stage.household.groups.of(room), stage.world.now());
-                }
-            }
+            case AWAY -> away(room);
             case BACK -> back(room, step.arg().split(" "));
             case NEXT_SEND_FAILS -> service.next = IdealService.Delivery.NEVER_ARRIVED;
             case NEXT_SEND_TIMES_OUT -> service.next = IdealService.Delivery.TIMED_OUT;
@@ -201,6 +196,15 @@ final class EveningPlayer {
             case JOIN -> stage.household.groups.join(room, Integer.parseInt(step.arg()));
             case LEAVE_GROUP -> leave(room, step.arg().split(" "));
             default -> throw new IllegalStateException(step.what().name());
+        }
+    }
+
+    private void away(int room) {
+        Speaker speaker = stage.speaker(room);
+        stage.away(room);
+        // Section 2, OUT_OF_REACH: "while PLAYING or TRANSITIONING one of our stations".
+        if (speaker.moving() && Stage.ours(speaker.uri)) {
+            truth.outOfReach(stage.household.groups.of(room), stage.world.now());
         }
     }
 
@@ -217,7 +221,7 @@ final class EveningPlayer {
             case "TIMES_OUT_STOPPED" -> stage.take(speaker, uri, TransportState.STOPPED);
             default -> stage.extra(speaker.number).inFlight = uri;
         }
-        truth.ourFailure(group, stage.world.now(), false);
+        truth.armedByPress(group, stage.world.now(), true);
         int direct = words[1].equals("ANSWERED") ? DUE_STILL_OPENING : DUE;
         service.lookAfresh(speaker.number, relayed ? DUE_ALONE : direct);
     }
@@ -260,7 +264,7 @@ final class EveningPlayer {
         if (arg.equals("REACHES")) {
             playHeld(speaker, group);
         } else if (arg.equals("TIMES_OUT") && speaker.onRelay()) {
-            truth.ourFailure(group, stage.world.now(), false);
+            truth.armedByPress(group, stage.world.now(), false);
             service.lookAfresh(speaker.number, DUE_ALONE);
         }
     }
@@ -272,7 +276,7 @@ final class EveningPlayer {
         }
         if (speaker.onRelay()) {
             stage.take(speaker, speaker.uri, TransportState.TRANSITIONING);
-            truth.ourFailure(group, stage.world.now(), false);
+            truth.armedByPress(group, stage.world.now(), false);
             service.lookAfresh(speaker.number, DUE_ALONE);
             if (!stage.relayUnreachable && opensNow()) {
                 stage.opening(speaker);

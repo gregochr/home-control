@@ -140,7 +140,7 @@ final class Groups {
         to.switchedAt = from.switchedAt;
         to.ourUri = from.ourUri;
         from.switchedAway = false;
-        world.truth.takeOver(from.number, to.number);
+        world.truth.heir(from.number, to.number, world.now(), Household.isRelayAddress(to.uri));
         household.stop(from, TransportState.STOPPED);
         household.report(from);
         from.uri = "";
@@ -194,7 +194,7 @@ final class Groups {
         }
         speaker.reachable = false;
         status(number);
-        if (speaker.moving() && speaker.onRelay()) {
+        if (speaker.moving() && Household.ourStation(speaker.uri)) {
             world.truth.outOfReach(of(number), world.now());
         }
         household.losesStream(speaker);

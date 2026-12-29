@@ -70,8 +70,16 @@ final class Room {
     Cause cause = Cause.PERSON_CAN_STOP;
     /** An event has made a debt that nothing has paid or ended. */
     boolean underDebt;
-    /** The service has been shown the person's stop there is. */
-    boolean stopSeen;
+    /** A report has told the service of the person's stop there is. */
+    boolean stopReported;
+    /** Sound has come out of the room since the last press for music. */
+    boolean heard;
+    /** Presses for music since sound last came out of it, and whether one of them made the debt. */
+    int pressesSinceHeard;
+    boolean debtByPress;
+    /** Until when a debt ended because something else was chosen is kept for an heir, and when it was made. */
+    long keptUntil = Long.MIN_VALUE / 2;
+    long keptDebtAt;
     /** The speaker has been stopped since the last press for music. */
     boolean stoppedSincePress;
 
@@ -113,7 +121,12 @@ final class Room {
         connectedSinceMove = old.connectedSinceMove;
         cause = old.cause;
         underDebt = old.underDebt;
-        stopSeen = old.stopSeen;
+        stopReported = old.stopReported;
+        heard = old.heard;
+        pressesSinceHeard = old.pressesSinceHeard;
+        debtByPress = old.debtByPress;
+        keptUntil = old.keptUntil;
+        keptDebtAt = old.keptDebtAt;
         stoppedSincePress = old.stoppedSincePress;
         tries = most;
     }

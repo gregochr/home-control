@@ -206,11 +206,19 @@ final class Household {
 
     /** 3.5: a relayed speaker stopped or given up while out of reach is given its music within the ten minutes. */
     void stoppedOutOfReach(Speaker speaker) {
-        if (speaker.onRelay()) {
-            world.truth.owedAgain(groups.of(speaker.number), world.now());
+        if (ourStation(speaker.uri)) {
+            world.truth.outOfReach(groups.of(speaker.number), world.now());
         } else {
             world.truth.either(groups.of(speaker.number), "stopped-while-unreachable");
         }
+    }
+
+    /**
+     * Version 3, section 2, OUT_OF_REACH: "one of our stations, on the relay's address or the station's own, whoever
+     * started it".
+     */
+    static boolean ourStation(String uri) {
+        return isRelayAddress(uri) || uri.equals(FAVOURITE_URI) || uri.equals(OTHER_URI);
     }
 
     private void gaveUp(Speaker speaker) {
@@ -361,6 +369,13 @@ final class Household {
         report(speaker, true);
     }
 
+    /** A report, no read, of the address still held being stopped or paused. */
+    private void toldOfStop(Speaker speaker, TransportState state, String uri) {
+        if ((state == TransportState.STOPPED || state == TransportState.PAUSED) && uri.equals(speaker.uri)) {
+            groups.of(speaker.number).forEach(world.truth::stopReported);
+        }
+    }
+
     private boolean unheard(Speaker speaker) {
         return !speaker.reachable || speaker.vanished || world.lost();
     }
@@ -379,6 +394,7 @@ final class Household {
         world.in((at - world.now()) / 1_000_000L, () -> {
             world.log("report of " + speaker.number + " arrives: " + state + " " + kind(uri));
             shown(speaker.number, state, sounding);
+            toldOfStop(speaker, state, uri);
             speaker.loadSeen |= state == TransportState.PLAYING && uri.equals(speaker.uri) && taken - speaker.setAt > 0;
             if (state == TransportState.PLAYING || state == TransportState.TRANSITIONING) {
                 speaker.movingShownAt = world.now();
