@@ -61,6 +61,9 @@ final class OldNewsEvenings {
         new Night("TR11", "as CH11, but paused, that report lost, and a read finds it (seed 238)")
             .sounding().at(10, What.PLAY_FAVOURITE, "SECOND TIMES_OUT").at(10, What.AWAY)
             .at(130, What.BACK, "PLAYING STALE").unreported(130, What.APP_PAUSE, "").hears(300, 0, Sound.SILENT);
+        new Night("CH12", "an old play told late, naming nothing, and our load for a second favourite gets no answer")
+            .sounding().unreported(5, What.APP_STOP, "").at(10, What.PLAY_FAVOURITE, "SECOND TIMES_OUT")
+            .at(11, What.LATE_REPORT, "RADIO_RELAY PLAYING UNNAMED").hears(300, 1, Sound.SECOND_STATION);
         new Night("GP10b", "back paused, restored without an answer, then the old play and pause told (seed 1224)")
             .sounding().at(10, What.AWAY).at(130, What.BACK, "PAUSED").at(139, What.NEXT_SEND_TIMES_OUT)
             .at(145, What.LATE_REPORT, "RADIO_RELAY PLAYING").at(145, What.LATE_REPORT, "RADIO_RELAY PAUSED")

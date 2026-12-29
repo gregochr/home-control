@@ -388,6 +388,17 @@ class ReplacedAddressTest {
         assertThat(facts().playedThere()).isFalse();
     }
 
+    /** With no spell since, a late play at a former address is from before: the room has not gone there since. */
+    @Test
+    void anOlderPlayToldLateDoesNotSayTheRoomHasGoneElsewhere() {
+        tell(1, report(ALBUM, Doing.PLAYING));
+        loadOver(20, RoomEvent.By.MOVE);
+
+        tell(30, report(ALBUM, Doing.PLAYING));
+
+        assertThat(facts().playedElsewhere()).isFalse();
+    }
+
     @Test
     void whatWasAskedOfTheRoomLaterStaysAsItIs() {
         playedThenLoadedOver();

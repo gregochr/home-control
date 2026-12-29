@@ -125,11 +125,6 @@ final class RoomSight {
             // Where a load of ours put the room there, what moves there moved after it.
             room.news = room.news.movedBefore(Math.max(room.spellAt,
                 room.news.former().get(what.seen().address()).since()));
-            if (room.owed != null && doing == Doing.PLAYING
-                    && !what.seen().address().equals(room.owed.replaced())) {
-                // Not what the load replaced: gone to from here, as for a report that counts.
-                room.playedElsewhere |= notOurs(what.seen());
-            }
             if (sinceSpell) {
                 movedSinceSpell(what.seen(), doing);
             }
@@ -137,10 +132,29 @@ final class RoomSight {
     }
 
     private void movedSinceSpell(Observation seen, Doing doing) {
-        room.movedAt = room.now;
+        movedSinceTheSpell();
         if (doing == Doing.PLAYING && room.owed != null) {
-            room.playedThere |= seen.address().equals(room.owed.replaced());
+            if (seen.address().equals(room.owed.replaced())) {
+                room.playedThere = true;
+            } else {
+                // Not what the load replaced: gone to from here, as for a report that counts.
+                room.playedElsewhere |= notOurs(seen);
+            }
         }
+    }
+
+    /**
+     * What a late or doubted report shows: moving since the last spell, and nothing else of when. So it counts only
+     * where nothing has been seen moving since a spell, and no later than just before the newest press made since:
+     * a stop that a read finds is not made newer than a press by it.
+     */
+    private void movedSinceTheSpell() {
+        if (room.spellAt == RoomFacts.NEVER || room.movedAt - room.spellAt > 0) {
+            return;
+        }
+        long pressed = room.wish.pressedAt();
+        room.movedAt = pressed != RoomFacts.NEVER && pressed - room.spellAt > 0
+            ? Math.min(room.now, pressed - 1) : room.now;
     }
 
     /**
@@ -171,7 +185,7 @@ final class RoomSight {
         Doing doing = what.seen().doing();
         if ((doing == Doing.PLAYING || doing == Doing.TRANSITIONING)
                 && !room.news.beforeOurPause(doing, what.subscribed(), room.now)) {
-            room.movedAt = room.now;
+            movedSinceTheSpell();
             room.news = room.news.movedBefore(room.spellAt);
         }
         room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.subscribed()));

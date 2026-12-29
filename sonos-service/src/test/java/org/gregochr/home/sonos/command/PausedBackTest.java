@@ -172,4 +172,41 @@ class PausedBackTest {
         tell(100, report(RELAY, Doing.STOPPED));
         loads(101);
     }
+    /** A second station's load is open as a debt, play is pressed, and a play that names nothing is told late. */
+    @Test
+    void aDoubtedPlayingWithNoSpellDoesNotMakeAStopFoundNewerThanThePress() {
+        tell(1, report(RELAY, Doing.PLAYING));
+        long load = seq + 1;
+        tell(5, new RoomEvent.LoadSent(RoomEvent.By.PRESS, Rooms.KEY, Rooms.DIRECT, Restore.Loaded.DIRECT, RELAY,
+            true, seconds(5)));
+        tell(5, new RoomEvent.Answered(load, Restore.Delivery.UNSURE, false));
+        tell(10, new RoomEvent.Press(true, false, false));
+
+        reportsUnnamed(11, Doing.PLAYING);
+        reads(12, RELAY, Doing.STOPPED);
+
+        assertThat(facts().last()).isEqualTo(Last.MUSIC);
+    }
+
+    /** After a spell it shows movement, but from before the press made since. */
+    @Test
+    void norAfterASpellWithAPressMadeSince() {
+        backStoppedAndLoaded();
+        tell(101, new RoomEvent.Press(true, false, false));
+
+        reportsUnnamed(102, Doing.PLAYING);
+
+        assertThat(facts().unseenSinceSpell()).isFalse();
+        assertThat(facts().movedAt()).isEqualTo(seconds(101) - 1);
+    }
+
+    @Test
+    void whatWasSeenMovingSinceTheSpellIsNotMovedByIt() {
+        backStoppedAndLoaded();
+        reportsUnnamed(102, Doing.PLAYING);
+
+        reportsUnnamed(105, Doing.PLAYING);
+
+        assertThat(facts().movedAt()).isEqualTo(seconds(102));
+    }
 }
