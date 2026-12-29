@@ -236,13 +236,18 @@ final class RoomDebts {
             room.restoreUntil = RoomFacts.NEVER;
             room.kept = null;
         } else {
-            room.owed = room.owed.because(cause, from, due);
-            if (alive - room.owed.madeAt() > 0) {
-                room.owed = room.owed.aged(alive, 0);
-            }
+            becomes(cause, alive, from, due);
         }
         since();
         return true;
+    }
+
+    /** The open debt takes the cause; its age starts again only if the room has been alive since it was made. */
+    private void becomes(Cause cause, long alive, long from, long due) {
+        room.owed = room.owed.because(cause, from, due);
+        if (alive - room.owed.madeAt() > 0) {
+            room.owed = room.owed.aged(alive, 0);
+        }
     }
 
     /**
@@ -263,9 +268,14 @@ final class RoomDebts {
     private void offline(RoomEvent.Offline offline) {
         boolean ours = offline.address() != null
             && (offline.doing() == Doing.PLAYING || offline.doing() == Doing.TRANSITIONING);
-        if (ours && !silenced() && !room.facts().resigned()) {
-            long alive = room.facts().lastAlive(offline.sound());
-            long due = room.now + Restore.OWED_FOR;
+        long alive = room.facts().lastAlive(offline.sound());
+        // No first due until the first word.
+        long due = room.now + Restore.OWED_FOR;
+        if (room.owed != null) {
+            // Whatever it last said, what is owed is now owed by the spell.
+            becomes(Cause.OUT_OF_REACH, alive, room.now, due);
+            since();
+        } else if (ours && !silenced() && !room.facts().resigned()) {
             owe(Cause.OUT_OF_REACH, alive, room.now, due, fresh(offline.key(), Cause.OUT_OF_REACH, room.now, due,
                 offline.loaded(), offline.address(), alive));
         }
