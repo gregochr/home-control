@@ -29,7 +29,7 @@ for a in "$@"; do
     esac
 done
 printf '%s\n' "$*" > args
-env | grep -E '^(MAVEN_|JAVA_TOOL|JDK_JAVA|_JAVA|GIT_)' | grep -v '^MAVEN_SKIP_RC=' > target-env
+env | grep -E '^(MAVEN_|MVNW_|JAVA_TOOL|JDK_JAVA|_JAVA|GIT_)' | grep -v '^MAVEN_SKIP_RC=' > target-env
 says() { grep -qx -- "$1" scenario; }
 says build-fails && exit 1
 dir=sonos-service/target/story-counts
@@ -38,8 +38,8 @@ mkdir -p "$dir" "$xml"
 report="$xml/TEST-org.gregochr.home.sonos.command.RandomStoryTest.xml"
 echo '<testsuite name="x">' > "$report"
 failed=0
-for spec in main:4000:noStoryBreaksTheThreeChecks: stale:400:noStoryOfAStaleCallBreaksTheFourChecks:stale-call-undone \
-    release:4000:noStoryFullOfReleasesBreaksTheFourChecks:release-forgotten \
+for spec in main:4000:noStoryBreaksTheThreeChecks: stale:400:noStoryOfAStaleCallBreaksTheFourChecks:stale-call-undone,landing-not-ours \
+    release:4000:noStoryFullOfReleasesBreaksTheFourChecks:release-forgotten,release-undone,left-over-ignored \
     self:400:noStoryOfAStationThatStopsByItselfBreaksTheFourChecks:self-stop-undone \
     inside:400:noStoryOfLateStampsBreaksTheFourChecks:arrival-order,stale-leave,offline-dated-late,late-judged,not-asked-again,heir-leads-late
 do
@@ -60,11 +60,12 @@ do
                 | { if says "twice:$run"; then sed 's/^story\t7$/story\t6/'; else cat; fi; } \
                 | { if says "crash:$run"; then sed 's/^story\t3$/crash\t3\tNullPointerException: room is null/'; else cat; fi; }
         fi
-        if says "red:$run" || says "red-but-passes:$run"; then
+        if says "red:$run" || says "red-but-passes:$run" || says "red-proof:$run"; then
             printf 'red\t5\tcheck 2\tseed 5 at 9 room 1 (-): check 2: after a silence\n'
         fi
         if says "too-late:$run"; then printf 'red\t6\ttoo-late\tseed 6: 2 events told too late to be placed\n'; fi
-        printf 'excused\t1\ta debt that a shutdown could not deliver\nexcused\t2\ta limit we chose: a station\n'
+        printf 'excused\t%s\ta debt that a shutdown could not deliver\n' "${only:-1}"
+        printf 'excused\t%s\ta limit we chose: a station\n' "${only:-2}"
         printf 'ceiling\ta debt that a shutdown could not deliver\t4\nceiling\ta limit we chose: a station\t4\n'
         if says "over:$run" || says "over-silent:$run"; then
             awk 'BEGIN { for (i = 10; i < 14; i++) printf "excused\t%d\ta debt that a shutdown could not deliver\n", i }'
@@ -88,16 +89,24 @@ do
         if ! says "unproven:$run"; then
             for fault in ${proofs//,/ }; do
                 if says "same-proof:$run"; then fault=${proofs%%,*}; fi
-                printf 'proof\t%s\tseed 1\n' "$fault"
+                case "$fault" in landing* | release-forgotten | left*) by=4 ;; *) by=2 ;; esac
+                printf 'proof\t%s\t1\tcheck %s\n' "$fault" "$by"
             done
         fi
-        if says "odd-proof:$run"; then printf 'proof\ta-fault-of-my-own\tseed 1\n'; fi
+        if says "odd-proof:$run"; then printf 'proof\ta-fault-of-my-own\t1\tcheck 2\n'; fi
+        if says "empty-proof:$run"; then printf 'proof\t%s\t\t\n' "${proofs%%,*}"; fi
+        if says "wrong-proof:$run"; then printf 'proof\t%s\t1\tcheck 4\n' "${proofs%%,*}"; fi
+        if says "crashed-proof:$run"; then printf 'proof\t%s\t1\tcrashed\n' "${proofs%%,*}"; fi
+        if says "red-proof:$run"; then printf 'proof\t%s\t5\tcheck 2\n' "${proofs%%,*}"; fi
+        if says "unplayed-excuse:$run"; then printf 'excused\t99999\ta limit we chose: a station\n'; fi
+        if says "excused-twice:$run"; then printf 'excused\t2\ta limit we chose: a station\n'; fi
+        if says "low-ceiling:$run"; then printf 'ceiling\ta limit we chose: a station\t0\n'; fi
         if says "red-twice:$run"; then printf 'red\t5\tcheck 2\tseed 5\nred\t5\tcheck 2\tseed 5\n'; fi
         if says "red-nowhere:$run"; then printf 'red\t99999\tcheck 2\tseed 99999\n'; fi
         if says "garbled:$run"; then printf 'story 12 half a li'; printf '\n'; fi
         says "cut:$run" || printf 'end\t%s\n' "$run"
     } > "$dir/$run.tsv"
-    for f in red over unlisted many claims red-twice red-nowhere too-late crash; do
+    for f in red over unlisted many claims red-twice red-nowhere too-late crash red-proof; do
         if says "$f:$run"; then red=1; fi
     done
     says "fails-alone:$run" && red=1
@@ -169,6 +178,9 @@ count unlisted-silent:stale
 assert_eq "a name not listed in a targeted run: exit 1" 1 "$RC"
 assert_contains "not listed there: by name" "$OUT" "stale: an excuse not listed: a name of my own (1)"
 
+count low-ceiling:stale
+assert_eq "a later run's ceiling does not replace main's: exit 0" 0 "$RC"
+
 count over-silent:stale
 assert_eq "a targeted run has no ceiling: exit 0" 0 "$RC"
 
@@ -194,7 +206,7 @@ assert_contains "without its proof: by name" "$OUT" "stale: proves nothing yet"
 
 count same-proof:inside
 assert_eq "one fault shown six times: exit 1" 1 "$RC"
-assert_contains "one fault six times: counts once" "$OUT" "inside: proves nothing yet (1 of 6 faults shown red)"
+assert_contains "one fault six times: counts once" "$OUT" "inside: proves nothing yet (1 of 6 faults shown red; missing"
 
 count no-kinds:inside
 assert_eq "no kind told at all: exit 1" 1 "$RC"
@@ -228,10 +240,34 @@ git -C "$REPO" reset -q --hard HEAD~1
 
 # What Maven and git would take from outside does not get through.
 export MAVEN_ARGS=-Dmaven.main.skip=true MAVEN_OPTS=-Xx JAVA_TOOL_OPTIONS=-Xy GIT_PAGER=cat
+export MAVEN_DEBUG_OPTS=-Dmaven.main.skip=true MVNW_REPOURL=http://192.0.2.1 MAVEN_ANYTHING=1
 count none
 assert_eq "an outside environment: exit 0" 0 "$RC"
 assert_eq "an outside environment: none of it reaches the build" "" "$(cat "$REPO/target-env")"
-unset MAVEN_ARGS MAVEN_OPTS JAVA_TOOL_OPTIONS GIT_PAGER
+assert_contains "the build is told to compile" "$(cat "$REPO/args")" \
+    "-Dmaven.main.skip=false -Dmaven.test.skip=false"
+unset MAVEN_ARGS MAVEN_OPTS JAVA_TOOL_OPTIONS GIT_PAGER MAVEN_DEBUG_OPTS MVNW_REPOURL MAVEN_ANYTHING
+
+# Sources that git is told not to look at, or to leave out.
+git -C "$REPO" update-index --assume-unchanged mvnw
+refused "a source assumed unchanged" "hidden from git status" none
+git -C "$REPO" update-index --no-assume-unchanged mvnw
+git -C "$REPO" update-index --skip-worktree mvnw
+refused "a source skipped in the worktree" "hidden from git status" none
+git -C "$REPO" update-index --no-skip-worktree mvnw
+mkdir -p "$REPO/sonos-service/src"
+echo 'Hidden.java' >> "$REPO/.git/info/exclude"
+: > "$REPO/sonos-service/src/Hidden.java"
+refused "an ignored source" "ignored files under src" none
+rm "$REPO/sonos-service/src/Hidden.java"
+
+refused "an excuse for a seed that never played" "main: an excuse for a seed that did not end: 99999" \
+    unplayed-excuse:main
+refused "an excuse twice for one seed" "main: an excuse twice or of no seed: 2" excused-twice:main
+refused "a proof that says nothing" "stale: a proof of no seed" empty-proof:stale
+refused "a proof by the wrong check" "stale: stale-call-undone is not shown by check 4" wrong-proof:stale
+refused "a crash as a proof" "stale: stale-call-undone is not shown by crashed" crashed-proof:stale
+refused "a proof by a red seed" "stale: stale-call-undone is proven by a seed that is red: 5" red-proof:stale
 
 cp "$REPO/.git/index" "$REPO.index"
 printf 'x' > "$REPO/.git/index"
@@ -260,7 +296,13 @@ refused "a signed count of a run that is not" "the signed count names a run that
 printf 'signed\tx\t3\nred\tmain\t5\tcheck 1\nred\tmain\t6\tcheck 1\n' > "$REPO/scripts/count-stories.signed"
 git -C "$REPO" commit -q -am short-signed
 refused "a signed count that is not the sum of its lines" "the signed count says 3 red and holds 2" none
-git -C "$REPO" reset -q --hard HEAD~2
+printf 'signed\tx\t2\nred\tmain\t5\tcheck 1\nred\tmain\t5\tcheck 2\n' > "$REPO/scripts/count-stories.signed"
+git -C "$REPO" commit -q -am twice-signed
+refused "a signed count with a seed twice" "the signed count has a seed twice: main 5" none
+printf 'signed\tx\t1\nred\tstale\t400\tcheck 1\n' > "$REPO/scripts/count-stories.signed"
+git -C "$REPO" commit -q -am far-signed
+refused "a signed count with a seed out of range" "the signed count has a seed out of range: stale 400" none
+git -C "$REPO" reset -q --hard HEAD~4
 
 # Against a signed count, by seed: seed 5 was red of another check, seed 9 is green now, seed 6 is new.
 {
@@ -285,7 +327,7 @@ assert_contains "signed: the excuse that went" "$OUT" "    main seed 7: a debt t
 assert_not_contains "signed: the signed excuse is not new" "$OUT" \
     "    main seed 1: a debt that a shutdown could not deliver"
 assert_contains "signed: an excuse beside its signed count" "$OUT" \
-    "a debt that a shutdown could not deliver (4) signed: 2 0 0 0 0"
+    "a debt that a shutdown could not deliver (main 4) signed: 2 0 0 0 0"
 ARGS=(--run stale)
 count none
 assert_not_contains "signed, one run: nothing said of the others" "$OUT" "main:9"
@@ -304,6 +346,12 @@ rm -f "$REPO/untracked.java"
 ARGS=(--run stale)
 count none
 assert_eq "one run, green: exit 0" 0 "$RC"
+assert_contains "one run: says PART GREEN" "$(printf '%s\n' "$OUT" | tail -n 1)" "PART GREEN"
+assert_contains "one run: its share of excused stories" "$OUT" "stale: stories with any excuse: 2 of 400"
+count unproven:stale
+assert_eq "one run without its proofs: exit 0" 0 "$RC"
+assert_contains "one run: names the missing proofs" "$OUT" \
+    "proves nothing yet (0 of 2 faults shown red; missing stale-call-undone, landing-not-ours)"
 assert_contains "one run: says PART" "$(printf '%s\n' "$OUT" | head -n 1)" "PART, no total: run stale"
 assert_not_contains "one run: no total" "$OUT" "total  "
 assert_contains "one run: asks only for that test" "$(cat "$REPO/args")" \

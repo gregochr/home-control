@@ -19,9 +19,9 @@
 set -u -o pipefail
 
 # Nothing from outside reaches git or Maven: no options, no rc file.
-unset MAVEN_ARGS MAVEN_OPTS MAVEN_CONFIG JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS
+unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS
 for name in $(compgen -e); do
-    case "$name" in GIT_*) unset "$name" ;; esac
+    case "$name" in GIT_* | MAVEN_* | MVNW_*) unset "$name" ;; esac
 done
 export MAVEN_SKIP_RC=1
 
@@ -36,11 +36,15 @@ XML="$MODULE/target/surefire-reports/TEST-org.gregochr.home.sonos.command.Random
 # The runs there are, with what each plays and by which test. They stand here, so a run that is missing, renamed or
 # shortened shows. PROOFS are the faults, put in on purpose, that a targeted run must each show red before its zero
 # counts. KINDS are the events that the inside run must make cross a decision, FLOOR times each.
+# PROVES lists for each fault the check that a seed must be red by to prove it.
 RUNS="main:4000:noStoryBreaksTheThreeChecks:
-stale:400:noStoryOfAStaleCallBreaksTheFourChecks:stale-call-undone
-release:4000:noStoryFullOfReleasesBreaksTheFourChecks:release-forgotten
+stale:400:noStoryOfAStaleCallBreaksTheFourChecks:stale-call-undone,landing-not-ours
+release:4000:noStoryFullOfReleasesBreaksTheFourChecks:release-forgotten,release-undone,left-over-ignored
 self:400:noStoryOfAStationThatStopsByItselfBreaksTheFourChecks:self-stop-undone
 inside:400:noStoryOfLateStampsBreaksTheFourChecks:arrival-order,stale-leave,offline-dated-late,late-judged,not-asked-again,heir-leads-late"
+PROVES="stale-call-undone:2,landing-not-ours:4,release-forgotten:4,release-undone:2,left-over-ignored:4,\
+self-stop-undone:2,arrival-order:1234,stale-leave:1234,offline-dated-late:1234,late-judged:1234,not-asked-again:1234,\
+heir-leads-late:1234"
 KINDS="inside:Seen,Offline,SoundBegins,Judged,Joined,Regrouped,Check"
 FLOOR=20
 
@@ -84,6 +88,18 @@ content_now() {
 commit_before=$(head_now) || { echo "count-stories: not a git repository: $ROOT" >&2; exit 2; }
 tree_before=$(status_now) || { echo "NO COUNT: git status failed" >&2; exit 2; }
 content_before=$(content_now) || { echo "NO COUNT: the tree cannot be read" >&2; exit 2; }
+# A source that git is told not to look at would be counted unseen: refused.
+marked=$(git -C "$ROOT" ls-files -v) || { echo "NO COUNT: git ls-files failed" >&2; exit 2; }
+if printf '%s\n' "$marked" | grep -q '^[a-zS]'; then
+    echo "NO COUNT: files are hidden from git status (assume-unchanged or skip-worktree)" >&2
+    exit 2
+fi
+unseen=$(git -C "$ROOT" ls-files --others --ignored --exclude-standard) \
+    || { echo "NO COUNT: git ls-files failed" >&2; exit 2; }
+if printf '%s\n' "$unseen" | grep '\(^\|/\)src/' | grep -qv '\(^\|/\)\.DS_Store$'; then
+    echo "NO COUNT: ignored files under src" >&2
+    exit 2
+fi
 start="$(date +%s)$$"
 
 rm -rf "$RESULTS" "$XML"
@@ -94,7 +110,8 @@ if [ -n "$only_seed" ]; then
 fi
 # shellcheck disable=SC2086 # extra is empty or one word made of digits
 (cd "$ROOT" && ./mvnw -B -pl sonos-service -am test-compile surefire:test -Djacoco.skip -Dcheckstyle.skip \
-    -Dspotbugs.skip -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=$test_filter" "-Dstories.start=$start" \
+    -Dspotbugs.skip -Dmaven.main.skip=false -Dmaven.test.skip=false -Dsurefire.failIfNoSpecifiedTests=false \
+    "-Dtest=$test_filter" "-Dstories.start=$start" \
     $extra) > "$LOG" 2>&1
 build=$?
 
@@ -167,7 +184,7 @@ done
 
 awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run" -v seed="$only_seed" \
     -v log_file="$LOG" -v signed_there="$signed_there" -v dirty="${tree_before:+1}" -v kind_list="$KINDS" \
-    -v floor="$FLOOR" '
+    -v floor="$FLOOR" -v prove_list="$PROVES" '
     function fatal(what) { fatals[++nfatal] = what }
     function broken(what) { breaks[++nbroken] = what }
     # A limit the script finds broken. In the main run its test must say the same, and nothing else.
@@ -176,6 +193,8 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         if (r == "main") computed[what] = 1
     }
     BEGIN {
+        nproves = split(prove_list, w, ",")
+        for (i = 1; i <= nproves; i++) { split(w[i], p, ":"); by_check[p[1]] = p[2] }
         split(kind_list, kl, ":")
         nkinds = split(kl[2], w, ",")
         for (i = 1; i <= nkinds; i++) { kind_name[i] = w[i]; is_kind[kl[1], w[i]] = 1 }
@@ -184,7 +203,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
     FILENAME == ARGV[1] {
         split($0, w, ":"); order[++nruns] = w[1]; planned[w[1]] = w[2]; test_of[w[1]] = w[3]
         needs[w[1]] = split(w[4], p, ",")
-        for (i = 1; i <= needs[w[1]]; i++) is_fault[w[1], p[i]] = 1
+        for (i = 1; i <= needs[w[1]]; i++) { is_fault[w[1], p[i]] = 1; fault_of[w[1], i] = p[i] }
         is_run[w[1]] = 1
         known_test[w[3]] = w[1]
         next
@@ -205,8 +224,16 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         if (s[1] == "signed") { signed_at = s[2]; signed_red = s[3] }
         else if (s[1] == "red" || s[1] == "excused") {
             if (!(s[2] in is_run)) fatal("the signed count names a run that is not: " s[2])
-            if (s[1] == "red") { was_red[s[2], s[3] + 0] = s[4]; signed_lines++ }
-            else { was_excused[s[2], s[3] + 0, s[4]] = 1; signed_count[s[4], s[2]]++; names[s[4]] = 1 }
+            if (s[3] !~ /^[0-9]+$/ || s[3] + 0 >= planned[s[2]] + 0)
+                fatal("the signed count has a seed out of range: " s[2] " " s[3])
+            if (s[1] == "red") {
+                if ((s[2], s[3] + 0) in was_red) fatal("the signed count has a seed twice: " s[2] " " s[3])
+                was_red[s[2], s[3] + 0] = s[4]; signed_lines++
+            } else {
+                if ((s[2], s[3] + 0, s[4]) in was_excused)
+                    fatal("the signed count has an excuse twice: " s[2] " " s[3] " " s[4])
+                was_excused[s[2], s[3] + 0, s[4]] = 1; signed_count[s[4], s[2]]++; names[s[4]] = 1
+            }
         }
         else if ($0 !~ /^#/) fatal("the signed count has a line that cannot be read: " $0)
         next
@@ -238,6 +265,8 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             now_red[run, f[2] + 0] = f[3]
         }
         else if (f[1] == "excused" && n == 3) {
+            if (f[2] !~ /^[0-9]+$/ || (run, f[2] + 0, f[3]) in now_excused)
+                fatal(run ": an excuse twice or of no seed: " f[2] " " f[3])
             excused[f[3], run]++; names[f[3]] = 1; excuses[++nexcused] = run " seed " f[2] ": " f[3]
             now_excused[run, f[2] + 0, f[3]] = 1
             if (!((run, f[2] + 0) in touched)) { touched[run, f[2] + 0] = 1; ntouched[run]++ }
@@ -245,16 +274,22 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
                 newly_run[++nnewly] = run; newly_seed[nnewly] = f[2] + 0; newly[nnewly] = run " seed " f[2] ": " f[3]
             }
         }
-        else if (f[1] == "ceiling" && n == 3) ceiling[f[2]] = f[3]
+        else if (f[1] == "ceiling" && n == 3) ceiling[run, f[2]] = f[3]
         else if (f[1] == "fault" && n == 2) { claimed[run, f[2]] = 1; nclaimed[run]++ }
         else if (f[1] == "kind" && n == 3) {
             if (!((run, f[2]) in is_kind)) fatal(run ": an unknown kind: " f[2])
             kinds[run] = kinds[run] "\n  " run " crossed " f[2] ": " f[3]; crossed[run, f[2]] = f[3]
         }
-        else if (f[1] == "proof" && n == 3) {
+        else if (f[1] == "proof" && n == 4) {
             if (!((run, f[2]) in is_fault)) fatal(run ": an unknown fault: " f[2])
-            else if (!((run, f[2]) in proven)) { proven[run, f[2]] = 1; shown[run]++ }
-            kinds[run] = kinds[run] "\n  " run " shown red by " f[2] ": " f[3]
+            else if (f[3] !~ /^[0-9]+$/ || f[3] + 0 >= planned[run] + 0) fatal(run ": a proof of no seed: " f[2])
+            else if (f[4] !~ /^check [1-4]$/ || index(by_check[f[2]], substr(f[4], 7)) == 0)
+                fatal(run ": " f[2] " is not shown by " (f[4] == "" ? "nothing" : f[4]))
+            else {
+                proof_seed[++nproofs] = run SUBSEP (f[3] + 0) SUBSEP f[2]
+                if (!((run, f[2]) in proven)) { proven[run, f[2]] = 1; shown[run]++ }
+            }
+            kinds[run] = kinds[run] "\n  " run " shown red by " f[2] ": seed " f[3] ", " f[4]
         }
         else if (f[1] == "end" && n == 2 && f[2] == run) ended[run] = 1
         else fatal(run ": a line that cannot be read: " $0)
@@ -268,6 +303,15 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         for (k in now_red) {
             split(k, p, SUBSEP)
             if (!((p[1], p[2] + 0) in seen)) fatal(p[1] ": a red seed that did not end: " p[2])
+        }
+        for (i = 1; i <= nproofs; i++) {
+            split(proof_seed[i], p, SUBSEP)
+            if (!((p[1], p[2] + 0) in seen)) fatal(p[1] ": " p[3] " is proven by a seed that did not end: " p[2])
+            else if ((p[1], p[2] + 0) in now_red) fatal(p[1] ": " p[3] " is proven by a seed that is red: " p[2])
+        }
+        for (k in now_excused) {
+            split(k, p, SUBSEP)
+            if (!((p[1], p[2] + 0) in seen)) fatal(p[1] ": an excuse for a seed that did not end: " p[2])
         }
         for (i = 1; i <= nruns; i++) {
             r = order[i]
@@ -293,9 +337,9 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
                 limit(r, "stories with any excuse: " ntouched[r] ", at most 5 in 100 (" int(planned[r] / 20) ")")
             for (name in names) {
                 if (!excused[name, r]) continue
-                if (!(name in ceiling)) limit(r, "an excuse not listed: " name " (" excused[name, r] ")")
-                else if (r == "main" && excused[name, r] > ceiling[name] + 0)
-                    limit(r, "over its ceiling: " name " " excused[name, r] " > " ceiling[name])
+                if (!((r, name) in ceiling)) limit(r, "an excuse not listed: " name " (" excused[name, r] ")")
+                else if (r == "main" && excused[name, r] > ceiling[r, name] + 0)
+                    limit(r, "over its ceiling: " name " " excused[name, r] " > " ceiling[r, name])
             }
         }
         for (k in computed)
@@ -320,11 +364,19 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
                     if (crossed[r, kind_name[j]] + 0 < floor + 0)
                         broken(r ": " kind_name[j] " crossed " crossed[r, kind_name[j]] + 0 " times, under " floor)
             if (bycheck[r, "too-late"]) broken(r ": " bycheck[r, "too-late"] " told too late")
-            if (needs[r] > 0 && part == "" && shown[r] + 0 < needs[r])
-                broken(r ": proves nothing yet (" shown[r] + 0 " of " needs[r] " faults shown red)")
+            if (needs[r] > 0 && shown[r] + 0 < needs[r]) {
+                missing = ""
+                for (j = 1; j <= needs[r]; j++)
+                    if (!((r, fault_of[r, j]) in proven)) missing = missing (missing == "" ? " " : ", ") fault_of[r, j]
+                what = r ": proves nothing yet (" shown[r] + 0 " of " needs[r] " faults shown red; missing" missing ")"
+                if (part == "") broken(what); else unproven = unproven "\n  " what
+            }
             if (red[r]) broken(r ": " red[r] " red")
         }
-        if (dirty != "" && part == "") broken("the tree is dirty")
+        if (dirty != "") {
+            if (part == "") broken("the tree is dirty")
+            else unproven = unproven "\n  the tree is dirty"
+        }
 
         print ""
         printf "%-8s %7s %7s %7s %5s %7s %7s %7s %7s %8s %5s\n", "run", "planned", "played", "crashed", "red",
@@ -340,6 +392,11 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         }
         if (part == "") row("total", T[1], T[2], T[3], T[4], T[5], T[6], T[7], T[8], T[9], T[10])
 
+        print ""
+        for (i = 1; i <= nruns; i++) {
+            r = order[i]
+            if ((r in want) && r != "main") print r ": stories with any excuse: " ntouched[r] + 0 " of " played[r] + 0
+        }
         excuse_table("excuses by reason", 0)
         excuse_table("limits we chose", 1)
         print ""
@@ -355,7 +412,8 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             for (i = 1; i <= nbroken; i++) print "  " breaks[i]
             exit 1
         }
-        print "GREEN"
+        if (unproven != "") print substr(unproven, 2)
+        print (part == "" ? "GREEN" : "PART GREEN")
     }
     function row(name, a, b, c1, d, e, f1, g, h, i1, j) {
         printf "%-8s %7d %7d %7d %5d %7d %7d %7d %7d %8d %5d\n", name, a, b, c1, d, e, f1, g, h, i1, j
@@ -419,7 +477,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             before = ""
             for (j = 1; j <= nruns; j++)
                 if (order[j] in want) before = before " " signed_count[list[i], order[j]] + 0
-            print " " line "  " list[i] " (" ((list[i] in ceiling) ? ceiling[list[i]] : "none") ")" \
+            print " " line "  " list[i] " (main " ((("main" SUBSEP list[i]) in ceiling) ? ceiling["main", list[i]] : "none") ")" \
                 (signed_at == "" ? "" : " signed:" before)
         }
     }
