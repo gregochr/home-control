@@ -49,7 +49,6 @@ final class RoomChange {
     boolean pauseExplains;
     boolean playExplains;
     final Map<Cause, Long> judged = new EnumMap<>(Cause.class);
-    RoomFacts.Before before;
     long restoreUntil;
     long loadedAt;
     String lastKey;
@@ -85,7 +84,6 @@ final class RoomChange {
         pauseExplains = facts.pauseExplains();
         playExplains = facts.playExplains();
         judged.putAll(facts.judged());
-        before = facts.before();
         restoreUntil = facts.restoreUntil();
         loadedAt = facts.loadedAt();
         lastKey = facts.lastKey();
@@ -94,7 +92,7 @@ final class RoomChange {
     RoomFacts facts() {
         return new RoomFacts(wish, heardAt, stoppedAt, quietAt, owed, kept, playedThere, playedElsewhere, pausedSince,
             missed, followsSince, regroupedAt, leads, waiting, judging, closing, resignedAt, address, awaitingWord,
-            wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, before, restoreUntil,
+            wordAt, loads, unanswered, said, settled, pauseExplains, playExplains, judged, restoreUntil,
             loadedAt, lastKey);
     }
 
@@ -125,7 +123,6 @@ final class RoomChange {
     void joined() {
         owed = null;
         kept = null;
-        before = null;
         leads = false;
         loads.clear();
         unanswered.clear();

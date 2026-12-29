@@ -159,6 +159,11 @@ final class EveningPlayer implements ShellWorld {
             case AUDIO_ONCE, CANT_REACH_RELAY, LISTENER_LOST -> listener(leader, step, words);
             case STATION_DIES, STATION_RECOVERS, STATION_SLOW, STATION_OPENS -> station(step, words);
             case NEXT_SEND_FAILS -> leader.sendFails = true;
+            case SEND_NEVER_ARRIVED -> leader.answered(leader.out, null, false, t);
+            case DECK_ALBUM_NEVER_REACHES -> {
+                press(leader, true);
+                leader.albumNeverReaches(t);
+            }
             case NEXT_SEND_TIMES_OUT -> leader.sendTimesOut = true;
             case REFUSES_ADDRESS -> leader.refuses = true;
             case SENDS_TIME_OUT_TAKEN -> leader.sendsTimeOutTaken = true;
@@ -352,6 +357,10 @@ final class EveningPlayer implements ShellWorld {
         ran(room, press, RoomEvent.Did.PLAYED);
         room.notBefore = 0;
         long load = room.sent(By.PRESS, target, EveningRoom.at(t), t);
+        if (answer.equals("SENT")) {
+            room.out = load;
+            return;
+        }
         if (answer.equals("TIMES_OUT")) {
             room.landing = target;
             room.answered(load, Restore.Delivery.UNSURE, false, t);
@@ -441,7 +450,7 @@ final class EveningPlayer implements ShellWorld {
     /** What happens with no one's doing. */
     private void world() {
         rooms.values().forEach(room -> {
-            lingers(room);
+            room.lingers(t);
             opens(room);
             if (room.listener && alive) {
                 room.lastAudio = t;
@@ -450,13 +459,6 @@ final class EveningPlayer implements ShellWorld {
                 watch(room);
             }
         });
-    }
-
-    private void lingers(EveningRoom room) {
-        if (room.lingerUntil != null && t >= room.lingerUntil) {
-            room.lingerUntil = null;
-            room.drop(Restore.Ended.STUCK);
-        }
     }
 
     private void opens(EveningRoom room) {

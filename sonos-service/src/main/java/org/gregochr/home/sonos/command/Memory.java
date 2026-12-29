@@ -26,8 +26,8 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
 
     /** How old an event may be when it is told. */
     static final long LATE = Duration.ofSeconds(30).toNanos();
-    /** How long events are kept: a press must outlive the 5 s in which its command may still run, and be withdrawn. */
-    static final long KEEP = Duration.ofSeconds(40).toNanos();
+    /** How long events are kept: a press or a send must still be here when it is found to have done nothing. */
+    static final long KEEP = Duration.ofSeconds(60).toNanos();
 
     private static final Comparator<Told> ORDER = Comparator.<Told>comparingLong(told -> told.at().seq())
         .thenComparing(told -> told.what().getClass().getName())
@@ -69,7 +69,7 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
         next.sort(ORDER);
         Map<String, RoomFacts> start = new HashMap<>(base);
         long order = baseOrder;
-        Set<Long> withdrawn = withdrawn(next);
+        Withdrawn withdrawn = withdrawn(next);
         while (!next.isEmpty() && now - next.getFirst().at().at() > KEEP) {
             Told oldest = next.removeFirst();
             apply(start, oldest, withdrawn);
@@ -92,10 +92,26 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
     }
 
     /**
-     * The play-or-pause presses that ran and did nothing: as though they had never been. Every other press counts
-     * whatever came of it: a pause that finds the room silent already is a pause.
+     * What is as though it had never been. A play-or-pause that ran and did nothing: every other press counts whatever
+     * came of it, so a pause that finds the room silent already is a pause. And a send that certainly never reached the
+     * speaker, with the try it was: what else happened meanwhile stands by itself.
+     *
+     * @param presses the numbers of those presses
+     * @param sends the numbers of those sends
      */
-    private static Set<Long> withdrawn(List<Told> events) {
+    private record Withdrawn(Set<Long> presses, Set<Long> sends) {
+
+        boolean holds(Told told) {
+            return switch (told.what()) {
+                case RoomEvent.Press _ -> presses.contains(told.number());
+                case RoomEvent.LoadSent _, RoomEvent.PlainPlay _, RoomEvent.OtherPlayed _ ->
+                    sends.contains(told.number());
+                default -> false;
+            };
+        }
+    }
+
+    private static Withdrawn withdrawn(List<Told> events) {
         Set<Long> nothing = new HashSet<>();
         Set<Long> toggles = new HashSet<>();
         events.forEach(told -> {
@@ -107,13 +123,37 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
             }
         });
         nothing.retainAll(toggles);
-        return nothing;
+        return new Withdrawn(nothing, unsent(events));
     }
 
-    private static void apply(Map<String, RoomFacts> rooms, Told told, Set<Long> withdrawn) {
+    /**
+     * The sends that never arrived, where that is known soon enough: later than this, one told late could find the send
+     * already folded away, and the facts would hang on the order of telling.
+     */
+    private static Set<Long> unsent(List<Told> events) {
+        Map<Long, Long> sent = new HashMap<>();
+        events.forEach(told -> {
+            if (told.what() instanceof RoomEvent.LoadSent || told.what() instanceof RoomEvent.PlainPlay
+                    || told.what() instanceof RoomEvent.OtherPlayed) {
+                sent.put(told.number(), told.at().at());
+            }
+        });
+        Set<Long> unsent = new HashSet<>();
+        events.forEach(told -> {
+            if (told.what() instanceof RoomEvent.Answered answer && answer.how() == null
+                    && sent.containsKey(answer.load()) && told.at().at() - sent.get(answer.load()) <= KEEP - LATE) {
+                unsent.add(answer.load());
+            }
+        });
+        return unsent;
+    }
+
+    private static void apply(Map<String, RoomFacts> rooms, Told told, Withdrawn withdrawn) {
+        if (withdrawn.holds(told)) {
+            return;
+        }
         RoomFacts was = rooms.getOrDefault(told.room(), RoomFacts.fresh());
         RoomFacts next = switch (told.what()) {
-            case RoomEvent.Press _ when withdrawn.contains(told.number()) -> was;
             case RoomEvent.Inherit from -> was.inheriting(rooms.getOrDefault(from.from(), RoomFacts.fresh()),
                 told.at());
             case RoomEvent.Joined group -> was.joining(rooms.getOrDefault(group.leader(), RoomFacts.fresh()),

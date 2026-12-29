@@ -47,7 +47,8 @@ sealed interface RoomEvent {
     }
 
     /**
-     * How the load numbered {@code load} ended: {@code how} is null if it certainly never reached the speaker;
+     * How the load numbered {@code load} ended: {@code how} is null if it certainly never reached the speaker, when
+     * the {@link Memory} takes the load out as though it had never been sent;
      * {@code failed} says the speaker is known to have refused it, when only the sender's own back-off is waited.
      */
     record Answered(long load, Delivery how, boolean failed) implements RoomEvent {
@@ -105,9 +106,5 @@ sealed interface RoomEvent {
 
     /** The debt numbered {@code debt} ends, decided on a read begun at {@code readAt}. */
     record Left(Restore.Why why, long debt, long readAt) implements RoomEvent {
-    }
-
-    /** A restore of the debt numbered {@code debt} is about to go. */
-    record Restoring(long debt) implements RoomEvent {
     }
 }

@@ -75,10 +75,7 @@ final class EveningShell {
 
     private void apply(EveningRoom room, Restore.Decision decision) {
         switch (decision) {
-            case Restore.Send _ -> {
-                tell(room, new RoomEvent.Restoring(room.facts().owed().number()));
-                send(room);
-            }
+            case Restore.Send _ -> send(room);
             case Restore.Wait wait -> room.waitUntil = wait.until();
             case Restore.Leave leave -> end(room, leave.why());
         }

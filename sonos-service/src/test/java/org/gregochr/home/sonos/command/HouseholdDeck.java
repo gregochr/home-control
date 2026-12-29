@@ -95,12 +95,15 @@ abstract class HouseholdDeck extends HouseholdWorld {
 
     /** The call is out for a while, the world going on, and then it is known never to have reached the speaker. */
     private void neverArrives(EveningRoom room, long load, Diary.Wanted before) {
+        Diary.Wanted asked = diaries.get(room.number).asWanted();
         if (chance(2)) {
             meanwhile(room);
         }
         advance(1 + random.nextInt(5));
         room.answered(load, null, false, t);
-        diaries.get(room.number).wantsAsBefore(before);
+        // Whoever leads by now was handed what was asked for: it was never asked.
+        diaries.values().stream().filter(diary -> diary.asWanted().equals(asked))
+            .forEach(diary -> diary.wantsAsBefore(before));
     }
 
     /** What may happen to a room while a call of ours is out. */
@@ -125,6 +128,11 @@ abstract class HouseholdDeck extends HouseholdWorld {
         }
         trace(room, "an album pressed");
         long press = press(room, true);
+        if (chance(10)) {
+            // The call never reaches the speaker: as though it had not been sent.
+            room.answered(room.tell(new RoomEvent.OtherPlayed(), t), null, false, t);
+            return;
+        }
         ran(room, press, RoomEvent.Did.PLAYED);
         diaries.get(room.number).wantsNothing();
         room.tell(new RoomEvent.OtherPlayed(), t);

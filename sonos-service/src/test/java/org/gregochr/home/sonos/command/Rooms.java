@@ -87,8 +87,10 @@ final class Rooms {
         }
 
         /** A restore of the debt goes. */
+        /** A restore goes out and is answered. */
         Room restoring(long second) {
-            return at(second, new RoomEvent.Restoring(facts.owed().number()));
+            return at(second, Rooms.load(RoomEvent.By.RESTORE, DIRECT, false))
+                .answered(second, Delivery.ANSWERED, false);
         }
 
         /** Takes over from another. */

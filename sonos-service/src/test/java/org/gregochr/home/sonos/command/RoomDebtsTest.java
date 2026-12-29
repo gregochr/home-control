@@ -77,52 +77,18 @@ class RoomDebtsTest {
     }
 
     @Test
-    void aSendThatCertainlyNeverArrivedGivesTheWholeDebtBack() {
-        Room room = restored();
-        Restore.Owed owed = room.owed();
-
-        restoreSent(room, 30).answered(30, null, false);
-
-        assertThat(room.owed()).isEqualTo(owed);
-    }
-
-    @Test
-    void whatARestoreUsedUpIsGivenBackWithASendThatNeverArrived() {
-        Room room = pressed().at(1, report(RELAY, Doing.TRANSITIONING)).at(2, report(RELAY, Doing.STOPPED));
-        assertThat(room.facts().quickStop()).isTrue();
-        RoomFacts before = room.facts();
-
-        restoreSent(room.restoring(3), 3).answered(3, null, false);
-
-        assertThat(room.facts().quickStop()).isTrue();
-        assertThat(room.facts().wish()).isEqualTo(before.wish());
-        assertThat(room.owed()).isEqualTo(before.owed());
-        assertThat(room.facts().restoreUntil()).isEqualTo(before.restoreUntil());
-    }
-
-    @Test
-    void whatAPlainPlayChangedIsGivenBackWhenItNeverArrived() {
-        Room room = restored();
-        Restore.Owed owed = room.owed();
-
-        room.at(9, plainPlay(RELAY)).answered(9, null, false);
-
-        assertThat(room.owed()).isEqualTo(owed);
-    }
-
-    @Test
     void anAnswerForAnotherLoadOrASecondOneChangesNothing() {
         Room room = restored();
         long first = room.load();
         restoreSent(room, 30);
         RoomFacts sent = room.facts();
 
-        room.at(31, new RoomEvent.Answered(first, null, false));
+        room.at(31, new RoomEvent.Answered(first, Delivery.ANSWERED, false));
 
         assertThat(room.owed()).isEqualTo(sent.owed());
         room.answered(32, Delivery.ANSWERED, false);
         Restore.Owed answered = room.owed();
-        room.answered(33, null, false);
+        room.answered(33, Delivery.UNSURE, false);
         assertThat(room.owed()).isEqualTo(answered);
     }
 
@@ -171,13 +137,6 @@ class RoomDebtsTest {
         Room stopped = loaded(RoomEvent.By.PRESS, RELAY, false);
         stopped.at(1, load(RoomEvent.By.PRESS, RELAY, false)).at(2, report(RELAY, Doing.STOPPED));
         assertThat(stopped.facts().last()).isEqualTo(RoomFacts.Last.MUSIC);
-    }
-
-    @Test
-    void aSendThatNeverArrivedGivesBackThatTheStopWasOurs() {
-        Room room = landedStopped().at(50, load(RoomEvent.By.RESTORE, DIRECT, false)).answered(51, null, false);
-
-        assertThat(room.facts().last()).isEqualTo(RoomFacts.Last.MUSIC);
     }
 
     @Test
@@ -280,17 +239,6 @@ class RoomDebtsTest {
             .refused(4, false).restoring(5);
 
         assertThat(paused.facts().last()).isEqualTo(Last.SILENCE);
-    }
-
-    @Test
-    void aRestoreToldOfAnotherDebtChangesNothing() {
-        Room room = moved();
-        RoomFacts before = room.facts();
-
-        room.at(9, new RoomEvent.Restoring(room.owed().number() + 1));
-
-        assertThat(room.facts().before()).isEqualTo(before.before());
-        assertThat(room.restoring(10).facts().before().load()).isZero();
     }
 
     @Test
