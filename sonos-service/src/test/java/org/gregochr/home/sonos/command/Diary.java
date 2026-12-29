@@ -269,7 +269,7 @@ final class Diary extends Checks {
 
     /** The speaker check of this room was answered (section 17). */
     void checked(long second) {
-        checkedAt = second;
+        checks.add(second);
     }
 
     /** Whether the room was paused by a person whose report was lost and that no read has found. */
@@ -285,7 +285,7 @@ final class Diary extends Checks {
             allow = leaver.allow;
             restores = leaver.restores;
         }
-        acts.addAll(leaver.acts);
+        leaver.acts.forEach(act -> acts.add(act.copy()));
         if (leaver.press != null && (press == null || leaver.press.at > press.at)) {
             press = leaver.press;
         }

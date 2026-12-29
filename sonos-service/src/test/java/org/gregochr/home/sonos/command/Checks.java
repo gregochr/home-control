@@ -26,11 +26,12 @@ abstract class Checks extends DiaryState {
      *
      * @param arrived whether it may have reached the speaker
      * @param closing whether it is shutdown's
-     * @param playingUntold whether a report that the room plays is still on its way
+     * @param playingSent when the newest report that the room plays was sent, if one is still on its way, else
+     *     {@link Book#NONE_ON_ITS_WAY}
      */
-    String restore(long second, boolean arrived, boolean closing, boolean playingUntold) {
+    String restore(long second, boolean arrived, boolean closing, long playingSent) {
         String wrong = late(second);
-        String quiet = afterQuiet(second, playingUntold);
+        String quiet = afterQuiet(second, playingSent);
         // The one stop it undoes is no silence any more: this restore's own later tries are allowed too.
         for (Act undoing : new Act[] {latest(second), last(second, true)}) {
             if (quickStop(press, undoing)) {
@@ -57,7 +58,7 @@ abstract class Checks extends DiaryState {
     }
 
     /** Check 2: what is known says silence, and no excuse explains it; else what only the story knows. */
-    private String afterQuiet(long second, boolean playingUntold) {
+    private String afterQuiet(long second, long playingSent) {
         Act act = latest(second);
         if (silence(press, act) && !quickStop(press, act)) {
             boolean pressed = act == null || press != null && act.at <= press.since;
@@ -67,7 +68,7 @@ abstract class Checks extends DiaryState {
             } else if (!pressed && act.excuse != null) {
                 excused.add(act.excuse);
                 acts.remove(act);
-            } else if (playingUntold) {
+            } else if (stillOnItsWay(playingSent, pressed ? press.since : act.at)) {
                 excused.add(Excuses.STILL_ON_ITS_WAY);
             } else {
                 return "check 2: after " + (pressed ? "a silence pressed" : act.kind + " at the speaker");
@@ -75,6 +76,11 @@ abstract class Checks extends DiaryState {
             return null;
         }
         return unseen(second, act);
+    }
+
+    /** Whether a report that it played explains the silence: none, if a check was answered between it and the act. */
+    private boolean stillOnItsWay(long sent, long actAt) {
+        return sent != Book.NONE_ON_ITS_WAY && (sent >= actAt || checks.subSet(sent, true, actAt, false).isEmpty());
     }
 
     /** What only the story knows says silence: a fault unless there is a name for why it could not be known. */

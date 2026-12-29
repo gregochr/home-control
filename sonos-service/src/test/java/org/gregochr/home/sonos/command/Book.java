@@ -36,6 +36,7 @@ final class Book {
 
     /** When the last event of each room's source reaches the memory: one source's events are told in their order. */
     private final Map<String, Long> toldDue = new HashMap<>();
+    private final Map<String, Long> playingSent = new HashMap<>();
 
     /** An event on its way there, made when it arrives; its number is its own, or 0 for that of its mark. */
     private record Coming(long due, String room, long number, Class<?> kind, Supplier<RoomEvent> event,
@@ -197,8 +198,18 @@ final class Book {
             && event.due() >= by);
     }
 
-    /** Whether a report that the room plays is still on its way. */
-    boolean playingOnItsWay(String room) {
+    /** No report that the room plays is on its way. */
+    static final long NONE_ON_ITS_WAY = Long.MIN_VALUE;
+
+    /**
+     * When the newest report that the room plays was sent, if one is still on its way, else {@link
+     * #NONE_ON_ITS_WAY}; reports arrive in the order sent, so while any is on its way the newest is.
+     */
+    long playingOnItsWay(String room) {
+        return anyPlayingOnItsWay(room) ? playingSent.get(room) : NONE_ON_ITS_WAY;
+    }
+
+    private boolean anyPlayingOnItsWay(String room) {
         return coming.stream().anyMatch(event -> !event.lost() && event.room().equals(room)
                 && saysItPlays(event.event().get()))
             || held.stream().anyMatch(event -> event.told().room().equals(room) && saysItPlays(event.told().what()));
@@ -275,6 +286,9 @@ final class Book {
 
     private long send(String room, long number, Supplier<RoomEvent> made, long second, Report counts) {
         RoomEvent event = made.get();
+        if (saysItPlays(event)) {
+            playingSent.put(room, second);
+        }
         long due = second + outside.applyAsInt(event);
         if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
             // A speaker's reports are put in their own order before they are stamped (section 10).

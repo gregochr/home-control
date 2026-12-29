@@ -25,4 +25,13 @@ final class Act {
         this.address = address;
         this.doing = doing;
     }
+
+    /** A copy of its own: what an heir makes of it says nothing of the leaver's. */
+    Act copy() {
+        Act copy = new Act(kind, at, knownAt, address, doing);
+        copy.excuse = excuse;
+        copy.byRead = byRead;
+        copy.undone = undone;
+        return copy;
+    }
 }
