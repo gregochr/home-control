@@ -52,6 +52,9 @@ class SourceRowsLinkTest {
         PlayerId player = rig.player(1);
         core.health.track(player);
         core.health.reachable(player, core.health.mark(player));
+        // another stays usable, so nothing of the household's is lost with this one
+        core.health.track(rig.player(2));
+        core.health.reachable(rig.player(2), core.health.mark(rig.player(2)));
         assertThat(rig.heard.marks).as("an answer loses nothing").isEmpty();
         rig.heard.statuses.clear();
 

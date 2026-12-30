@@ -31,6 +31,8 @@ final class Sources {
     private final Set<Object> unheard = new HashSet<>();
     /** Asked outside this object's lock: it takes the subscriptions' own. */
     private volatile Predicate<LinkKey> live = key -> true;
+    /** Without events the grouping and the favourites are heard only by reading them from a usable player. */
+    private volatile boolean eventing;
     /** Asked outside this object's lock; empty when no player is, so every loss counts. */
     private volatile Supplier<Optional<PlayerId>> anchor = Optional::empty;
 
@@ -49,6 +51,7 @@ final class Sources {
     /** Says how to tell whether a source's subscription is live. Without eventing every read is the source. */
     void liveness(Predicate<LinkKey> subscriptions) {
         this.live = subscriptions;
+        this.eventing = true;
     }
 
     /** Says which player's subscriptions tell of the grouping and the favourites. */
@@ -122,16 +125,20 @@ final class Sources {
         }
     }
 
-    /** A player cannot be heard at all. */
-    synchronized void silenced(PlayerId player) {
-        for (EventService service : new EventService[] {EventService.AV_TRANSPORT, EventService.RENDERING_CONTROL}) {
-            count(new LinkKey(player, service));
-            hub.sourceLost(player, service);
-        }
+    /**
+     * These players cannot be heard at all. Without eventing, when that leaves no player to read from, the grouping
+     * and the favourites are lost with them: a read begun from now on restores them.
+     */
+    synchronized void silenced(Collection<PlayerId> players, boolean nobodyLeft) {
+        lose(players, nobodyLeft && !eventing);
     }
 
     /** Changes were dropped on their way to the listeners: every source they hear of is lost. */
     synchronized void lostAll(Collection<PlayerId> players) {
+        lose(players, true);
+    }
+
+    private void lose(Collection<PlayerId> players, boolean household) {
         Set<Losses.Source> lost = new LinkedHashSet<>();
         for (PlayerId player : players) {
             for (EventService service : new EventService[] {EventService.AV_TRANSPORT,
@@ -140,9 +147,13 @@ final class Sources {
                 lost.add(new Losses.Source(player, service));
             }
         }
-        count(EventService.ZONE_GROUP_TOPOLOGY);
-        count(EventService.CONTENT_DIRECTORY);
-        hub.lost(new Losses(lost, true, true));
+        if (household) {
+            count(EventService.ZONE_GROUP_TOPOLOGY);
+            count(EventService.CONTENT_DIRECTORY);
+        }
+        if (household || !lost.isEmpty()) {
+            hub.lost(new Losses(lost, household, household));
+        }
     }
 
     /** The number to give {@link #topologyRead}: taken before the read, so that the read is numbered after it. */

@@ -7,6 +7,8 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.PATH;
 import java.time.Duration;
 import java.util.Map;
 
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -145,5 +147,9 @@ class SourceRowsSubscriptionTest {
         harness.scheduler.advance(TestTimings.normal().initialEventWait());
 
         assertThat(harness.manager.live(KEY)).isFalse();
+    }
+    @Test
+    void aSourceNeverSubscribedToIsNotLive() {
+        assertThat(harness.manager.live(new LinkKey(FakeIds.player(9), EventService.AV_TRANSPORT))).isFalse();
     }
 }

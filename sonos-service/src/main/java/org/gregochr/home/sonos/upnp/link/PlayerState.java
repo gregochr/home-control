@@ -10,6 +10,11 @@ import org.gregochr.home.platform.core.time.Deadline;
  */
 final class PlayerState {
 
+    /** What a silent check comes to: nothing, another check now or in its turn, or the player offline. */
+    enum Silence {
+        NOTHING, ASK, ASK_AT_ONCE, OFFLINE
+    }
+
     boolean online;
     boolean apiDisabled;
     /** Whether any contact has succeeded or failed: until then neither of the two above says anything. */
@@ -75,5 +80,34 @@ final class PlayerState {
     /** Whether an answer to what started at the mark is out of date. */
     boolean outdates(PlayerHealth.Mark mark) {
         return this != mark.of() || doubted && doubtedAt - mark.started() > 0;
+    }
+
+    /** What a silent check comes to for a player, changing its state. */
+    Silence silence(PlayerHealth.Mark mark) {
+        if (this != mark.of()) {
+            return Silence.NOTHING;
+        }
+        if (answers.get() != mark.answers()) {
+            return Silence.ASK;
+        }
+        // one never heard of counts too: two silences are how it becomes known to be offline
+        if (!online && contacted) {
+            return Silence.NOTHING;
+        }
+        if (voids(mark)) {
+            return Silence.ASK_AT_ONCE;
+        }
+        doubt(mark.started());
+        if (silent && mark.started() - silentSince >= PlayerHealth.SILENCE_APART.toNanos()) {
+            silent = false;
+            online = false;
+            contacted = true;
+            return Silence.OFFLINE;
+        }
+        if (!silent) {
+            silent = true;
+            silentSince = mark.started();
+        }
+        return Silence.ASK;
     }
 }

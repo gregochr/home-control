@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.state.Known;
@@ -78,11 +79,6 @@ final class PlayerHealth {
     record Mark(Object of, long answers, long signs, long started) {
     }
 
-    /** What a silent check comes to: nothing, another check now or in its turn, or the player offline. */
-    private enum Silence {
-        NOTHING, ASK, ASK_AT_ONCE, OFFLINE
-    }
-
     private static final Logger LOG = LoggerFactory.getLogger(PlayerHealth.class);
     /** The least time between the starts of the two silent checks that mark a player offline. */
     static final Duration SILENCE_APART = Duration.ofSeconds(10);
@@ -95,7 +91,7 @@ final class PlayerHealth {
     private final Consumer<PlayerId> changed;
     private final LongSupplier ticker;
     private volatile HealthWatcher watcher = HealthWatcher.NONE;
-    private volatile Consumer<PlayerId> unusable = player -> { };
+    private volatile BiConsumer<List<PlayerId>, Boolean> unusable = (players, nobodyLeft) -> { };
 
     PlayerHealth(Consumer<PlayerId> changed, LongSupplier ticker) {
         this.changed = changed;
@@ -125,11 +121,13 @@ final class PlayerHealth {
 
     /**
      * Who is told of a change that left a player unusable, before the listener is: what was decided with the change,
-     * however soon the player is back.
+     * however soon the player is back. It is told under this object's lock, so that no player can be heard to be
+     * back before it has returned: it must only take note, and never call back here from another thread.
      *
-     * @param who told the player
+     * @param who told the players that became unusable (none for one that left the topology), and whether with that
+     *     no player is usable any more
      */
-    void onUnusable(Consumer<PlayerId> who) {
+    void onUnusable(BiConsumer<List<PlayerId>, Boolean> who) {
         this.unusable = who;
     }
 
@@ -142,7 +140,11 @@ final class PlayerHealth {
         List<PlayerId> gone;
         synchronized (this) {
             gone = players.keySet().stream().filter(player -> !visible.contains(player)).toList();
+            boolean wasRead = gone.stream().anyMatch(this::usable);
             gone.forEach(players::remove);
+            if (wasRead && nobodyUsable()) {
+                unusable.accept(List.of(), true);
+            }
         }
         gone.forEach(watcher::forgotten);
     }
@@ -335,44 +337,15 @@ final class PlayerHealth {
      * @return true if this marked the player offline
      */
     boolean silent(PlayerId player, Mark mark) {
-        Silence[] counted = {Silence.NOTHING};
-        update(player, state -> counted[0] = silence(state, mark));
-        if (counted[0] == Silence.ASK_AT_ONCE) {
+        PlayerState.Silence[] counted = {PlayerState.Silence.NOTHING};
+        update(player, state -> counted[0] = state.silence(mark));
+        if (counted[0] == PlayerState.Silence.ASK_AT_ONCE) {
             watcher.askAtOnce(player);
         }
-        if (counted[0] == Silence.ASK) {
+        if (counted[0] == PlayerState.Silence.ASK) {
             watcher.ask(player);
         }
-        return counted[0] == Silence.OFFLINE;
-    }
-
-    /** What a silent check comes to for a player, changing its state. */
-    private static Silence silence(PlayerState state, Mark mark) {
-        if (state != mark.of()) {
-            return Silence.NOTHING;
-        }
-        if (state.answers.get() != mark.answers()) {
-            return Silence.ASK;
-        }
-        // one never heard of counts too: two silences are how it becomes known to be offline
-        if (!state.online && state.contacted) {
-            return Silence.NOTHING;
-        }
-        if (state.voids(mark)) {
-            return Silence.ASK_AT_ONCE;
-        }
-        state.doubt(mark.started());
-        if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
-            state.silent = false;
-            state.online = false;
-            state.contacted = true;
-            return Silence.OFFLINE;
-        }
-        if (!state.silent) {
-            state.silent = true;
-            state.silentSince = mark.started();
-        }
-        return Silence.ASK;
+        return counted[0] == PlayerState.Silence.OFFLINE;
     }
 
     /**
@@ -443,7 +416,6 @@ final class PlayerHealth {
     private void update(PlayerId player, Consumer<PlayerState> rule) {
         boolean notify;
         boolean turned;
-        boolean deaf;
         String line = null;
         synchronized (this) {
             PlayerState state = players.get(player);
@@ -453,11 +425,14 @@ final class PlayerHealth {
             boolean wasOnline = state.online;
             boolean wasDisabled = state.apiDisabled;
             boolean wasContacted = state.contacted;
+            boolean wasUsable = usable(player);
             rule.accept(state);
             turned = wasOnline != state.online;
             notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
             line = logLine(state, wasOnline);
-            deaf = notify && !status(player).usable();
+            if (notify && !usable(player)) {
+                unusable.accept(List.of(player), wasUsable && nobodyUsable());
+            }
         }
         if (line != null) {
             LOG.info(line, player.hashed());
@@ -465,12 +440,13 @@ final class PlayerHealth {
         if (turned) {
             watcher.turned(player);
         }
-        if (deaf) {
-            unusable.accept(player);
-        }
         if (notify) {
             changed.accept(player);
         }
+    }
+
+    private boolean nobodyUsable() {
+        return players.keySet().stream().noneMatch(this::usable);
     }
 
     /** What to log about a player after an update, and the bookkeeping that goes with it (the lock is held). */

@@ -452,7 +452,7 @@ class PlayerHealthTest {
         List<PlayerId> unusable = new ArrayList<>();
         health.track(player);
         health.reachable(player, health.mark(player));
-        health.onUnusable(unusable::add);
+        health.onUnusable((players, nobodyLeft) -> unusable.addAll(players));
         AtomicBoolean back = new AtomicBoolean();
         health.watch(new HealthWatcher() {
             @Override
