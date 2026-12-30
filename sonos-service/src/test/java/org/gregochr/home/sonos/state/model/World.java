@@ -314,6 +314,8 @@ final class World {
         Oracle.Key key = new Oracle.Key(s.number, svc);
         String callback = request.headers().firstValue("CALLBACK").orElseThrow();
         String token = callback.substring(callback.indexOf("/notify/") + "/notify/".length(), callback.length() - 1);
+        // it subscribes only where it holds none, so whatever stood for this source is gone
+        oracle.subscribing(key);
         run.hook("subscribe sent " + key);
         Gena answer = answerFor(s, svc);
         long sentAt = loop.nanos();

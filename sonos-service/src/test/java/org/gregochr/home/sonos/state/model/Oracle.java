@@ -210,7 +210,8 @@ final class Oracle {
             return offline.contains(key.player()) || refusing.contains(key.player()) ? Verdict.UNKNOWN : Verdict.KNOWN;
         }
         Sub sub = subs.get(key);
-        if (sub == null || offline.contains(key.player()) || refusing.contains(key.player())) {
+        // offline and refusing are losses, not the end of a subscription: a new one's first event still restores
+        if (sub == null) {
             return Verdict.UNKNOWN;
         }
         long time = now.getAsLong();
@@ -226,6 +227,9 @@ final class Oracle {
     }
 
     private Verdict liveHousehold(Svc svc) {
+        if (!eventing) {
+            return nobodyUsable() ? Verdict.UNKNOWN : Verdict.KNOWN;
+        }
         Integer anchor = anchor(svc);
         return anchor == null ? Verdict.UNKNOWN : live(new Key(anchor, svc));
     }
@@ -294,6 +298,14 @@ final class Oracle {
 
     /** Grants a later one replaced: a second grant the service did not want is given back, and the first stands. */
     private final Map<Key, java.util.Deque<Sub>> spare = new HashMap<>();
+
+    /** A SUBSCRIBE afresh is on its way: a grant held until now is lost, and comes back only if it is kept. */
+    void subscribing(Key key) {
+        if (subs.containsKey(key)) {
+            spare.computeIfAbsent(key, k -> new java.util.ArrayDeque<>()).push(subs.get(key));
+            ended(key, "subscribes afresh");
+        }
+    }
 
     /** The service gave a grant up again. */
     void unsubscribed(Key key, String sid) {
@@ -399,7 +411,8 @@ final class Oracle {
         }
         Verdict after = household(read.key.svc()) ? liveHousehold(read.key.svc()) : live(read.key);
         if (read.liveAtStart.label() == Label.KNOWN && after.label() == Label.KNOWN
-            && (!household(read.key.svc()) || java.util.Objects.equals(read.anchor, anchor(read.key.svc())))) {
+            && (!household(read.key.svc()) || !eventing
+                || java.util.Objects.equals(read.anchor, anchor(read.key.svc())))) {
             restore(source, read.startStamp);
         } else if (!source.heard() && read.liveAtStart.label() != Label.UNKNOWN
             && after.label() != Label.UNKNOWN) {
@@ -414,8 +427,10 @@ final class Oracle {
      * of the table, so it is taken as told; the table's part is what being offline or refusing loses.
      */
     void status(int player, Boolean reachable, Boolean refuses) {
+        boolean somebody = !nobodyUsable();
         if (reachable != null) {
             contacted.add(player);
+            departed.remove(player);
             if (reachable) {
                 offline.remove(player);
             } else if (offline.add(player)) {
@@ -430,11 +445,33 @@ final class Oracle {
                 silenced(player, "refusing");
             }
         }
+        lastGone(somebody);
+    }
+
+    /** Players that have left the topology, until they answer again. */
+    private final Set<Integer> departed = new java.util.HashSet<>();
+
+    /** "No usable player left (offline, asleep, refusing, gone)". One never tried is none of these. */
+    boolean nobodyUsable() {
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            if (!offline.contains(p) && !refusing.contains(p) && !departed.contains(p)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** "Both household sources are lost at that moment", when there was somebody until now. */
+    private void lastGone(boolean somebody) {
+        if (somebody && nobodyUsable()) {
+            lose(source(Svc.ZGT, 1), "no usable player left");
+            lose(source(Svc.CD, 1), "no usable player left");
+        }
     }
 
     private void silenced(int player, String why) {
         for (Svc svc : Svc.values()) {
-            if (!household(svc) || Integer.valueOf(player).equals(anchor(svc))) {
+            if (!household(svc) || eventing && Integer.valueOf(player).equals(anchor(svc))) {
                 lose(source(svc, player), why);
             }
         }
@@ -443,6 +480,7 @@ final class Oracle {
 
     /** The player is no longer in the household's topology: "asleep or gone". */
     void gone(int player) {
+        boolean somebody = !nobodyUsable();
         for (Svc svc : Svc.values()) {
             ended(new Key(player, svc), "player gone");
         }
@@ -453,6 +491,8 @@ final class Oracle {
         apiAnswered.remove(player);
         offline.remove(player);
         refusing.remove(player);
+        departed.add(player);
+        lastGone(somebody);
     }
 
     // ---- the bound -------------------------------------------------------------
@@ -464,7 +504,9 @@ final class Oracle {
     String overdue(Svc svc, int player) {
         Source source = source(svc, player);
         Verdict live = household(svc) ? liveHousehold(svc) : live(new Key(player, svc));
-        if (live.label() != Label.KNOWN || source.heard() || source.inFlight > 0) {
+        // only a player there is to ask can be expected to have been asked
+        boolean unanswering = household(svc) ? nobodyUsable() : offline.contains(player) || refusing.contains(player);
+        if (live.label() != Label.KNOWN || unanswering || source.heard() || source.inFlight > 0) {
             return null;
         }
         Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);

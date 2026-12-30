@@ -67,6 +67,8 @@ final class Run {
     private boolean running = true;
     private boolean settling;
     Fault fault;
+    /** Whether finding F2 showed. */
+    boolean groupingStoodByWithNobodyToAsk;
     /** How often each kind of "either" was met, and how many members were judged at all. */
     final Map<String, Long> ambiguous = new TreeMap<>();
     long judged;
@@ -130,7 +132,10 @@ final class Run {
                 }
                 drain();
             }
-            judge(false);
+            // "after everything queued has run": with something left to fall among the next step, nothing is judged
+            if (loop.ready() == 0) {
+                judge(false);
+            }
         }
         if (fault == null) {
             settle();
@@ -636,6 +641,22 @@ final class Run {
         return oracle.favouritesRead ? oracle.of(Oracle.Svc.CD, 0) : Oracle.Verdict.UNKNOWN;
     }
 
+    /**
+     * Finding F2, reported: with eventing off nothing loses the grouping when no speaker is left to ask it of. It
+     * stays red, but is sorted apart so that it hides nothing else.
+     */
+    private void apart(Record state, Map<String, Oracle.Verdict> expected, String... grouping) {
+        if (oracle.eventing || !oracle.nobodyUsable()) {
+            return;
+        }
+        for (String member : grouping) {
+            if (expected.get(member).label() == Oracle.Label.UNKNOWN && !unknownOf(state).contains(member)) {
+                groupingStoodByWithNobodyToAsk = true;
+                expected.remove(member);
+            }
+        }
+    }
+
     private void judgeRoom(int p, RoomState state) {
         int c = p;
         for (int n = 1; n <= World.PLAYERS; n++) {
@@ -702,6 +723,7 @@ final class Run {
         expected.put("item", media);
         expected.put("streamTitle", title);
         expected.put("art", shared);
+        apart(state, expected, "coordinator", "members", "favourite");
         expect(state, "rooms/" + World.roomKey(p), expected);
     }
 
@@ -722,10 +744,12 @@ final class Run {
             : Oracle.Verdict.UNKNOWN);
         expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         boolean subscribed = oracle.subs.keySet().stream()
-            .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN);
+            .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN && !oracle.offline.contains(key.player())
+                && !oracle.refusing.contains(key.player()));
         expected.put("eventsSilent", subscribed ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.either("no subscription heard, refused ones may still say silent"));
         expected.put("relay", Oracle.Verdict.UNKNOWN);
+        apart(state, expected, "playersFound", "unresolved");
         expect(state, "household/home", expected);
     }
 

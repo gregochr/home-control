@@ -65,6 +65,10 @@ class SonosUnknownModelTest {
             Run run = Run.play(seed, Script.of(seed), true, false);
             judged += run.judged;
             run.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
+            if (run.groupingStoodByWithNobodyToAsk) {
+                broken.computeIfAbsent("F2 eventing off, nobody to ask, grouping stood by", k -> new ArrayList<>())
+                    .add(seed);
+            }
             if (run.fault != null) {
                 broken.computeIfAbsent(run.fault.kind(), k -> new ArrayList<>()).add(seed);
             }
