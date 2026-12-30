@@ -1,32 +1,41 @@
 # The last count the reviewer signed, by seed (version 3, section 16). It changes only with a sign-off.
-signed	328a5b8f	165
-red	inside	25	check 1
+signed	5d39674e	183
+red	inside	239	check 4
 red	inside	291	check 4
 red	inside	310	check 4
-red	inside	395	check 2
+red	inside	322	check 4
+red	main	239	check 4
 red	main	273	check 2
 red	main	291	check 4
+red	main	322	check 4
 red	main	395	check 2
 red	main	439	check 4
 red	main	456	check 1
-red	main	476	check 2
 red	main	536	check 4
 red	main	631	check 2
+red	main	636	check 4
 red	main	699	check 4
 red	main	777	check 4
 red	main	799	check 4
 red	main	818	check 1
 red	main	820	check 1
+red	main	893	check 4
 red	main	1002	check 1
+red	main	1013	check 4
+red	main	1072	check 4
 red	main	1102	check 4
 red	main	1248	check 4
 red	main	1249	check 4
 red	main	1269	check 4
 red	main	1369	check 2
+red	main	1372	check 4
 red	main	1404	check 4
 red	main	1471	check 3
 red	main	1485	check 4
+red	main	1498	check 4
+red	main	1595	check 4
 red	main	1664	check 4
+red	main	1686	check 4
 red	main	1690	check 4
 red	main	1716	check 4
 red	main	1720	check 4
@@ -40,15 +49,14 @@ red	main	2119	check 2
 red	main	2125	check 2
 red	main	2172	check 4
 red	main	2186	check 4
-red	main	2191	check 4
 red	main	2198	check 4
 red	main	2210	check 3
 red	main	2237	check 4
 red	main	2251	check 4
-red	main	2296	check 2
 red	main	2312	check 1
 red	main	2344	check 4
-red	main	2352	check 2
+red	main	2349	check 1
+red	main	2352	check 3
 red	main	2354	check 1
 red	main	2371	check 1
 red	main	2447	check 2
@@ -66,25 +74,26 @@ red	main	3124	check 4
 red	main	3227	check 2
 red	main	3242	check 4
 red	main	3245	check 4
-red	main	3257	check 2
-red	main	3311	check 2
+red	main	3271	check 1
 red	main	3372	check 2
+red	main	3498	check 4
 red	main	3619	check 2
+red	main	3632	check 4
 red	main	3668	check 4
 red	main	3785	check 4
-red	main	3823	check 2
 red	main	3827	check 2
 red	main	3844	check 2
 red	main	3994	check 2
 red	release	38	check 2
 red	release	167	check 4
 red	release	315	check 4
+red	release	322	check 4
 red	release	397	check 4
-red	release	566	check 4
-red	release	611	check 2
+red	release	428	check 2
 red	release	615	check 2
 red	release	631	check 2
 red	release	638	check 4
+red	release	674	check 4
 red	release	699	check 4
 red	release	748	check 4
 red	release	848	check 4
@@ -94,22 +103,29 @@ red	release	949	check 2
 red	release	990	check 4
 red	release	999	check 4
 red	release	1002	check 1
+red	release	1031	check 4
+red	release	1034	check 4
 red	release	1071	check 2
 red	release	1099	check 4
 red	release	1102	check 4
 red	release	1233	check 2
+red	release	1269	check 4
 red	release	1390	check 4
 red	release	1404	check 4
 red	release	1455	check 4
+red	release	1498	check 4
+red	release	1527	check 4
 red	release	1535	check 1
 red	release	1566	check 4
+red	release	1595	check 4
 red	release	1599	check 4
+red	release	1637	check 4
 red	release	1673	check 4
 red	release	1690	check 4
 red	release	1716	check 4
 red	release	1720	check 4
 red	release	1733	check 4
-red	release	1765	check 1
+red	release	1758	check 4
 red	release	1801	check 4
 red	release	1807	check 2
 red	release	1821	check 4
@@ -120,16 +136,14 @@ red	release	2029	check 4
 red	release	2118	check 1
 red	release	2125	check 2
 red	release	2156	check 2
-red	release	2191	check 4
 red	release	2198	check 4
 red	release	2210	check 4
 red	release	2237	check 4
 red	release	2248	check 2
 red	release	2277	check 2
-red	release	2296	check 2
 red	release	2303	check 4
 red	release	2348	check 4
-red	release	2352	check 2
+red	release	2352	check 3
 red	release	2550	check 4
 red	release	2567	check 4
 red	release	2680	check 4
@@ -141,28 +155,32 @@ red	release	2982	check 4
 red	release	3003	check 2
 red	release	3183	check 4
 red	release	3227	check 2
+red	release	3242	check 4
+red	release	3271	check 1
 red	release	3294	check 1
+red	release	3400	check 4
 red	release	3432	check 1
 red	release	3611	check 4
 red	release	3617	check 4
+red	release	3632	check 4
 red	release	3647	check 2
 red	release	3769	check 1
 red	release	3785	check 4
+red	release	3792	check 4
 red	release	3844	check 2
 red	release	3847	check 4
 red	release	3868	check 4
 red	release	3883	check 2
-red	release	3999	check 2
 red	self	122	check 4
+red	self	239	check 4
 red	self	291	check 4
-red	self	395	check 2
-red	stale	45	check 2
-red	stale	126	check 4
+red	self	322	check 4
 red	stale	209	check 4
+red	stale	239	check 4
 red	stale	273	check 4
 red	stale	288	check 3
 red	stale	291	check 4
-red	stale	296	check 4
+red	stale	322	check 4
 red	stale	370	check 4
 red	stale	395	check 2
 excused	inside	2	asked no more: the speaker came back paused
@@ -186,7 +204,6 @@ excused	inside	38	a station that opens and stops by itself with a report
 excused	inside	38	asked no more: chosen, ended by itself after a spell
 excused	inside	39	asked no more: the speaker came back paused
 excused	inside	43	asked no more: the speaker came back paused
-excused	inside	43	unknowable: the report that it played is still on its way
 excused	inside	45	not someone's by section 3: out of reach, nothing sounded since
 excused	inside	46	asked no more: back going on what is not ours, which ended
 excused	inside	46	asked no more: the speaker came back paused
@@ -206,7 +223,6 @@ excused	inside	66	asked no more: the speaker came back paused
 excused	inside	66	asked no more: what the person chose does not open
 excused	inside	71	asked no more: chosen, ended by itself after a spell
 excused	inside	71	asked no more: the speaker came back paused
-excused	inside	73	asked no more: what the person chose does not open
 excused	inside	78	asked no more: the speaker came back paused
 excused	inside	79	asked no more: the speaker came back paused
 excused	inside	79	asked no more: what the person chose does not open
@@ -217,6 +233,7 @@ excused	inside	84	asked no more: the speaker came back paused
 excused	inside	85	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	inside	86	asked no more: the speaker came back paused
 excused	inside	86	asked no more: what the person chose does not open
+excused	inside	88	not someone's by section 3: our station failed
 excused	inside	90	asked no more: back going on what is not ours, which ended
 excused	inside	90	asked no more: what the person chose does not open
 excused	inside	91	asked no more: what the person chose does not open
@@ -225,6 +242,7 @@ excused	inside	96	asked no more: the speaker came back paused
 excused	inside	97	asked no more: the speaker came back paused
 excused	inside	98	asked no more: the speaker came back paused
 excused	inside	103	asked no more: the speaker came back paused
+excused	inside	104	asked no more: what the person chose does not open
 excused	inside	108	asked no more: the speaker came back paused
 excused	inside	114	asked no more: back going on what is not ours, which ended
 excused	inside	114	asked no more: the speaker came back paused
@@ -277,7 +295,6 @@ excused	inside	233	asked no more: what the person chose does not open
 excused	inside	234	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	inside	234	asked no more: the speaker came back paused
 excused	inside	237	asked no more: what the person chose does not open
-excused	inside	239	asked no more: what the person chose does not open
 excused	inside	240	asked no more: the speaker came back paused
 excused	inside	243	asked no more: back going on what is not ours, which ended
 excused	inside	243	asked no more: what the person chose does not open
@@ -456,7 +473,6 @@ excused	main	233	asked no more: what the person chose does not open
 excused	main	234	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	main	234	asked no more: the speaker came back paused
 excused	main	237	asked no more: what the person chose does not open
-excused	main	239	asked no more: what the person chose does not open
 excused	main	240	asked no more: the speaker came back paused
 excused	main	243	asked no more: back going on what is not ours, which ended
 excused	main	243	asked no more: what the person chose does not open
@@ -546,7 +562,6 @@ excused	main	453	asked no more: the speaker came back paused
 excused	main	455	asked no more: back going on what is not ours, which ended
 excused	main	455	asked no more: the speaker came back paused
 excused	main	458	asked no more: the speaker came back paused
-excused	main	458	unknowable: the report that it played is still on its way
 excused	main	461	asked no more: the speaker came back paused
 excused	main	463	asked no more: the speaker came back paused
 excused	main	464	a station that opens and stops by itself with a report
@@ -569,7 +584,6 @@ excused	main	498	a timed-out call lands that nothing could know for ours: its ad
 excused	main	498	asked no more: the speaker came back paused
 excused	main	501	asked no more: the speaker came back paused
 excused	main	502	asked no more: the speaker came back paused
-excused	main	502	not someone's by section 3: out of reach, nothing sounded since
 excused	main	504	a station that opens and stops by itself with a report
 excused	main	508	asked no more: the speaker came back paused
 excused	main	509	unknowable: a lost act, gone before it was seen
@@ -710,6 +724,7 @@ excused	main	834	asked no more: the speaker came back paused
 excused	main	839	asked no more: the speaker came back paused
 excused	main	842	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	main	843	asked no more: back going on what is not ours, which ended
+excused	main	843	asked no more: the speaker came back paused
 excused	main	846	asked no more: the speaker came back paused
 excused	main	851	not someone's by section 3: our station failed
 excused	main	853	asked no more: chosen, ended by itself after a spell
@@ -747,7 +762,6 @@ excused	main	906	asked no more: the speaker came back paused
 excused	main	912	asked no more: the speaker came back paused
 excused	main	912	unknowable: the report that it played is still on its way
 excused	main	913	asked no more: the speaker came back paused
-excused	main	914	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	main	923	asked no more: what the person chose does not open
 excused	main	924	asked no more: the speaker came back paused
 excused	main	926	asked no more: the speaker came back paused
@@ -766,7 +780,6 @@ excused	main	956	asked no more: what the person chose does not open
 excused	main	957	asked no more: the speaker came back paused
 excused	main	958	asked no more: the speaker came back paused
 excused	main	960	asked no more: the speaker came back paused
-excused	main	960	not someone's by section 3: out of reach, nothing sounded since
 excused	main	966	asked no more: the speaker came back paused
 excused	main	967	asked no more: the speaker came back paused
 excused	main	969	asked no more: the speaker came back paused
@@ -815,7 +828,6 @@ excused	main	1062	not someone's by section 3: our station failed
 excused	main	1064	asked no more: the speaker came back paused
 excused	main	1068	asked no more: back going on what is not ours, which ended
 excused	main	1071	asked no more: the speaker came back paused
-excused	main	1072	asked no more: the speaker came back paused
 excused	main	1075	asked no more: the speaker came back paused
 excused	main	1077	asked no more: the speaker came back paused
 excused	main	1078	asked no more: what the person chose does not open
@@ -973,7 +985,6 @@ excused	main	1360	not someone's by section 3: moved, nobody connected yet
 excused	main	1364	asked no more: what the person chose does not open
 excused	main	1365	asked no more: what the person chose does not open
 excused	main	1371	a station that opens and stops by itself with a report
-excused	main	1372	a limit we chose: a station dead under a restore that was seen opening
 excused	main	1372	asked no more: chosen, ended by itself after a spell
 excused	main	1373	not someone's by section 3: moved, nobody connected yet
 excused	main	1375	asked no more: back going on what is not ours, which ended
@@ -986,7 +997,7 @@ excused	main	1383	asked no more: the speaker came back paused
 excused	main	1384	asked no more: the speaker came back paused
 excused	main	1385	asked no more: the speaker came back paused
 excused	main	1389	not someone's by section 3: out of reach, nothing sounded since
-excused	main	1390	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
+excused	main	1390	a limit we chose: a station dead under a restore that was seen opening
 excused	main	1392	asked no more: what the person chose does not open
 excused	main	1393	asked no more: the speaker came back paused
 excused	main	1394	asked no more: back going on what is not ours, which ended
@@ -1078,7 +1089,6 @@ excused	main	1586	asked no more: back going on what is not ours, which ended
 excused	main	1589	a limit we chose: a station dead under a restore that was seen opening
 excused	main	1590	asked no more: the speaker came back paused
 excused	main	1593	asked no more: the speaker came back paused
-excused	main	1595	asked no more: the speaker came back paused
 excused	main	1595	not someone's by section 3: moved, nobody connected yet
 excused	main	1596	asked no more: the speaker came back paused
 excused	main	1599	asked no more: what the person chose does not open
@@ -1087,6 +1097,7 @@ excused	main	1602	asked no more: back going on what is not ours, which ended
 excused	main	1602	asked no more: the speaker came back paused
 excused	main	1603	asked no more: the speaker came back paused
 excused	main	1610	asked no more: chosen, ended by itself after a spell
+excused	main	1612	unknowable: a stop read after out of reach, nothing sounded since
 excused	main	1614	asked no more: back going on what is not ours, which ended
 excused	main	1614	asked no more: the speaker came back paused
 excused	main	1615	asked no more: the speaker came back paused
@@ -1128,6 +1139,7 @@ excused	main	1700	asked no more: the speaker came back paused
 excused	main	1703	unknowable: a lost act, gone before it was seen
 excused	main	1704	asked no more: chosen, ended by itself after a spell
 excused	main	1704	asked no more: the speaker came back paused
+excused	main	1704	asked no more: what the person chose does not open
 excused	main	1706	asked no more: the speaker came back paused
 excused	main	1707	asked no more: the speaker came back paused
 excused	main	1708	asked no more: the speaker came back paused
@@ -1219,6 +1231,7 @@ excused	main	1887	asked no more: the speaker came back paused
 excused	main	1889	asked no more: chosen, ended by itself after a spell
 excused	main	1892	asked no more: the speaker came back paused
 excused	main	1895	asked no more: the speaker came back paused
+excused	main	1896	asked no more: the speaker came back paused
 excused	main	1897	asked no more: the speaker came back paused
 excused	main	1897	asked no more: what the person chose does not open
 excused	main	1898	asked no more: the speaker came back paused
@@ -1230,7 +1243,6 @@ excused	main	1905	not someone's by section 3: our station failed
 excused	main	1906	asked no more: the speaker came back paused
 excused	main	1906	asked no more: what the person chose does not open
 excused	main	1908	asked no more: the speaker came back paused
-excused	main	1909	not someone's by section 3: out of reach, nothing sounded since
 excused	main	1910	a station that opens and stops by itself with a report
 excused	main	1912	asked no more: what the person chose does not open
 excused	main	1913	asked no more: the speaker came back paused
@@ -1302,10 +1314,8 @@ excused	main	2030	asked no more: the speaker came back paused
 excused	main	2034	asked no more: the speaker came back paused
 excused	main	2036	asked no more: the speaker came back paused
 excused	main	2041	asked no more: chosen, ended by itself after a spell
-excused	main	2041	not someone's by section 3: out of reach, nothing sounded since
 excused	main	2049	asked no more: chosen, ended by itself after a spell
 excused	main	2049	asked no more: what the person chose does not open
-excused	main	2050	not someone's by section 3: out of reach, nothing sounded since
 excused	main	2058	asked no more: the speaker came back paused
 excused	main	2061	asked no more: what the person chose does not open
 excused	main	2062	asked no more: the speaker came back paused
@@ -1326,7 +1336,6 @@ excused	main	2099	asked no more: the speaker came back paused
 excused	main	2104	asked no more: the speaker came back paused
 excused	main	2105	asked no more: the speaker came back paused
 excused	main	2109	asked no more: chosen, ended by itself after a spell
-excused	main	2109	asked no more: what the person chose does not open
 excused	main	2112	asked no more: the speaker came back paused
 excused	main	2115	asked no more: the speaker came back paused
 excused	main	2117	asked no more: the speaker came back paused
@@ -1365,6 +1374,7 @@ excused	main	2181	asked no more: the speaker came back paused
 excused	main	2183	asked no more: the speaker came back paused
 excused	main	2186	asked no more: the speaker came back paused
 excused	main	2189	asked no more: the speaker came back paused
+excused	main	2191	asked no more: back going on what is not ours, which ended
 excused	main	2192	asked no more: back going on what is not ours, which ended
 excused	main	2194	asked no more: chosen, ended by itself after a spell
 excused	main	2199	asked no more: the speaker came back paused
@@ -1377,7 +1387,6 @@ excused	main	2212	asked no more: the speaker came back paused
 excused	main	2212	asked no more: what the person chose does not open
 excused	main	2213	asked no more: the speaker came back paused
 excused	main	2215	asked no more: chosen, ended by itself after a spell
-excused	main	2219	not someone's by section 3: our relay dropped the listener
 excused	main	2220	asked no more: the speaker came back paused
 excused	main	2222	asked no more: the speaker came back paused
 excused	main	2223	asked no more: the speaker came back paused
@@ -1411,6 +1420,7 @@ excused	main	2283	asked no more: back going on what is not ours, which ended
 excused	main	2286	asked no more: the speaker came back paused
 excused	main	2289	asked no more: the speaker came back paused
 excused	main	2295	asked no more: the speaker came back paused
+excused	main	2296	asked no more: chosen, ended by itself after a spell
 excused	main	2302	asked no more: back going on what is not ours, which ended
 excused	main	2303	asked no more: the speaker came back paused
 excused	main	2306	a limit we chose: a station dead under a restore that was seen opening
@@ -1431,6 +1441,7 @@ excused	main	2328	asked no more: the speaker came back paused
 excused	main	2331	not someone's by section 3: our station failed
 excused	main	2332	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	main	2333	asked no more: chosen, ended by itself after a spell
+excused	main	2333	asked no more: the speaker came back paused
 excused	main	2336	asked no more: the speaker came back paused
 excused	main	2338	asked no more: the speaker came back paused
 excused	main	2339	asked no more: the speaker came back paused
@@ -1443,9 +1454,9 @@ excused	main	2358	asked no more: back going on what is not ours, which ended
 excused	main	2361	asked no more: chosen, ended by itself after a spell
 excused	main	2361	asked no more: the speaker came back paused
 excused	main	2362	asked no more: the speaker came back paused
+excused	main	2364	asked no more: the speaker came back paused
 excused	main	2365	asked no more: the speaker came back paused
 excused	main	2366	asked no more: what the person chose does not open
-excused	main	2366	not someone's by section 3: out of reach, nothing sounded since
 excused	main	2369	asked no more: the speaker came back paused
 excused	main	2369	not someone's by section 3: our station failed
 excused	main	2372	asked no more: the speaker came back paused
@@ -1521,6 +1532,7 @@ excused	main	2493	asked no more: the speaker came back paused
 excused	main	2494	asked no more: chosen, ended by itself after a spell
 excused	main	2498	asked no more: the speaker came back paused
 excused	main	2501	asked no more: the speaker came back paused
+excused	main	2502	asked no more: what the person chose does not open
 excused	main	2503	asked no more: the speaker came back paused
 excused	main	2504	asked no more: what the person chose does not open
 excused	main	2506	asked no more: the speaker came back paused
@@ -1590,7 +1602,7 @@ excused	main	2615	asked no more: the speaker came back paused
 excused	main	2617	asked no more: the speaker came back paused
 excused	main	2621	asked no more: the speaker came back paused
 excused	main	2623	asked no more: the speaker came back paused
-excused	main	2625	a limit we chose: a station dead under a restore that was seen opening
+excused	main	2625	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
 excused	main	2626	asked no more: what the person chose does not open
 excused	main	2628	asked no more: what the person chose does not open
 excused	main	2629	asked no more: what the person chose does not open
@@ -1604,7 +1616,6 @@ excused	main	2643	asked no more: back going on what is not ours, which ended
 excused	main	2643	asked no more: the speaker came back paused
 excused	main	2646	asked no more: the speaker came back paused
 excused	main	2648	asked no more: the speaker came back paused
-excused	main	2648	not someone's by section 3: out of reach, nothing sounded since
 excused	main	2649	asked no more: the speaker came back paused
 excused	main	2651	asked no more: the speaker came back paused
 excused	main	2653	asked no more: the speaker came back paused
@@ -1713,7 +1724,6 @@ excused	main	2860	asked no more: the speaker came back paused
 excused	main	2863	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
 excused	main	2874	asked no more: back going on what is not ours, which ended
 excused	main	2878	asked no more: chosen, ended by itself after a spell
-excused	main	2878	asked no more: the speaker came back paused
 excused	main	2883	asked no more: the speaker came back paused
 excused	main	2888	asked no more: the speaker came back paused
 excused	main	2890	asked no more: the speaker came back paused
@@ -1890,6 +1900,7 @@ excused	main	3244	asked no more: the speaker came back paused
 excused	main	3247	asked no more: chosen, ended by itself after a spell
 excused	main	3247	asked no more: what the person chose does not open
 excused	main	3254	asked no more: chosen, ended by itself after a spell
+excused	main	3257	asked no more: the speaker came back paused
 excused	main	3261	asked no more: the speaker came back paused
 excused	main	3270	asked no more: the speaker came back paused
 excused	main	3271	asked no more: back going on what is not ours, which ended
@@ -1939,6 +1950,7 @@ excused	main	3371	asked no more: the speaker came back paused
 excused	main	3372	asked no more: what the person chose does not open
 excused	main	3373	asked no more: the speaker came back paused
 excused	main	3378	asked no more: the speaker came back paused
+excused	main	3384	asked no more: what the person chose does not open
 excused	main	3385	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	main	3385	asked no more: the speaker came back paused
 excused	main	3385	asked no more: what the person chose does not open
@@ -1965,7 +1977,6 @@ excused	main	3417	asked no more: back going on what is not ours, which ended
 excused	main	3420	asked no more: the speaker came back paused
 excused	main	3422	asked no more: what the person chose does not open
 excused	main	3426	asked no more: the speaker came back paused
-excused	main	3426	not someone's by section 3: out of reach, nothing sounded since
 excused	main	3427	asked no more: the speaker came back paused
 excused	main	3428	asked no more: chosen, ended by itself after a spell
 excused	main	3430	asked no more: the speaker came back paused
@@ -2016,6 +2027,7 @@ excused	main	3516	asked no more: the speaker came back paused
 excused	main	3517	asked no more: the speaker came back paused
 excused	main	3520	asked no more: the speaker came back paused
 excused	main	3524	asked no more: the speaker came back paused
+excused	main	3527	a limit we chose: a station dead under a restore that was seen opening
 excused	main	3527	asked no more: chosen, ended by itself after a spell
 excused	main	3530	asked no more: chosen, ended by itself after a spell
 excused	main	3534	asked no more: the speaker came back paused
@@ -2462,7 +2474,6 @@ excused	release	498	a timed-out call lands that nothing could know for ours: its
 excused	release	498	asked no more: the speaker came back paused
 excused	release	501	asked no more: the speaker came back paused
 excused	release	502	asked no more: the speaker came back paused
-excused	release	502	not someone's by section 3: out of reach, nothing sounded since
 excused	release	503	asked no more: chosen, ended by itself after a spell
 excused	release	504	a station that opens and stops by itself with a report
 excused	release	508	asked no more: the speaker came back paused
@@ -2495,6 +2506,7 @@ excused	release	558	asked no more: chosen, ended by itself after a spell
 excused	release	559	asked no more: what the person chose does not open
 excused	release	563	asked no more: chosen, ended by itself after a spell
 excused	release	565	asked no more: the speaker came back paused
+excused	release	566	asked no more: the speaker came back paused
 excused	release	569	asked no more: chosen, ended by itself after a spell
 excused	release	570	asked no more: back going on what is not ours, which ended
 excused	release	574	asked no more: the speaker came back paused
@@ -2506,7 +2518,6 @@ excused	release	581	asked no more: what the person chose does not open
 excused	release	583	asked no more: the speaker came back paused
 excused	release	583	not someone's by section 3: our station failed
 excused	release	585	asked no more: chosen, ended by itself after a spell
-excused	release	585	asked no more: the speaker came back paused
 excused	release	588	asked no more: back going on what is not ours, which ended
 excused	release	588	asked no more: the speaker came back paused
 excused	release	589	a station that opens and stops by itself with a report
@@ -2696,7 +2707,6 @@ excused	release	951	asked no more: the speaker came back paused
 excused	release	955	a debt open when a run was killed
 excused	release	955	asked no more: the speaker came back paused
 excused	release	956	asked no more: what the person chose does not open
-excused	release	960	not someone's by section 3: out of reach, nothing sounded since
 excused	release	963	asked no more: the speaker came back paused
 excused	release	966	asked no more: the speaker came back paused
 excused	release	967	asked no more: the speaker came back paused
@@ -2746,7 +2756,6 @@ excused	release	1045	asked no more: the speaker came back paused
 excused	release	1051	asked no more: the speaker came back paused
 excused	release	1056	asked no more: the speaker came back paused
 excused	release	1068	a debt that a shutdown could not deliver
-excused	release	1077	asked no more: the speaker came back paused
 excused	release	1080	asked no more: the speaker came back paused
 excused	release	1081	asked no more: the speaker came back paused
 excused	release	1085	asked no more: the speaker came back paused
@@ -2767,9 +2776,9 @@ excused	release	1107	asked no more: the speaker came back paused
 excused	release	1109	asked no more: what the person chose does not open
 excused	release	1115	asked no more: the speaker came back paused
 excused	release	1119	asked no more: the speaker came back paused
+excused	release	1120	asked no more: the speaker came back paused
 excused	release	1120	asked no more: what the person chose does not open
 excused	release	1121	asked no more: the speaker came back paused
-excused	release	1123	asked no more: chosen, ended by itself after a spell
 excused	release	1123	asked no more: the speaker came back paused
 excused	release	1124	asked no more: the speaker came back paused
 excused	release	1127	asked no more: the speaker came back paused
@@ -2809,7 +2818,6 @@ excused	release	1192	asked no more: the speaker came back paused
 excused	release	1194	asked no more: what the person chose does not open
 excused	release	1197	asked no more: the speaker came back paused
 excused	release	1198	a debt open when a run was killed
-excused	release	1198	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	release	1198	asked no more: chosen, ended by itself after a spell
 excused	release	1198	asked no more: the speaker came back paused
 excused	release	1199	asked no more: the speaker came back paused
@@ -2863,7 +2871,6 @@ excused	release	1302	a station that opens and stops by itself with a report
 excused	release	1302	asked no more: the speaker came back paused
 excused	release	1304	asked no more: the speaker came back paused
 excused	release	1305	asked no more: the speaker came back paused
-excused	release	1306	asked no more: back going on what is not ours, which ended
 excused	release	1306	asked no more: chosen, ended by itself after a spell
 excused	release	1311	asked no more: the speaker came back paused
 excused	release	1312	asked no more: the speaker came back paused
@@ -3013,6 +3020,7 @@ excused	release	1603	asked no more: the speaker came back paused
 excused	release	1604	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	release	1604	asked no more: what the person chose does not open
 excused	release	1610	asked no more: the speaker came back paused
+excused	release	1612	unknowable: a stop read after out of reach, nothing sounded since
 excused	release	1614	asked no more: back going on what is not ours, which ended
 excused	release	1614	asked no more: the speaker came back paused
 excused	release	1618	asked no more: the speaker came back paused
@@ -3022,7 +3030,6 @@ excused	release	1628	asked no more: the speaker came back paused
 excused	release	1629	asked no more: the speaker came back paused
 excused	release	1630	asked no more: the speaker came back paused
 excused	release	1636	asked no more: the speaker came back paused
-excused	release	1637	asked no more: what the person chose does not open
 excused	release	1645	asked no more: back going on what is not ours, which ended
 excused	release	1646	asked no more: the speaker came back paused
 excused	release	1648	a limit we chose: a station dead under a restore that was seen opening
@@ -3056,7 +3063,6 @@ excused	release	1694	asked no more: the speaker came back paused
 excused	release	1696	asked no more: what the person chose does not open
 excused	release	1697	asked no more: what the person chose does not open
 excused	release	1698	asked no more: the speaker came back paused
-excused	release	1698	not someone's by section 3: out of reach, nothing sounded since
 excused	release	1702	asked no more: the speaker came back paused
 excused	release	1703	unknowable: a lost act, gone before it was seen
 excused	release	1704	asked no more: the speaker came back paused
@@ -3087,7 +3093,6 @@ excused	release	1752	asked no more: the speaker came back paused
 excused	release	1756	asked no more: the speaker came back paused
 excused	release	1756	unknowable: a lost act, gone before it was seen
 excused	release	1757	asked no more: the speaker came back paused
-excused	release	1758	a limit we chose: a station dead under a restore that was seen opening
 excused	release	1761	asked no more: the speaker came back paused
 excused	release	1761	asked no more: what the person chose does not open
 excused	release	1765	asked no more: the speaker came back paused
@@ -3160,7 +3165,6 @@ excused	release	1898	asked no more: the speaker came back paused
 excused	release	1901	asked no more: the speaker came back paused
 excused	release	1902	asked no more: the speaker came back paused
 excused	release	1903	asked no more: chosen, ended by itself after a spell
-excused	release	1903	asked no more: the speaker came back paused
 excused	release	1904	asked no more: the speaker came back paused
 excused	release	1905	asked no more: chosen, ended by itself after a spell
 excused	release	1905	asked no more: what the person chose does not open
@@ -3342,7 +3346,6 @@ excused	release	2258	asked no more: the speaker came back paused
 excused	release	2258	asked no more: what the person chose does not open
 excused	release	2259	asked no more: the speaker came back paused
 excused	release	2261	asked no more: back going on what is not ours, which ended
-excused	release	2261	asked no more: chosen, ended by itself after a spell
 excused	release	2261	asked no more: the speaker came back paused
 excused	release	2261	asked no more: what the person chose does not open
 excused	release	2263	asked no more: the speaker came back paused
@@ -3545,7 +3548,6 @@ excused	release	2645	asked no more: chosen, ended by itself after a spell
 excused	release	2645	asked no more: the speaker came back paused
 excused	release	2645	not someone's by section 3: our station failed
 excused	release	2646	asked no more: the speaker came back paused
-excused	release	2648	not someone's by section 3: out of reach, nothing sounded since
 excused	release	2649	asked no more: the speaker came back paused
 excused	release	2651	asked no more: the speaker came back paused
 excused	release	2653	asked no more: the speaker came back paused
@@ -3671,6 +3673,7 @@ excused	release	2913	asked no more: the speaker came back paused
 excused	release	2919	asked no more: the speaker came back paused
 excused	release	2922	asked no more: what the person chose does not open
 excused	release	2924	asked no more: the speaker came back paused
+excused	release	2927	asked no more: the speaker came back paused
 excused	release	2928	asked no more: the speaker came back paused
 excused	release	2930	asked no more: the speaker came back paused
 excused	release	2935	a debt that a shutdown could not deliver
@@ -3702,6 +3705,7 @@ excused	release	2985	asked no more: the speaker came back paused
 excused	release	2988	asked no more: the speaker came back paused
 excused	release	2991	asked no more: the speaker came back paused
 excused	release	2995	asked no more: the speaker came back paused
+excused	release	2996	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	release	2996	asked no more: the speaker came back paused
 excused	release	3002	asked no more: what the person chose does not open
 excused	release	3007	asked no more: what the person chose does not open
@@ -3763,7 +3767,6 @@ excused	release	3127	asked no more: the speaker came back paused
 excused	release	3128	asked no more: the speaker came back paused
 excused	release	3129	asked no more: the speaker came back paused
 excused	release	3131	asked no more: the speaker came back paused
-excused	release	3134	asked no more: chosen, ended by itself after a spell
 excused	release	3137	asked no more: chosen, ended by itself after a spell
 excused	release	3138	not someone's by section 3: out of reach, nothing sounded since
 excused	release	3139	asked no more: back going on what is not ours, which ended
@@ -3888,10 +3891,8 @@ excused	release	3395	asked no more: the speaker came back paused
 excused	release	3397	asked no more: the speaker came back paused
 excused	release	3398	asked no more: the speaker came back paused
 excused	release	3399	asked no more: the speaker came back paused
-excused	release	3400	asked no more: the speaker came back paused
 excused	release	3403	asked no more: back going on what is not ours, which ended
 excused	release	3405	asked no more: the speaker came back paused
-excused	release	3406	asked no more: chosen, ended by itself after a spell
 excused	release	3407	asked no more: back going on what is not ours, which ended
 excused	release	3409	asked no more: the speaker came back paused
 excused	release	3410	asked no more: the speaker came back paused
@@ -3904,7 +3905,6 @@ excused	release	3417	a limit we chose: a station dead under a restore that was s
 excused	release	3417	asked no more: back going on what is not ours, which ended
 excused	release	3419	asked no more: the speaker came back paused
 excused	release	3426	asked no more: the speaker came back paused
-excused	release	3426	not someone's by section 3: out of reach, nothing sounded since
 excused	release	3427	asked no more: the speaker came back paused
 excused	release	3428	asked no more: the speaker came back paused
 excused	release	3430	a debt that a shutdown could not deliver
@@ -4040,6 +4040,7 @@ excused	release	3698	a debt that a shutdown could not deliver
 excused	release	3698	asked no more: the speaker came back paused
 excused	release	3700	asked no more: the speaker came back paused
 excused	release	3702	asked no more: chosen, ended by itself after a spell
+excused	release	3703	asked no more: the speaker came back paused
 excused	release	3704	asked no more: the speaker came back paused
 excused	release	3705	asked no more: what the person chose does not open
 excused	release	3708	asked no more: chosen, ended by itself after a spell
@@ -4144,11 +4145,10 @@ excused	release	3923	asked no more: the speaker came back paused
 excused	release	3924	asked no more: the speaker came back paused
 excused	release	3925	a debt that a shutdown could not deliver
 excused	release	3925	asked no more: the speaker came back paused
-excused	release	3929	a limit we chose: a station dead under a restore that was seen opening
+excused	release	3929	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
 excused	release	3936	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	release	3936	asked no more: the speaker came back paused
 excused	release	3938	asked no more: the speaker came back paused
-excused	release	3938	not someone's by section 3: moved, nobody connected yet
 excused	release	3940	asked no more: chosen, ended by itself after a spell
 excused	release	3940	asked no more: the speaker came back paused
 excused	release	3942	asked no more: the speaker came back paused
@@ -4247,7 +4247,6 @@ excused	self	66	asked no more: the speaker came back paused
 excused	self	66	asked no more: what the person chose does not open
 excused	self	67	asked no more: the speaker came back paused
 excused	self	70	a station that opens and stops by itself with a report
-excused	self	70	not someone's by section 3: out of reach, nothing sounded since
 excused	self	71	a station that opens and stops by itself with a report
 excused	self	71	asked no more: chosen, ended by itself after a spell
 excused	self	72	a station that opens and stops by itself with a report
@@ -4408,8 +4407,6 @@ excused	self	234	asked no more: the speaker came back paused
 excused	self	235	a station that opens and stops by itself with a report
 excused	self	236	a station that opens and stops by itself with a report
 excused	self	237	asked no more: what the person chose does not open
-excused	self	239	a station that opens and stops by itself with a report
-excused	self	239	asked no more: what the person chose does not open
 excused	self	240	a station that opens and stops by itself with a report
 excused	self	240	asked no more: the speaker came back paused
 excused	self	241	a station that opens and stops by itself with a report
@@ -4554,6 +4551,7 @@ excused	stale	2	asked no more: the speaker came back paused
 excused	stale	3	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	8	asked no more: the speaker came back paused
 excused	stale	9	asked no more: the speaker came back paused
+excused	stale	10	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	10	asked no more: the speaker came back paused
 excused	stale	13	asked no more: the speaker came back paused
 excused	stale	14	a timed-out call lands that nothing could know for ours: its address used up, or a new run
@@ -4652,6 +4650,7 @@ excused	stale	122	a timed-out call lands that nothing could know for ours: its a
 excused	stale	122	a timed-out call that lands more than 10 minutes after its send
 excused	stale	122	asked no more: the speaker came back paused
 excused	stale	125	asked no more: the speaker came back paused
+excused	stale	126	asked no more: the speaker came back paused
 excused	stale	127	a timed-out call that lands more than 10 minutes after its send
 excused	stale	127	asked no more: the speaker came back paused
 excused	stale	131	a timed-out call lands that nothing could know for ours: its address used up, or a new run
@@ -4660,12 +4659,12 @@ excused	stale	133	a timed-out call that lands more than 10 minutes after its sen
 excused	stale	134	asked no more: the speaker came back paused
 excused	stale	137	asked no more: chosen, ended by itself after a spell
 excused	stale	138	a limit we chose: a station dead under a restore that was seen opening
-excused	stale	138	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	138	asked no more: chosen, ended by itself after a spell
 excused	stale	138	asked no more: the speaker came back paused
 excused	stale	140	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	142	a limit we chose: a station dead under a restore that was seen opening
 excused	stale	142	asked no more: the speaker came back paused
+excused	stale	142	unknowable: the report that it played is still on its way
 excused	stale	145	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	145	a timed-out call that lands more than 10 minutes after its send
 excused	stale	146	a timed-out call lands that nothing could know for ours: its address used up, or a new run
@@ -4715,6 +4714,7 @@ excused	stale	227	asked no more: the speaker came back paused
 excused	stale	229	asked no more: chosen, ended by itself after a spell
 excused	stale	229	asked no more: the speaker came back paused
 excused	stale	231	asked no more: the speaker came back paused
+excused	stale	232	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
 excused	stale	232	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	232	asked no more: the speaker came back paused
 excused	stale	232	unknowable: a lost act, gone before it was seen
@@ -4775,7 +4775,6 @@ excused	stale	314	a timed-out call that lands more than 10 minutes after its sen
 excused	stale	316	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	319	asked no more: the speaker came back paused
 excused	stale	321	asked no more: the speaker came back paused
-excused	stale	322	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	322	asked no more: what the person chose does not open
 excused	stale	323	asked no more: what the person chose does not open
 excused	stale	324	a timed-out call that lands more than 10 minutes after its send
@@ -4828,3 +4827,4 @@ excused	stale	390	a timed-out call lands that nothing could know for ours: its a
 excused	stale	392	a timed-out call lands that nothing could know for ours: its address used up, or a new run
 excused	stale	394	a limit we chose: a station dead under a restore that was seen opening
 excused	stale	394	a timed-out call lands that nothing could know for ours: its address used up, or a new run
+excused	stale	398	a timed-out call that lands more than 10 minutes after its send
