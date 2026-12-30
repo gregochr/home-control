@@ -80,6 +80,8 @@ final class Oracle {
         final long startStamp;
         final Verdict liveAtStart;
         final long delivered;
+        /** Whether it is one of the link's own full reads, which the periodic sweep's are. */
+        boolean periodic = true;
         final Integer anchor;
         boolean failed;
 
@@ -389,10 +391,13 @@ final class Oracle {
         source.inFlight--;
         source.lastReadNanos = now.getAsLong();
         note.accept("model: read end " + source.name + " ok=" + ok + " atStart=" + read.liveAtStart.label()
-            + " offline=" + offline);
+            + " offline=" + offline + (household(read.key.svc()) ? " asked=p" + read.key.player() + " anchor=p"
+                + anchor(read.key.svc()) : ""));
         if (!ok) {
             source.failures++;
             if (household(read.key.svc())) {
+                failedRead = new FailedRead(source, read.key.player(), now.getAsLong(), source.lostAt,
+                    source.lostNanos, source.lossWhy, source.doubt);
                 lose(source, "read failed");
             }
             return;
@@ -412,6 +417,14 @@ final class Oracle {
             loaded(read.key.player(), said);
         }
         Verdict after = household(read.key.svc()) ? liveHousehold(read.key.svc()) : live(read.key);
+        // ADR-0045: "With eventing switched off the periodic read is the source". Whether another successful read
+        // of the grouping restores it, the table's own "a read begun after the loss" and that sentence differ on
+        if (!eventing && read.key.svc() == Svc.ZGT && !read.periodic) {
+            if (!source.heard()) {
+                source.doubt = "a read that is not the periodic one";
+            }
+            return;
+        }
         if (read.liveAtStart.label() == Label.KNOWN && after.label() == Label.KNOWN
             && (!household(read.key.svc()) || !eventing
                 || java.util.Objects.equals(read.anchor, anchor(read.key.svc())))) {
@@ -477,7 +490,24 @@ final class Oracle {
         }
     }
 
+    /** A failed read of the household's, as long as it may turn out to be how the player was found to be gone. */
+    private record FailedRead(Source source, int player, long at, long lostAt, long lostNanos, String why,
+                              String doubt) {
+    }
+
+    private FailedRead failedRead;
+
     private void silenced(int player, String why) {
+        // ADR-0045, eventing off: "While another player is usable nothing is lost: the next sweep reads it there,
+        // and a failed read is a loss." The read that found this one gone is not that sweep's
+        if (!eventing && failedRead != null && failedRead.player == player && failedRead.at == now.getAsLong()
+                && !nobodyUsable()) {
+            failedRead.source.lostAt = failedRead.lostAt;
+            failedRead.source.lostNanos = failedRead.lostNanos;
+            failedRead.source.lossWhy = failedRead.why;
+            failedRead.source.doubt = failedRead.doubt;
+            failedRead = null;
+        }
         for (Svc svc : Svc.values()) {
             if (!household(svc) || eventing && Integer.valueOf(player).equals(anchor(svc))) {
                 lose(source(svc, player), why);
@@ -522,12 +552,13 @@ final class Oracle {
             Math.max(source.lastReadNanos, eventing ? subs.get(new Key(owner, svc)).grantedAt : 0));
         // ADR-0045: "With eventing switched off the periodic read is the source: known from read to read, so a
         // change is told up to one sweep late." A source never yet read is the sweep's to read, not a lost one
-        long wait = source.failures == 0 || !eventing && source.lossWhy.equals("never heard") ? eventing ? 15 * SECOND : SWEEP + 30 * SECOND
+        // ADR-0045 asks a failed read again within the back-off only while a subscription is live. With eventing
+        // switched off there is none: "the next sweep reads it there", whatever was lost and however
+        long wait = !eventing ? SWEEP + 30 * SECOND : source.failures == 0 ? 15 * SECOND
             : Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND;
         // "restored by a read begun after that, from whichever player answers first": one that answers is read
         if (!eventing && household(svc) && source.lossWhy.equals("no usable player left")) {
             since = Math.max(since, somebodySince);
-            wait = 15 * SECOND;
         }
         return now.getAsLong() - since > wait ? source.name + " lost by " + source.lossWhy + ", failures="
             + source.failures : null;

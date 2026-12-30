@@ -157,6 +157,9 @@ final class Run {
             new FakeSsdpChannel(loop.clock), new SpeakerAddresses(),
             address -> address.getPort() > 1400 && address.getPort() <= 1400 + World.PLAYERS);
         service.seams = ModelSeams.over(service.link, () -> new FakeHttp(world::handle));
+        if (Boolean.getBoolean("model.who")) {
+            ModelSeams.logAsks(service.link, world::log);
+        }
         if (hubCapacity > 0) {
             service.seams.hubCapacity(hubCapacity);
         }
@@ -186,6 +189,10 @@ final class Run {
                     world.log("told " + method.getName() + " p" + (FakeIds.PLAYERS.indexOf(id.uuid()) + 1) + " "
                         + (args.length > 1 && args[args.length - 1] instanceof org.gregochr.home.sonos.device.PlayerReport r
                             ? r.source() + " " + r.avTransportUri() + " enq=" + r.enqueuedUri() : ""));
+                }
+                if (Boolean.getBoolean("model.who") && args != null && !(args[0] instanceof PlayerId)) {
+                    world.log("told " + method.getName() + " " + (args[0] instanceof Long ? args[0]
+                        : args[0].getClass().getSimpleName() + (method.getName().equals("lost") ? args[0] : "")));
                 }
                 hook("heard " + method.getName());
                 return null;

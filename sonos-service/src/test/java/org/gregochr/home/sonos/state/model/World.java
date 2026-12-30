@@ -456,7 +456,9 @@ final class World {
                 oracle.readEnds(left, false, new Event(null, null, false));
             }
             broken.remove(key);
-            reading.put(key, oracle.readStarts(key));
+            Oracle.Read begun = oracle.readStarts(key);
+            begun.periodic = full || action.equals("Browse");
+            reading.put(key, begun);
         }
         if (main) {
             run.hook("sent " + action + " " + s.number);

@@ -8,6 +8,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.http.DeadlineExchange;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -53,6 +54,18 @@ public final class ModelSeams {
         ((HttpClient) get(client, "http")).close();
         set(client, "http", network);
         set(client, "exchange", new DeadlineExchange(network, MAX_BODY));
+    }
+
+    /** For reading a fault by hand only: what the sources ask to have read, and what they take for live. */
+    public static void logAsks(SonosLink link, java.util.function.Consumer<String> log) {
+        Object sources = get(get(link, "core"), "sources");
+        @SuppressWarnings("unchecked")
+        java.util.function.Consumer<LinkKey> ask = (java.util.function.Consumer<LinkKey>) get(sources, "ask");
+        java.util.function.Consumer<LinkKey> logged = key -> {
+            log.accept("asks " + key.service() + " p" + (FakeIds.PLAYERS.indexOf(key.player().uuid()) + 1));
+            ask.accept(key);
+        };
+        set(sources, "ask", logged);
     }
 
     private static Field field(Object owner, String name) throws NoSuchFieldException {
