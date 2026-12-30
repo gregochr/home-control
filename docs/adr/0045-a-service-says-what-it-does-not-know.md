@@ -79,6 +79,8 @@ The tests of the rows:
   say (see the backlog).
 - What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says. After a loss they stay unknown
   for as long as no event names the queue's source again, which may be a long time.
+  An event names it only if nothing of what plays was lost from the event's arrival to its telling: one that waited
+  through a loss gives its values and is not stood by for the queue's source.
 - **With eventing switched off** the periodic read is the source: known from read to read, so a change is told up to one
   sweep late. Only then is that enough, and only while there is somebody to read from: when the last usable player stops
   being usable (offline, asleep, refusing or gone) the grouping and the favourites are lost at that moment, and a read

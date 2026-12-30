@@ -157,7 +157,8 @@ class HubLossTest {
         assertThat(heard).containsExactly("report");
         heard.clear();
 
-        hub.playerReport(ONE, QUEUE_FILLED);
+        long arrived = sources.losses(AV);
+        hub.playerReport(ONE, QUEUE_FILLED, () -> sources.losses(AV) == arrived);
         sources.lost(AV);
         run();
 

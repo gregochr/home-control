@@ -103,7 +103,7 @@ final class EventProcessor {
             // The first event of a subscription says everything, so it makes up for a loss, unless there has been
             // one since it arrived; any later one says only what changed.
             if (event.seq() != 0 || !sources.restore(key, event.losses(), report)) {
-                hub.playerReport(key.player(), report);
+                hub.playerReport(key.player(), report, () -> sources.losses(key) == event.losses());
             }
         }
     }

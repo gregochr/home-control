@@ -1,9 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -51,7 +49,6 @@ final class ListenerHub implements DeviceListener {
     private final Object flags = new Object();
     private final Set<Losses.Source> lostPlayers = new LinkedHashSet<>();
     /** How often each player's source has been said to be lost. */
-    private final Map<Losses.Source, Long> lossCounts = new HashMap<>();
     private boolean lostTopology;
     private boolean lostFavourites;
 
@@ -94,28 +91,27 @@ final class ListenerHub implements DeviceListener {
 
     @Override
     public void playerReport(PlayerId player, PlayerReport report) {
-        if (report.enqueuedUri() == null) {
-            dispatch(listener -> listener.playerReport(player, report));
-            return;
-        }
-        Losses.Source origin = new Losses.Source(player, EventService.AV_TRANSPORT);
-        long before = lossCount(origin);
+        playerReport(player, report, () -> true);
+    }
+
+    /**
+     * What a player said. What its queue was filled from only an event says, so that is stood by only if nothing of
+     * the source has been lost from the report's arrival to its telling, which {@code unbroken} answers.
+     */
+    void playerReport(PlayerId player, PlayerReport report, BooleanSupplier unbroken) {
         queue.execute(() -> {
             tell(listener -> listener.playerReport(player, report));
-            lostAgain(origin, before);
+            if (!unbroken.getAsBoolean()) {
+                unsayTheQueuesSource(player, report);
+            }
         });
     }
 
     /** A report from before a loss must not be what says, after it, where the queue came from. */
-    private void lostAgain(Losses.Source origin, long before) {
-        if (lossCount(origin) != before) {
+    private void unsayTheQueuesSource(PlayerId player, PlayerReport report) {
+        if (report.enqueuedUri() != null) {
+            Losses.Source origin = new Losses.Source(player, EventService.AV_TRANSPORT);
             tell(listener -> listener.lost(new Losses(Set.of(origin), false, false)));
-        }
-    }
-
-    private long lossCount(Losses.Source source) {
-        synchronized (flags) {
-            return lossCounts.getOrDefault(source, 0L);
         }
     }
 
@@ -136,16 +132,12 @@ final class ListenerHub implements DeviceListener {
 
     /** A whole word of a source: told as a plain report if the source has been lost again before it is heard. */
     void playerRead(PlayerId player, EventService service, PlayerReport report, BooleanSupplier unbroken) {
-        Losses.Source origin = new Losses.Source(player, EventService.AV_TRANSPORT);
-        long before = lossCount(origin);
         queue.execute(() -> {
             if (unbroken.getAsBoolean()) {
                 tell(listener -> listener.playerRead(player, service, report));
             } else {
                 tell(listener -> listener.playerReport(player, report));
-                if (report.enqueuedUri() != null) {
-                    lostAgain(origin, before);
-                }
+                unsayTheQueuesSource(player, report);
             }
         });
     }
@@ -173,7 +165,6 @@ final class ListenerHub implements DeviceListener {
     public void lost(Losses losses) {
         synchronized (flags) {
             lostPlayers.addAll(losses.players());
-            losses.players().forEach(source -> lossCounts.merge(source, 1L, Long::sum));
             lostTopology |= losses.topology();
             lostFavourites |= losses.favourites();
         }
