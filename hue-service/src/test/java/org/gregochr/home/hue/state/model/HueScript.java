@@ -9,10 +9,10 @@ final class HueScript {
 
     enum Kind {
         CHANGE, SILENT_CHANGE, ADVANCE, TICK, STREAM_DROP, STREAM_FAIL, MODE, HEAL,
-        FAIL_READ, SLOW_READ, FLOOD, PROBE, RECONCILE, TOPOLOGY, RESTART
+        FAIL_READ, SLOW_READ, FLOOD, PROBE, RECONCILE, TOPOLOGY, RESTART, RESUME
     }
 
-    private static final int[] WEIGHTS = {5, 3, 12, 4, 9, 4, 8, 7, 4, 3, 2, 6, 4, 1, 1};
+    private static final int[] WEIGHTS = {5, 5, 12, 4, 9, 4, 8, 7, 4, 3, 2, 6, 5, 3, 1, 3};
 
     record Step(Kind kind, int value, long seed) {
 
@@ -38,6 +38,14 @@ final class HueScript {
             }
             Kind kind = Kind.values()[k];
             steps.add(step(random, kind));
+            // quiet differences, a reconciliation that stands part-way, and a catch-up before it goes on
+            if (kind == Kind.SILENT_CHANGE && random.nextInt(3) == 0) {
+                Kind[] story = {Kind.SILENT_CHANGE, random.nextBoolean() ? Kind.TOPOLOGY : Kind.RECONCILE,
+                    Kind.RESUME, Kind.STREAM_DROP, Kind.ADVANCE, Kind.RESUME, Kind.RESUME};
+                for (Kind then : story) {
+                    steps.add(step(random, then));
+                }
+            }
             // trouble in pairs: what falls inside the recovery from a loss
             if ((kind == Kind.STREAM_DROP || kind == Kind.STREAM_FAIL || kind == Kind.MODE || kind == Kind.FLOOD)
                     && random.nextBoolean()) {

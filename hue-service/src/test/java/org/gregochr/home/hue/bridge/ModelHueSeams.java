@@ -1,10 +1,14 @@
 package org.gregochr.home.hue.bridge;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.random.RandomGenerator;
 
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
@@ -74,6 +78,30 @@ public final class ModelHueSeams {
 
     public void reconcileTopology() {
         reconciler.runTopology();
+    }
+
+    /**
+     * The locks the loop's own waits are made under: a real wait lets them go, so the harness must too while it
+     * stands in for one.
+     */
+    public List<ReentrantLock> waitLocks() {
+        List<ReentrantLock> locks = new ArrayList<>();
+        locks.add((ReentrantLock) field(field(loop, "control"), "lock"));
+        Object session = field(loop, "session");
+        if (session != null) {
+            locks.add((ReentrantLock) field(field(session, "buffer"), "lock"));
+        }
+        return locks;
+    }
+
+    private static Object field(Object owner, String name) {
+        try {
+            Field field = owner.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(owner);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** The process is ending: nothing more reaches the listener. */

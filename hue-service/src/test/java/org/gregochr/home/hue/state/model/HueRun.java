@@ -8,12 +8,16 @@ import java.net.ConnectException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.function.Consumer;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.Condition;
 
 import javax.net.ssl.SSLHandshakeException;
@@ -84,6 +88,11 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
         /** Fired timers whose tasks have started and not yet taken a lock. */
         final List<Runnable> started = new ArrayList<>();
         HueNet.Stream stream;
+        /** The probes and reconciliations under way. */
+        final List<Side> sides = new ArrayList<>();
+        /** When the periodic probe and reconciliation are next due. */
+        long probeDue;
+        long reconcileDue;
         /** The number of the stream on which a full read was answered, or 0. */
         int readOn;
         boolean attemptEnded;
@@ -102,6 +111,8 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
     private boolean slowRead;
     private int streams;
     private long healthySince;
+    private long lastGood;
+    private boolean toldSinceRead;
     private boolean restart;
     private List<HueScript.Step> steps;
     private int next;
@@ -166,11 +177,15 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
     private void live() {
         Life started = new Life();
         life = started;
+        // the monitor's two periods
+        started.probeDue = now() + 30 * SECOND;
+        started.reconcileDue = now() + 300 * SECOND;
         healthySince = now();
         CatalogueService catalogue = new CatalogueService(Pins.NONE, (DeviceReports) Proxy.newProxyInstance(
             DeviceReports.class.getClassLoader(), new Class<?>[] {DeviceReports.class}, (proxy, method, args) -> {
                 if (method.getName().equals("report")) {
-                    started.reported.put(args[0].toString(), args[1]);
+                    Object before = started.reported.put(args[0].toString(), args[1]);
+                    published(args[0].toString(), (Record) before, (Record) args[1]);
                 }
                 return null;
             }));
@@ -201,15 +216,173 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
             seed % 7 == 3 ? 2 : 1000, BRIDGE_ID);
         started.seams.run();
         started.seams.kill();
+        while (!started.sides.isEmpty()) {
+            resume(0);
+        }
+    }
+
+    /**
+     * A topology read's correction is never told as known: the loss is said before it is merged. While one is under
+     * way, on a stream that has told nothing since its full read, a known value has nothing else to change it. This is
+     * judged as each state is published, since the service comes to rest only once it has said the loss.
+     */
+    private void published(String resource, Record before, Record now) {
+        if (!interleaved || before == null || toldSinceRead || life.sides.stream().noneMatch(Side::correcting)) {
+            return;
+        }
+        for (String member : List.of("on", "brightness")) {
+            Object was = component(before, member);
+            Object is = component(now, member);
+            if (was != null && is != null && !was.equals(is) && !unknownOf(before).contains(member)
+                    && !unknownOf(now).contains(member)) {
+                failNow("CORRECTION-TOLD-AS-KNOWN " + member, resource + "." + member + " " + was + " -> " + is);
+            }
+        }
+    }
+
+    // ---- a story told by hand ----------------------------------------------
+
+    /** Turns of a story, one at each wait of the loop, in place of the script's steps; nothing else is drawn. */
+    private Deque<Runnable> story;
+    private Consumer<String> told = where -> { };
+
+    /** Plays the turns the story adds, then settles as a run does. */
+    static HueRun tell(Consumer<HueRun> story) {
+        HueRun run = new HueRun(1, List.of(), false, true);
+        run.story = new ArrayDeque<>();
+        story.accept(run);
+        run.live();
+        return run;
+    }
+
+    void turn(Runnable turn) {
+        story.add(turn);
+    }
+
+    void at(Consumer<String> hooked) {
+        told = hooked;
+    }
+
+    /** Whether this is called on the thread of a read beside the loop. */
+    boolean besideTheLoop() {
+        return Side.ON.get() != null;
+    }
+
+    /** Stops the read beside the loop where it is, until it is let on. */
+    void standHere() {
+        Side.ON.get().stand();
+    }
+
+    void quietly(int value) {
+        change(value, false);
+    }
+
+    void toldOf(int value) {
+        change(value, true);
+    }
+
+    void dropStream() {
+        endStream(life.stream, null);
+    }
+
+    void startTopologyRead() {
+        topology();
+    }
+
+    /** Lets the read under way go on that many stands, or to its end. */
+    void onward(int stands) {
+        for (int i = 0; i < stands && !life.sides.isEmpty(); i++) {
+            resume(0);
+        }
+    }
+
+    /** What each resource's state last said of the member, and whether it was stood by. */
+    Map<String, String> said(String member) {
+        Map<String, String> said = new LinkedHashMap<>();
+        life.reported.forEach((resource, state) -> {
+            Object value = component((Record) state, member);
+            if (value != null) {
+                said.put(resource, value + (unknownOf((Record) state).contains(member) ? " unknown" : ""));
+            }
+        });
+        return said;
+    }
+
+    // ---- what runs beside the loop ------------------------------------------
+
+    /** Starts one of the monitor's background reads, unless one of its name is still going. */
+    private Side beside(String name, Runnable work) {
+        if (life.sides.stream().anyMatch(side -> side.name.equals(name))) {
+            return null;
+        }
+        Side side = new Side(name, work);
+        life.sides.add(side);
+        return side;
+    }
+
+    private void probe() {
+        beside("probe", life.seams::probe);
+    }
+
+    private void reconcile() {
+        beside("reconcile", life.seams::reconcile);
+    }
+
+    /** The topology's read shares the reconciliation's name: one of the two at a time. */
+    private void topology() {
+        Side started = beside("reconcile", life.seams::reconcileTopology);
+        if (started != null) {
+            started.forces = true;
+        }
+    }
+
+    private void resume(int pick) {
+        if (life.sides.isEmpty()) {
+            return;
+        }
+        Side side = life.sides.get(Math.floorMod(pick, life.sides.size()));
+        if (side.resume()) {
+            life.sides.remove(side);
+        }
     }
 
     // ---- the loop's waits: where the script plays ----------------------------
 
     @Override
     public boolean awaitUntil(Condition condition, Deadline deadline) {
+        if (Side.ON.get() != null) {
+            clock.advance(Duration.ofSeconds(1));
+            return false;
+        }
         if (fault != null || restart) {
             life.seams.stop();
             return false;
+        }
+        // a real wait lets its lock go: without that nothing beside the loop could say or force anything meanwhile
+        List<Runnable> back = new ArrayList<>();
+        for (ReentrantLock lock : life.seams.waitLocks()) {
+            while (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+                back.add(lock::lock);
+            }
+        }
+        try {
+            return waited(deadline);
+        } finally {
+            back.forEach(Runnable::run);
+        }
+    }
+
+    private boolean waited(Deadline deadline) {
+        if (story != null) {
+            if (story.isEmpty()) {
+                life.seams.stop();
+            } else {
+                story.remove().run();
+                advanceLeft = 5 * SECOND;
+                pass(deadline);
+            }
+            return !deadline.hasPassed();
         }
         if (depth > 0) {
             // a wait inside a call that fell into a hook: let the time pass
@@ -236,6 +409,10 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
         while (!life.started.isEmpty() && (!interleaved || random.nextInt(4) != 0)) {
             life.started.remove(random.nextInt(life.started.size())).run();
         }
+        // background reads move on too, though one may be left standing across what comes next
+        for (int i = 0; i < 40 && !life.sides.isEmpty() && (!interleaved || random.nextInt(4) != 0); i++) {
+            resume(random.nextInt(8));
+        }
     }
 
     /** Lets time pass, no further than the loop's own deadline, firing timers as they fall due. */
@@ -247,6 +424,14 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
 
     private void advance(long nanos) {
         clock.advance(Duration.ofNanos(nanos));
+        if (life.probeDue <= now()) {
+            life.probeDue = now() + 30 * SECOND;
+            life.started.add(this::probe);
+        }
+        if (life.reconcileDue <= now()) {
+            life.reconcileDue = now() + 300 * SECOND;
+            life.started.add(this::reconcile);
+        }
         for (int i = 0; i < life.timers.size(); i++) {
             Timer timer = life.timers.get(i);
             if (timer.cancelled || timer.due <= now()) {
@@ -296,10 +481,27 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
                     change(value + i, true);
                 }
             }
-            case PROBE -> life.seams.probe();
-            case RECONCILE -> life.seams.reconcile();
-            case TOPOLOGY -> life.seams.reconcileTopology();
+            case PROBE -> {
+                probe();
+                resumeSome();
+            }
+            case RECONCILE -> {
+                reconcile();
+                resumeSome();
+            }
+            case TOPOLOGY -> {
+                topology();
+                resumeSome();
+            }
+            case RESUME -> resume(value);
             case RESTART -> restart = true;
+        }
+    }
+
+    /** A background read just started goes some of its way, or all of it. */
+    private void resumeSome() {
+        for (int i = random.nextInt(8); i > 0; i--) {
+            resume(life.sides.size() - 1);
         }
     }
 
@@ -339,6 +541,9 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
 
     /** A light group changes; with {@code told}, the open stream says so. */
     private void change(int value, boolean told) {
+        if (!told) {
+            changeQuietly(value);
+        }
         List<ObjectNode> groups = new ArrayList<>();
         resources.forEach(r -> {
             if (r.get("type").asString().equals("grouped_light")) {
@@ -362,22 +567,58 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
             ObjectNode update = JSON.createObjectNode().put("creationtime", "2026-12-05T10:00:00Z")
                 .put("id", "00000000-0000-4000-8000-000000000400").put("type", "update");
             update.putArray("data").add(patch);
+            toldSinceRead = true;
             life.stream.push("[" + update + "]");
+        }
+    }
+
+    /** Differences of more than one type, that only a reconciliation can find. */
+    private void changeQuietly(int value) {
+        List<ObjectNode> scenes = new ArrayList<>();
+        resources.forEach(r -> {
+            if (r.get("type").asString().equals("scene") && r.has("status")) {
+                scenes.add((ObjectNode) r);
+            }
+        });
+        if (value % 2 == 0) {
+            ObjectNode scene = scenes.get(value / 2 % scenes.size());
+            boolean active = !scene.get("status").get("active").asString().equals("inactive");
+            scene.set("status", JSON.createObjectNode().put("active", active ? "inactive" : "static"));
         }
     }
 
     // ---- what falls in between -----------------------------------------------
 
     void hook(String where) {
-        if (!interleaved || depth >= 2 || restart || next >= steps.size() && settling > 1
-                || random.nextInt(8) != 0) {
+        if (story != null) {
+            told.accept(where);
+            return;
+        }
+        // a background read's own calls are not places for the harness to move: it stands at its requests instead
+        if (Side.ON.get() != null || !interleaved || depth >= 2 || restart || next >= steps.size() && settling > 1) {
+            return;
+        }
+        // a timer's task that has started, run just as a stream is told heard: the window of the stale timer
+        if (where.equals("told streamHeard") && !life.started.isEmpty() && random.nextBoolean()) {
+            depth++;
+            try {
+                life.started.remove(random.nextInt(life.started.size())).run();
+            } finally {
+                depth--;
+            }
+        }
+        if (random.nextInt(8) != 0) {
             return;
         }
         depth++;
         try {
             for (int i = random.nextInt(3); i >= 0; i--) {
-                int what = random.nextInt(12);
+                int what = random.nextInt(16);
                 log("  [during " + where + "] " + what);
+                // a timer is armed and cancelled with locks of the service held: no other thread gets in there
+                if (where.endsWith("a timer") && what != 3 && what != 5 && what != 11) {
+                    continue;
+                }
                 switch (what) {
                     case 0, 1, 2 -> {
                         if (!life.started.isEmpty()) {
@@ -396,8 +637,19 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
                         healthySince = now();
                     }
                     case 7 -> heal();
-                    case 8, 9 -> life.seams.probe();
-                    case 10 -> life.seams.reconcile();
+                    case 8, 9 -> {
+                        probe();
+                        resume(random.nextInt(8));
+                    }
+                    case 10 -> {
+                        reconcile();
+                        resume(random.nextInt(8));
+                    }
+                    case 12 -> {
+                        topology();
+                        resumeSome();
+                    }
+                    case 13, 14, 15 -> resume(random.nextInt(8));
                     default -> change(random.nextInt(1000), false);
                 }
             }
@@ -414,6 +666,10 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
 
     @Override
     public HueNet.Answer request(HttpRequest request) {
+        Side side = Side.ON.get();
+        if (side != null) {
+            side.stand();
+        }
         Life asked = life;
         String path = request.uri().getPath();
         boolean streamOpen = path.startsWith("/eventstream");
@@ -439,6 +695,9 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
         if (full && slowRead) {
             slowRead = false;
             advance(4 * SECOND);
+        }
+        if (side != null) {
+            side.stand();
         }
         hook("answered " + path);
         log("request " + path + " -> " + answered + (failed ? " failed" : ""));
@@ -482,6 +741,7 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
                 && asked.stream.open()) {
             asked.readOn = connection;
             asked.everRead = true;
+            toldSinceRead = false;
         }
         if (answered == Mode.WRONG_ID) {
             healthySince = now();
@@ -557,7 +817,7 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
     }
 
     private void judge() {
-        if (fault != null || depth > 0 || !life.started.isEmpty()) {
+        if (fault != null || depth > 0 || !life.started.isEmpty() || !life.sides.isEmpty()) {
             return;
         }
         StringBuilder snapshot = new StringBuilder().append(next).append(' ');
@@ -612,8 +872,13 @@ final class HueRun implements HueNet.Server, Waiter, Scheduler {
             }
         }
         boolean healthy = mode == Mode.OK && failReads == 0 && !slowRead;
-        if (healthy && now() - healthySince > BOUND && !(heard && online)) {
-            failNow("OVERDUE", "healthy for " + (now() - healthySince) / SECOND + " s, heard=" + heard + " online="
+        if (heard && online) {
+            lastGood = now();
+        }
+        // the service may itself end a good stream, as a reconciliation does: the bound runs from when it was good
+        long since = Math.max(healthySince, lastGood);
+        if (healthy && now() - since > BOUND && !(heard && online)) {
+            failNow("OVERDUE", "healthy for " + (now() - since) / SECOND + " s, heard=" + heard + " online="
                 + online + " stream=" + (life.stream == null ? "none" : life.stream.number + " open="
                 + life.stream.open()) + " readOn=" + life.readOn);
         }
