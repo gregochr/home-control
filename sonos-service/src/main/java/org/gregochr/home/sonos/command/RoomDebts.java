@@ -330,6 +330,17 @@ final class RoomDebts {
         room.news = room.news.unmoved();
     }
 
+    /**
+     * A spell that only a failed read noticed (section 25.2): what is owed is owed by the spell, as after any other,
+     * and what was just heard of it is its first word.
+     */
+    void unnoticedSpell() {
+        becomes(Cause.OUT_OF_REACH, room.facts().lastAlive(RoomFacts.NEVER), room.now, room.now + Restore.OWED_FOR);
+        since();
+        room.spellAt = room.now;
+        room.wordAt = room.now;
+    }
+
     /** The first word after a spell: an out of reach debt counts from it. */
     void firstWord() {
         if (room.owed != null && room.owed.cause() == Cause.OUT_OF_REACH) {

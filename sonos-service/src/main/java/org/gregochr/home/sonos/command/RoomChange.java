@@ -214,8 +214,7 @@ final class RoomChange {
                 && owed.delivery() == Restore.Delivery.UNSURE && movedAt - owed.madeAt() <= 0
                 && unanswered.values().stream().anyMatch(sent -> !sent.restore()
                     && sent.address().equals(owed.address()))) {
-            spellAt = now;
-            wordAt = now;
+            new RoomDebts(this).unnoticedSpell();
         }
     }
 
