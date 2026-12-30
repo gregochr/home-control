@@ -109,6 +109,8 @@ final class StreamSession {
 
     /** Reads everything and catches up. Returns why the connection must end, or null once it has caught up. */
     private End resync() throws InterruptedException {
+        // a loss from here on may be of something the read does not have; a new connection follows every loss
+        long losses = health.losses();
         BridgeResult<JsonNode> read = client.getAll(client.backgroundDeadline());
         End interrupted = interrupted();
         if (interrupted != null) {
@@ -127,15 +129,18 @@ final class StreamSession {
             health.identityMismatch();
             return End.RETRY;
         }
-        if (!health.caughtUp(cache::current, connection)) {
+        if (!health.caughtUp(cache::current, connection, losses, this::noteCaughtUp)) {
             End ended = interrupted();
             return ended != null ? ended : End.RETRY;
         }
+        LOG.info("The Hue event stream has caught up");
+        return null;
+    }
+
+    private void noteCaughtUp() {
         caughtUpTick = ticker.getAsLong();
         caughtUp = true;
         control.disarmStale();
-        LOG.info("The Hue event stream has caught up");
-        return null;
     }
 
     private End follow() throws InterruptedException {

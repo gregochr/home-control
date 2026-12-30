@@ -145,7 +145,7 @@ class ReconciledValuesTest {
         rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, scenes.toString()));
         Thread running = reconcileHeldAtTheSecondType();
 
-        assertThat(health.caughtUp(cache::current, health.connection())).isTrue();
+        assertThat(BridgeKit.caughtUp(health, cache::current, health.connection())).isTrue();
         assertThat(lost).as("the catch-up restored what was said to be lost").isFalse();
         release.countDown();
         finished(running);

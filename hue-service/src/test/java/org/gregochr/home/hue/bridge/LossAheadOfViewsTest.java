@@ -77,7 +77,7 @@ class LossAheadOfViewsTest {
     @BeforeEach
     void caughtUp() {
         cache.replace(Fixtures.json(Fixtures.RESOURCES));
-        assertThat(health.caughtUp(cache::current, health.connection())).isTrue();
+        assertThat(BridgeKit.caughtUp(health, cache::current, health.connection())).isTrue();
         told.clear();
     }
 
@@ -113,7 +113,7 @@ class LossAheadOfViewsTest {
     @Test
     void aCatchUpQueuedBeforeALossDoesNotUndoIt() {
         whileAViewIsTold(() -> {
-            assertThat(health.caughtUp(cache::current, health.connection())).isTrue();
+            assertThat(BridgeKit.caughtUp(health, cache::current, health.connection())).isTrue();
             health.streamLost();
         });
 
@@ -125,7 +125,7 @@ class LossAheadOfViewsTest {
     void aSourceLostTwiceIsHeardAgainAtOneCatchUp() {
         health.streamLost();
         health.streamLost();
-        assertThat(health.caughtUp(cache::current, health.connection())).isTrue();
+        assertThat(BridgeKit.caughtUp(health, cache::current, health.connection())).isTrue();
 
         assertThat(lost).isFalse();
         assertThat(told).endsWith("heard", "view");
@@ -167,7 +167,7 @@ class LossAheadOfViewsTest {
                 change(0, CORRECTED);
                 health.cacheChanged(cache::current);
             }
-            case 'H' -> assertThat(health.caughtUp(cache::current, health.connection())).isTrue();
+            case 'H' -> assertThat(BridgeKit.caughtUp(health, cache::current, health.connection())).isTrue();
             default -> health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         }
     }

@@ -152,19 +152,28 @@ public final class BridgeHealth {
      *
      * @param current gives the cache's current view
      * @param connection {@link #connection()} as it was when the connection the read was made on began
+     * @param lossesBefore {@link #losses()} as it was before the read could replace the cache
+     * @param noted run if the catch-up is accepted, before anyone can be told of it
      * @return false if that connection has been ended, in which case nothing changed
      */
-    boolean caughtUp(Supplier<CacheView> current, long connection) {
+    boolean caughtUp(Supplier<CacheView> current, long connection, long lossesBefore, Runnable noted) {
         synchronized (this) {
             if (ended != connection) {
                 return false;
             }
+            // what follows from being told, such as a test's clock, is not to come before this
+            noted.run();
             // the values and the fact that they are heard reach the listener together, and ahead of online
-            notices.caughtUp(current);
+            notices.caughtUp(current, lossesBefore);
             catchUp();
         }
         finish(false);
         return true;
+    }
+
+    /** How often the stream has been said to be lost: taken before a read, to see afterwards whether it counts. */
+    long losses() {
+        return notices.losses();
     }
 
     /** How many connections of the stream this object has ended: a connection notes it as it begins. */
@@ -362,6 +371,7 @@ public final class BridgeHealth {
             return false;
         }
         ended++;
+        notices.lost();
         setOnline(false);
         LOG.warn("The Hue bridge answered that it is starting while the event stream was live; reconnecting");
         return true;
@@ -396,6 +406,7 @@ public final class BridgeHealth {
         boolean wasOnline = online;
         if (wasOnline) {
             ended++;
+            notices.lost();
         }
         setOnline(false);
         if (wasOnline) {
@@ -404,13 +415,14 @@ public final class BridgeHealth {
         return wasOnline;
     }
 
+    /**
+     * Going offline says the stream is lost first, whoever says it: a hard failure raises that flag here, and the
+     * stale timer is armed only by the end of a stream, which has raised it already (a second raising would undo a
+     * catch-up that was being read at the time).
+     */
     private void setOnline(boolean now) {
         if (online != now) {
             online = now;
-            if (!now) {
-                // ahead of the news, under the same lock: offline gives the stream up, and nothing it fed is heard
-                notices.lost();
-            }
             notices.tell(l -> l.online(now));
         }
     }

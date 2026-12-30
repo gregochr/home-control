@@ -51,9 +51,13 @@ final class BridgeNotices {
         });
     }
 
-    /** Queues a catch-up: the view, as heard unless the stream has been lost again since this call. */
-    void caughtUp(Supplier<CacheView> current) {
-        long lostBefore = losses.get();
+    /** How often the stream has been said to be lost so far. */
+    long losses() {
+        return losses.get();
+    }
+
+    /** Queues a catch-up: the view, as heard unless the stream has been lost since there were this many losses. */
+    void caughtUp(Supplier<CacheView> current, long lostBefore) {
         pending.add(() -> {
             CacheView view = current.get();
             return l -> {
