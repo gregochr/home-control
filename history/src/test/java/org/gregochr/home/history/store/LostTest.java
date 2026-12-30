@@ -50,7 +50,7 @@ class LostTest {
 
     private static void minuteOnWithAHeartbeat(Fixture fixture, HistoryStore store) throws StoreException {
         fixture.advance(Duration.ofMinutes(1));
-        store.heartbeat(Fixture.SONOS);
+        store.heartbeat(Fixture.SONOS, fixture.clock.instant());
     }
 
     @Test
@@ -178,9 +178,9 @@ class LostTest {
     void theLossIsDatedFromTheLastHeardEvenIfThatWasNotYetSaved() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = atEight(fixture)) {
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.advance(Duration.ofSeconds(30));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             store.unreadable(Fixture.SONOS);
             fixture.state(store, Fixture.SONOS, 3, LOUNGE, volume(30));
 

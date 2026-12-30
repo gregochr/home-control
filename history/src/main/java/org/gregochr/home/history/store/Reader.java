@@ -36,11 +36,13 @@ final class Reader {
 
     static List<Gap> gaps(Connection connection) throws SQLException {
         try (PreparedStatement select = connection.prepareStatement(
-                    "SELECT service, from_ts, to_ts, reason FROM gap ORDER BY id");
+                    """
+                    SELECT service, from_ts, to_ts, reason, resumed_ts FROM gap ORDER BY id""");
                 ResultSet row = select.executeQuery()) {
             List<Gap> gaps = new ArrayList<>();
             while (row.next()) {
-                gaps.add(new Gap(row.getString(1), row.getString(2), row.getString(3), row.getString(4)));
+                gaps.add(new Gap(row.getString(1), row.getString(2), row.getString(3), row.getString(4),
+                    row.getString(5)));
             }
             return gaps;
         }

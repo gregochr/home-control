@@ -46,7 +46,8 @@ class SnapshotTest {
                 "{\"volume\":null}", null);
             assertThat(store.events(0, 10).get(1).data()).isEqualTo(art(5, "\"a1\""));
             assertThat(store.gaps()).containsExactly(
-                new Gap("sonos", "2027-01-10T08:00:00.000Z", "2027-01-10T08:00:00.000Z", "first"));
+                new Gap("sonos", "2027-01-10T08:00:00.000Z", "2027-01-10T08:00:00.000Z", "first",
+                    "2027-01-10T08:00:00.000Z"));
         }
     }
 
@@ -70,13 +71,14 @@ class SnapshotTest {
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, LOUNGE, art(5, "\"a1\""));
             fixture.advance(Duration.ofSeconds(30));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             store.disconnected(Fixture.SONOS);
             fixture.advance(Duration.ofMinutes(20));
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 900, LOUNGE, art(8, "\"a1\""));
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T08:00:30.000Z",
-                "2027-01-10T08:20:30.000Z", "too-far-behind"));
+                "2027-01-10T08:20:30.000Z", "too-far-behind",
+                "2027-01-10T08:20:30.000Z"));
             assertThat(store.events(0, 10)).last().satisfies(row -> {
                 assertThat(row.origin()).isEqualTo("snapshot");
                 assertThat(row.found()).isEqualTo("{\"volume\":\"2027-01-10T08:00:30.000Z\"}");
@@ -106,7 +108,7 @@ class SnapshotTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3, HOME, home(true), LOUNGE, art(5, "\"a1\""),
                 STUDY, art(20, "null"));
             fixture.advance(Duration.ofSeconds(10));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.advance(Duration.ofMinutes(10));
             fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1, HOME, home(true));
             fixture.advance(Duration.ofSeconds(2));
@@ -143,33 +145,20 @@ class SnapshotTest {
     }
 
     @Test
-    void aClockThatSteppedBackStillGivesAGapThatRunsForwards() throws Exception {
-        Fixture fixture = new Fixture(folder);
-        try (HistoryStore store = fixture.opened()) {
-            fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3);
-            fixture.clock.jumpTo(Fixture.START.minus(Duration.ofHours(1)));
-            fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1);
-
-            assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T07:00:00.000Z",
-                "2027-01-10T08:00:00.000Z", "service-restarted"));
-        }
-    }
-
-    @Test
     void lastHeardIsSavedAtMostOnceAMinuteAndAtADisconnect() throws Exception {
         Fixture fixture = new Fixture(folder);
         try (HistoryStore store = fixture.opened()) {
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(store.followed(Fixture.SONOS)).isEmpty();
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 3);
             fixture.advance(Duration.ofSeconds(59));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(fixture.query("SELECT last_heard FROM stream")).isEqualTo("2027-01-10T08:00:00.000Z");
             fixture.advance(Duration.ofSeconds(1));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(fixture.query("SELECT last_heard FROM stream")).isEqualTo("2027-01-10T08:01:00.000Z");
             fixture.advance(Duration.ofSeconds(15));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             assertThat(store.followed(Fixture.SONOS)).map(Followed::connected).contains(true);
             fixture.advance(Duration.ofSeconds(15));
             store.disconnected(Fixture.SONOS);
@@ -191,7 +180,8 @@ class SnapshotTest {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 700);
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T08:00:00.000Z",
-                "2027-01-10T10:00:00.000Z", "too-far-behind"));
+                "2027-01-10T10:00:00.000Z", "too-far-behind",
+                "2027-01-10T10:00:00.000Z"));
         }
     }
 

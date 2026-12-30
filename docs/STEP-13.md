@@ -60,7 +60,7 @@ event(id INTEGER PRIMARY KEY, service, epoch, seq INTEGER, ts, received, type, r
                                                        -- all but found NOT NULL
 latest(service, resource, event_id, reported)          -- the last known value of each member of each resource
 stream(service, epoch, seq, last_heard, connected)     -- the position
-gap(id, service, from_ts, to_ts, reason)
+gap(id, service, from_ts, to_ts, reason, resumed_ts)     -- to_ts may be null: see below
 ```
 
 - **`event`** holds each envelope received once, as it came; the unique key makes a replay harmless. `ts` is the service's UTC time, always with three decimals, so its text sorts. A service merges a room's waiting `state`
@@ -87,15 +87,35 @@ gap(id, service, from_ts, to_ts, reason)
   `unknown` differs from the last stored row's; or if that row does not show what is now known. So the stored rows alone show what each run of a service said. Missing from a snapshot means "not known", never
   "removed". Only `gone: true` says a resource left. A renamed room is one gone and one new.
 - **`gap`: every snapshot writes one, whatever the reason it came**, unless its epoch and `seq` equal the saved position. It runs from when the stream was last heard to the snapshot's `ts`. An event or snapshot proves the
-  stream only up to its own `ts`; a heartbeat proves it up to now. Last heard is what was heard **last**, not the latest time, so a clock that steps back does not stretch a gap; if the ends are still reversed they are
-  swapped. It is saved at most once a minute and at a disconnect. The follower sends no heartbeat before the connection's first snapshot, unless the connection resumed, as that would shorten the snapshot's gap.
-  Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `disk`, `cannot-write`, `file-replaced`. `disk` (with `disk-low`) and `cannot-write` are only for a service whose own write failed and which lost
-  events by it, cleared by its next committed event or snapshot (a heartbeat clears it only for a service that lost nothing since its last); and, when the app could not write from its start, for each service not yet written. A gap still open has no row, so every answer also says how far each service has been followed.
-- **After something was lost the store does not trust the stream**, whatever the follower does. After a refused write or an event that could not be read, `last_heard` stands still, heartbeats included, until the next
-  committed event or snapshot. An unreadable event breaks the chain of every resource of the service, as whose it was cannot be known; a refused event does too, unless that same event comes again.
-- **One absurd resource costs only itself**: a number, a name or a nesting beyond the read limits, or a number beyond a double's range (`1e400`), makes that resource unreadable and the rest of its snapshot is stored. A snapshot of more than 8 MB is refused as
+  stream only up to its own `ts`; a heartbeat proves it up to the time the service says in it (`:ts`), **never up to the store's clock**, and one without a time (an older service, say) leaves last heard where it is.
+  That time is the service's own wall clock, only ever compared with other times of the same service. Last heard is what was heard **last**, not the latest time, so a clock that steps back does not stretch a gap, and a
+  heartbeat earlier than the last event's `ts` moves last heard back to it. A time whose year does not have four digits cannot be stored as sortable text and counts as
+  none. It is saved at most once a minute, at a disconnect, and by the first heartbeat after a disconnect or pause that left a pause's reason to clear. The follower sends no heartbeat before the connection's first
+  snapshot, unless the connection resumed, as that would shorten the snapshot's gap.
+  **A gap over a clock set back says it does not know where it ends; its ends are never swapped.** The service's clock has moved back if (a) the snapshot's `ts` is earlier than last heard, or (b) within one run of the
+  store, the service's time between last heard and the snapshot is more than a minute shorter than the history's monotonic ticker's time between them (the ticker is noted whenever last heard moves). After the history
+  restarted only (a) can be told. Then `from` is last heard as it is, `to` is null, and the reason is `clock-moved-back`, which wins over every other. Every gap also has `resumed_ts`, the snapshot's `ts`, never null:
+  where the record goes on. In such a gap it and `from` come from different readings of the clock. Nothing is dated from before it: what the snapshot, or anything after it, finds changed has no moment (null) until the
+  member has been said again. A snapshot at exactly the saved position missed nothing and writes no gap, clock back or not.
+  **A clock set back while connected writes no gap and breaks nothing, so a change in the next event is still live, but no moment is kept.** When an event's, snapshot's or timed heartbeat's time is more than a second earlier than last heard (never a replay, which is ignored first),
+  every moment kept for every resource of the service is forgotten, its values kept; nothing that report finds is dated; and last heard is saved at once.
+  Reasons: `first`, `service-restarted`, `too-far-behind`, `unreadable-event`, `fault`, `disk`, `cannot-write`, `file-replaced`. `fault` is for an event skipped because the store cannot take it. `disk` (with `disk-low`)
+  and `cannot-write` are for a service whose own write failed and which lost events by it, cleared by its next committed event or snapshot; for a stream that lost nothing itself but was **paused** for one of them
+  (also when the trouble was met in a heartbeat), cleared by a committed event or snapshot of a later connection (what the paused one still hands over leaves it), or by a saved heartbeat of one, as long as nothing of it was lost; and, when the app could not write
+  from its start, for each service not yet written. A service's own loss is named before a pause. A gap still open has no row, so every answer also says how far each service has been followed.
+  The limits of a reason, and one of a gap:
+  - The reasons live in memory, so after a restart of the history a disk gap reads `too-far-behind` or `service-restarted`.
+  - After a skipped event a disk pause still reads `fault`, while the service's own next failed write reads `disk`.
+  - A pause that lands before the store heard anything of a new connection can lose its reason, never the gap.
+  - A service's clock set back while the history itself was restarted, with the snapshot still later than last heard, cannot be seen: the gap then reads as an ordinary one, and is too short.
+  - After a replay, until the next `:ts` or event, a step back smaller than the replay's age is missed.
+  - A step back of a minute or less with the snapshot still later than last heard is not seen.
+- **After something was lost the store does not trust the stream**, whatever the follower does. After a refused write or an event that could not be read, was skipped, or came with no snapshot of its epoch (the file
+  and the follower then disagree, which has a log line of its own, one for each service until something of it is stored again), `last_heard` stands still, heartbeats included, until the next committed event or snapshot. An unreadable or skipped event breaks
+  the chain of every resource of the service, as whose it was cannot be known; a refused event does too, unless that same event comes again.
+- **One absurd resource costs only itself**: a number, a name or a nesting beyond the read limits, or a number beyond a double's range (`1e400`), makes that resource unreadable and the rest of its snapshot is stored. A snapshot of more than 8 MB, or nested more than 100,000 deep (its own two levels included), is refused as
   unreadable, logged once. A snapshot that is not valid JSON (`NaN`, say) is refused whole, too.
-- **For the follower (13b.1b):** a heartbeat read after a long stall must not count as now: give the store the time it was due, or leave it out.
+- **A heartbeat read late** (a slow drain, a suspend) does not count as now: the store takes the service's time from it, or none.
 - **A running ramp is thinned**: a state whose only change from the last **stored** one is `brightness`, `mirek` or `volume`, with the same `ramp.commandId` and the ramp not only `scheduled` in either (a scheduled one moves nothing, so never thins), is stored at most every 30 s per resource. Rooms and zones share
   lights and a zone reports no ramp, so a state whose only change is `brightness` or `mirek` is also thinned while any resource of the service has a ramp that is not only `scheduled`. A state that finds a change is never
   thinned. No state stays held back for long: any write for that service first stores what has been held for more than 30 s, and the held one is written when the ramp ends and before a pause or shutdown. `thinned` says
@@ -110,6 +130,10 @@ the file so a kill loses nothing), `schema_meta` (the oldest app that may write,
 null if never known), `broke` (the same for everything else, after a break of the whole resource) and `ramping`. The `command`
 view exists; `what_happened` needs the causes and comes with 13b.2. The gap reason `file-replaced` is not written yet:
 nothing tells the store a restored copy apart until 13b.2 makes the copies.
+
+**What the app needs of the store** (13b.1b, 28 Dec 2026): `heartbeat(service)` and `heartbeat(service, Instant)`,
+`pausing(service, trouble)`, `skipped(service)` (the reason `fault`), the public `OutOfOrder`, and a free-space floor
+given to `StoreSettings` (5 GB unless configured, never negative).
 
 ### Why it happened
 
@@ -136,13 +160,14 @@ one with no client id as "a client that did not say".
   occurrence's. `from` and `to` need an offset, `before` is an opaque cursor. `raw=true` gives the stored events. No SQL over HTTP.
 - `GET /v1/history/days?name=&resource=&from=&to=`: counts a day, **each with the minutes of gap in it**, so a day not listened to never reads as a day with none.
 - `GET /v1/history/at?time=`: every resource's state at a moment, and whether that moment is in a gap or a thinned ramp.
+- **For 13b.2:** a `clock-moved-back` gap has no `to`, and its `from` and `resumed_ts` may be in either order. Every answer must show it for any window near either of the two times.
 - `GET /v1/history/status`: `ok`, `disk-low`, `cannot-write`, `bad-file`, `schema-newer` or `fault`; for each stream whether it is caught up and when last written; the last copy's time. No resource, name or path.
 
 Answers carry `Cache-Control: no-store`. A problem names the bad parameter, never its value; an SQL error is logged by its class and code only. It is not put behind `tailscale serve`: admin-app is the way to see it.
 
 ### When something is wrong
 
-- **Disk full, or under 5 GB free** (`disk-low`): the transaction rolls back, the streams pause and a small write is tried every 30 s; then they resume from the saved position. What the services no longer hold is a gap.
+- **Disk full, or under the free-space floor, 5 GB unless configured** (`disk-low`): the transaction rolls back, the streams pause and a small write is tried every 30 s; then they resume from the saved position. What the services no longer hold is a gap.
   Only the free-space floor and SQLite's "full" (13) are called this.
 - **Cannot write for now** (`cannot-write`): the other errors that trying again can cure (SQLite's 3, 5, 6, 7, 8, 10, 14 and 15: busy, read-only, an I/O error, cannot open), and a folder that is missing or cannot be asked for its free space. Handled the same way, without blaming the disk's space.
 - **Any other database error, or any other failure inside a write** (`fault`), such as the driver's native library not loading: tried again like the above, but not reported as either of them. A fault in a read does not stop the writer.

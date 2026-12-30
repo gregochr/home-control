@@ -95,7 +95,7 @@ final class Schema {
                 last_heard TEXT NOT NULL, connected INTEGER NOT NULL)""");
         statement.execute("""
             CREATE TABLE gap (id INTEGER PRIMARY KEY, service TEXT NOT NULL, from_ts TEXT NOT NULL,
-                to_ts TEXT NOT NULL, reason TEXT NOT NULL)""");
+                to_ts TEXT, reason TEXT NOT NULL, resumed_ts TEXT NOT NULL)""");
         statement.execute("""
             CREATE TABLE held (service TEXT NOT NULL, resource TEXT NOT NULL, epoch TEXT NOT NULL,
                 seq INTEGER NOT NULL, ts TEXT NOT NULL, received TEXT NOT NULL, skipped INTEGER NOT NULL,
