@@ -99,7 +99,7 @@ final class Dropout {
         if (coming || used) {
             return false;
         }
-        room.dropoutStop = room.now;
+        room.dropoutStop = room.now | 1;
         return true;
     }
 

@@ -464,9 +464,9 @@ final class Restore {
         // quickStop is a load's own: a debt out of reach is judged by its own row, until a restore of it is answered.
         boolean again = facts.quickStop() && (owed.cause() != Cause.OUT_OF_REACH || owed.restored());
         // Section 20 (ii), a trial: the fold took this stop for the old music failing to open.
-        boolean failed = owed.load() != 0 && facts.dropoutStop() != RoomFacts.NEVER
-            && facts.spellAt() != RoomFacts.NEVER && facts.dropoutStop() - facts.spellAt() > 0
-            && facts.dropoutStop() - facts.wordAt() <= Dropout.OPENING_STOP;
+        // Marked by an odd reading, which no story's clock gives: only openingFailed sets it.
+        boolean failed = (facts.dropoutStop() & 1) != 0 && facts.spellAt() != RoomFacts.NEVER
+            && facts.dropoutStop() - facts.spellAt() > 0 && facts.dropoutStop() != RoomFacts.NEVER;
         return playedThen && told && !facts.otherPressSinceMoving(owed) && !again && !failed;
     }
 
