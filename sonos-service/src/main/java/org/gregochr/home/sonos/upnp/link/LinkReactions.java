@@ -59,7 +59,7 @@ final class LinkReactions implements DeviceListener {
                 probeNew.accept(player.id());
             }
         }
-        askTheHousehold();
+        household.of(resync().map(Player::id));
         readWhoChangedLeader(topology);
     }
 
@@ -80,14 +80,14 @@ final class LinkReactions implements DeviceListener {
 
     @Override
     public void statusChanged(PlayerId player) {
-        askTheHousehold();
+        Optional<Player> anchor = resync();
         if (health.usable(player)) {
             PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
+            if (anchor.isPresent() && anchor.get().id().equals(player)) {
+                ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
+            }
         }
-    }
-
-    private void askTheHousehold() {
-        household.of(resync().map(Player::id));
+        household.of(anchor.map(Player::id));
     }
 
     /** Brings the subscriptions in line with the topology; returns the anchor it chose (the one place it moves). */

@@ -11,9 +11,10 @@ import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 
 /**
- * Asks the anchor for what is the household's and no one player's, the grouping and the favourites (ADR-0045):
- * whenever another player has become the anchor, whichever player's change made it so, and, without events, once
- * for each loss that no read is yet waiting to make up. Only the hub's thread uses it.
+ * Asks the anchor for what is the household's and no one player's, the grouping and the favourites (ADR-0045), beyond
+ * the asking {@link LinkReactions} does at each change of the anchor's own status: whenever another player has become
+ * the anchor, whichever player's change made it so, and, without events, once for each loss that no read is yet
+ * waiting to make up. A read asked for twice is coalesced. Only the hub's thread uses it.
  */
 final class HouseholdReads {
 

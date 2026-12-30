@@ -87,6 +87,24 @@ class HouseholdAskedOfTheAnchorTest {
         assertThat(reads).contains(zones, new LinkKey(other, EventService.CONTENT_DIRECTORY));
     }
 
+    @Test
+    void anAnchorThatStaysTheAnchorIsStillAskedAtEachChangeOfItsStatus() {
+        sources.liveness(key -> true);
+        LinkReactions reactions = new LinkReactions(health, cache, new Anchors(), harness.manager, reads::add,
+            player -> { }, new HouseholdReads(sources, key -> false, reads::add));
+        cache.offer(Topologies.of(1, Map.of(1, harness.address().getPort()), 1));
+        PlayerId anchor = FakeIds.player(1);
+        health.track(anchor);
+        health.reachable(anchor, health.mark(anchor));
+        reactions.statusChanged(anchor);
+        reads.clear();
+
+        reactions.statusChanged(anchor);
+
+        assertThat(reads).contains(new LinkKey(anchor, EventService.ZONE_GROUP_TOPOLOGY),
+            new LinkKey(anchor, EventService.CONTENT_DIRECTORY));
+    }
+
     private final PlayerId one = FakeIds.player(1);
     private final List<LinkKey> waiting = new ArrayList<>();
     private final HouseholdReads household = new HouseholdReads(sources, waiting::contains, reads::add);
