@@ -29,6 +29,27 @@ class SonosUnknownModelTest {
             show(trace, Shrinker.shrink(trace, Script.of(trace)));
             return;
         }
+        Long twice = Long.getLong("model.twice");
+        if (twice != null) {
+            List<String> first = Run.play(twice, Script.of(twice), true, true).log();
+            for (int i = 0; i < 6; i++) {
+                List<String> again = Run.play(twice, Script.of(twice), true, true).log();
+                int at = 0;
+                while (at < Math.min(first.size(), again.size()) && first.get(at).equals(again.get(at))) {
+                    at++;
+                }
+                System.out.println("run " + i + ": " + first.size() + " and " + again.size() + " lines, same up to "
+                    + at);
+                if (at < first.size()) {
+                    for (int j = Math.max(0, at - 6); j < at + 4; j++) {
+                        System.out.println("   " + (j < first.size() ? first.get(j) : "-") + "   ||   "
+                            + (j < again.size() ? again.get(j) : "-"));
+                    }
+                    break;
+                }
+            }
+            return;
+        }
         String several = System.getProperty("model.traces");
         if (several != null) {
             for (String seed : several.split(",")) {

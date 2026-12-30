@@ -1,11 +1,14 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.http.HttpClient;
+import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.http.DeadlineExchange;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerStatus;
@@ -87,5 +90,30 @@ public final class ModelSeams {
             original.accept(player);
         };
         set(players, "changed", observed);
+    }
+
+    /** The player the link takes the household's two sources from, by its own older rule. */
+    @SuppressWarnings("unchecked")
+    public Optional<PlayerId> anchor() {
+        Object core = get(link, "core");
+        try {
+            Method anchor = core.getClass().getDeclaredMethod("anchorId");
+            anchor.setAccessible(true);
+            return (Optional<PlayerId>) anchor.invoke(core);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */
+    public String sources(PlayerId player) {
+        LinkCore core = (LinkCore) get(link, "core");
+        StringBuilder text = new StringBuilder();
+        for (EventService service : EventService.values()) {
+            LinkKey key = new LinkKey(player, service);
+            text.append(' ').append(service).append(core.sources.live(key) ? "+live" : "-live")
+                .append(core.sources.unheard(key) ? "+unheard" : "");
+        }
+        return text.toString();
     }
 }

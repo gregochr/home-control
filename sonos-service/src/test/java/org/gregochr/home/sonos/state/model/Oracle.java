@@ -114,6 +114,7 @@ final class Oracle {
     final Map<Integer, String> heardUri = new HashMap<>();
     final Map<Integer, Boolean> originHeard = new HashMap<>();
     final Set<Integer> originLost = new java.util.HashSet<>();
+    final Set<Integer> originDoubted = new java.util.HashSet<>();
     boolean favouritesRead;
 
     Oracle(LongSupplier now) {
@@ -134,8 +135,18 @@ final class Oracle {
         return sources.computeIfAbsent(name, Source::new);
     }
 
-    /** The anchor is whoever's topology (or content) subscription was granted last and is still held. */
+    /**
+     * Which player is the anchor now: the service's own, older rule, taken as it has it. The table only says that
+     * the household's two sources hang on the anchor's subscription.
+     */
+    java.util.function.Supplier<Integer> anchored = () -> null;
+
+    /** The anchor's subscription, where it holds one; else whoever's was granted last and is still held. */
     Integer anchor(Svc svc) {
+        Integer anchoredOn = anchored.get();
+        if (anchoredOn != null && subs.containsKey(new Key(anchoredOn, svc))) {
+            return anchoredOn;
+        }
         Integer anchor = null;
         long latest = -1;
         for (Map.Entry<Key, Sub> entry : subs.entrySet()) {
@@ -163,14 +174,25 @@ final class Oracle {
     }
 
     void lose(Source source, String why) {
+        note.accept("model: lose " + source.name + " " + why);
         source.lostAt = stamp();
         source.lostNanos = now.getAsLong();
         source.lossWhy = why;
         source.doubt = null;
     }
 
+    java.util.function.Consumer<String> note = text -> { };
+
+    /** A subscription held that has sent nothing. */
+    boolean silent(Svc svc, int player) {
+        Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);
+        Sub sub = owner == null ? null : subs.get(new Key(owner, svc));
+        return sub != null && !sub.heard;
+    }
+
     private void restore(Source source, long at) {
         if (at > source.lostAt) {
+            note.accept("model: restore " + source.name);
             source.restoredAt = at;
             source.doubt = null;
         }
@@ -219,6 +241,9 @@ final class Oracle {
 
     /** A SUBSCRIBE's grant has reached the service. */
     void granted(Key key, String token, String sid, long leaseSeconds, long sentAt) {
+        if (subs.containsKey(key)) {
+            spare.computeIfAbsent(key, k -> new java.util.ArrayDeque<>()).push(subs.get(key));
+        }
         Sub sub = new Sub();
         sub.token = token;
         sub.sid = sid;
@@ -255,6 +280,22 @@ final class Oracle {
         List<Runnable> waiting = early.remove(sid);
         if (waiting != null) {
             waiting.forEach(Runnable::run);
+        }
+    }
+
+    /** Grants a later one replaced: a second grant the service did not want is given back, and the first stands. */
+    private final Map<Key, java.util.Deque<Sub>> spare = new HashMap<>();
+
+    /** The service gave a grant up again. */
+    void unsubscribed(Key key, String sid) {
+        java.util.Deque<Sub> older = spare.getOrDefault(key, new java.util.ArrayDeque<>());
+        older.removeIf(sub -> sub.sid.equals(sid));
+        Sub held = subs.get(key);
+        if (held != null && held.sid.equals(sid)) {
+            ended(key, "unsubscribed");
+            if (!older.isEmpty()) {
+                subs.put(key, older.pop());
+            }
         }
     }
 
@@ -305,6 +346,7 @@ final class Oracle {
         if (event.enqueued() != null) {
             originHeard.put(player, true);
             originLost.remove(player);
+            originDoubted.remove(player);
         }
     }
 

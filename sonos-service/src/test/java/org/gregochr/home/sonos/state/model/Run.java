@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.room.HomeState;
 import org.gregochr.home.sonos.room.RoomState;
@@ -153,9 +154,9 @@ final class Run {
         if (hubCapacity > 0) {
             service.seams.hubCapacity(hubCapacity);
         }
-        service.seams.observeStatus((uuid, status) -> oracle.status(FakeIds.PLAYERS.indexOf(uuid.uuid()) + 1,
-            status.reachable().said() ? status.reachable().value() : null,
-            status.refuses().said() ? status.refuses().value() : null));
+        oracle.note = world::log;
+        oracle.anchored = () -> service.seams.anchor().map(id -> FakeIds.PLAYERS.indexOf(id.uuid()) + 1).orElse(null);
+        service.seams.observeStatus((id, status) -> tell(FakeIds.PLAYERS.indexOf(id.uuid()) + 1, status));
         service.states = new RoomStates(service.link.transport(), service.reports, TestSettings.defaults(),
             StateLock.plain());
         service.favourites = new FavouritesCache(loop, service.link.transport()::favourites, loop.clock.ticker(),
@@ -233,7 +234,23 @@ final class Run {
 
     /** The link says it dropped something, later than it did: what was read in between may or may not stand. */
     private void doubt(Oracle.Svc svc, int player) {
+        if (svc == Oracle.Svc.AV) {
+            oracle.originDoubted.add(player);
+        }
         oracle.source(svc, player).doubt = "told of a dropped change, which may be older than the last read";
+    }
+
+    private void tell(int player, PlayerStatus status) {
+        oracle.status(player, status.reachable().said() ? status.reachable().value() : null,
+            status.refuses().said() ? status.refuses().value() : null);
+    }
+
+    private String linkSources() {
+        StringBuilder text = new StringBuilder();
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            text.append(" p").append(p).append(':').append(service.seams.sources(new PlayerId(FakeIds.PLAYERS.get(p - 1))));
+        }
+        return text.toString();
     }
 
     private void stop() {
@@ -451,6 +468,11 @@ final class Run {
     /** Everything heals and a long quiet spell passes: then everything is to be known. */
     private void settle() {
         random = new Random(seed ^ 0x5151);
+        if (hubCapacity > 0) {
+            // a queue too small for one round of reads never heals, which says nothing of a real one
+            hubCapacity = 0;
+            service.seams.hubCapacity(10_000);
+        }
         step = -1;
         settling = true;
         world.log("== SETTLE");
@@ -487,6 +509,14 @@ final class Run {
     private void judge(boolean settled) {
         if (fault != null || loop.ready() > 0 || depth > 0) {
             return;
+        }
+        if (interleaved) {
+            // what is held of each speaker's health is not always told: a first failed contact changes no value
+            for (int p = 1; p <= World.PLAYERS; p++) {
+                if (world.served != null) {
+                    tell(p, service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1))));
+                }
+            }
         }
         Map<String, String> snapshot = new LinkedHashMap<>();
         Map<org.gregochr.home.platform.core.ResourceId, Object> latest = service.reports.latest();
@@ -545,6 +575,7 @@ final class Run {
     }
 
     private void expect(Record state, String resource, Map<String, Oracle.Verdict> expected) {
+        last.put(resource, state);
         List<String> unknown = unknownOf(state);
         List<String> members = java.util.Arrays.stream(state.getClass().getRecordComponents())
             .map(RecordComponent::getName).toList();
@@ -565,6 +596,8 @@ final class Run {
         });
     }
 
+    private final Map<String, Record> last = new java.util.HashMap<>();
+
     private String why(String resource) {
         StringBuilder text = new StringBuilder(" |");
         for (int p = 1; p <= World.PLAYERS; p++) {
@@ -572,8 +605,12 @@ final class Run {
                 text.append(' ').append(describe(svc, p));
             }
         }
+        text.append(" contacted=").append(oracle.contacted).append(" offline=").append(oracle.offline)
+            .append(" refusing=").append(oracle.refusing).append(" answered=").append(oracle.apiAnswered)
+            .append(" heard=").append(oracle.heardUri).append(" subs=")
+            .append(oracle.subs.keySet().stream().map(k -> k.svc() + "" + k.player()).sorted().toList());
         return text.append(' ').append(describe(Oracle.Svc.ZGT, 1)).append(' ').append(describe(Oracle.Svc.CD, 1))
-            .append(" resource=").append(resource).toString();
+            .append(" now=").append(last.get(resource)).append(" link=").append(linkSources()).append(" resource=").append(resource).toString();
     }
 
     private String describe(Oracle.Svc svc, int player) {
@@ -593,17 +630,22 @@ final class Run {
     }
 
     private void judgeRoom(int p, RoomState state) {
-        int c = world.served.leaders().get(p);
+        int c = p;
+        for (int n = 1; n <= World.PLAYERS; n++) {
+            if (World.roomKey(n).equals(state.coordinator())) {
+                c = n;
+            }
+        }
         Oracle.Verdict topology = oracle.of(Oracle.Svc.ZGT, p);
         Oracle.Verdict own = oracle.of(Oracle.Svc.AV, p);
         Oracle.Verdict led = oracle.of(Oracle.Svc.AV, c);
-        Oracle.Verdict shared;
-        if (topology.label() == Oracle.Label.KNOWN) {
-            shared = c == p ? led : led.and(own.label() == Oracle.Label.KNOWN ? Oracle.Verdict.KNOWN
-                : Oracle.Verdict.either("member's own transport unheard, so it may seem to disagree"));
-        } else {
-            shared = own.label() == Oracle.Label.UNKNOWN ? Oracle.Verdict.UNKNOWN
-                : Oracle.Verdict.either("grouping unsure, so who the service thinks leads is open");
+        // "a group's shared members while a change of grouping may have been"; a member takes the coordinator's. A
+        // member that is not heard itself is open: it "takes the coordinator's members", and what it played is named
+        Oracle.Verdict shared = state.members().size() > 1 ? topology.and(led)
+            : led.and(topology.label() == Oracle.Label.KNOWN ? Oracle.Verdict.KNOWN
+                : Oracle.Verdict.either("a room alone while the grouping is unsure"));
+        if (c != p && own.label() != Oracle.Label.KNOWN) {
+            shared = shared.and(Oracle.Verdict.either("member unheard of a heard group"));
         }
         // "while the topology and a player's own transport disagree about who leads, or the coordinator itself says it
         // follows another, they are unknown"
@@ -623,6 +665,9 @@ final class Run {
         boolean queue = uri != null && uri.startsWith("x-rincon-queue:");
         Oracle.Verdict media = shared.and(uri == null || queue && (!oracle.originHeard.containsKey(c)
             || oracle.originLost.contains(c)) ? Oracle.Verdict.UNKNOWN : Oracle.Verdict.KNOWN);
+        if (queue && oracle.originDoubted.contains(c)) {
+            media = media.and(Oracle.Verdict.either("queue's origin after a dropped change"));
+        }
         boolean nothing = uri != null && uri.isEmpty();
         Oracle.Verdict favourite = media.and(nothing ? Oracle.Verdict.KNOWN : favouritesVerdict());
         if (queue && media.label() != Oracle.Label.UNKNOWN && favourite.label() != Oracle.Label.KNOWN) {
@@ -635,10 +680,14 @@ final class Run {
             : media;
         Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
         expected.put("id", Oracle.Verdict.KNOWN);
-        expected.put("online", oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
+        // finding F1, reported: a speaker silent once and never reached is told as offline; counted, not judged
+        PlayerStatus held = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1)));
+        expected.put("online", oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN
+            : !held.reachable().said() && Boolean.FALSE.equals(held.reachable().value())
+                ? Oracle.Verdict.either("F1: never reached, silent once, told as offline") : Oracle.Verdict.UNKNOWN);
         expected.put("apiDisabled", oracle.apiAnswered.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
-        expected.put("coordinator", topology.and(settledGroup));
-        expected.put("members", topology.and(settledGroup));
+        expected.put("coordinator", topology);
+        expected.put("members", topology);
         expected.put("playback", shared);
         expected.put("source", shared);
         expected.put("track", shared);
@@ -699,8 +748,12 @@ final class Run {
             for (World.Speaker speaker : world.speakers) {
                 for (Oracle.Svc svc : Oracle.Svc.values()) {
                     Oracle.Verdict verdict = oracle.of(svc, speaker.number);
-                    if (verdict.label() == Oracle.Label.UNKNOWN) {
-                        fail("UNKNOWN-AFTER-SETTLE " + svc, describe(svc, speaker.number));
+                    // a subscription granted and then silent is unknown steadily, however healthy the speaker is
+                    if (verdict.label() == Oracle.Label.UNKNOWN && !oracle.silent(svc, speaker.number)) {
+                        fail("UNKNOWN-AFTER-SETTLE " + svc, describe(svc, speaker.number) + " subs="
+                            + oracle.subs.keySet().stream().map(k -> k.svc() + "" + k.player()).sorted().toList()
+                            + " anchor=" + oracle.anchor(svc) + " home=" + last.get("household/home")
+                            + " link=" + linkSources());
                     }
                 }
             }

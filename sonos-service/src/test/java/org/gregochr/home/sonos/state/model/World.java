@@ -421,15 +421,13 @@ final class World {
         Oracle.Svc svc = service(request);
         Oracle.Key key = new Oracle.Key(s.number, svc);
         String sid = request.headers().firstValue("SID").orElseThrow();
+        // the service lets go of it whether or not the speaker hears of that
+        oracle.unsubscribed(key, sid);
         if (!s.present || s.mode != Mode.OK) {
             throw fail(new ConnectException("refused"));
         }
-        s.subs.removeIf(held -> held.sid.equals(sid));
+        s.subs.removeIf(was -> was.sid.equals(sid));
         log("UNSUBSCRIBE " + key + " " + sid);
-        Oracle.Sub held = oracle.subs.get(key);
-        if (held != null && held.sid.equals(sid)) {
-            oracle.ended(key, "unsubscribed");
-        }
         return ok("");
     }
 
