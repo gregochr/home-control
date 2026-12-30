@@ -21,33 +21,45 @@ final class Dropout {
         }
     }
 
-    /** Whether the room was seen playing since its last spell. */
-    static boolean playedSinceSpell(RoomChange room) {
-        return since(room.playedAt, room.spellAt);
+    /**
+     * Whether the room was seen playing "since the spell" (sections 23.3 and 25.1): since the later of its own last
+     * spell and the making of this debt, as a member that never dropped out itself has no spell of its own.
+     */
+    private static boolean playedSince(RoomChange room, Restore.Owed owed) {
+        long made = owed == null ? RoomFacts.NEVER : owed.madeAt();
+        return since(room.playedAt, Math.max(room.spellAt, made));
     }
 
     /**
-     * The room comes to lead, or takes the debt over: seen playing since its spell, as a member or before the debt was
-     * its to answer for, it was seen moving, and no stop of it is the dropout's.
+     * The room comes to lead: seen playing since its spell, as a member or before the debt was its to answer for, it
+     * was seen moving, and no stop of it is the dropout's.
      */
     static void takesOver(RoomChange room) {
-        if (playedSinceSpell(room)) {
+        if (playedSince(room, room.owed)) {
             room.dropoutStop = room.now;
         }
     }
 
     /**
-     * Whether a STOPPED stops something: the room was playing or opening, and this is no state told first. A new
-     * leader's first word is a state, unless it was seen playing as a member since its spell.
+     * Whether a STOPPED stops something: the room was playing or opening, and this is no state told first.
      */
     static boolean stops(RoomChange room, RoomEvent.Seen what, Doing was, boolean first) {
-        boolean changes = !first || !what.first() && playedSinceSpell(room);
-        return (was == Doing.PLAYING || was == Doing.TRANSITIONING) && changes;
+        return (was == Doing.PLAYING || was == Doing.TRANSITIONING) && changes(room, what, first);
     }
 
-    /** An heir takes over that the leader's one stop was used up. */
+    /**
+     * Whether a STOPPED or PAUSED may be a change: a new subscription's first report never is, and a new leader's
+     * first word is a state, unless it was seen playing as a member "since the spell".
+     */
+    static boolean changes(RoomChange room, RoomEvent.Seen what, boolean first) {
+        return !first || !what.first() && playedSince(room, room.owed);
+    }
+
+    /** An heir takes over that the leader's one stop was used up, and counts "since" by the leader's debt. */
     static void inherit(RoomChange room, RoomFacts leader) {
-        takesOver(room);
+        if (playedSince(room, leader.owed())) {
+            room.dropoutStop = room.now;
+        }
         if (since(leader.dropoutStop(), leader.spellAt())) {
             room.dropoutStop = room.now;
         }
@@ -70,7 +82,7 @@ final class Dropout {
         return own;
     }
 
-    private static boolean since(long moment, long spellAt) {
-        return moment != RoomFacts.NEVER && spellAt != RoomFacts.NEVER && moment - spellAt > 0;
+    private static boolean since(long moment, long from) {
+        return moment != RoomFacts.NEVER && from != RoomFacts.NEVER && moment - from > 0;
     }
 }

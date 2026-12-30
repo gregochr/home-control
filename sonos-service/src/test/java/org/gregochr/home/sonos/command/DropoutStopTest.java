@@ -278,6 +278,62 @@ class DropoutStopTest {
         assertThat(heirs()).isEqualTo(Last.MUSIC);
     }
 
+    /**
+     * Section 25.1: the member never dropped out itself, so "since the spell" is since the leader's debt was made. Seen
+     * playing since then, it was seen moving: its first word as leader that stops or pauses it is a person's.
+     */
+    @Test
+    void aMemberWithNoSpellOfItsOwnSeenPlayingSinceTheDebtIsStoppedOrPausedByAPerson() {
+        for (Doing quiet : new Doing[] {Doing.STOPPED, Doing.PAUSED}) {
+            paired(false);
+            heir(15, Doing.PLAYING);
+            leads(20);
+            inherits(20);
+
+            heir(30, quiet);
+
+            assertThat(heirs()).as(quiet.name()).isEqualTo(Last.SILENCE);
+        }
+    }
+
+    @Test
+    void soIsOneWithASpellOfItsOwnPausedAfterPlaying() {
+        paired(true);
+        heir(15, Doing.PLAYING);
+        leads(20);
+        inherits(20);
+
+        heir(30, Doing.PAUSED);
+
+        assertThat(heirs()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void oneNotSeenPlayingSinceTheDebtSaysAStateWhenItFirstLeadsPausedOrStopped() {
+        for (Doing quiet : new Doing[] {Doing.STOPPED, Doing.PAUSED}) {
+            paired(false);
+            leads(20);
+            inherits(20);
+
+            heir(30, quiet);
+
+            assertThat(heirs()).as(quiet.name()).isEqualTo(Last.MUSIC);
+        }
+    }
+
+    /** A new subscription's first report is a state whatever was seen before it. */
+    @Test
+    void aNewSubscriptionsFirstPausedIsAStateForANewLeaderToo() {
+        paired(false);
+        heir(15, Doing.PLAYING);
+        leads(20);
+        inherits(20);
+
+        tell(HEIR, 30, new RoomEvent.Seen(seen(DIRECT, Doing.PAUSED), nobody(), RoomEvent.From.REPORT, seconds(29)));
+
+        assertThat(heirs()).isEqualTo(Last.MUSIC);
+    }
+
     /** DS3: what the leader used up, the heir has used up too. */
     @Test
     void anHeirTakesOverThatTheStopWasUsedUp() {

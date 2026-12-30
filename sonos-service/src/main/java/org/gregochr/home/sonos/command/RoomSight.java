@@ -42,7 +42,6 @@ final class RoomSight {
         since(seen);
         movedFromWhereItStood(seen);
         if (seen.doing() == Doing.PLAYING) {
-            // Seen playing there: it has arrived.
             room.unanswered.remove(seen.address());
             room.loads.replaceAll((load, sent) -> sent.address().equals(seen.address())
                 ? sent.seenArrived() : sent);
@@ -341,7 +340,7 @@ final class RoomSight {
         }
         switch (seen.doing()) {
             case PLAYING -> playingSeen(what, first, wasSettled, spellWord);
-            case PAUSED -> pausedSeen(seen, first, was);
+            case PAUSED -> pausedSeen(what, first, was);
             case STOPPED -> stoppedSeen(what, first, was, spellWord);
             case TRANSITIONING -> {
                 // Opening says nothing of anyone's doing.
@@ -356,7 +355,7 @@ final class RoomSight {
         }
     }
 
-    private void pausedSeen(Observation seen, boolean first, Doing was) {
+    private void pausedSeen(RoomEvent.Seen what, boolean first, Doing was) {
         if (room.pauseExplains) {
             room.pauseExplains = false;
             return;
@@ -364,7 +363,8 @@ final class RoomSight {
         room.playExplains = false;
         room.wish = room.wish.silenceReached();
         // Back from a spell and not seen moving since, a pause on an address of ours is a state and no change.
-        if (was != Doing.PAUSED && !first && !(room.facts().unseenSinceSpell() && (seen.anyRelay() || seen.direct()))) {
+        boolean state = room.facts().unseenSinceSpell() && (what.seen().anyRelay() || what.seen().direct());
+        if (was != Doing.PAUSED && !state && Dropout.changes(room, what, first)) {
             room.wish = room.wish.did(Wish.Kind.PAUSE, told);
         }
     }
