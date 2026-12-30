@@ -1,0 +1,100 @@
+package org.gregochr.home.sonos.state.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.junit.jupiter.api.Test;
+
+/** Stories written by hand for faults found by reading, told through the model's own harness. */
+class StoryTest {
+
+    /** Eventing is off for this seed. */
+    private static final long NO_EVENTS = 5;
+
+    public static void main(String[] args) {
+        show("e", leftDuringItsRead());
+        show("f", anchorFailsBeforeItsTurn());
+        System.exit(0);
+    }
+
+    private static void show(String name, Run run) {
+        System.out.println("STORY " + name + (run.fault == null ? " no fault" : " " + run.fault.kind() + ": "
+            + run.fault.detail()));
+        run.log().forEach(line -> System.out.println("   " + line));
+    }
+
+    @Test
+    void aReadBegunBeforeAPlayerLeftMakesNothingKnownWhenItComesBack() {
+        assertThat(leftDuringItsRead().fault).isNull();
+    }
+
+    @Test
+    void theAnchorFailingBeforeItsTurnLeavesTheOtherToBeRead() {
+        assertThat(anchorFailsBeforeItsTurn().fault).isNull();
+    }
+
+    private static Run leftDuringItsRead() {
+        return Run.story(NO_EVENTS, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker leaver = world.speaker(run.anchor() == 3 ? 2 : 3);
+            AtomicBoolean left = new AtomicBoolean();
+            run.at(where -> {
+                if (where.equals("answered GetOutputFixed " + leaver.number) && left.compareAndSet(false, true)) {
+                    world.log("story: p" + leaver.number + " leaves while its rendering is being read");
+                    leaver.listed = false;
+                    world.topologyChanged();
+                    run.pass(301, false);
+                }
+            });
+            run.pass(601, false);
+            world.log("story: p" + leaver.number + " comes back and answers no read; left=" + left.get());
+            run.at(where -> { });
+            leaver.listed = true;
+            leaver.boot++;
+            leaver.failReads = 1000;
+            world.topologyChanged();
+            String room = World.roomKey(leaver.number);
+            AtomicReference<String> said = new AtomicReference<>("");
+            run.oneByOne(601, () -> {
+                String now = String.valueOf(run.published("rooms/" + room));
+                if (!now.equals(said.get())) {
+                    said.set(now);
+                    world.log("story: " + room + " said " + now.substring(Math.max(0, now.indexOf("volume="))));
+                }
+                return false;
+            });
+        });
+    }
+
+    private static Run anchorFailsBeforeItsTurn() {
+        return Run.story(NO_EVENTS, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            world.log("story: nobody answers");
+            world.speakers.forEach(speaker -> speaker.mode = World.Mode.REFUSED);
+            run.pass(700, false);
+            AtomicReference<Integer> failed = new AtomicReference<>();
+            AtomicBoolean together = new AtomicBoolean();
+            run.at(where -> {
+                // the first told of the two coming back: the anchor then is not the one whose turn it is, and fails
+                if (where.equals("heard statusChanged") && together.get() && run.anchor() != null
+                        && failed.get() == null) {
+                    failed.set(run.anchor());
+                    world.log("story: p" + run.anchor() + " is anchor and fails before its own turn");
+                    world.speaker(run.anchor()).mode = World.Mode.REFUSED;
+                    run.call(run.anchor());
+                }
+            });
+            world.log("story: two come back together");
+            world.speaker(1).mode = World.Mode.OK;
+            world.speaker(2).mode = World.Mode.OK;
+            together.set(run.gather(700, () -> run.reachable(1) && run.reachable(2)));
+            world.log("story: both heard=" + together.get());
+            run.oneByOne(120, () -> false);
+            world.log("story: then " + run.stateOf("household/home"));
+        });
+    }
+}

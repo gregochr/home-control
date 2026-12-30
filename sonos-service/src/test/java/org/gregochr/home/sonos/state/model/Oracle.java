@@ -576,7 +576,8 @@ final class Oracle {
         // ruled: a failed read "is asked again of the anchor of the time, after the usual wait" (1 s doubling)
         long wait = source.failures > 0 && (eventing || household(svc))
             ? Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND
-            : eventing ? 15 * SECOND : SWEEP + 30 * SECOND;
+            // without events: whoever becomes the anchor is asked at once, and a loss asks the anchor once
+            : eventing || household(svc) ? 15 * SECOND : SWEEP + 30 * SECOND;
         // "restored by a read begun after that, from whichever player answers first": one that answers is read
         if (!eventing && household(svc) && source.lossWhy.equals("no usable player left")) {
             since = Math.max(since, somebodySince);

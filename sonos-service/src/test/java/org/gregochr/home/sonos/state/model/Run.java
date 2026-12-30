@@ -295,7 +295,108 @@ final class Run {
     }
 
     /** What may happen while an exchange is in flight, or between two of the things a listener is told. */
+    /** A hand-written story's own say at each place a step could fall, in place of the draws. */
+    private java.util.function.Consumer<String> story;
+
+    /** One story, in order, by hand: the same service, world and table as the random runs. */
+    static Run story(long seed, java.util.function.Consumer<Run> body) {
+        Run run = new Run(seed, true, true);
+        try {
+            run.random = new Random(seed);
+            // nothing is drawn: all that happens is what the story does
+            run.story = where -> { };
+            run.start();
+            run.drain();
+            run.deliverAll();
+            run.drain();
+            body.accept(run);
+        } finally {
+            run.stop();
+        }
+        return run;
+    }
+
+    /** A sweep's time passes, and the labels are judged. */
+    void pass(int seconds, boolean bound) {
+        elapse(Duration.ofSeconds(seconds), true);
+        drain();
+        judge(bound);
+    }
+
+    void at(java.util.function.Consumer<String> hooked) {
+        story = hooked;
+    }
+
+    World world() {
+        return world;
+    }
+
+    /** Runs one task or timer at a time, so that a story can look at what is said between them. */
+    void oneByOne(int seconds, java.util.function.BooleanSupplier look) {
+        long end = loop.nanos() + Duration.ofSeconds(seconds).toNanos();
+        while (loop.nanos() < end) {
+            if (loop.ready() > 0) {
+                loop.run(0);
+                if (loop.ready() == 0) {
+                    judge(false);
+                }
+                if (look.getAsBoolean()) {
+                    return;
+                }
+            } else {
+                Duration next = loop.untilNext();
+                loop.advance(next == null || next.isZero() || next.isNegative() ? Duration.ofMillis(1) : next);
+            }
+        }
+    }
+
+    Record published(String resource) {
+        return service.reports.latest().entrySet().stream()
+            .filter(entry -> entry.getKey().toString().contains(resource.substring(resource.indexOf('/') + 1)))
+            .map(entry -> (Record) entry.getValue()).findFirst().orElse(null);
+    }
+
+    /** Lets the service's own work run ahead of what it tells, until it holds what is asked. */
+    boolean gather(int seconds, java.util.function.BooleanSupplier until) {
+        long end = loop.nanos() + Duration.ofSeconds(seconds).toNanos();
+        while (!until.getAsBoolean() && loop.nanos() < end) {
+            if (!loop.runAheadOfTheListeners()) {
+                Duration next = loop.untilNext();
+                loop.advance(next == null || next.isZero() || next.isNegative() ? Duration.ofMillis(1) : next);
+            }
+        }
+        return until.getAsBoolean();
+    }
+
+    /** Whether the service takes the player for reachable, told or not. */
+    boolean reachable(int player) {
+        PlayerStatus status = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(player - 1)));
+        return status.reachable().said() && status.reachable().value();
+    }
+
+    /** A read asked of it now, which is how the service learns it is gone. */
+    void call(int player) {
+        service.link.transport().refresh(new PlayerId(FakeIds.PLAYERS.get(player - 1)),
+            org.gregochr.home.sonos.device.EventService.ZONE_GROUP_TOPOLOGY);
+    }
+
+    boolean answering(int player) {
+        return oracle.contacted.contains(player) && !oracle.offline.contains(player);
+    }
+
+    String stateOf(String resource) {
+        return String.valueOf(last.get(resource));
+    }
+
+    Integer anchor() {
+        return oracle.anchored.get();
+    }
+
     void hook(String where) {
+        if (story != null) {
+            story.accept(where);
+            return;
+        }
         if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(Script.AIM == null ? 9 : 3) != 0) {
             return;
         }
@@ -388,16 +489,22 @@ final class Run {
                 if (value % 2 == 0 && anchor != null) {
                     speaker = world.speakers.get(anchor - 1);
                 }
-                if (world.speakers.stream().filter(x -> x.present).count() > 1 && speaker.present) {
+                if (world.speakers.stream().filter(x -> x.present && x.listed).count() > 1 && speaker.present
+                        && speaker.listed) {
                     ungroup(speaker);
-                    speaker.present = false;
-                    speaker.subs.clear();
+                    if (value % 5 < 2) {
+                        speaker.listed = false;
+                    } else {
+                        speaker.present = false;
+                        speaker.subs.clear();
+                    }
                     world.topologyChanged();
                 }
             }
             case RETURN -> {
-                if (!speaker.present) {
+                if (!speaker.present || !speaker.listed) {
                     speaker.present = true;
+                    speaker.listed = true;
                     speaker.boot++;
                     speaker.mode = World.Mode.OK;
                     // it may come back before it can be read
@@ -465,7 +572,8 @@ final class Run {
 
     /** Time passes; the service's work is run as each timer falls due, unless it stalls meanwhile. */
     private void advance(int value) {
-        Duration left = Duration.ofSeconds(SPANS[value % SPANS.length]);
+        // aimed runs keep within a sweep or two, so that a seed is cheap
+        Duration left = Duration.ofSeconds(SPANS[value % (Script.AIM == null ? SPANS.length : SPANS.length - 3)]);
         if (value % 1000 >= 900) {
             loop.advance(left);
             return;
@@ -517,8 +625,9 @@ final class Run {
         settling = true;
         world.log("== SETTLE");
         for (World.Speaker speaker : world.speakers) {
-            if (!speaker.present) {
+            if (!speaker.present || !speaker.listed) {
                 speaker.present = true;
+                speaker.listed = true;
                 speaker.boot++;
             }
             speaker.mode = World.Mode.OK;
@@ -532,7 +641,7 @@ final class Run {
             world.changed(x, Oracle.Svc.AV, true);
             world.changed(x, Oracle.Svc.RC, false);
         });
-        for (int i = 0; i < 130 && fault == null; i++) {
+        for (int i = 0; i < (Script.AIM == null ? 130 : 95) && fault == null; i++) {
             elapse(Duration.ofSeconds(i < 60 ? 2 : 10), true);
             deliverAll();
             drain();
@@ -794,6 +903,10 @@ final class Run {
             .ifPresent(what -> fail("OVERDUE " + what.substring(0, what.indexOf(' ')).replaceAll("\\d", ""), what));
         if (settled) {
             for (World.Speaker speaker : world.speakers) {
+                // a story may leave a speaker broken on purpose: nothing of it can be heard
+                if (speaker.mode != World.Mode.OK) {
+                    continue;
+                }
                 for (Oracle.Svc svc : Oracle.Svc.values()) {
                     Oracle.Verdict verdict = oracle.of(svc, speaker.number);
                     // a subscription granted and then silent is unknown steadily, however healthy the speaker is

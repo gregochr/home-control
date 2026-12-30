@@ -61,6 +61,8 @@ final class World {
         final int number;
         Mode mode = Mode.OK;
         boolean present = true;
+        /** Whether the topology names it: one dropped from it may still answer for a while. */
+        boolean listed = true;
         int boot = 12;
         int leader;
         boolean playing = true;
@@ -469,7 +471,7 @@ final class World {
         boolean failed = mode != Mode.OK || injected(s, action, full);
         Map<Integer, Integer> boots = new HashMap<>();
         Map<Integer, Integer> leaders = new HashMap<>();
-        speakers.stream().filter(x -> x.present).forEach(x -> {
+        speakers.stream().filter(x -> x.present && x.listed).forEach(x -> {
             boots.put(x.number, x.boot);
             leaders.put(x.number, x.leader);
         });
@@ -614,13 +616,13 @@ final class World {
     private String topology() {
         StringBuilder xml = new StringBuilder("<ZoneGroupState><ZoneGroups>");
         for (Speaker head : speakers) {
-            if (!head.present || head.leader != head.number) {
+            if (!head.present || !head.listed || head.leader != head.number) {
                 continue;
             }
             String uuid = FakeIds.PLAYERS.get(head.number - 1);
             xml.append("<ZoneGroup Coordinator=\"").append(uuid).append("\" ID=\"").append(uuid).append(":1\">");
             for (Speaker member : speakers) {
-                if (member.present && member.leader == head.number) {
+                if (member.present && member.listed && member.leader == head.number) {
                     xml.append("<ZoneGroupMember UUID=\"").append(FakeIds.PLAYERS.get(member.number - 1))
                         .append("\" Location=\"http://").append(InetAddress.getLoopbackAddress().getHostAddress())
                         .append(':').append(PORT + member.number).append("/xml/device_description.xml\" ZoneName=\"")

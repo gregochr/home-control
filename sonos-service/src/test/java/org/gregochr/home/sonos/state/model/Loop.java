@@ -98,6 +98,17 @@ final class Loop implements Executor, Scheduler {
         }
     }
 
+    /** Runs a task that does not tell the listeners, if one is ready: what they are owed waits and gathers. */
+    boolean runAheadOfTheListeners() {
+        for (int i = 0; i < ready.size(); i++) {
+            if (!name(ready.get(i)).contains("SerialExecutor")) {
+                run(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String name(Runnable task) {
         return task.getClass().getName();
     }
