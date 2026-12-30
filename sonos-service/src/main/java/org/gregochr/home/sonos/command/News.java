@@ -94,7 +94,7 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
                     next.add(one);
                 }
             }
-            if (doing == Doing.PLAYING) {
+            if (doing == Doing.PLAYING || doing == Doing.TRANSITIONING) {
                 next.remove(address);
             }
             return new Named(addresses, next, at);
