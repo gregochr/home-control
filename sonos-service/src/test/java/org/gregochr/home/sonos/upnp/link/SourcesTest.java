@@ -171,4 +171,13 @@ class SourcesTest {
         assertThat(lostSaid).containsExactly("sources=0 household=true");
         assertThat(told).containsExactly("topology", "favourites");
     }
+
+    @Test
+    void withEventsTheLastSpeakerToBeSilencedTakesNothingOfTheHouseholds() {
+        sources.liveness(key -> true);
+
+        sources.silenced(List.of(ONE), true);
+
+        assertThat(lostSaid).containsExactly("sources=2 household=false");
+    }
 }

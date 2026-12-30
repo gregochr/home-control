@@ -248,4 +248,19 @@ class LinkReactionsTest {
         assertThat(household).containsExactly(new LinkKey(SubHarness.PLAYER, EventService.ZONE_GROUP_TOPOLOGY),
             new LinkKey(SubHarness.PLAYER, EventService.CONTENT_DIRECTORY));
     }
+
+    /** A check may be over before the next player is named, and nobody is left only once each has been checked. */
+    @Test
+    void everyNamedPlayerIsTrackedBeforeAnyIsChecked() {
+        List<Integer> trackedAtEachProbe = new ArrayList<>();
+        LinkReactions asking = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add,
+            player -> trackedAtEachProbe.add(h.health.counts().players()),
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, key -> { }));
+        Topology others = Topologies.of(2, Map.of(3, h.address().getPort(), 4, h.address().getPort()), 3, 4);
+        cache.offer(others);
+
+        asking.topologyChanged(others);
+
+        assertThat(trackedAtEachProbe).containsExactly(2, 2);
+    }
 }
