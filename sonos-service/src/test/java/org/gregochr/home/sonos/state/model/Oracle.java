@@ -72,6 +72,7 @@ final class Oracle {
         long grantedStamp;
         long nextSeq;
         boolean heard;
+        boolean readOk;
     }
 
     /** One full read under way. */
@@ -397,8 +398,11 @@ final class Oracle {
             source.failures++;
             if (household(read.key.svc())) {
                 // ruled: "A FAILED read of a household source is a loss, always, whoever was asked and whatever
-                // became of them: nobody knows then what they would have said"
-                lose(source, "read failed");
+                // became of them" with eventing off. With it on, "another player's failed read says nothing once a
+                // new anchor's own live subscription tells it", and its own first read has succeeded
+                if (!(eventing && toldElsewhere(read.key))) {
+                    lose(source, "read failed");
+                }
             }
             return;
         }
@@ -407,6 +411,10 @@ final class Oracle {
         boolean another = !eventing && read.key.svc() == Svc.ZGT && !read.periodic;
         if (!another) {
             source.failures = 0;
+        }
+        Sub own = subs.get(read.key);
+        if (household(read.key.svc()) && own != null) {
+            own.readOk = true;
         }
         if (read.key.svc() == Svc.CD) {
             favouritesRead = true;
@@ -428,6 +436,11 @@ final class Oracle {
             if (!source.heard()) {
                 source.doubt = "a read that is not the periodic one";
             }
+            return;
+        }
+        // no subscription to be live: "restored by a read begun after that", whatever was thought of the player
+        if (!eventing) {
+            restore(source, read.startStamp);
             return;
         }
         if (read.liveAtStart.label() == Label.KNOWN && after.label() == Label.KNOWN
@@ -457,7 +470,13 @@ final class Oracle {
                 silenced(player, "offline");
             }
         }
-        if (refuses != null) {
+        // the service forgets a speaker that drops out of a topology, and says so by saying nothing of it
+        if (reachable == null) {
+            contacted.remove(player);
+        }
+        if (refuses == null) {
+            apiAnswered.remove(player);
+        } else {
             apiAnswered.add(player);
             if (!refuses) {
                 refusing.remove(player);
@@ -494,6 +513,17 @@ final class Oracle {
             lose(source(Svc.ZGT, 1), "no usable player left");
             lose(source(Svc.CD, 1), "no usable player left");
         }
+    }
+
+    /** Whether an anchor other than the one asked tells the source on a subscription of its own, read once. */
+    private boolean toldElsewhere(Key asked) {
+        Integer anchor = anchor(asked.svc());
+        if (anchor == null || anchor == asked.player()) {
+            return false;
+        }
+        Key key = new Key(anchor, asked.svc());
+        Sub sub = subs.get(key);
+        return sub != null && sub.readOk && live(key).label() == Label.KNOWN;
     }
 
     private void silenced(int player, String why) {

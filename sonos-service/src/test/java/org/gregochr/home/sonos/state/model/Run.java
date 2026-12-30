@@ -259,6 +259,9 @@ final class Run {
     }
 
     private void tell(int player, PlayerStatus status) {
+        if (Boolean.getBoolean("model.who")) {
+            world.log("status p" + player + " reachable=" + status.reachable() + " refuses=" + status.refuses());
+        }
         oracle.status(player, status.reachable().said() ? status.reachable().value() : null,
             status.refuses().said() ? status.refuses().value() : null);
     }
