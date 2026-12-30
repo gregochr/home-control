@@ -514,7 +514,8 @@ final class Oracle {
         Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);
         long since = Math.max(source.lostNanos,
             Math.max(source.lastReadNanos, eventing ? subs.get(new Key(owner, svc)).grantedAt : 0));
-        long wait = source.failures == 0 ? eventing ? 15 * SECOND : SWEEP + 30 * SECOND
+        // with eventing off a source never yet read is not a lost one: the sweep reads it
+        long wait = source.failures == 0 || !eventing && source.lossWhy.equals("never heard") ? eventing ? 15 * SECOND : SWEEP + 30 * SECOND
             : Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND;
         return now.getAsLong() - since > wait ? source.name + " lost by " + source.lossWhy + ", failures="
             + source.failures : null;

@@ -182,6 +182,11 @@ final class Run {
                     // a change dropped by a full queue cannot be seen from outside: taken as the link tells it
                     dropped(args[0]);
                 }
+                if (Boolean.getBoolean("model.who") && args != null && args[0] instanceof PlayerId id) {
+                    world.log("told " + method.getName() + " p" + (FakeIds.PLAYERS.indexOf(id.uuid()) + 1) + " "
+                        + (args.length > 1 && args[args.length - 1] instanceof org.gregochr.home.sonos.device.PlayerReport r
+                            ? r.source() + " " + r.avTransportUri() + " enq=" + r.enqueuedUri() : ""));
+                }
                 hook("heard " + method.getName());
                 return null;
             }));
