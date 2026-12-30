@@ -10,8 +10,8 @@ speaker's network fails, and must never start in a room that someone silenced or
 
 | Branch | Head | What it is |
 |---|---|---|
-| `wip/relay-debt` | the commit that adds this file, on top of `ab8b019c` | THE NEWEST WORK. Go on from here |
-| `fix/relay-check-until-playing` | `9b2dd13c` | PR 220's own branch. OLD: do not go on from it |
+| `wip/relay-debt` | the hand-over commits, on top of the last code commit `ab8b019c` | THE NEWEST WORK. Go on from here |
+| `fix/relay-check-until-playing` | `16074db0` | PR 220's own branch. OLD: do not go on from it (`wip/relay-debt` holds all of it) |
 | `wip/relay-model` | `c3e2e718` | an independent reference model (`docs/pr-220/model-handover.md`, written at `d1c7fbf0`, earlier on the same branch) |
 | `wip/trial-s20` | `99d6dc27` | trial, not for merge: section 20 answered "nobody's" |
 | `wip/trial-transitioning` | `5a7a769c` | trial, not for merge: a superseded variant of 24.1 (206 red, 16 held) |
@@ -24,7 +24,7 @@ room stood stopped is a start". It could restore over a deck pause, which the ow
 **What the code is.** `Restore.decide` and the room's memory (`RoomFacts`, a fold over stamped events) in
 `sonos-service/src/main/java/org/gregochr/home/sonos/command` are pure code. They are NOT wired into the service: the
 shell and its callers are still to be written. Full `verify`, JaCoCo, SpotBugs and PIT have not been run on this core.
-Whether `main` has moved too far for this branch is also unchecked.
+At parking `main` was one commit ahead of this branch; a merge of it has not been tried.
 
 ## The count
 
