@@ -73,7 +73,7 @@ class PairSplitTest {
         splits(70);
 
         assertThat(memory.of(MEMBER).asksARead()).isTrue();
-        assertThat(memory.of(LEADER).beingJudged()).isTrue();
+        assertThat(memory.of(LEADER).split()).isNotNull();
     }
 
     /** UG6: the member goes on with the group's music, so the leader left. */
@@ -90,7 +90,7 @@ class PairSplitTest {
         assertThat(owes(LEADER)).isFalse();
         assertThat(owes(MEMBER)).isEqualTo(doing == Doing.TRANSITIONING);
         assertThat(memory.of(MEMBER).asksARead()).isFalse();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     /** UG6, the stop told before the split: the member, which followed then, has it too and loses it. */
@@ -118,7 +118,7 @@ class PairSplitTest {
         assertThat(last(LEADER)).isEqualTo(Last.SILENCE);
         assertThat(owes(MEMBER)).isFalse();
         assertThat(owes(LEADER)).isTrue();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     @Test
@@ -129,7 +129,7 @@ class PairSplitTest {
 
         assertThat(owes(LEADER)).isTrue();
         assertThat(owes(MEMBER)).isFalse();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     /** One read says: what the member is found doing later is its own affair. */
@@ -154,31 +154,79 @@ class PairSplitTest {
         assertThat(memory.of(MEMBER).asksARead()).isTrue();
     }
 
-    /** Only an answer decides: meanwhile the leader's debt waits. */
+    private Restore.Decision decides(long second) {
+        return Restore.decide(memory.of(LEADER), seen(DIRECT, Doing.STOPPED), nobody(), seconds(second), true);
+    }
+
+    private void goesOffline(long second) {
+        tell(MEMBER, second, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.TRANSITIONING,
+            RoomFacts.NEVER));
+    }
+
+    /** A group just changed is given its 10 s (row 8), which is as long as the question stays open. */
     @Test
-    void aMemberGoneOutOfReachSettlesNothing() {
+    void theLeadersRestoreWaitsWhileItIsOpen() {
         splits(70);
 
-        tell(MEMBER, 71, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.TRANSITIONING,
-            RoomFacts.NEVER));
-
-        assertThat(memory.of(MEMBER).asksARead()).isTrue();
-        assertThat(memory.of(LEADER).beingJudged()).isTrue();
+        assertThat(decides(79)).isEqualTo(new Restore.Wait(seconds(80)));
+        assertThat(memory.of(LEADER).beingJudged()).isFalse();
     }
 
     @Test
-    void anUnansweredReadSettlesNothing() {
+    void anOtherRoomThatIsOfflineClosesItAndTheLeaderIsRestored() {
+        splits(70);
+
+        goesOffline(71);
+
+        assertThat(memory.of(MEMBER).asksARead()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
+        assertThat(decides(80)).isEqualTo(new Restore.Send());
+    }
+
+    @Test
+    void soDoesTenSecondsWithoutAnAnswer() {
+        splits(70);
+        reads(MEMBER, 71, null, Doing.STOPPED);
+
+        assertThat(memory.of(LEADER).split()).isNotNull();
+        assertThat(decides(80)).isEqualTo(new Restore.Send());
+    }
+
+    /** As UG7: what the member is found doing after that is its own affair. */
+    @Test
+    void anAnswerAfterTenSecondsTakesNothing() {
+        splits(70);
+
+        reads(MEMBER, 80, DIRECT, Doing.PLAYING);
+
+        assertThat(owes(LEADER)).isTrue();
+        assertThat(owes(MEMBER)).isFalse();
+        assertThat(memory.of(MEMBER).asksARead()).isFalse();
+    }
+
+    @Test
+    void theLeaderStoppedIsSilenceWhereTheOtherCannotAnswer() {
+        splits(70);
+        stops(70);
+
+        goesOffline(71);
+
+        assertThat(last(LEADER)).isEqualTo(Last.SILENCE);
+        assertThat(decides(72)).isInstanceOf(Restore.Leave.class);
+    }
+
+    @Test
+    void anAnswerAtTheSecondTryIsAsGoodAsTheFirst() {
         splits(70);
         stops(70);
 
         reads(MEMBER, 71, null, Doing.STOPPED);
 
         assertThat(memory.of(MEMBER).asksARead()).isTrue();
-        assertThat(memory.of(LEADER).beingJudged()).isTrue();
-        reads(MEMBER, 80, DIRECT, Doing.PLAYING);
+        reads(MEMBER, 79, DIRECT, Doing.PLAYING);
         assertThat(last(LEADER)).isEqualTo(Last.SILENCE);
         assertThat(last(MEMBER)).isEqualTo(Last.MUSIC);
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     @Test
@@ -188,7 +236,7 @@ class PairSplitTest {
         tell(MEMBER, 71, new RoomEvent.Joined(LEADER));
 
         assertThat(memory.of(MEMBER).asksARead()).isFalse();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     @Test
@@ -198,7 +246,7 @@ class PairSplitTest {
         tell(LEADER, 71, new RoomEvent.Regrouped(false));
 
         assertThat(memory.of(MEMBER).asksARead()).isFalse();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     @Test
@@ -207,7 +255,7 @@ class PairSplitTest {
         tell(MEMBER, 70, new RoomEvent.Regrouped(true));
 
         assertThat(memory.of(MEMBER).asksARead()).isFalse();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     @Test
@@ -217,7 +265,7 @@ class PairSplitTest {
         splits(70);
 
         assertThat(memory.of(MEMBER).asksARead()).isFalse();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 
     @Test
@@ -227,6 +275,6 @@ class PairSplitTest {
         splits(70);
 
         assertThat(memory.of(MEMBER).asksARead()).isFalse();
-        assertThat(memory.of(LEADER).beingJudged()).isFalse();
+        assertThat(memory.of(LEADER).split()).isNull();
     }
 }

@@ -103,9 +103,14 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
 
     /**
      * A pair split, both on our address, and who left is not known yet: the other room, the address the group held,
-     * and whether this is the one that led, whose debt waits, or the one that followed, whose read says.
+     * whether this is the one that led, whose debt it is, or the one that followed, whose read says, and when.
      */
-    record Split(String other, String address, boolean keeps) {
+    record Split(String other, String address, boolean keeps, long since) {
+
+        /** The question is open only while the other room can answer: as long as an heir's debt takes to be due. */
+        boolean open(long now) {
+            return now - since < Restore.SETTLE;
+        }
     }
 
     /** A debt kept for an heir until {@code until}. */
@@ -154,7 +159,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
 
     /** Whether a stop is being judged, or a report waits for a read to say whether it is so. */
     boolean beingJudged() {
-        return judging || news.doubted() != null || split != null && split.keeps();
+        return judging || news.doubted() != null;
     }
 
     /**
