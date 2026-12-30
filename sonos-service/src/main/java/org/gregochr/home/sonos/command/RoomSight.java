@@ -121,8 +121,7 @@ final class RoomSight {
     private void older(RoomEvent.Seen what) {
         Doing doing = what.seen().doing();
         // Told after a spell: its first word, or about a load that the spell came after.
-        boolean sinceSpell = room.spellAt != RoomFacts.NEVER
-            && (room.awaitingWord || room.spellAt - room.news.sent() >= 0);
+        boolean sinceSpell = sinceSpell();
         word();
         if (doing == Doing.PAUSED) {
             pausedThere(what);
@@ -138,6 +137,7 @@ final class RoomSight {
 
     private void movedSinceSpell(Observation seen, Doing doing) {
         movedSinceTheSpell();
+        openedThere(seen);
         if (doing == Doing.PLAYING && room.owed != null) {
             if (seen.address().equals(room.owed.replaced())) {
                 room.playedThere = true;
@@ -145,6 +145,18 @@ final class RoomSight {
                 // Not what the load replaced: gone to from here, as for a report that counts.
                 room.playedElsewhere |= notOurs(seen);
             }
+        }
+    }
+
+    /** Whether what is told now is told after a spell: its first word, or about a load that the spell came after. */
+    private boolean sinceSpell() {
+        return room.spellAt != RoomFacts.NEVER && (room.awaitingWord || room.spellAt - room.news.sent() >= 0);
+    }
+
+    /** Opening, after a spell, on what the load was to replace: movement there, so a stop after it is a person's. */
+    private void openedThere(Observation seen) {
+        if (seen.doing() == Doing.TRANSITIONING && room.owed != null && seen.address().equals(room.owed.replaced())) {
+            room.playedThere = true;
         }
     }
 
@@ -279,7 +291,12 @@ final class RoomSight {
         // The first word of a new subscription, or of a member come to lead, is a state and no change.
         final boolean first = what.first() || room.newLead;
         room.newLead = false;
+        final boolean sinceSpell = sinceSpell();
         final boolean spellWord = word();
+        // After the word, which starts the debt's counting again.
+        if (sinceSpell) {
+            openedThere(seen);
+        }
         final Doing was = room.said;
         final Doing wasSettled = room.settled;
         room.said = seen.doing();

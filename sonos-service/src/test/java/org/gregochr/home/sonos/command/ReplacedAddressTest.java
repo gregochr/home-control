@@ -176,14 +176,61 @@ class ReplacedAddressTest {
         assertThat(facts().playedThere()).isTrue();
     }
 
+    /** Section 20: opening there is movement, so the stop after it is a person's. */
     @Test
-    void openingThereAfterASpellMovedButDidNotPlay() {
+    void openingThereAfterASpellCountsAsSeenThere() {
         playedThenLoadedOver();
         tell(25, offline(Doing.PLAYING));
 
         old(100, Doing.TRANSITIONING);
 
         assertThat(facts().unseenSinceSpell()).isFalse();
+        assertThat(facts().playedThere()).isTrue();
+    }
+
+    @Test
+    void soDoesOpeningThereThatAReadFinds() {
+        playedThenLoadedOver();
+        tell(25, offline(Doing.PLAYING));
+
+        tell(100, new RoomEvent.Seen(seen(RELAY, Doing.TRANSITIONING), nobody(), RoomEvent.From.READ,
+            RoomFacts.NEVER));
+
+        assertThat(facts().playedThere()).isTrue();
+    }
+
+    @Test
+    void openingThereWithNoSpellDoesNot() {
+        playedThenLoadedOver();
+
+        old(30, Doing.TRANSITIONING);
+        tell(31, new RoomEvent.Seen(seen(RELAY, Doing.TRANSITIONING), nobody(), RoomEvent.From.READ,
+            RoomFacts.NEVER));
+
+        assertThat(facts().playedThere()).isFalse();
+    }
+
+    @Test
+    void norDoesOpeningThereUnderALoadSentSinceTheSpell() {
+        tell(1, report(RELAY, Doing.PLAYING));
+        tell(10, offline(Doing.PLAYING));
+        tell(15, report(RELAY, Doing.STOPPED));
+        loadOver(20, RoomEvent.By.MOVE);
+
+        tell(30, new RoomEvent.Seen(seen(RELAY, Doing.TRANSITIONING), nobody(), RoomEvent.From.READ,
+            RoomFacts.NEVER));
+
+        assertThat(facts().playedThere()).isFalse();
+    }
+
+    @Test
+    void norDoesOpeningSomewhereElseAfterASpell() {
+        playedThenLoadedOver();
+        tell(25, offline(Doing.PLAYING));
+
+        tell(100, new RoomEvent.Seen(seen(ALBUM, Doing.TRANSITIONING), nobody(), RoomEvent.From.READ,
+            RoomFacts.NEVER));
+
         assertThat(facts().playedThere()).isFalse();
     }
 

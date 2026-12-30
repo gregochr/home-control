@@ -23,7 +23,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param quietAt when it was last seen stopped or paused
  * @param owed the debt, or null
  * @param kept a debt left for something chosen, kept 10 s for an heir, or null
- * @param playedThere whether what a load was to replace has been seen playing since
+ * @param playedThere whether what a load was to replace has been seen playing since, or opening there after a spell
  * @param playedElsewhere whether something else has been seen playing since a spell began
  * @param elsewhere the last address not ours seen playing, or about to, since it began, or null
  * @param pausedSince the place, in the one order of what is learned, from which it is known to be paused, or NEVER
