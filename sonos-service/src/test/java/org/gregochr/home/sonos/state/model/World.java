@@ -450,6 +450,12 @@ final class World {
         boolean starts = action.equals("GetZoneGroupState") || action.equals("Browse")
             || full && (action.equals("GetTransportInfo") || action.equals("GetVolume"));
         if (starts) {
+            // a read whose first call failed may have asked no more: it ended there
+            Oracle.Read left = reading.remove(key);
+            if (left != null) {
+                oracle.readEnds(left, false, new Event(null, null, false));
+            }
+            broken.remove(key);
             reading.put(key, oracle.readStarts(key));
         }
         if (main) {

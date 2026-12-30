@@ -147,7 +147,7 @@ final class Oracle {
         if (!eventing) {
             return anchoredOn;
         }
-        if (anchoredOn != null && subs.containsKey(new Key(anchoredOn, svc))) {
+        if (anchoredOn != null) {
             return anchoredOn;
         }
         Integer anchor = null;
@@ -388,6 +388,8 @@ final class Oracle {
         Source source = source(read.key.svc(), read.key.player());
         source.inFlight--;
         source.lastReadNanos = now.getAsLong();
+        note.accept("model: read end " + source.name + " ok=" + ok + " atStart=" + read.liveAtStart.label()
+            + " offline=" + offline);
         if (!ok) {
             source.failures++;
             if (household(read.key.svc())) {
