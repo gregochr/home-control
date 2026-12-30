@@ -119,6 +119,11 @@ final class Oracle {
     final Set<Integer> originLost = new java.util.HashSet<>();
     final Set<Integer> originDoubted = new java.util.HashSet<>();
     boolean favouritesRead;
+    /**
+     * A full queue has dropped a change of the grouping, and none has been told since the queue could hold one again.
+     * The link's own book of who is in the household hears it from that queue, so it may count players that have left.
+     */
+    boolean topologyDropped;
 
     Oracle(LongSupplier now) {
         this.now = now;

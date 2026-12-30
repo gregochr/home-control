@@ -79,6 +79,10 @@ The tests of the rows:
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.
+- A change of the topology that a full listener queue dropped reaches the players' health only with the read that
+  recovers from it. Until then the household's `online` and `apiDisabled` may be said from players that have left. They
+  do not hang on the topology on purpose: a household that is switched off has lost its topology as well, and is known
+  to be off.
 - A subscription that is live, has delivered once and then goes quiet stays known until a sweep finds what it did not
   say (see the backlog).
 - What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says. After a loss they stay unknown

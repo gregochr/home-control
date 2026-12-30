@@ -14,6 +14,7 @@ class StoryTest {
     private static final long NO_EVENTS = 5;
 
     public static void main(String[] args) {
+        show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
         for (How how : How.values()) {
             show("f " + how, anchorFailsBeforeItsTurn(how));
@@ -37,6 +38,20 @@ class StoryTest {
         for (How how : How.values()) {
             assertThat(anchorFailsBeforeItsTurn(how).fault).as("%s", how).isNull();
         }
+    }
+
+    static Run everyoneRefusesAfterTheFirstRead() {
+        return Run.story(NO_EVENTS, where -> {
+            if (where.startsWith("answered GetZoneGroupState")) {
+                Run.starting.world().speakers.forEach(speaker -> speaker.mode = World.Mode.REFUSED);
+            }
+        }, run -> {
+            for (int minutes = 1; minutes <= 60; minutes *= 4) {
+                run.pass(minutes * 60, false);
+                run.world().log("story: " + run.published("rooms/lounge"));
+                run.world().log("story: " + run.published("household/home"));
+            }
+        });
     }
 
     private static Run leftDuringItsRead() {

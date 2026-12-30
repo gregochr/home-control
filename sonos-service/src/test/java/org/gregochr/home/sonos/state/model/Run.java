@@ -187,6 +187,10 @@ final class Run {
                     // a change dropped by a full queue cannot be seen from outside: taken as the link tells it
                     dropped(args[0]);
                 }
+                // a queue of a few calls never holds one round of reads: only once it is widened has it caught up
+                if (method.getName().equals("topologyChanged") && hubCapacity == 0) {
+                    oracle.topologyDropped = false;
+                }
                 hook("heard " + method.getName());
                 return null;
             }));
@@ -238,6 +242,7 @@ final class Run {
                 }
             } else if (part instanceof Boolean lost && lost) {
                 Oracle.Svc svc = component.getName().equals("topology") ? Oracle.Svc.ZGT : Oracle.Svc.CD;
+                oracle.topologyDropped |= svc == Oracle.Svc.ZGT;
                 doubt(svc, 0);
             }
         }
@@ -290,11 +295,18 @@ final class Run {
 
     /** One story, in order, by hand: the same service, world and table as the random runs. */
     static Run story(long seed, java.util.function.Consumer<Run> body) {
+        return story(seed, where -> { }, body);
+    }
+
+    /** As above, with a say from the first exchange on. */
+    static Run story(long seed, java.util.function.Consumer<String> fromTheStart,
+            java.util.function.Consumer<Run> body) {
         Run run = new Run(seed, true, true);
         try {
             run.random = new Random(seed);
             // nothing is drawn: all that happens is what the story does
-            run.story = where -> { };
+            run.story = fromTheStart;
+            starting = run;
             run.start();
             run.drain();
             run.deliverAll();
@@ -305,6 +317,9 @@ final class Run {
         }
         return run;
     }
+
+    /** The story being started, for a say that is given before there is a run to hand it. */
+    static Run starting;
 
     /** A sweep's time passes, and the labels are judged. */
     void pass(int seconds, boolean bound) {
@@ -906,6 +921,12 @@ final class Run {
             expected.put("online", Oracle.Verdict.either("an older or newer topology than the last served"));
         }
         expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
+        // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
+        // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
+        if (oracle.topologyDropped) {
+            expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
+            expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
+        }
         boolean subscribed = oracle.subs.keySet().stream()
             .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN && !oracle.offline.contains(key.player())
                 && !oracle.refusing.contains(key.player()));
