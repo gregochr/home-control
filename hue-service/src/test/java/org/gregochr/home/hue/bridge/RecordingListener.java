@@ -81,6 +81,9 @@ final class RecordingListener implements BridgeStatusListener {
 
     @Override
     public void cacheChanged(CacheView view) {
+        if (view == BridgeKit.NO_READ) {
+            return;
+        }
         CountDownLatch[] block = blockNext.getAndSet(null);
         if (block != null) {
             block[0].countDown();

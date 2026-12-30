@@ -32,6 +32,11 @@ class ValuesThroughALossTest {
     private static final String HOME_GONE = "d7722d9b90c14d2f false 1 none false true "
         + "[favourites/invented_pin] off";
 
+    private static final String BACK = "true false lounge [lounge] PLAYING 40 true false Track 4 other null "
+        + "apple-music album null art3";
+    private static final String HOME_FOUND = "d7722d9b90c14d2f true 1 none false true "
+        + "[favourites/invented_pin] off";
+
     private LossRig rig;
 
     @BeforeEach
@@ -76,12 +81,20 @@ class ValuesThroughALossTest {
         rig.scheduler.advance(Duration.ofMinutes(30));
         assertShown(SILENT, HOME_GONE);
 
-        // answering again, which by itself brings nothing back
+        // answering again, and found: nothing changes until the next search and sweep
         LossSpeaker.answers(rig.speaker, "4", 40);
         LossSpeaker.grants(rig.speaker, "uuid:FAKE-SID-3");
         LossSpeaker.found(rig.speaker, rig.channel);
-        rig.scheduler.advance(Duration.ofHours(2));
+        rig.scheduler.advance(Duration.ofSeconds(15));
         assertShown(SILENT, HOME_GONE);
+
+        rig.scheduler.advance(Duration.ofSeconds(45));
+        assertShown(BACK, HOME_FOUND);
+
+        // its new subscriptions send no first event, so what is read of it is shown and not stood by
+        rig.scheduler.advance(Duration.ofSeconds(300));
+        assertShown(BACK, HOME_DEAF);
+        assertThat(rig.room().unknown().names()).contains("playback", "volume", "coordinator");
     }
 
     private void assertShown(String room, String home) {

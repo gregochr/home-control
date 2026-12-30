@@ -49,7 +49,7 @@ final class LinkCore {
         this.reads = new CoalescedReads<>(executor, this::readFull);
         this.transport = new LinkedTransport(calls, health, cache, hub, reads::request, this::triggerTopology,
             this::anchorId, household, status);
-        this.again = new ReadAgain(reads::request, scheduler::schedule, this::inTopology,
+        this.again = new ReadAgain(this::readAgain, scheduler::schedule, this::inTopology,
             settings.timings().subscribeBackoffMin(), settings.timings().reconcilePeriod());
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),
             settings.timings().callTimeout(), again);
@@ -77,8 +77,16 @@ final class LinkCore {
         });
     }
 
+    /** The grouping and the favourites are the household's: they are asked of whoever is the anchor by then. */
+    private void readAgain(LinkKey key) {
+        reads.request(Sources.household(key)
+            ? anchorId().map(now -> new LinkKey(now, key.service())).orElse(key)
+            : key);
+    }
+
+    /** Only a player's own sources are forgotten with it. */
     private boolean inTopology(LinkKey key) {
-        return cache.current()
+        return Sources.household(key) || cache.current()
             .map(topology -> topology.players().stream().anyMatch(player -> player.id().equals(key.player())))
             .orElse(true);
     }

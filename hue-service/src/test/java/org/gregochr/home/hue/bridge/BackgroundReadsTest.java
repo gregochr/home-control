@@ -58,7 +58,7 @@ class BackgroundReadsTest {
 
     @Test
     void theProbeAsksTheBridgeResourceAndFeedsItsResultToTheRules() throws Exception {
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         for (int resets = 0; resets < 20; resets++) {
             rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.closeWithoutAnswer());
         }
@@ -75,7 +75,7 @@ class BackgroundReadsTest {
 
     @Test
     void aProbeThatMeetsTheBridgeBootingWhileTheStreamIsBelievedLiveForcesAReconnectOnce() {
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(503, ""));
         BridgeProbe probe = new BridgeProbe(client, health);
 
@@ -88,7 +88,7 @@ class BackgroundReadsTest {
 
     @Test
     void aProbeWhose503ArrivesAfterAReplacementStreamHasCaughtUpLeavesTheBridgeOnline() throws Exception {
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         BridgeProbe probe = new BridgeProbe(client, health);
         rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.holdUntil(release, FakeBridge.json(503, "")));
         Future<?> running = rig.async(() -> {
@@ -97,7 +97,7 @@ class BackgroundReadsTest {
         });
         rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
 
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         release.countDown();
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
@@ -109,7 +109,7 @@ class BackgroundReadsTest {
     @Test
     void aReconciliationRead503ThatArrivesAfterACatchUpLeavesTheBridgeOnline() throws Exception {
         cache.replace(Fixtures.json(Fixtures.RESOURCES));
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT, FakeBridge.holdUntil(release, FakeBridge.json(503, "")));
         rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
         Future<?> running = rig.async(() -> {
@@ -118,7 +118,7 @@ class BackgroundReadsTest {
         });
         rig.fake.awaitRequestsTo(MonitorRig.GROUPED_LIGHT, 1);
 
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         release.countDown();
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 

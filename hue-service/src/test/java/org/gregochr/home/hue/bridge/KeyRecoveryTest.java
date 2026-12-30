@@ -57,7 +57,7 @@ class KeyRecoveryTest {
     @Test
     void aRefusedKeyTakesTheBridgeOfflineAndTheNextSuccessfulCallBringsItBack() {
         service.start();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         service.cacheChanged(CacheView.empty());
         assertThat(lastHome().online()).isTrue();
         assertThat(commandGets503()).isFalse();

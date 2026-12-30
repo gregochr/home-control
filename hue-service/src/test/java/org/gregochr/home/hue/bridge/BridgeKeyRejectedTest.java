@@ -133,7 +133,7 @@ class BridgeKeyRejectedTest {
         try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
             health.record(refused(403));
 
-            health.caughtUp();
+            BridgeKit.caughtUp(health);
 
             assertThat(listener.log()).containsExactly("key:true", "key:false", "online:true");
             assertThat(log.events()).filteredOn(event -> event.getLevel() == Level.INFO)
@@ -144,7 +144,7 @@ class BridgeKeyRejectedTest {
 
     @Test
     void aCatchUpWithTheKeyAlreadyGoodSaysNothingAboutIt() {
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         assertThat(listener.log()).containsExactly("online:true");
     }

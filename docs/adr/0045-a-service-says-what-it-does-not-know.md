@@ -67,7 +67,8 @@ The tests of the rows:
   and a lost one shows in `SEQ`. So that loss may be noticed one check late.
 - A failed read of a lost source whose subscription is live is asked again after 1 s, then twice as long each time up
   to the sweep's period, the favourites list included. An answer starts the wait over, the shorter of two waits wins,
-  and a player that has left the topology is forgotten.
+  and a player that has left the topology is forgotten with what was its own; the grouping and the
+  favourites are the household's, and are asked of the anchor of the time.
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
@@ -87,7 +88,8 @@ The tests of the rows:
   disagree.
 - The member is additive. It changes no other member's value or meaning, and emits no event of its own beyond those where
   `unknown` itself changes. It does cost device calls, and these are all of them: a read of a player whose leader
-  changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; the sweep's read
+  changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; a read asked of
+  a new anchor when a household loss was found to count only after it was granted and read; the sweep's read
   of members that contradict the topology; one more read, after the shortest subscribe back-off, when an ordinary
   event overtook a full read of a source that was still lost; and, while a source is lost though its subscription is
   live, a failed full read asked again, after that back-off and then twice as long each time, up to the sweep's period.

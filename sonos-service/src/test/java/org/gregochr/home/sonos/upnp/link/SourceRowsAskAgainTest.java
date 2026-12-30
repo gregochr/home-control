@@ -16,6 +16,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
@@ -93,6 +94,65 @@ class SourceRowsAskAgainTest {
         RoomState room = (RoomState) reports.latest().get(SonosKinds.room(ResourceKey.of("room_1")));
         assertThat(room.favourite()).isEqualTo("invented_radio");
         assertThat(room.unknown().names()).doesNotContain("favourite");
+    }
+
+    /** The speaker the link takes for its anchor, and the other one. */
+    private int[] anchorAndOther() {
+        boolean oneFirst = rig.player(1).hashed().compareTo(rig.player(2).hashed()) < 0;
+        return oneFirst ? new int[] {1, 2} : new int[] {2, 1};
+    }
+
+    private long calls(int number, String action) {
+        return rig.speaker(number).requests().stream()
+            .filter(request -> request.soapAction() != null && request.soapAction().contains("#" + action))
+            .count();
+    }
+
+    /** A topology read after the link's, that no longer names the speaker. */
+    private static Topology without(Topology before, PlayerId left) {
+        return new Topology(before.players().stream().filter(player -> !player.id().equals(left)).toList(),
+            before.groups().stream().filter(group -> !group.coordinator().equals(left)).toList(), List.of(),
+            List.of(), 1000);
+    }
+
+    @Test
+    void withoutEventingTheFavouritesAreStillAskedForWhenTheAnchorThatFailedHasLeft() {
+        ManualClock clock = new ManualClock();
+        ManualScheduler waits = new ManualScheduler(clock);
+        LinkCore core = core(clock, waits);
+        int[] speakers = anchorAndOther();
+        rig.speaker(speakers[0]).fail("Browse", 500, "");
+        rig.speaker(speakers[1]).fail("Browse", 500, "");
+        RoomStates states = new RoomStates(new FakeSonos(), new RecordingReports(), TestSettings.defaults(),
+            StateLock.plain());
+        core.hub.add(new FavouritesCache(Runnable::run, core.transport::favourites, clock.ticker(),
+            TestPatience.SOCKET, () -> states.favourites().reading(core::favouritesLive, core::favouritesRead)));
+        Topology before = rig.cache.current().orElseThrow();
+        core.cache.offer(before);
+        assertThat(calls(speakers[0], "Browse")).isPositive();
+        core.cache.offer(without(before, rig.player(speakers[0])));
+
+        waits.advance(TestTimings.normal().subscribeBackoffMin());
+
+        assertThat(calls(speakers[1], "Browse")).isPositive();
+    }
+
+    @Test
+    void theGroupingIsStillAskedForWhenTheSpeakerAskedHasLeft() {
+        ManualClock clock = new ManualClock();
+        ManualScheduler waits = new ManualScheduler(clock);
+        LinkCore core = core(clock, waits);
+        int[] speakers = anchorAndOther();
+        rig.speaker(speakers[0]).fail("GetZoneGroupState", 500, "");
+        Topology before = rig.cache.current().orElseThrow();
+        core.cache.offer(before);
+        core.reads.request(new LinkKey(rig.player(speakers[0]), EventService.ZONE_GROUP_TOPOLOGY));
+        assertThat(calls(speakers[0], "GetZoneGroupState")).isPositive();
+        core.cache.offer(without(before, rig.player(speakers[0])));
+
+        waits.advance(TestTimings.normal().subscribeBackoffMin());
+
+        assertThat(calls(speakers[1], "GetZoneGroupState")).isPositive();
     }
 
     @Test

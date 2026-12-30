@@ -41,7 +41,7 @@ class EventStreamLoopEdgesTest {
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         m.rig.fake.awaitRequestsTo(FakeStream.PATH, 2);
 
-        m.health.caughtUp();
+        BridgeKit.caughtUp(m.health);
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         release.countDown();
 
@@ -62,7 +62,7 @@ class EventStreamLoopEdgesTest {
         m.monitor.start();
         m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 1);
 
-        m.health.caughtUp();
+        BridgeKit.caughtUp(m.health);
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         release.countDown();
         second.awaitConnected();

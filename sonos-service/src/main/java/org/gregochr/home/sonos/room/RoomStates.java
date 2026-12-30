@@ -54,7 +54,7 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
     private final FavouritesHeld held;
-    /** A topology from a read numbered no higher than this may predate a change that was missed. */
+    /** A topology from a read numbered below this may predate a change that was missed. */
     private long topologyLostAt = Long.MIN_VALUE;
     /** Null until the relay's first status. */
     private String relay;

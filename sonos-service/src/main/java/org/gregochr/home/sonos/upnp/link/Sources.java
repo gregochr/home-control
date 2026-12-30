@@ -174,11 +174,13 @@ final class Sources {
         return unbroken;
     }
 
-    private static boolean household(LinkKey key) {
+    /** Whether the key is of one of the household's two services, which no one player owns. */
+    static boolean household(LinkKey key) {
         return key.service() == EventService.ZONE_GROUP_TOPOLOGY || key.service() == EventService.CONTENT_DIRECTORY;
     }
 
-    private static Object source(LinkKey key) {
+    /** What is lost and read again: the service for the household's two, else the player's service. */
+    static Object source(LinkKey key) {
         return household(key) ? key.service() : key;
     }
 

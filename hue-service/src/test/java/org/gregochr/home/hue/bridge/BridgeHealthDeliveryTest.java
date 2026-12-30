@@ -26,7 +26,7 @@ class BridgeHealthDeliveryTest {
 
     private BridgeHealthDeliveryTest online() {
         health.onForcedReconnect(reconnects::incrementAndGet);
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         return this;
     }
 
@@ -90,7 +90,7 @@ class BridgeHealthDeliveryTest {
         });
         self.set(nested);
 
-        nested.caughtUp();
+        BridgeKit.caughtUp(nested);
 
         assertThat(seen).as("the nested change is delivered after the callback returns")
             .containsExactly("online:true", "returned", "online:false");
@@ -114,7 +114,7 @@ class BridgeHealthDeliveryTest {
         }));
         self.set(busy);
 
-        busy.caughtUp();
+        BridgeKit.caughtUp(busy);
 
         assertThat(otherFinished).as("record needs no lock the delivering thread holds").isTrue();
     }
@@ -199,14 +199,14 @@ class BridgeHealthDeliveryTest {
         });
         try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
             throwing.record(unreachable(Reason.TLS));
-            throwing.caughtUp();
+            BridgeKit.caughtUp(throwing);
             throwing.cacheChanged(CacheView::empty);
 
             assertThat(log.everything()).anyMatch(line -> line.contains("IllegalStateException"))
                 .noneMatch(line -> line.contains("secret detail"));
         }
 
-        assertThat(seen).containsExactly("tls:true", "tls:false", "cache");
+        assertThat(seen).containsExactly("tls:true", "cache", "tls:false", "cache");
     }
 
     // ---- close ----
@@ -217,7 +217,7 @@ class BridgeHealthDeliveryTest {
         health.close();
 
         health.record(unreachable(Reason.CONNECT_REFUSED));
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         health.identityMismatch();
         health.cacheChanged(CacheView::empty);
         health.streamStale(health.generation());
@@ -233,7 +233,7 @@ class BridgeHealthDeliveryTest {
         self.set(closing);
         AtomicInteger forced = new AtomicInteger();
         closing.onForcedReconnect(forced::incrementAndGet);
-        closing.caughtUp();
+        BridgeKit.caughtUp(closing);
 
         closing.identityMismatch();
 
@@ -247,7 +247,7 @@ class BridgeHealthDeliveryTest {
         online();
 
         health.streamStale(health.generation());
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         assertThat(listener.log()).containsExactly("online:true", "online:false", "online:true");
         assertThat(reconnects).as("going stale forces nothing").hasValue(0);
@@ -257,7 +257,7 @@ class BridgeHealthDeliveryTest {
     void aStaleTimerThatFiresAfterACatchUpDoesNothing() {
         online();
         long before = health.generation();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         health.streamStale(before);
 
@@ -275,8 +275,8 @@ class BridgeHealthDeliveryTest {
     void everyCatchUpCountsAsAGeneration() {
         long start = health.generation();
 
-        health.caughtUp();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
+        BridgeKit.caughtUp(health);
 
         assertThat(health.generation()).isEqualTo(start + 2);
     }
@@ -287,7 +287,7 @@ class BridgeHealthDeliveryTest {
 
         health.forceReconnect();
 
-        assertThat(listener.stream()).containsExactly("lost");
+        assertThat(listener.stream()).containsExactly("heard", "lost");
         assertThat(reconnects).hasValue(1);
     }
 
@@ -326,7 +326,7 @@ class BridgeHealthDeliveryTest {
 
         health.record(unreachable(Reason.CONNECT_REFUSED));
 
-        assertThat(listener.stream()).containsExactly("lost");
+        assertThat(listener.stream()).containsExactly("heard", "lost");
         assertThat(reconnects).hasValue(1);
     }
 
@@ -337,6 +337,6 @@ class BridgeHealthDeliveryTest {
 
         health.caughtUp(CacheView::empty, health.connection());
 
-        assertThat(listener.stream()).isEmpty();
+        assertThat(listener.stream()).as("only what was heard before").containsExactly("heard");
     }
 }
