@@ -105,6 +105,7 @@ class SourcesTest {
     @Test
     void anotherSpeakersLossOfAHouseholdSourceTheAnchorStillHearsIsNone() {
         sources.anchor(() -> Optional.of(ONE));
+        sources.liveness(key -> true);
 
         sources.lost(key(TWO, EventService.ZONE_GROUP_TOPOLOGY));
 

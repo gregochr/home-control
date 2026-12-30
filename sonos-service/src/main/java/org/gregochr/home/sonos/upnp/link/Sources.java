@@ -121,7 +121,8 @@ final class Sources {
      * in between, and nothing else would then read again before the sweep.
      */
     private void askTheNewAnchor(LinkKey key) {
-        if (household(key)) {
+        // without events a failed read is asked again after the usual wait, of whoever is the anchor by then
+        if (eventing && household(key)) {
             anchor.get()
                 .filter(now -> !now.equals(key.player()))
                 .map(now -> new LinkKey(now, key.service()))
@@ -205,7 +206,7 @@ final class Sources {
      * subscription tells it.
      */
     private boolean counts(LinkKey key) {
-        return !household(key) || anchor.get()
+        return !household(key) || !eventing || anchor.get()
             .filter(now -> !now.equals(key.player()) && live.test(new LinkKey(now, key.service())))
             .isEmpty();
     }

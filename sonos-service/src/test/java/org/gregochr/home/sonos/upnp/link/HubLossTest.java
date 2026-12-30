@@ -197,6 +197,7 @@ class HubLossTest {
     @Test
     void aPlayerThatIsNoLongerTheAnchorSaysNothingOfTheHouseholdOnceTheAnchorTellsIt() {
         sources.anchor(() -> Optional.of(TWO));
+        sources.liveness(key -> true);
         for (EventService service : new EventService[] {EventService.ZONE_GROUP_TOPOLOGY,
             EventService.CONTENT_DIRECTORY}) {
             sources.lost(new LinkKey(ONE, service));

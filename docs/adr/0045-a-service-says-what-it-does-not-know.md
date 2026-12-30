@@ -73,6 +73,9 @@ The tests of the rows:
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.
+- Without eventing a read of the grouping or the favourites that fails is a loss always, also when the anchor asked has
+  just gone, and the anchor of the time is asked after the usual wait. A topology read made for something else (a
+  command, say) need not restore a lost grouping: the source's own next read, due within that wait, does.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.
