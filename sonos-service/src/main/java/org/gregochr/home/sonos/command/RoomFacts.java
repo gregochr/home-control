@@ -189,12 +189,6 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         return pressed != NEVER && pressed - Math.max(Math.max(heardAt, movedAt), debt.pressAt()) > 0;
     }
 
-    /** As {@link #otherPressSinceMoving}, counted from when the music was last heard. */
-    boolean otherPressSinceHeard(Owed debt) {
-        long pressed = wish.musicPressedAt();
-        return pressed != NEVER && pressed - Math.max(heardAt, debt.pressAt()) > 0;
-    }
-
     /** Whether it is known to have been paused since before the last press for music: by place, never by time. */
     boolean pausedBeforePress() {
         return pausedSince != NEVER && wish.musicPressedSeq() != NEVER && wish.musicPressedSeq() - pausedSince > 0;

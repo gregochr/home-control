@@ -453,7 +453,7 @@ final class Restore {
         boolean playedThen = owed.replacedPlaying() || facts.playedThere();
         // Never while the speaker has been out of reach and nothing has had sound since, unless seen playing there.
         boolean told = owed.cause() != Cause.OUT_OF_REACH || facts.playedThere();
-        if (playedThen && told && !facts.otherPressSinceHeard(owed)) {
+        if (playedThen && told && !facts.otherPressSinceMoving(owed) && !facts.quickStop()) {
             return new Leave(seen.doing() == Doing.PAUSED ? Why.PAUSED : Why.STOPPED_BY_PERSON);
         }
         return theLoad(facts, owed, seen, heard, now);

@@ -223,6 +223,16 @@ class RestoreTest {
     }
 
     @Test
+    void rowSixteenIsNotUndoneByMusicPressedBeforeItWasLastSeenMoving() {
+        Room before = unsure(RoomEvent.By.MOVE, true).pressed(15, true).at(20, read(ALBUM, Doing.PLAYING));
+        Room after = unsure(RoomEvent.By.MOVE, true).at(20, read(ALBUM, Doing.PLAYING)).pressed(25, true);
+
+        assertThat(before.decide(40, seen(ALBUM, Doing.STOPPED), nobody()))
+            .isEqualTo(leave(Why.STOPPED_BY_PERSON));
+        assertThat(after.decide(40, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(new Send());
+    }
+
+    @Test
     void rowSeventeenAsItWasAndNeverPlayingIsSentTo() {
         Room room = unsure(RoomEvent.By.MOVE, false);
 
