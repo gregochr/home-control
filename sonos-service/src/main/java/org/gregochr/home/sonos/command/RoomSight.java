@@ -100,14 +100,17 @@ final class RoomSight {
     private void report(RoomEvent.Seen what) {
         Evidence heard = room.owed == null ? what.heard() : Restore.counted(room.owed, what.heard());
         boolean sounds = what.seen().relayed() && heard.joinedSent();
-        if (room.wish.stopHanded() && playsOurs(what.seen())) {
+        News.Word word = room.news.of(what.seen(), sounds, what.subscribed(), room.now);
+        if (word != News.Word.DENIED && room.wish.stopHanded() && playsOurs(what.seen())) {
             // It may have been sent before the stop that was handed down: a read is to say.
             doubted(what);
             return;
         }
-        switch (room.news.of(what.seen(), sounds, what.subscribed(), room.now)) {
+        switch (word) {
             case OLD -> older(what);
             case DOUBTED -> doubted(what);
+            // A read since our load found it otherwise: it pays nothing, shows nothing, and another read says.
+            case DENIED -> held(what);
             case COUNTS -> {
                 room.news = room.news.settled();
                 look(what);
@@ -207,6 +210,11 @@ final class RoomSight {
             movedSinceTheSpell();
             room.news = room.news.movedBefore(room.spellAt);
         }
+        held(what);
+    }
+
+    /** Held back for a read to say, showing nothing. */
+    private void held(RoomEvent.Seen what) {
         room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.subscribed()));
     }
 
@@ -225,7 +233,8 @@ final class RoomSight {
             }
             return;
         }
-        room.news = room.news.found(what.seen().address()).looked(what.seen().doing(), room.at.seq());
+        room.news = room.news.found(what.seen().address())
+            .looked(what.seen().address(), what.seen().doing(), room.at.seq(), room.now);
         room.wish = room.wish.readAt(room.now);
         if (room.wish.stopHanded() && playsOurs(what.seen()) && room.now - room.wish.act().at() > 0) {
             // Read playing since that stop: the group was not stopped, and the debt goes on (section 21).
