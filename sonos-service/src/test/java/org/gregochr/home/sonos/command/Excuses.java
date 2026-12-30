@@ -36,7 +36,6 @@ final class Excuses {
     static final String DEAD_AFTER_PRESS =
         LIMIT + "a station dead after a press whose quick stop is used up, nothing seen moving";
     static final String DEAD_UNDER_RESTORE = LIMIT + "a station dead under a restore that was seen opening";
-    static final String LEADERS_STOP = LIMIT + "a leader's own stop told before its leaving";
     static final String KILLED_DEBT = "a debt open when a run was killed";
     static final String UNDELIVERED = "a debt that a shutdown could not deliver";
     private static final String NOT_SOMEONES = "not someone's by section 3: ";
@@ -66,7 +65,7 @@ final class Excuses {
         // No ceiling is agreed for these four yet: any story with one is over. No story has a new run's.
         Map.entry(CHOSE_WHAT_DOES_NOT_OPEN, NONE),
         Map.entry(THEIRS_ENDED_SETTLING, NONE), Map.entry(THEIRS_ENDED_AFTER_A_SPELL, NONE),
-        Map.entry(NOT_SOMEONES + NEW_RUN, NONE), Map.entry(LEADERS_STOP, NONE),
+        Map.entry(NOT_SOMEONES + NEW_RUN, NONE),
         Map.entry(LANDS_LATE, List.of(0, 0, 32, 0, 0)),
         Map.entry(STALE_UNKNOWN, List.of(28, 40, 91, 3, 3)),
         Map.entry(SELF_STOPPED, List.of(13, 13, 2, 234, 2)),

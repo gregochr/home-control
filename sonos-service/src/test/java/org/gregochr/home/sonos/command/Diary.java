@@ -140,7 +140,6 @@ final class Diary extends Checks {
     }
 
     void pressed(long second, boolean music) {
-        anew(true);
         staleQuiet &= !music;
         press = new DiaryPress(second, music);
     }
@@ -168,7 +167,6 @@ final class Diary extends Checks {
         Act act = new Act(kind, second, knownAt, address, doing);
         act.excuse = excuse;
         staleQuiet &= kind != Kind.START;
-        anew(kind == Kind.START);
         acts.add(act);
         if (kind == Kind.STOP && press != null) {
             press.stops++;
@@ -185,7 +183,6 @@ final class Diary extends Checks {
     }
 
     void outOfReach(String what, long second) {
-        anew(false);
         wasAway = true;
         trouble = Excuses.Trouble.outOfReach(what, second);
     }
@@ -207,10 +204,6 @@ final class Diary extends Checks {
      * The run is killed: a silence pressed that never reached the speaker, which still plays, is in no run's memory.
      */
     void killed(boolean moving) {
-        anew(false);
-        if (Excuses.LEADERS_STOP.equals(silenceExcuse)) {
-            silenceExcuse = null;
-        }
         if (Excuses.forgottenByAKill(press, moving)) {
             press.forgotten = Excuses.FORGOTTEN_BY_A_KILL;
         }
@@ -241,67 +234,6 @@ final class Diary extends Checks {
         act.copies.forEach(this::notTold);
     }
 
-    /**
-     * The service may take a leaving for the stop of a group whose music is still owed: its leader's own STOPPED
-     * overtook the new group and the heir is not moving (section 21, rule 2). One silence here is then the limit we
-     * chose.
-     */
-    void leadersStopMayHold(long second) {
-        if (!notAskedFor(second)) {
-            leadersStop();
-        }
-    }
-
-    /**
-     * This room takes over a group that was moving: should the first read of it from now on find it stopped or paused,
-     * with no press, act, load or spell before that, the group was stopped (rule 4).
-     */
-    void tookOverMoving(long second) {
-        tookOver = second;
-    }
-
-    private void leadersStop() {
-        if (silenceExcuse == null && !stationJudged()) {
-            silenceExcuse = Excuses.LEADERS_STOP;
-        }
-    }
-
-    /** Whether the exceptions of section 3 come first, as for any STOPPED. */
-    private boolean stationJudged() {
-        return trouble != null && Excuses.OUR_STATION_FAILED.equals(trouble.what());
-    }
-
-    /** Rule 4 asks of one read only, and nothing of ours or a person's may come before it. */
-    private void tookOverIsOver() {
-        tookOver = UNKNOWN;
-    }
-
-    private void firstReadOfTheHeir(long looked, Doing doing) {
-        if (tookOver == UNKNOWN || looked <= tookOver || doing == null || doing == Doing.TRANSITIONING) {
-            return;
-        }
-        if (doing != Doing.PLAYING && wanted != null) {
-            leadersStop();
-        }
-        tookOverIsOver();
-    }
-
-    /** A new press, a start, a load of ours or a spell: rule 4 ends, and at a press or a start the limit too. */
-    void anew(boolean asked) {
-        tookOverIsOver();
-        if (asked) {
-            seenNotStopped(Doing.PLAYING);
-        }
-    }
-
-    /** The heir found or told moving shows the group was not stopped: the leaver's stop excuses nothing more. */
-    void seenNotStopped(Doing doing) {
-        if ((doing == Doing.PLAYING || doing == Doing.TRANSITIONING)
-                && Excuses.LEADERS_STOP.equals(silenceExcuse)) {
-            silenceExcuse = null;
-        }
-    }
-
     /** A read found the room like this. */
     void read(long second, Doing doing) {
         read(second, second, doing, true);
@@ -312,8 +244,6 @@ final class Diary extends Checks {
      * no load has been answered since the look.
      */
     void read(long second, long looked, Doing doing, boolean fresh) {
-        seenNotStopped(doing);
-        firstReadOfTheHeir(looked, doing);
         for (Act act : acts) {
             // Its report may still be on its way: a read finds it before that.
             foundWhenDue(act, second, looked, doing);
@@ -373,7 +303,6 @@ final class Diary extends Checks {
 
     /** A room that leaves a group it had joined keeps the group's record. */
     void copyOf(Diary group) {
-        tookOverIsOver();
         acts.clear();
         press = null;
         allow = 0;

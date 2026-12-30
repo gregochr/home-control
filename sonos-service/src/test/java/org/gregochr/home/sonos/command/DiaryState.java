@@ -21,8 +21,6 @@ abstract class DiaryState {
     final List<Act> acts = new ArrayList<>();
     /** What happened since the room last sounded that makes a stop nobody's by design, or null. */
     Excuses.Trouble trouble;
-    /** When this room took over a group that was moving, until the first read of it since; else never. */
-    long tookOver = UNKNOWN;
     /** Whether the speaker has been out of reach since the room last sounded. */
     boolean wasAway;
     /** The music owed to the ear, for check 4: when our station last sounded or was asked for, and which. */

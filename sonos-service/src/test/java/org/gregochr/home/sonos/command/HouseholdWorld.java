@@ -127,7 +127,6 @@ abstract class HouseholdWorld implements ShellWorld {
         Diary diary = diaries.get(room.number);
         trace(room, "restore " + fate + " cause " + (room.facts().owed() == null ? "-"
             : room.facts().owed().cause()));
-        diary.anew(false);
         String found = diary.restore(t, fate != Fate.NEVER_ARRIVED, shell.closing(),
             book.playingOnItsWay(room.name()));
         if (found != null) {
@@ -163,9 +162,6 @@ abstract class HouseholdWorld implements ShellWorld {
                 && (report.seen().doing() == PLAYING || report.seen().doing() == TRANSITIONING)) {
             diary.movingSeen = true;
         }
-        if (told.what() instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
-            diary.seenNotStopped(report.seen().doing());
-        }
     }
 
     /** PlayerHealth: an Offline told marks the player; a report from a marked one asks for a check at once. */
@@ -189,6 +185,11 @@ abstract class HouseholdWorld implements ShellWorld {
 
     int draw(Weights.Span span) {
         return draw(scene, span);
+    }
+
+    /** Whether, and when, a leaving's own STOPPED is told: see {@link EveningRoom#regroups}. */
+    int leftStop() {
+        return next(Draw.LEAVE_STOP, Weights.LEAVE_STOP_TOLD);
     }
 
     int next(Draw purpose, int bound) {
@@ -432,7 +433,6 @@ abstract class HouseholdWorld implements ShellWorld {
             overtaken.remove(landing);
             return;
         }
-        diaries.get(room.number).anew(false);
         room.drop(Restore.Ended.BY_SPEAKER);
         room.address = landing.address();
         room.doing = STOPPED;

@@ -429,8 +429,8 @@ final class Household extends HouseholdDeck {
             diaries.get(other.number).copyOf(diaries.get(leaver.number));
             (sounded ? diaries.get(leaver.number) : diaries.get(other.number)).wantsNothing();
         }
-        int stop = leftStop(other, sounded);
-        leaver.regroups(stop, other.address, stationAlive(leaver), new RoomEvent.Regrouped(stays), t);
+        leaver.regroups(leftStop(), other.address, stationAlive(leaver),
+            new RoomEvent.Regrouped(stays), t);
         other.tell(new RoomEvent.Regrouped(true), t);
         if (leaver.facts().kept() != null) {
             other.tell(new RoomEvent.Inherit(leaver.name()), t);
