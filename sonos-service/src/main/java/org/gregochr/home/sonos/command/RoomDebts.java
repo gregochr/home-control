@@ -342,7 +342,10 @@ final class RoomDebts {
     private void closing(RoomEvent.Closing shut) {
         room.closing = true;
         boolean sounding = shut.address() != null && (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING);
-        room.movedAt = Math.max(room.movedAt, shut.sound());
+        // Not moved since a spell, the sound may be audio written into a dead connection: no movement.
+        if (room.spellAt == RoomFacts.NEVER || room.movedAt - room.spellAt > 0) {
+            room.movedAt = Math.max(room.movedAt, shut.sound());
+        }
         long alive = room.facts().lastAlive(shut.sound());
         if (room.owed == null && sounding && room.wish.last() != Last.SILENCE) {
             owe(Cause.HANDED_BACK, alive, room.now, room.now, fresh(shut.key(), Cause.HANDED_BACK, room.now,

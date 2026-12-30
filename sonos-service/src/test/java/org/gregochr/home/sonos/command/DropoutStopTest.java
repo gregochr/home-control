@@ -308,6 +308,27 @@ class DropoutStopTest {
         assertThat(last()).isEqualTo(Last.SILENCE);
     }
 
+    /** What a shutdown knows as the last sound may be audio written into the dead connection. */
+    @Test
+    void backPausedAsTheServiceShutsIsStillAState() {
+        tell(20, report(RELAY, Doing.STOPPED));
+        tell(22, new RoomEvent.Closing(KEY, DIRECT, Restore.Loaded.DIRECT, seconds(14)));
+
+        reads(23, DIRECT, Doing.PAUSED);
+
+        assertThat(last()).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void afterItMovedSinceTheSpellAShutdownsSoundIsMovement() {
+        tell(20, report(DIRECT, Doing.TRANSITIONING));
+        tell(22, new RoomEvent.Closing(KEY, DIRECT, Restore.Loaded.DIRECT, seconds(21)));
+
+        reads(23, DIRECT, Doing.PAUSED);
+
+        assertThat(last()).isEqualTo(Last.SILENCE);
+    }
+
     /**
      * The owner's rule: a stop after the music was seen playing is never undone. Green before the rule above, as that
      * PLAYING pays the debt; it fails where it does not.
