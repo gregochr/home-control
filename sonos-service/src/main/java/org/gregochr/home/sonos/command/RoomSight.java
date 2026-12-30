@@ -76,7 +76,7 @@ final class RoomSight {
     /** Whether a read was answered; one that was not says nothing. */
     private boolean answered(Observation seen) {
         if (seen.address() == null) {
-            room.missed++;
+            room.missedARead();
             return false;
         }
         room.missed = 0;

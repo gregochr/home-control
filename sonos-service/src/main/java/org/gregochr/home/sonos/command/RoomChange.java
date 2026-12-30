@@ -204,6 +204,21 @@ final class RoomChange {
             .collect(Collectors.toSet());
     }
 
+    /**
+     * A read was not answered. After a press of ours that got no answer, with the room not seen moving since, that is
+     * a spell out of reach that nobody else noticed (section 25.2).
+     */
+    void missedARead() {
+        missed++;
+        if (owed != null && (owed.cause() == Cause.LOADED || owed.cause() == Cause.PRESSED)
+                && owed.delivery() == Restore.Delivery.UNSURE && movedAt - owed.madeAt() <= 0
+                && unanswered.values().stream().anyMatch(sent -> !sent.restore()
+                    && sent.address().equals(owed.address()))) {
+            spellAt = now;
+            wordAt = now;
+        }
+    }
+
     /** Our own swap: what it brings is no landing of an earlier call, and no one's stop. */
     private void swapping() {
         unanswered.clear();
