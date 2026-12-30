@@ -234,7 +234,7 @@ final class RoomSight {
             return;
         }
         room.news = room.news.found(what.seen().address())
-            .looked(what.seen().address(), what.seen().doing(), room.at.seq(), room.now);
+            .looked(what.seen().address(), what.seen().doing(), room.at.seq(), room.now, room.openCalls());
         room.wish = room.wish.readAt(room.now);
         if (room.wish.stopHanded() && playsOurs(what.seen()) && room.now - room.wish.act().at() > 0) {
             // Read playing since that stop: the group was not stopped, and the debt goes on (section 21).

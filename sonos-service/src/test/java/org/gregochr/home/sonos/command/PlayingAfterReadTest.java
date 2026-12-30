@@ -29,10 +29,17 @@ import org.junit.jupiter.api.Test;
  */
 class PlayingAfterReadTest {
 
-    /** A favourite pressed at 0, loaded on the station's own address over an album, answered. */
+    /**
+     * A favourite pressed at 0 and loaded on the relay, the call without an answer, so that it may still land; then
+     * the station's own address loaded over an album and answered.
+     */
     private static Room loaded() {
-        return room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, DIRECT, false))
-            .answered(1, Delivery.ANSWERED, false);
+        return unsureOnRelay().at(2, load(RoomEvent.By.PRESS, DIRECT, false)).answered(3, Delivery.ANSWERED, false);
+    }
+
+    private static Room unsureOnRelay() {
+        return room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, RELAY, false))
+            .answered(1, Delivery.UNSURE, false);
     }
 
     /** As {@link #loaded}, then a read at 100 s finds the room like this, and a PLAYING of the load is told. */
@@ -80,6 +87,47 @@ class PlayingAfterReadTest {
     }
 
     @Test
+    void withNoCallElsewhereThatMayStillLandItIsNewerNewsAndCounts() {
+        // Only the call to that very address is out or unsure.
+        for (Room room : new Room[] {
+            room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, DIRECT, false))
+                .answered(1, Delivery.ANSWERED, false),
+            room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, DIRECT, false))
+                .answered(1, Delivery.UNSURE, false)}) {
+            room.at(100, read(DIRECT, Doing.STOPPED)).at(101, report(DIRECT, Doing.PLAYING));
+
+            assertThat(room.facts().asksARead()).isFalse();
+            assertThat(room.owed()).isNull();
+        }
+    }
+
+    @Test
+    void aCallElsewhereStillOutCountsAsOneThatMayLand() {
+        Room room = loaded().at(90, load(RoomEvent.By.PRESS, RELAY, false)).at(100, read(DIRECT, Doing.STOPPED))
+            .at(101, report(DIRECT, Doing.PLAYING));
+
+        assertThat(room.facts().news().doubted()).isNotNull();
+    }
+
+    @Test
+    void anUnsureCallMayLandForTenMinutesFromItsSend() {
+        Room within = loaded().at(599, read(DIRECT, Doing.STOPPED)).at(601, report(DIRECT, Doing.PLAYING));
+        assertThat(within.facts().asksARead()).isTrue();
+
+        Room after = loaded().at(600, read(DIRECT, Doing.STOPPED)).at(601, report(DIRECT, Doing.PLAYING));
+        assertThat(after.facts().asksARead()).isFalse();
+    }
+
+    @Test
+    void onceThatCallHasLandedALaterReadKeepsTheDoubt() {
+        Room room = loaded().at(100, read(RELAY, Doing.STOPPED)).at(105, read(RELAY, Doing.STOPPED))
+            .at(106, report(DIRECT, Doing.PLAYING));
+
+        assertThat(room.facts().news().doubted()).isNotNull();
+        assertThat(room.owed()).isNotNull();
+    }
+
+    @Test
     void aReadFromBeforeTheLoadSaysNothingOfIt() {
         Room room = room().pressed(0, true).at(0, read(ALBUM, Doing.PLAYING))
             .at(1, load(RoomEvent.By.PRESS, DIRECT, false)).answered(2, Delivery.ANSWERED, false)
@@ -110,7 +158,8 @@ class PlayingAfterReadTest {
             .reports(101, RELAY, Doing.PLAYING, listening());
         assertThat(room.owed()).isNull();
 
-        Room old = room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, RELAY, false))
+        Room old = room().pressed(0, true).at(0, load(RoomEvent.By.PRESS, DIRECT, false))
+            .answered(1, Delivery.UNSURE, false).at(0, load(RoomEvent.By.PRESS, RELAY, false))
             .answered(1, Delivery.ANSWERED, false).reads(100, RELAY, Doing.STOPPED, nobody())
             .reports(101, RELAY, Doing.PLAYING, oldListener());
         assertThat(old.owed()).isNotNull();

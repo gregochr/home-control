@@ -59,11 +59,12 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
     }
 
     /**
-     * The addresses our loads and Plays named. A read that finds the room at another, or not playing there, leaves a
-     * PLAYING told after it for another read to say: it may have been sent before that one (section 24).
+     * The addresses our loads and Plays named. A read that finds the room at another, or not playing there, while a
+     * call of ours to a different address may still land, leaves a PLAYING told after it for another read to say: it
+     * may have been sent before that call landed (section 24). With no such call it is newer news, and counts.
      *
      * @param addresses every one of them
-     * @param denied those the last read did not find it playing on, none sent since
+     * @param denied those a read did not find it playing on, none sent and none found playing since
      * @param read when that read began
      */
     record Named(Set<String> addresses, Set<String> denied, long read) {
@@ -85,12 +86,18 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
             return new Named(all, left, read);
         }
 
-        Named readAt(String address, Doing doing, long at) {
-            Set<String> others = new HashSet<>(addresses);
-            if (doing == Doing.PLAYING) {
-                others.remove(address);
+        /** A read begun at {@code at}, while calls to the addresses {@code open} may still land. */
+        Named readAt(String address, Doing doing, long at, Set<String> open) {
+            Set<String> next = new HashSet<>(denied);
+            for (String one : addresses) {
+                if (open.stream().anyMatch(call -> !call.equals(one))) {
+                    next.add(one);
+                }
             }
-            return new Named(addresses, others, at);
+            if (doing == Doing.PLAYING) {
+                next.remove(address);
+            }
+            return new Named(addresses, next, at);
         }
 
         /** Whether the last read speaks against this report, which may be older than it. */
@@ -164,9 +171,9 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
      * A read begun at {@code at} found the room doing this at {@code address}: {@code place} is its own in the order
      * of what is learned.
      */
-    News looked(String address, Doing doing, long place, long at) {
+    News looked(String address, Doing doing, long place, long at, Set<String> open) {
         return new News(load, sent, wasPlaying, former, doubted, held, paused, moved, looks.found(doing, place),
-            named.readAt(address, doing, at));
+            named.readAt(address, doing, at, open));
     }
 
     /** Our play ran: no pause of ours stands any more. */
