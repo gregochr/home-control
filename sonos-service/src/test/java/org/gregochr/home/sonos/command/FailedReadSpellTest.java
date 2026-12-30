@@ -9,6 +9,7 @@ import static org.gregochr.home.sonos.command.Rooms.plainPlay;
 import static org.gregochr.home.sonos.command.Rooms.read;
 import static org.gregochr.home.sonos.command.Rooms.report;
 import static org.gregochr.home.sonos.command.Rooms.room;
+import static org.gregochr.home.sonos.command.Rooms.seconds;
 
 import org.gregochr.home.sonos.command.Restore.Delivery;
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -72,5 +73,39 @@ class FailedReadSpellTest {
             .at(40, report(DIRECT, Doing.PAUSED));
 
         assertThat(room.facts().last()).isEqualTo(Last.SILENCE);
+    }
+
+    /** Main 924: found paused on what the load was to replace, which played, after a spell only the read noticed. */
+    private static Room overTheStation() {
+        return room().pressed(0, true).at(0, new RoomEvent.LoadSent(RoomEvent.By.PRESS, Rooms.KEY, RELAY,
+            Restore.Loaded.RELAY, DIRECT, true, 0)).answered(1, Delivery.UNSURE, false);
+    }
+
+    private static Restore.Decision decided(Room room) {
+        return room.at(40, report(DIRECT, Doing.PAUSED)).at(41, read(DIRECT, Doing.PAUSED))
+            .decide(42, Rooms.seen(DIRECT, Doing.PAUSED), Rooms.nobody());
+    }
+
+    @Test
+    void afterAFailedReadAPauseOfWhatWasToBeReplacedIsNotAPersons() {
+        Room room = overTheStation().at(10, look(Observation.none()));
+
+        assertThat(decided(room)).isNotInstanceOf(Restore.Leave.class);
+    }
+
+    /** A spell before the load was sent says nothing of what that load was to replace. */
+    @Test
+    void norIsItAfterASpellThatCameBeforeTheLoad() {
+        Room room = room().at(0, Rooms.offline(Doing.STOPPED)).at(10, report(RELAY, Doing.STOPPED))
+            .pressed(20, true).at(20, new RoomEvent.LoadSent(RoomEvent.By.PRESS, Rooms.KEY, RELAY,
+                Restore.Loaded.RELAY, DIRECT, true, seconds(20))).answered(21, Delivery.UNSURE, false);
+
+        assertThat(decided(room)).isInstanceOf(Restore.Leave.class);
+    }
+
+    /** The control: with every read answered it is a person's. */
+    @Test
+    void withNoFailedReadItIsAPersons() {
+        assertThat(decided(overTheStation())).isInstanceOf(Restore.Leave.class);
     }
 }

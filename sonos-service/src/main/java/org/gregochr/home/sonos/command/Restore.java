@@ -460,7 +460,9 @@ final class Restore {
     private static boolean quietByAPerson(RoomFacts facts, Owed owed) {
         boolean playedThen = owed.replacedPlaying() || facts.playedThere();
         // Never while the speaker has been out of reach and nothing has had sound since, unless seen playing there.
-        boolean told = owed.cause() != Cause.OUT_OF_REACH || facts.playedThere();
+        // A spell that only a failed read noticed leaves the cause as the load's (section 25.2).
+        boolean unnoticed = facts.unseenSinceSpell() && facts.spellAt() - owed.madeAt() >= 0;
+        boolean told = owed.cause() != Cause.OUT_OF_REACH && !unnoticed || facts.playedThere();
         // quickStop is a load's own: a debt out of reach is judged by its own row, until a restore of it is answered.
         boolean again = facts.quickStop() && (owed.cause() != Cause.OUT_OF_REACH || owed.restored());
         return playedThen && told && !facts.otherPressSinceMoving(owed) && !again;
