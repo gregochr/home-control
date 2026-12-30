@@ -41,7 +41,7 @@ class ValuesThroughAWaitingEventTest {
     }
 
     @Test
-    void whereTheQueueCameFromIsNotStoodByOnTheWordOfAnEventThatWaitedThroughALoss() throws Exception {
+    void whereTheQueueCameFromIsNotStoodByOnTheWordOfAnEventThatWaitedThroughALoss() {
         // the first event of the subscription, which the link has not applied when the speaker starts to refuse
         rig.gate.holdAfter(0);
         sends(0);
@@ -50,14 +50,14 @@ class ValuesThroughAWaitingEventTest {
         for (String action : ACTIONS) {
             rig.speaker.fail(action, 403, "");
         }
-        rig.scheduler.advance(Duration.ofMinutes(5));
+        rig.advance(Duration.ofMinutes(5));
         assertThat(rig.room().unknown().names()).as("the loss is real").contains("playback");
         rig.gate.runNext();
 
         LossSpeaker.answers(rig.speaker, "2", 20);
         rig.speaker.answer("GetMediaInfo", SoapAnswers.response("GetMediaInfo", "AVTransport", "<CurrentURI>"
             + "x-rincon-queue:" + FakeIds.PLAYER_1 + "#0</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>"));
-        rig.scheduler.advance(Duration.ofMinutes(5));
+        rig.advance(Duration.ofMinutes(5));
 
         assertThat(rig.room().unknown().names()).contains("item", "streamTitle").doesNotContain("playback");
 
