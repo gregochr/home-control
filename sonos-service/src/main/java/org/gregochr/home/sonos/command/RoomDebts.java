@@ -23,7 +23,7 @@ final class RoomDebts {
 
     /** Whether a new event starts the debt's age again: it has sounded since it was made. */
     private boolean soundedSinceMade() {
-        return room.heardAt != RoomFacts.NEVER && room.heardAt - room.owed.madeAt() >= 0;
+        return room.heardAt != RoomFacts.NEVER && room.heardAt - room.owed.madeAt() > 0;
     }
 
     /** What is counted from the debt's {@code from} starts again. */
