@@ -75,8 +75,10 @@ final class StreamSession {
     }
 
     End run() throws InterruptedException {
-        connection = health.connection();
+        // Cleared before the count is read: a reconnect forced between the two is then either still to be acted on or
+        // already counted, and never thrown away while this session goes on to refuse its own read.
         control.takeForced();
+        connection = health.connection();
         control.touch();
         control.attach(() -> {
             subscriber.cancel();
