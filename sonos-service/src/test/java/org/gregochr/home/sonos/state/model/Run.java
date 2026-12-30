@@ -67,6 +67,8 @@ final class Run {
     private boolean running = true;
     private boolean settling;
     Fault fault;
+    /** Whether finding F1 showed. */
+    boolean silentOnceToldOffline;
     /** How often each kind of "either" was met, and how many members were judged at all. */
     final Map<String, Long> ambiguous = new TreeMap<>();
     long judged;
@@ -144,7 +146,10 @@ final class Run {
         service = new Service();
         InetAddress loopback = InetAddress.getLoopbackAddress();
         List<InetSocketAddress> seeds = world.speakers.stream().map(s -> World.address(s.number)).toList();
-        LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
+        // one household in eight has no address speakers can reach, so eventing is off and the reads are the source
+        oracle.eventing = seed % 8 != 5;
+        LinkSettings settings = new LinkSettings("", oracle.eventing ? Optional.of(loopback) : Optional.empty(),
+            target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), seeds, LinkTimings.production(), Duration.ofSeconds(1),
             Optional.empty());
         service.link = SonosLink.create(settings, new LinkClocks(loop.clock, loop.clock.ticker()), loop, loop,
@@ -358,6 +363,10 @@ final class Run {
             case GROUP -> group(speaker, 1 + (s.player() + value % (World.PLAYERS - 1)) % World.PLAYERS);
             case UNGROUP -> ungroup(speaker);
             case LEAVE -> {
+                Integer anchor = oracle.anchored.get();
+                if (value % 2 == 0 && anchor != null) {
+                    speaker = world.speakers.get(anchor - 1);
+                }
                 if (world.speakers.stream().filter(x -> x.present).count() > 1 && speaker.present) {
                     ungroup(speaker);
                     speaker.present = false;
@@ -641,9 +650,10 @@ final class Run {
         Oracle.Verdict led = oracle.of(Oracle.Svc.AV, c);
         // "a group's shared members while a change of grouping may have been"; a member takes the coordinator's. A
         // member that is not heard itself is open: it "takes the coordinator's members", and what it played is named
-        Oracle.Verdict shared = state.members().size() > 1 ? topology.and(led)
+        // a coordinator's own words are its own whatever the grouping: only a member takes another's
+        Oracle.Verdict shared = c != p ? topology.and(led)
             : led.and(topology.label() == Oracle.Label.KNOWN ? Oracle.Verdict.KNOWN
-                : Oracle.Verdict.either("a room alone while the grouping is unsure"));
+                : Oracle.Verdict.either("the coordinator's own room while the grouping is unsure"));
         if (c != p && own.label() != Oracle.Label.KNOWN) {
             shared = shared.and(Oracle.Verdict.either("member unheard of a heard group"));
         }
@@ -680,11 +690,7 @@ final class Run {
             : media;
         Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
         expected.put("id", Oracle.Verdict.KNOWN);
-        // finding F1, reported: a speaker silent once and never reached is told as offline; counted, not judged
-        PlayerStatus held = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1)));
-        expected.put("online", oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN
-            : !held.reachable().said() && Boolean.FALSE.equals(held.reachable().value())
-                ? Oracle.Verdict.either("F1: never reached, silent once, told as offline") : Oracle.Verdict.UNKNOWN);
+        expected.put("online", oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         expected.put("apiDisabled", oracle.apiAnswered.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         expected.put("coordinator", topology);
         expected.put("members", topology);
@@ -698,6 +704,14 @@ final class Run {
         expected.put("item", media);
         expected.put("streamTitle", title);
         expected.put("art", shared);
+        // finding F1, reported and confirmed: a speaker never reached and silent once is told as offline. It stays
+        // red, but is sorted apart so that it hides nothing else
+        PlayerStatus held = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1)));
+        if (!oracle.contacted.contains(p) && !held.reachable().said()
+            && Boolean.FALSE.equals(held.reachable().value()) && !unknownOf(state).contains("online")) {
+            silentOnceToldOffline = true;
+            expected.remove("online");
+        }
         expect(state, "rooms/" + World.roomKey(p), expected);
     }
 

@@ -144,6 +144,9 @@ final class Oracle {
     /** The anchor's subscription, where it holds one; else whoever's was granted last and is still held. */
     Integer anchor(Svc svc) {
         Integer anchoredOn = anchored.get();
+        if (!eventing) {
+            return anchoredOn;
+        }
         if (anchoredOn != null && subs.containsKey(new Key(anchoredOn, svc))) {
             return anchoredOn;
         }
@@ -198,8 +201,14 @@ final class Oracle {
         }
     }
 
+    /** False where no address of this host can be told to a speaker: "the periodic read is the source". */
+    boolean eventing = true;
+
     /** "A subscription is live: granted, renewed in time, and not one that was granted and then sent nothing." */
     Verdict live(Key key) {
+        if (!eventing) {
+            return offline.contains(key.player()) || refusing.contains(key.player()) ? Verdict.UNKNOWN : Verdict.KNOWN;
+        }
         Sub sub = subs.get(key);
         if (sub == null || offline.contains(key.player()) || refusing.contains(key.player())) {
             return Verdict.UNKNOWN;
@@ -459,8 +468,9 @@ final class Oracle {
             return null;
         }
         Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);
-        long since = Math.max(source.lostNanos, Math.max(source.lastReadNanos, subs.get(new Key(owner, svc)).grantedAt));
-        long wait = source.failures == 0 ? 15 * SECOND
+        long since = Math.max(source.lostNanos,
+            Math.max(source.lastReadNanos, eventing ? subs.get(new Key(owner, svc)).grantedAt : 0));
+        long wait = source.failures == 0 ? eventing ? 15 * SECOND : SWEEP + 30 * SECOND
             : Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND;
         return now.getAsLong() - since > wait ? source.name + " lost by " + source.lossWhy + ", failures="
             + source.failures : null;

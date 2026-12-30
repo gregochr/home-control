@@ -48,6 +48,11 @@ final class Script {
             }
             Kind kind = Kind.values()[k];
             steps.add(step(random, kind));
+            // a failed read of the household's two sources, and the anchor gone before the next ask
+            if ((kind == Kind.FAIL_BROWSE || kind == Kind.FAIL_TOPOLOGY) && random.nextInt(3) == 0) {
+                steps.add(step(random, Kind.FAVOURITES_EDIT));
+                steps.add(step(random, Kind.LEAVE));
+            }
             // trouble falls just after a change of anchor or group, and inside the recovery from it
             if ((kind == Kind.SPEAKER || kind == Kind.GROUP || kind == Kind.LEAVE || kind == Kind.REBOOT)
                     && random.nextBoolean()) {
