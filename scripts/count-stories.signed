@@ -1,5 +1,125 @@
-# The last count the reviewer signed, by seed (version 3, section 16). It changes only with a sign-off.
+# The last count the reviewer signed, by seed, and the ceilings of its excuses (section 16). It changes only with a sign-off.
 signed	5d39674e	183
+ceiling	main	5	a debt open when a run was killed
+ceiling	main	3	a debt that a shutdown could not deliver
+ceiling	main	0	a limit we chose: a leader's own stop told before its leaving
+ceiling	main	15	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
+ceiling	main	20	a limit we chose: a station dead under a restore that was seen opening
+ceiling	main	3	a silence that never reached the speaker, forgotten by a run that was killed
+ceiling	main	13	a station that opens and stops by itself with a report
+ceiling	main	28	a timed-out call lands that nothing could know for ours: its address used up, or a new run
+ceiling	main	0	a timed-out call that lands more than 10 minutes after its send
+ceiling	main	0	asked no more: back going on what is not ours, which ended
+ceiling	main	0	asked no more: chosen, ended by itself after a spell
+ceiling	main	0	asked no more: the speaker came back paused
+ceiling	main	0	asked no more: what the person chose does not open
+ceiling	main	0	not someone's by section 3: a new run
+ceiling	main	16	not someone's by section 3: moved, nobody connected yet
+ceiling	main	9	not someone's by section 3: our relay dropped the listener
+ceiling	main	8	not someone's by section 3: our station failed
+ceiling	main	38	not someone's by section 3: out of reach, nothing sounded since
+ceiling	main	15	unknowable: a lost act, gone before it was seen
+ceiling	main	7	unknowable: a lost pause, found after a play that never arrived
+ceiling	main	12	unknowable: a stop never seen moving since the answer
+ceiling	main	4	unknowable: a stop read after our station failed
+ceiling	main	7	unknowable: a stop read after out of reach, nothing sounded since
+ceiling	main	4	unknowable: the report that it played is still on its way
+ceiling	release	45	a debt open when a run was killed
+ceiling	release	54	a debt that a shutdown could not deliver
+ceiling	release	0	a limit we chose: a leader's own stop told before its leaving
+ceiling	release	15	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
+ceiling	release	20	a limit we chose: a station dead under a restore that was seen opening
+ceiling	release	18	a silence that never reached the speaker, forgotten by a run that was killed
+ceiling	release	13	a station that opens and stops by itself with a report
+ceiling	release	40	a timed-out call lands that nothing could know for ours: its address used up, or a new run
+ceiling	release	0	a timed-out call that lands more than 10 minutes after its send
+ceiling	release	0	asked no more: back going on what is not ours, which ended
+ceiling	release	0	asked no more: chosen, ended by itself after a spell
+ceiling	release	0	asked no more: the speaker came back paused
+ceiling	release	0	asked no more: what the person chose does not open
+ceiling	release	0	not someone's by section 3: a new run
+ceiling	release	16	not someone's by section 3: moved, nobody connected yet
+ceiling	release	9	not someone's by section 3: our relay dropped the listener
+ceiling	release	8	not someone's by section 3: our station failed
+ceiling	release	38	not someone's by section 3: out of reach, nothing sounded since
+ceiling	release	15	unknowable: a lost act, gone before it was seen
+ceiling	release	7	unknowable: a lost pause, found after a play that never arrived
+ceiling	release	12	unknowable: a stop never seen moving since the answer
+ceiling	release	4	unknowable: a stop read after our station failed
+ceiling	release	7	unknowable: a stop read after out of reach, nothing sounded since
+ceiling	release	4	unknowable: the report that it played is still on its way
+ceiling	stale	1	a debt open when a run was killed
+ceiling	stale	1	a debt that a shutdown could not deliver
+ceiling	stale	0	a limit we chose: a leader's own stop told before its leaving
+ceiling	stale	2	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
+ceiling	stale	2	a limit we chose: a station dead under a restore that was seen opening
+ceiling	stale	1	a silence that never reached the speaker, forgotten by a run that was killed
+ceiling	stale	2	a station that opens and stops by itself with a report
+ceiling	stale	91	a timed-out call lands that nothing could know for ours: its address used up, or a new run
+ceiling	stale	32	a timed-out call that lands more than 10 minutes after its send
+ceiling	stale	0	asked no more: back going on what is not ours, which ended
+ceiling	stale	0	asked no more: chosen, ended by itself after a spell
+ceiling	stale	0	asked no more: the speaker came back paused
+ceiling	stale	0	asked no more: what the person chose does not open
+ceiling	stale	0	not someone's by section 3: a new run
+ceiling	stale	2	not someone's by section 3: moved, nobody connected yet
+ceiling	stale	1	not someone's by section 3: our relay dropped the listener
+ceiling	stale	1	not someone's by section 3: our station failed
+ceiling	stale	4	not someone's by section 3: out of reach, nothing sounded since
+ceiling	stale	2	unknowable: a lost act, gone before it was seen
+ceiling	stale	1	unknowable: a lost pause, found after a play that never arrived
+ceiling	stale	2	unknowable: a stop never seen moving since the answer
+ceiling	stale	1	unknowable: a stop read after our station failed
+ceiling	stale	1	unknowable: a stop read after out of reach, nothing sounded since
+ceiling	stale	1	unknowable: the report that it played is still on its way
+ceiling	self	1	a debt open when a run was killed
+ceiling	self	1	a debt that a shutdown could not deliver
+ceiling	self	0	a limit we chose: a leader's own stop told before its leaving
+ceiling	self	2	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
+ceiling	self	2	a limit we chose: a station dead under a restore that was seen opening
+ceiling	self	1	a silence that never reached the speaker, forgotten by a run that was killed
+ceiling	self	234	a station that opens and stops by itself with a report
+ceiling	self	3	a timed-out call lands that nothing could know for ours: its address used up, or a new run
+ceiling	self	0	a timed-out call that lands more than 10 minutes after its send
+ceiling	self	0	asked no more: back going on what is not ours, which ended
+ceiling	self	0	asked no more: chosen, ended by itself after a spell
+ceiling	self	0	asked no more: the speaker came back paused
+ceiling	self	0	asked no more: what the person chose does not open
+ceiling	self	0	not someone's by section 3: a new run
+ceiling	self	2	not someone's by section 3: moved, nobody connected yet
+ceiling	self	1	not someone's by section 3: our relay dropped the listener
+ceiling	self	1	not someone's by section 3: our station failed
+ceiling	self	4	not someone's by section 3: out of reach, nothing sounded since
+ceiling	self	2	unknowable: a lost act, gone before it was seen
+ceiling	self	1	unknowable: a lost pause, found after a play that never arrived
+ceiling	self	2	unknowable: a stop never seen moving since the answer
+ceiling	self	1	unknowable: a stop read after our station failed
+ceiling	self	1	unknowable: a stop read after out of reach, nothing sounded since
+ceiling	self	1	unknowable: the report that it played is still on its way
+ceiling	inside	1	a debt open when a run was killed
+ceiling	inside	1	a debt that a shutdown could not deliver
+ceiling	inside	0	a limit we chose: a leader's own stop told before its leaving
+ceiling	inside	2	a limit we chose: a station dead after a press whose quick stop is used up, nothing seen moving
+ceiling	inside	2	a limit we chose: a station dead under a restore that was seen opening
+ceiling	inside	1	a silence that never reached the speaker, forgotten by a run that was killed
+ceiling	inside	2	a station that opens and stops by itself with a report
+ceiling	inside	3	a timed-out call lands that nothing could know for ours: its address used up, or a new run
+ceiling	inside	0	a timed-out call that lands more than 10 minutes after its send
+ceiling	inside	0	asked no more: back going on what is not ours, which ended
+ceiling	inside	0	asked no more: chosen, ended by itself after a spell
+ceiling	inside	0	asked no more: the speaker came back paused
+ceiling	inside	0	asked no more: what the person chose does not open
+ceiling	inside	0	not someone's by section 3: a new run
+ceiling	inside	2	not someone's by section 3: moved, nobody connected yet
+ceiling	inside	1	not someone's by section 3: our relay dropped the listener
+ceiling	inside	1	not someone's by section 3: our station failed
+ceiling	inside	4	not someone's by section 3: out of reach, nothing sounded since
+ceiling	inside	2	unknowable: a lost act, gone before it was seen
+ceiling	inside	1	unknowable: a lost pause, found after a play that never arrived
+ceiling	inside	2	unknowable: a stop never seen moving since the answer
+ceiling	inside	1	unknowable: a stop read after our station failed
+ceiling	inside	1	unknowable: a stop read after out of reach, nothing sounded since
+ceiling	inside	7	unknowable: the report that it played is still on its way
 red	inside	239	check 4
 red	inside	291	check 4
 red	inside	310	check 4

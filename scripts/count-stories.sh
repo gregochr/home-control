@@ -13,6 +13,11 @@
 # tool failed, a run is missing, short or not of this start, the commit or tree changed during the run, the signed
 # count of a full count is missing or wrong, or a test says other than the script of a limit; then NO total is printed.
 #
+# An unapproved excuse never lowers a count. An excuse is APPROVED for a story only where the signed file holds that run,
+# seed and name. A story that is not red but has an excuse that isn't approved is HELD, and counted as red, if it was
+# red in the signed count or the name is over its ceiling in that run (or has none). The signed file holds the ceilings
+# too: one in the code above the signed one, or not signed at all, is named, and the signed one is used (else 0).
+#
 # It compares the excuses with their ceilings itself. It takes no seeds, faults or Maven arguments from outside for a
 # full count, nor from the environment. Run it under whatever lock builds need.
 # ============================================================================
@@ -188,6 +193,12 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
     -v floor="$FLOOR" -v prove_list="$PROVES" '
     function fatal(what) { fatals[++nfatal] = what }
     function broken(what) { breaks[++nbroken] = what }
+    # The ceiling that counts: the one in the code, never above the signed one; none signed or none listed is 0.
+    function in_force(r, name,    most) {
+        most = ((r, name) in signed_ceiling) ? signed_ceiling[r, name] + 0 : 0
+        if (!((r, name) in ceiling)) return 0
+        return ceiling[r, name] + 0 < most ? ceiling[r, name] + 0 : most
+    }
     # A limit the script finds broken: the test of that run must say the same, and nothing else.
     function limit(r, what) {
         broken(r ": " what)
@@ -223,6 +234,12 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
     FILENAME == ARGV[5] {
         split($0, s, "\t")
         if (s[1] == "signed") { signed_at = s[2]; signed_red = s[3] }
+        else if (s[1] == "ceiling") {
+            if (!(s[2] in is_run)) fatal("the signed count names a run that is not: " s[2])
+            if (s[3] !~ /^[0-9]+$/) fatal("the signed count has a ceiling that is no number: " s[2] " " s[4])
+            if ((s[2], s[4]) in signed_ceiling) fatal("the signed count has a ceiling twice: " s[2] " " s[4])
+            signed_ceiling[s[2], s[4]] = s[3]
+        }
         else if (s[1] == "red" || s[1] == "excused") {
             if (!(s[2] in is_run)) fatal("the signed count names a run that is not: " s[2])
             if (s[3] !~ /^[0-9]+$/ || s[3] + 0 >= planned[s[2]] + 0)
@@ -375,24 +392,34 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             }
             if (red[r]) broken(r ": " red[r] " red")
         }
+        if (signed_at != "") {
+            hold()
+            unsigned_ceilings()
+        }
+        for (i = 1; i <= nruns; i++) {
+            r = order[i]
+            if ((r in want) && nheld_in[r]) broken(r ": " nheld_in[r] " held (excused, but not approved)")
+        }
         if (dirty != "") {
             if (part == "") broken("the tree is dirty")
             else unproven = unproven "\n  the tree is dirty"
         }
 
         print ""
-        printf "%-8s %7s %7s %7s %5s %7s %7s %7s %7s %8s %5s\n", "run", "planned", "played", "crashed", "red",
-            "check 1", "check 2", "check 3", "check 4", "too-late", "other"
+        printf "%-8s %7s %7s %7s %5s %5s %7s %7s %7s %7s %8s %5s\n", "run", "planned", "played", "crashed", "red",
+            "held", "check 1", "check 2", "check 3", "check 4", "too-late", "other"
         split("check 1;check 2;check 3;check 4;too-late;other", c, ";")
         for (i = 1; i <= nruns; i++) {
             r = order[i]
             if (!(r in want)) continue
-            row(r, seed == "" ? planned[r] : 1, played[r], crashed[r], red[r], bycheck[r, c[1]], bycheck[r, c[2]],
-                bycheck[r, c[3]], bycheck[r, c[4]], bycheck[r, c[5]], bycheck[r, c[6]])
-            T[1] += seed == "" ? planned[r] : 1; T[2] += played[r]; T[3] += crashed[r]; T[4] += red[r]
-            for (j = 1; j <= 6; j++) T[4 + j] += bycheck[r, c[j]]
+            row(r, seed == "" ? planned[r] : 1, played[r], crashed[r], red[r] + nheld_in[r], nheld_in[r],
+                bycheck[r, c[1]], bycheck[r, c[2]], bycheck[r, c[3]], bycheck[r, c[4]], bycheck[r, c[5]],
+                bycheck[r, c[6]])
+            T[1] += seed == "" ? planned[r] : 1; T[2] += played[r]; T[3] += crashed[r]; T[4] += red[r] + nheld_in[r]
+            T[5] += nheld_in[r]
+            for (j = 1; j <= 6; j++) T[5 + j] += bycheck[r, c[j]]
         }
-        if (part == "") row("total", T[1], T[2], T[3], T[4], T[5], T[6], T[7], T[8], T[9], T[10])
+        if (part == "") row("total", T[1], T[2], T[3], T[4], T[5], T[6], T[7], T[8], T[9], T[10], T[11])
 
         print ""
         for (i = 1; i <= nruns; i++) {
@@ -405,6 +432,8 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         for (i = 1; i <= nruns; i++) if (kinds[order[i]] != "") print substr(kinds[order[i]], 2)
         print "red seeds:"
         for (i = 1; i <= nred; i++) print "  " reds[i]
+        print "held seeds:"
+        for (i = 1; i <= nheld; i++) print "  " held_lines[i]
         print "excused seeds:"
         for (i = 1; i <= nexcused; i++) print "  " excuses[i]
         difference()
@@ -419,11 +448,43 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
     }
     function ceilings_of(name,    j, out) {
         for (j = 1; j <= nruns; j++)
-            if (order[j] in want) out = out (out == "" ? "" : " ") (((order[j], name) in ceiling) ? ceiling[order[j], name] : "none")
+            if (order[j] in want) out = out (out == "" ? "" : " ") (((order[j], name) in ceiling) \
+                ? (signed_at == "" ? ceiling[order[j], name] : in_force(order[j], name)) : "none")
         return out
     }
-    function row(name, a, b, c1, d, e, f1, g, h, i1, j) {
-        printf "%-8s %7d %7d %7d %5d %7d %7d %7d %7d %8d %5d\n", name, a, b, c1, d, e, f1, g, h, i1, j
+    function row(name, a, b, c1, d, held_too, e, f1, g, h, i1, j) {
+        printf "%-8s %7d %7d %7d %5d %5d %7d %7d %7d %7d %8d %5d\n", name, a, b, c1, d, held_too, e, f1, g, h, i1, j
+    }
+    # The stories that are not red only by an excuse nobody has approved.
+    function hold(    i, j, r, k, p, name, line, t) {
+        for (k in now_excused) {
+            split(k, p, SUBSEP)
+            r = p[1]; name = p[3]
+            if (!(r in want) || ((r, p[2] + 0) in now_red) || (k in was_excused)) continue
+            if (!((r, p[2] + 0) in was_red) && excused[name, r] <= in_force(r, name)) continue
+            if (!((r, p[2] + 0) in is_held)) nheld_in[r]++
+            is_held[r, p[2] + 0] = 1
+            line = r " seed " p[2] ": " name ((r, p[2] + 0) in was_red ? " (was red: " was_red[r, p[2] + 0] ")" : "")
+            held_lines[++nheld] = line
+        }
+        for (i = 2; i <= nheld; i++)
+            for (j = i; j > 1 && held_lines[j - 1] > held_lines[j]; j--) {
+                t = held_lines[j]; held_lines[j] = held_lines[j - 1]; held_lines[j - 1] = t
+            }
+    }
+    function unsigned_ceilings(    i, k, p, r, list, m, j, t) {
+        m = 0
+        for (k in ceiling) {
+            split(k, p, SUBSEP)
+            r = p[1]
+            if (!(r in want)) continue
+            if (!(k in signed_ceiling)) list[++m] = r ": a ceiling that is not signed: " p[2] " " ceiling[k]
+            else if (ceiling[k] + 0 > signed_ceiling[k] + 0)
+                list[++m] = r ": a ceiling above the signed one: " p[2] " " ceiling[k] " > " signed_ceiling[k]
+        }
+        for (i = 2; i <= m; i++)
+            for (j = i; j > 1 && list[j - 1] > list[j]; j--) { t = list[j]; list[j] = list[j - 1]; list[j - 1] = t }
+        for (i = 1; i <= m; i++) broken(list[i])
     }
     function difference(    k, p, green, fresh, other) {
         print ""
@@ -432,12 +493,16 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         for (k in was_red) {
             split(k, p, SUBSEP)
             if (!(p[1] in want) || (seed != "" && p[2] + 0 != seed + 0)) continue
-            if (!(k in now_red)) green = green " " p[1] ":" p[2]
+            if (!(k in now_red)) { if (!(k in is_held)) green = green " " p[1] ":" p[2] }
             else if (now_red[k] != was_red[k]) other = other " " p[1] ":" p[2] " (" was_red[k] " -> " now_red[k] ")"
         }
         for (k in now_red) {
             split(k, p, SUBSEP)
             if (!(k in was_red)) fresh = fresh " " p[1] ":" p[2] " (" now_red[k] ")"
+        }
+        for (k in is_held) {
+            split(k, p, SUBSEP)
+            if (!(k in was_red)) fresh = fresh " " p[1] ":" p[2] " (held)"
         }
         print "  green:" sorted(green)
         print "  newly red:" sorted(fresh)

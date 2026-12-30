@@ -78,6 +78,14 @@ do
             awk 'BEGIN { for (i = 100; i < 300; i++) printf "excused\t%d\ta plenty\n", i }'
         fi
         if says "many:$run"; then printf 'fault\tstories with any excuse: 202, at most 5 in 100 (200)\n'; fi
+        # A new name takes story 5: at ceiling 0 as its test says, or with the ceiling raised in the test code.
+        if says "take:$run" || says "take-raised:$run"; then printf 'excused\t5\ta new name\n'; fi
+        if says "take:$run"; then printf 'ceiling\ta new name\t0\nfault\tover its ceiling: a new name 1 > 0\n'; fi
+        if says "take-raised:$run"; then printf 'ceiling\ta new name\t5\n'; fi
+        if says "grab:$run"; then printf 'excused\t5\ta debt that a shutdown could not deliver\n'; fi
+        if says "grab-unlisted:$run"; then
+            printf 'excused\t5\ta name of my own\nfault\tan excuse not listed: a name of my own (1)\n'
+        fi
         if says "claims:$run"; then printf 'fault\tover its ceiling: a plenty 9 > 4\n'; fi
         if [ "$run" = inside ] && ! says "no-kinds:$run"; then
             for kind in Seen Offline SoundBegins Judged Joined Regrouped Check; do
@@ -107,7 +115,7 @@ do
         if says "garbled:$run"; then printf 'story 12 half a li'; printf '\n'; fi
         says "cut:$run" || printf 'end\t%s\n' "$run"
     } > "$dir/$run.tsv"
-    for f in red over unlisted many claims red-twice red-nowhere too-late crash red-proof; do
+    for f in take grab-unlisted red over unlisted many claims red-twice red-nowhere too-late crash red-proof; do
         if says "$f:$run"; then red=1; fi
     done
     says "fails-alone:$run" && red=1
@@ -130,7 +138,16 @@ exit "$failed"
 FAKE
 chmod +x "$REPO/mvnw"
 : > "$REPO/scenario"
-printf 'signed\tbase\t0\n' > "$REPO/scripts/count-stories.signed"
+# The signed ceilings of the made-up runs: what their results say.
+ceilings() {
+    local run
+    for run in main stale release self inside; do
+        printf 'ceiling\t%s\t4\ta debt that a shutdown could not deliver\n' "$run"
+        printf 'ceiling\t%s\t4\ta limit we chose: a station\n' "$run"
+        printf 'ceiling\t%s\t4000\ta plenty\n' "$run"
+    done
+}
+{ printf 'signed\tbase\t0\n'; ceilings; } > "$REPO/scripts/count-stories.signed"
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m base
 
@@ -328,6 +345,7 @@ git -C "$REPO" reset -q --hard HEAD~4
 # Against a signed count, by seed: seed 5 was red of another check, seed 9 is green now, seed 6 is new.
 {
     printf '# a comment\nsigned\tabc123\t3\n'
+    ceilings
     printf 'red\tmain\t5\tcheck 1\nred\tmain\t9\tcheck 3\nred\tmain\t10\tcheck 4\n'
     printf 'excused\tmain\t1\ta debt that a shutdown could not deliver\n'
     printf 'excused\tmain\t7\ta debt that a shutdown could not deliver\n'
@@ -337,8 +355,10 @@ git -C "$REPO" commit -q -m signed
 ARGS=()
 count red:main too-late:main over:main
 assert_contains "signed: says which count" "$OUT" "against the signed count of abc123 (3 red):"
-assert_contains "signed: turned green" "$OUT" "  green: main:10, main:9"
-assert_contains "signed: newly red" "$OUT" "  newly red: main:6 (too-late)"
+# Seed 10 has an excuse nobody signed, of a name over its ceiling: held, not green.
+assert_contains "signed: turned green" "$OUT" "  green: main:9"
+assert_contains "signed: newly red" "$OUT" \
+    "  newly red: main:11 (held), main:12 (held), main:13 (held), main:6 (too-late)"
 assert_contains "signed: another check" "$OUT" "  another check: main:5 (check 1 -> check 2)"
 assert_contains "signed: newly excused counted" "$OUT" "  newly excused: 13"
 assert_contains "signed: newly excused and was red" "$OUT" \
@@ -349,6 +369,10 @@ assert_not_contains "signed: the signed excuse is not new" "$OUT" \
     "    main seed 1: a debt that a shutdown could not deliver"
 assert_contains "signed: an excuse beside its signed count" "$OUT" \
     "a debt that a shutdown could not deliver (4 4 4 4 4) signed: 2 0 0 0 0"
+assert_contains "signed: an approved excuse of a name over its ceiling is not held" "$OUT" \
+    "  main seed 10: a debt that a shutdown could not deliver (was red: check 4)"
+assert_not_contains "signed: the approved one is not held" "$OUT" \
+    "  main seed 1: a debt that a shutdown could not deliver (was"
 ARGS=(--run stale)
 count none
 assert_not_contains "signed, one run: nothing said of the others" "$OUT" "main:9"
@@ -358,6 +382,79 @@ git -C "$REPO" commit -q -m bad
 ARGS=()
 refused "a signed count that cannot be read" "the signed count has a line that cannot be read" none
 git -C "$REPO" reset -q --hard HEAD~2
+
+# An excuse nobody has approved lowers no count. Signed: story 5 of main is red, and nothing excuses it.
+# signed_as LINE... : commits a signed count with those lines after its ceilings.
+signed_as() {
+    { printf 'signed\tx\t1\nred\tmain\t5\tcheck 2\n'; ceilings; [ $# -eq 0 ] || printf '%b\n' "$@"; } \
+        > "$REPO/scripts/count-stories.signed"
+    git -C "$REPO" commit -q -am signed-one
+}
+# total_is DESCRIPTION RED HELD : the total's red and held.
+total_is() {
+    assert_contains "$1: total $2 red, $3 held" "$OUT" "$(printf 'total       9200    9200       0 %5d %5d' "$2" "$3")"
+}
+signed_as
+
+count take:main
+assert_eq "a new name at ceiling 0 takes a red story: exit 1" 1 "$RC"
+total_is "a new name takes a red story" 1 1
+assert_contains "a held story: by name and the check it was red by" "$OUT" \
+    "  main seed 5: a new name (was red: check 2)"
+assert_contains "a held story: said in words" "$OUT" "main: 1 held (excused, but not approved)"
+assert_eq "a held story: not listed as green" "  green:" "$(printf '%s\n' "$OUT" | grep '^  green:')"
+
+count take-raised:main
+assert_eq "its ceiling raised in the test code: exit 1" 1 "$RC"
+total_is "a raised ceiling" 1 1
+assert_contains "a raised ceiling: named" "$OUT" "main: a ceiling that is not signed: a new name 5"
+
+count grab:main
+assert_eq "an approved name on a story it was not signed for: exit 1" 1 "$RC"
+total_is "an approved name, another story" 1 1
+
+count grab-unlisted:main
+assert_eq "an unlisted name takes a red story: exit 1" 1 "$RC"
+total_is "an unlisted name" 1 1
+
+count none
+assert_eq "a story really cured: exit 0" 0 "$RC"
+total_is "a story really cured" 0 0
+assert_contains "a cured story: green" "$OUT" "  green: main:5"
+
+count red:main grab:main
+assert_eq "red and excused: exit 1" 1 "$RC"
+total_is "red and excused, counted once" 1 0
+
+ARGS=(--run main)
+count take:main
+assert_eq "one run, a held story: exit 1" 1 "$RC"
+assert_contains "one run: the held story" "$OUT" "main: 1 held (excused, but not approved)"
+assert_not_contains "one run, held: no total" "$OUT" "total  "
+ARGS=()
+git -C "$REPO" reset -q --hard HEAD~1
+
+signed_as 'excused\tmain\t5\ta debt that a shutdown could not deliver'
+count grab:main
+assert_eq "an approved story and name: exit 0" 0 "$RC"
+total_is "an approved excuse" 0 0
+git -C "$REPO" reset -q --hard HEAD~1
+
+# A signed ceiling below the one in the code is the one that counts.
+{ printf 'signed\tx\t0\n'; ceilings | sed 's/^\(ceiling\tmain\t\)4\t/\11\t/'; } > "$REPO/scripts/count-stories.signed"
+git -C "$REPO" commit -q -am lower-signed
+count none
+assert_eq "a signed ceiling below the code's: exit 1" 1 "$RC"
+total_is "a signed ceiling below the code's, not over it" 0 0
+assert_contains "a signed ceiling below the code's: named" "$OUT" \
+    "main: a ceiling above the signed one: a debt that a shutdown could not deliver 4 > 1"
+count over:main
+total_is "over the signed ceiling, under the code's: its unsigned stories are held" 5 5
+git -C "$REPO" reset -q --hard HEAD~1
+printf 'signed\tx\t0\nceiling\tmain\t1\ta\nceiling\tmain\t2\ta\n' > "$REPO/scripts/count-stories.signed"
+git -C "$REPO" commit -q -am twice-ceiling
+refused "a signed ceiling twice" "the signed count has a ceiling twice: main a" none
+git -C "$REPO" reset -q --hard HEAD~1
 
 : > "$REPO/untracked.java"
 count none
