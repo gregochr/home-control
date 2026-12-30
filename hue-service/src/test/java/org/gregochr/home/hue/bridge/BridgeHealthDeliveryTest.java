@@ -339,4 +339,14 @@ class BridgeHealthDeliveryTest {
 
         assertThat(listener.stream()).as("only what was heard before").containsExactly("heard");
     }
+
+    @Test
+    void aBridgeFoundStartingWhileTheStreamIsBelievedLiveHasTheStreamSaidLost() {
+        BridgeKit.caughtUp(health);
+        assertThat(listener.stream()).containsExactly("heard");
+
+        health.record(unreachable(Reason.BOOTING));
+
+        assertThat(listener.stream()).containsExactly("heard", "lost");
+    }
 }

@@ -233,4 +233,18 @@ class StreamControlTest {
         assertThat(cancels).hasValue(1);
         assertThat(starts).hasValue(1);
     }
+
+    @Test
+    void aTaskSetBeforeTheNextTakeRunsOnceAndAheadOfTheLook() {
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
+        AtomicInteger runs = new AtomicInteger();
+        control.beforeNextTake(() -> {
+            runs.incrementAndGet();
+            control.force();
+        });
+
+        assertThat(control.takeForced()).as("what the task forced is seen by this take").isTrue();
+        assertThat(control.takeForced()).isFalse();
+        assertThat(runs).hasValue(1);
+    }
 }

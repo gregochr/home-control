@@ -34,6 +34,7 @@ class ReconciledValuesTest {
     private final List<Boolean> laterToldAsLost = new ArrayList<>();
     private int losses;
     private Runnable atTheLoss = () -> { };
+    private boolean keyRefused;
     private volatile Runnable atTheView = () -> { };
     private final BridgeHealth health = new BridgeHealth(new BridgeStatusListener() {
         @Override
@@ -46,6 +47,8 @@ class ReconciledValuesTest {
 
         @Override
         public void keyRejected(boolean rejected) {
+            // the reads that follow it succeed, and say the key is good again
+            keyRefused |= rejected;
         }
 
         @Override
@@ -217,5 +220,14 @@ class ReconciledValuesTest {
         assertThat(cache.version()).as("the difference was merged").isGreaterThan(before);
         assertThat(losses).isZero();
         assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void aReadThatIsRefusedTheKeyIsNotedByTheBridgesHealth() {
+        rig.fake.serveAlways(ROOM, FakeBridge.json(403, "{}"));
+
+        reconciler.runTopology();
+
+        assertThat(keyRefused).isTrue();
     }
 }

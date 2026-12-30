@@ -108,6 +108,20 @@ class BridgeNoticesTest {
     }
 
     @Test
+    void nothingQueuedIsReadForAListenerThatIsClosed() {
+        List<String> read = new ArrayList<>();
+        notices.changed(() -> {
+            read.add("view");
+            return CacheView.empty();
+        });
+
+        notices.close();
+        notices.deliver();
+
+        assertThat(read).isEmpty();
+    }
+
+    @Test
     void aListenerClosedWhileItIsToldHearsNothingMore() {
         atTheLoss.add(() -> {
             notices.tell(listener -> listener.online(false));

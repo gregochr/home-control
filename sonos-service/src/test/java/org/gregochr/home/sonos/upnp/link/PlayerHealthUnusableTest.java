@@ -109,4 +109,14 @@ class PlayerHealthUnusableTest {
 
         assertThat(unusable).containsExactly(ONE);
     }
+
+    @Test
+    void aTopologyThatNamesEveryTrackedPlayerTellsOfNoneGone() {
+        online(ONE);
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(ONE));
+
+        assertThat(told).isEmpty();
+    }
 }
