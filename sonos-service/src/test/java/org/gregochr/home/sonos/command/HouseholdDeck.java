@@ -241,6 +241,25 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         }
     }
 
+    /**
+     * Draws whether, and when, a leaving's own STOPPED is told (see {@link EveningRoom#regroups}), and tells the
+     * diaries where section 21 lets the leaving silence more than the leaver.
+     */
+    int leftStop(EveningRoom leaver, EveningRoom heir, boolean sounded, boolean stays) {
+        int stop = next(Draw.LEAVE_STOP, Weights.LEAVE_STOP_TOLD);
+        if (stop == 1 && !moving(heir)) {
+            diaries.get(heir.number).leadersStopMayHold(t);
+        }
+        if (sounded) {
+            diaries.get(heir.number).tookOverMoving(t);
+        }
+        // The room that keeps the debt of a split pair, if its STOPPED reaches the service at all.
+        if (stays && !sounded && (leaver.reachable || stop != 0)) {
+            diaries.get(leaver.number).leadersStopMayHold(t);
+        }
+        return stop;
+    }
+
     void move(EveningRoom room) {
         if (!room.reachable || !sounding(room) || !EveningRoom.direct(room.address)) {
             return;
@@ -248,6 +267,7 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
         Address target = EveningRoom.key(room.address).equals("radio") ? Address.RADIO_RELAY : Address.SECOND_RELAY;
         boolean timesOut = chance(Draw.ANSWERS, Weights.MOVE_TIMES_OUT);
         trace(room, "moved to the relay" + (timesOut ? ", times out" : ""));
+        diaries.get(room.number).anew(false);
         long load = room.sent(By.MOVE, target, RoomFacts.NEVER, t);
         if (timesOut) {
             lands(room, target);
