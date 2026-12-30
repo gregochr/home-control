@@ -51,7 +51,6 @@ final class Excuses {
     // --- Silences the diary stops asking about for a reason that is not a person's act (section 15).
 
     static final String CHOSE_WHAT_DOES_NOT_OPEN = "asked no more: what the person chose does not open";
-    static final String BACK_PAUSED = "asked no more: the speaker came back paused";
     static final String THEIRS_ENDED_SETTLING = "asked no more: back going on what is not ours, which ended";
     static final String THEIRS_ENDED_AFTER_A_SPELL = "asked no more: chosen, ended by itself after a spell";
 
@@ -65,7 +64,7 @@ final class Excuses {
     /** The most stories of each run that each name may touch (the reviewer's table, eighth round). */
     private static final Map<String, List<Integer>> CEILINGS = Map.ofEntries(
         // No ceiling is agreed for these four yet: any story with one is over. No story has a new run's.
-        Map.entry(CHOSE_WHAT_DOES_NOT_OPEN, NONE), Map.entry(BACK_PAUSED, NONE),
+        Map.entry(CHOSE_WHAT_DOES_NOT_OPEN, NONE),
         Map.entry(THEIRS_ENDED_SETTLING, NONE), Map.entry(THEIRS_ENDED_AFTER_A_SPELL, NONE),
         Map.entry(NOT_SOMEONES + NEW_RUN, NONE), Map.entry(LEADERS_STOP, NONE),
         Map.entry(LANDS_LATE, List.of(0, 0, 32, 0, 0)),

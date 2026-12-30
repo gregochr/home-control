@@ -228,8 +228,8 @@ final class Household extends HouseholdDeck {
         }
         trace(room, "back " + doing + " " + room.address);
         settlesLater(room, doing, holds);
-        if (doing == PAUSED && holds) {
-            diaries.get(room.number).wantsNothing(Excuses.BACK_PAUSED, t);
+        if (doing == PAUSED && holds && diaries.get(room.number).theirs(room.address)) {
+            diaries.get(room.number).wantsNothing();
         }
         room.report(stationAlive(room), t);
         book.voidedByWord(room.name());
