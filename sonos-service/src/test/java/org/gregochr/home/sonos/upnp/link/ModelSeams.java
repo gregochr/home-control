@@ -56,18 +56,6 @@ public final class ModelSeams {
         set(client, "exchange", new DeadlineExchange(network, MAX_BODY));
     }
 
-    /** For reading a fault by hand only: what the sources ask to have read, and what they take for live. */
-    public static void logAsks(SonosLink link, java.util.function.Consumer<String> log) {
-        Object sources = get(get(link, "core"), "sources");
-        @SuppressWarnings("unchecked")
-        java.util.function.Consumer<LinkKey> ask = (java.util.function.Consumer<LinkKey>) get(sources, "ask");
-        java.util.function.Consumer<LinkKey> logged = key -> {
-            log.accept("asks " + key.service() + " p" + (FakeIds.PLAYERS.indexOf(key.player().uuid()) + 1));
-            ask.accept(key);
-        };
-        set(sources, "ask", logged);
-    }
-
     /** A sweep's check of one player, asked as the sweep's thread would between two turns of the listeners. */
     public void check(PlayerId player) {
         Object checks = get(get(link, "recovery"), "checks");

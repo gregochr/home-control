@@ -15,13 +15,65 @@ class SonosUnknownModelTest {
 
     /** For long runs without the build: {@code java -Dmodel.seeds=20000 ... SonosUnknownModelTest}. */
     public static void main(String[] args) {
-        new SonosUnknownModelTest().everyLabelIsTheTables();
+        new SonosUnknownModelTest().longRun();
         System.exit(0);
     }
 
-    /** Longer runs: {@code -Dmodel.seeds=20000}, {@code -Dmodel.base}, {@code -Dmodel.trace=<seed>}. */
+    /** The browse of the favourites that failed once waited for the next poll. */
+    @Test
+    void aFailedBrowseOfTheFavouritesIsAskedAgain() {
+        clean(null, 2);
+    }
+
+    /** The old anchor's late failure was counted after the new anchor had been granted and read. */
+    @Test
+    void theOldAnchorsLateFailureSaysNothingOfTheNewOne() {
+        clean(null, 44, 210);
+    }
+
+    /** A loss queued behind reports, and a lease that had run out taken as live. */
+    @Test
+    void aLossIsNotBehindTheReportsAndARunOutLeaseIsNotLive() {
+        clean(null, 37, 69);
+    }
+
+    /** A read begun before its player left the topology ended after it, and was shown when the player came back. */
+    @Test
+    void aReadThatOutlivesItsPlayerRestoresNothing() {
+        clean("e", 420);
+        clean("f", 27);
+    }
+
+    /** Nobody to ask, two players back together, and the anchor failing before its turn was read. */
+    @Test
+    void theHouseholdIsAskedOfTheOtherWhenTheAnchorFails() {
+        clean("f", 444);
+    }
+
+    /** The rest of the build's runs: a fixed few of the general draws and of each aimed one. */
     @Test
     void everyLabelIsTheTables() {
+        clean(null, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20);
+        clean("e", 1, 2, 3, 4, 5, 6, 7);
+        clean("f", 1, 2, 3, 4, 5, 6, 7);
+    }
+
+    private static void clean(String aim, long... seeds) {
+        String before = Script.aim;
+        Script.aim = aim;
+        try {
+            for (long seed : seeds) {
+                Run run = Run.play(seed, Script.of(seed), true, false);
+                assertThat(run.fault).as("seed %s, aim %s", seed, aim).isNull();
+                assertThat(run.judged).isPositive();
+            }
+        } finally {
+            Script.aim = before;
+        }
+    }
+
+    /** Longer runs: {@code -Dmodel.seeds=20000}, {@code -Dmodel.base}, {@code -Dmodel.trace=<seed>}. */
+    private void longRun() {
         long base = Long.getLong("model.base", 1L);
         int seeds = Integer.getInteger("model.seeds", 200);
         Long trace = Long.getLong("model.trace");

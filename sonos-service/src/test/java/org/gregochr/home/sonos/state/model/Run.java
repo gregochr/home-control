@@ -153,7 +153,7 @@ final class Run {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         List<InetSocketAddress> seeds = world.speakers.stream().map(s -> World.address(s.number)).toList();
         // one household in eight has no address speakers can reach, so eventing is off and the reads are the source
-        oracle.eventing = Script.AIM == null && seed % 8 != 5;
+        oracle.eventing = Script.aim == null && seed % 8 != 5;
         LinkSettings settings = new LinkSettings("", oracle.eventing ? Optional.of(loopback) : Optional.empty(),
             target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), seeds, LinkTimings.production(), Duration.ofSeconds(1),
@@ -162,9 +162,6 @@ final class Run {
             new FakeSsdpChannel(loop.clock), new SpeakerAddresses(),
             address -> address.getPort() > 1400 && address.getPort() <= 1400 + World.PLAYERS);
         service.seams = ModelSeams.over(service.link, () -> new FakeHttp(world::handle));
-        if (Boolean.getBoolean("model.who")) {
-            ModelSeams.logAsks(service.link, world::log);
-        }
         if (hubCapacity > 0) {
             service.seams.hubCapacity(hubCapacity);
         }
@@ -189,15 +186,6 @@ final class Run {
                 if (hubCapacity > 0 && method.getName().equals("lost")) {
                     // a change dropped by a full queue cannot be seen from outside: taken as the link tells it
                     dropped(args[0]);
-                }
-                if (Boolean.getBoolean("model.who") && args != null && args[0] instanceof PlayerId id) {
-                    world.log("told " + method.getName() + " p" + (FakeIds.PLAYERS.indexOf(id.uuid()) + 1) + " "
-                        + (args.length > 1 && args[args.length - 1] instanceof org.gregochr.home.sonos.device.PlayerReport r
-                            ? r.source() + " " + r.avTransportUri() + " enq=" + r.enqueuedUri() : ""));
-                }
-                if (Boolean.getBoolean("model.who") && args != null && !(args[0] instanceof PlayerId)) {
-                    world.log("told " + method.getName() + " " + (args[0] instanceof Long ? args[0]
-                        : args[0].getClass().getSimpleName() + (method.getName().equals("lost") ? args[0] : "")));
                 }
                 hook("heard " + method.getName());
                 return null;
@@ -264,9 +252,6 @@ final class Run {
     }
 
     private void tell(int player, PlayerStatus status) {
-        if (Boolean.getBoolean("model.who")) {
-            world.log("status p" + player + " reachable=" + status.reachable() + " refuses=" + status.refuses());
-        }
         oracle.status(player, status.reachable().said() ? status.reachable().value() : null,
             status.refuses().said() ? status.refuses().value() : null);
     }
@@ -429,7 +414,7 @@ final class Run {
             story.accept(where);
             return;
         }
-        if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(Script.AIM == null ? 9 : 3) != 0) {
+        if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(Script.aim == null ? 9 : 3) != 0) {
             return;
         }
         depth++;
@@ -437,10 +422,10 @@ final class Run {
             for (int i = random.nextInt(3); i >= 0; i--) {
                 // aimed: what a read is held across is the player going and coming, and the queue running
                 int[] aimed = {0, 0, 0, 7, 7, 13, 13, 14, 15, 15};
-                int what = Script.AIM == null ? random.nextInt(18) : aimed[random.nextInt(aimed.length)];
+                int what = Script.aim == null ? random.nextInt(18) : aimed[random.nextInt(aimed.length)];
                 // between two turns of the listeners, the anchor may be taken away by another thread
                 if (where.equals("heard statusChanged") && anchor() != null
-                        && random.nextInt("f".equals(Script.AIM) ? 2 : 6) == 0) {
+                        && random.nextInt("f".equals(Script.aim) ? 2 : 6) == 0) {
                     what = 18 + random.nextInt(2);
                 }
                 world.log("  [during " + where + "] " + what);
@@ -616,7 +601,7 @@ final class Run {
     /** Time passes; the service's work is run as each timer falls due, unless it stalls meanwhile. */
     private void advance(int value) {
         // aimed runs keep within a sweep or two, so that a seed is cheap
-        Duration left = Duration.ofSeconds(SPANS[value % (Script.AIM == null ? SPANS.length : SPANS.length - 3)]);
+        Duration left = Duration.ofSeconds(SPANS[value % (Script.aim == null ? SPANS.length : SPANS.length - 3)]);
         if (value % 1000 >= 900) {
             loop.advance(left);
             return;
@@ -684,7 +669,7 @@ final class Run {
             world.changed(x, Oracle.Svc.AV, true);
             world.changed(x, Oracle.Svc.RC, false);
         });
-        for (int i = 0; i < (Script.AIM == null ? 130 : 95) && fault == null; i++) {
+        for (int i = 0; i < (Script.aim == null ? 130 : 95) && fault == null; i++) {
             elapse(Duration.ofSeconds(i < 60 ? 2 : 10), true);
             deliverAll();
             drain();

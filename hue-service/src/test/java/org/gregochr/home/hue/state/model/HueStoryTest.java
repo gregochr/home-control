@@ -37,7 +37,7 @@ class HueStoryTest {
     void aCorrectionIsNotToldAsKnownWhileTheReadThatFoundItGoesOn() {
         Map<String, String> before = new LinkedHashMap<>();
         Map<String, String> after = new LinkedHashMap<>();
-        HueRun.tell(run -> {
+        HueStory.tell(run -> {
             run.turn(() -> {
                 before.putAll(run.said("on"));
                 run.quietly(1);
@@ -67,7 +67,7 @@ class HueStoryTest {
         AtomicBoolean reading = new AtomicBoolean();
         AtomicBoolean published = new AtomicBoolean();
         AtomicBoolean stood = new AtomicBoolean();
-        HueRun.tell(run -> {
+        HueStory.tell(run -> {
             run.turn(() -> {
                 run.at(where -> {
                     if (run.besideTheLoop()) {

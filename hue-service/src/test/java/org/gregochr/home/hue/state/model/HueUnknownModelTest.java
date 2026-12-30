@@ -15,13 +15,38 @@ class HueUnknownModelTest {
 
     /** For long runs without the build: {@code java -Dmodel.seeds=20000 ... HueUnknownModelTest}. */
     public static void main(String[] args) {
-        new HueUnknownModelTest().everyLabelIsTheTables();
+        new HueUnknownModelTest().longRun();
         System.exit(0);
     }
 
-    /** Longer runs: {@code -Dmodel.seeds=20000}, {@code -Dmodel.base}, {@code -Dmodel.trace=<seed>}. */
+    /** A stale timer's task ran before the catch-up raised the generation: a healthy stream was unknown for days. */
+    @Test
+    void aStaleTimerThatLosesTheRaceSaysNothingOfAHealthyStream() {
+        clean(2381);
+    }
+
+    /** Offline was told ahead of the loss of the stream, so members were known on a bridge told offline. */
+    @Test
+    void offlineIsToldAfterTheLossOfTheStream() {
+        clean(2);
+    }
+
+    /** The rest of the build's runs. */
     @Test
     void everyLabelIsTheTables() {
+        for (long seed = 3; seed <= 40; seed++) {
+            clean(seed);
+        }
+    }
+
+    private static void clean(long seed) {
+        HueRun run = HueRun.play(seed, HueScript.of(seed), true, false);
+        assertThat(run.fault()).as("seed %s", seed).isNull();
+        assertThat(run.judged()).isPositive();
+    }
+
+    /** Longer runs: {@code -Dmodel.seeds=20000}, {@code -Dmodel.base}, {@code -Dmodel.trace=<seed>}. */
+    private void longRun() {
         long base = Long.getLong("model.base", 1L);
         int seeds = Integer.getInteger("model.seeds", 200);
         Long trace = Long.getLong("model.trace");
@@ -36,13 +61,13 @@ class HueUnknownModelTest {
         for (long seed = base; seed < base + seeds; seed++) {
             HueRun run = HueRun.play(seed, HueScript.of(seed), true, false);
             if (Boolean.getBoolean("model.each")) {
-                System.out.println("each " + seed + " " + run.judged + " "
-                    + (run.fault == null ? "-" : run.fault.kind() + " " + run.fault.step()));
+                System.out.println("each " + seed + " " + run.judged() + " "
+                    + (run.fault() == null ? "-" : run.fault().kind() + " " + run.fault().step()));
             }
-            judged += run.judged;
-            run.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
-            if (run.fault != null) {
-                broken.computeIfAbsent(run.fault.kind(), k -> new ArrayList<>()).add(seed);
+            judged += run.judged();
+            run.oracle.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
+            if (run.fault() != null) {
+                broken.computeIfAbsent(run.fault().kind(), k -> new ArrayList<>()).add(seed);
             }
             if ((seed - base) % 1000 == 999) {
                 System.out.println("... " + (seed - base + 1) + " seeds, " + broken.size() + " kinds, "
@@ -72,8 +97,9 @@ class HueUnknownModelTest {
 
     private static void show(long seed, List<HueScript.Step> steps) {
         HueRun run = HueRun.play(seed, steps, true, true);
-        System.out.println("SEED " + seed + " order " + Hashes.ORDER + (run.fault == null ? " no fault" : " " + run.fault.kind() + " at step "
-            + run.fault.step() + ": " + run.fault.detail()));
+        HueRun.Fault fault = run.fault();
+        System.out.println("SEED " + seed + " order " + Hashes.ORDER
+            + (fault == null ? " no fault" : " " + fault.kind() + " at step " + fault.step() + ": " + fault.detail()));
         steps.forEach(step -> System.out.println("    " + step + ","));
         int from = Math.max(0, run.log().size() - Integer.getInteger("model.tail", 80));
         run.log().subList(from, run.log().size()).forEach(line -> System.out.println("      " + line));

@@ -38,25 +38,30 @@ final class HueScript {
             }
             Kind kind = Kind.values()[k];
             steps.add(step(random, kind));
-            // quiet differences, a reconciliation that stands part-way, and a catch-up before it goes on
-            if (kind == Kind.SILENT_CHANGE && random.nextInt(3) == 0) {
-                Kind[] story = {Kind.SILENT_CHANGE, random.nextBoolean() ? Kind.TOPOLOGY : Kind.RECONCILE,
-                    Kind.RESUME, Kind.STREAM_DROP, Kind.ADVANCE, Kind.RESUME, Kind.RESUME};
-                for (Kind then : story) {
-                    steps.add(step(random, then));
-                }
-            }
-            // trouble in pairs: what falls inside the recovery from a loss
-            if ((kind == Kind.STREAM_DROP || kind == Kind.STREAM_FAIL || kind == Kind.MODE || kind == Kind.FLOOD)
-                    && random.nextBoolean()) {
-                Kind[] after = {Kind.ADVANCE, Kind.TICK, Kind.MODE, Kind.PROBE, Kind.HEAL, Kind.STREAM_DROP,
-                    Kind.FAIL_READ, Kind.SLOW_READ, Kind.CHANGE, Kind.RECONCILE};
-                for (int i = 1 + random.nextInt(4); i > 0; i--) {
-                    steps.add(step(random, after[random.nextInt(after.length)]));
-                }
-            }
+            follow(random, kind, steps);
         }
         return steps;
+    }
+
+    /** Stories that single draws would seldom tell. */
+    private static void follow(Random random, Kind kind, List<Step> steps) {
+        // quiet differences, a reconciliation that stands part-way, and a catch-up before it goes on
+        if (kind == Kind.SILENT_CHANGE && random.nextInt(3) == 0) {
+            Kind[] story = {Kind.SILENT_CHANGE, random.nextBoolean() ? Kind.TOPOLOGY : Kind.RECONCILE,
+                Kind.RESUME, Kind.STREAM_DROP, Kind.ADVANCE, Kind.RESUME, Kind.RESUME};
+            for (Kind then : story) {
+                steps.add(step(random, then));
+            }
+        }
+        // trouble in pairs: what falls inside the recovery from a loss
+        if ((kind == Kind.STREAM_DROP || kind == Kind.STREAM_FAIL || kind == Kind.MODE || kind == Kind.FLOOD)
+                && random.nextBoolean()) {
+            Kind[] after = {Kind.ADVANCE, Kind.TICK, Kind.MODE, Kind.PROBE, Kind.HEAL, Kind.STREAM_DROP,
+                Kind.FAIL_READ, Kind.SLOW_READ, Kind.CHANGE, Kind.RECONCILE};
+            for (int i = 1 + random.nextInt(4); i > 0; i--) {
+                steps.add(step(random, after[random.nextInt(after.length)]));
+            }
+        }
     }
 
     private static Step step(Random random, Kind kind) {

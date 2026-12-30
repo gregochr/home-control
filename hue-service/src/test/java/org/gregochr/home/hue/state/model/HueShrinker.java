@@ -11,10 +11,10 @@ final class HueShrinker {
 
     static List<HueScript.Step> shrink(long seed, List<HueScript.Step> steps) {
         HueRun first = HueRun.play(seed, steps, true, false);
-        if (first.fault == null) {
+        if (first.fault() == null) {
             return steps;
         }
-        String kind = first.fault.kind();
+        String kind = first.fault().kind();
         List<HueScript.Step> best = steps;
         for (int size = Math.max(1, best.size() / 2); size > 0; size /= 2) {
             boolean smaller = true;
@@ -27,7 +27,7 @@ final class HueShrinker {
                     List<HueScript.Step> fewer = new ArrayList<>(best);
                     fewer.subList(from, from + size).clear();
                     HueRun run = HueRun.play(seed, fewer, true, false);
-                    if (run.fault != null && run.fault.kind().equals(kind)) {
+                    if (run.fault() != null && run.fault().kind().equals(kind)) {
                         best = fewer;
                         smaller = true;
                     }
