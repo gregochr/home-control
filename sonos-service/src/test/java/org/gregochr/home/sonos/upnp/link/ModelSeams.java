@@ -68,6 +68,18 @@ public final class ModelSeams {
         set(sources, "ask", logged);
     }
 
+    /** A sweep's check of one player, asked as the sweep's thread would between two turns of the listeners. */
+    public void check(PlayerId player) {
+        Object checks = get(get(link, "recovery"), "checks");
+        try {
+            Method ask = checks.getClass().getDeclaredMethod("askAtOnce", PlayerId.class);
+            ask.setAccessible(true);
+            ask.invoke(checks, player);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static Field field(Object owner, String name) throws NoSuchFieldException {
         Field field = owner.getClass().getDeclaredField(name);
         field.setAccessible(true);

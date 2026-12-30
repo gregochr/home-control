@@ -380,6 +380,19 @@ final class Run {
             org.gregochr.home.sonos.device.EventService.ZONE_GROUP_TOPOLOGY);
     }
 
+    /** Runs the service's own work that is ready, leaving the listeners' turns. */
+    void ahead() {
+        for (int i = 0; i < 20 && loop.runAheadOfTheListeners(); i++) {
+            // whatever was asked for
+        }
+    }
+
+    /** The sweep's check of one player alone: no call of the service's own goes to it. Runs what that queues. */
+    void checkAlone(int player) {
+        service.seams.check(new PlayerId(FakeIds.PLAYERS.get(player - 1)));
+        ahead();
+    }
+
     boolean answering(int player) {
         return oracle.contacted.contains(player) && !oracle.offline.contains(player);
     }
@@ -756,7 +769,11 @@ final class Run {
         }
         text.append(" contacted=").append(oracle.contacted).append(" offline=").append(oracle.offline)
             .append(" refusing=").append(oracle.refusing).append(" answered=").append(oracle.apiAnswered)
-            .append(" heard=").append(oracle.heardUri).append(" subs=")
+            .append(" served=").append(world.served.boots().keySet()).append(" status=")
+            .append(java.util.stream.IntStream.rangeClosed(1, World.PLAYERS).mapToObj(p -> {
+                PlayerStatus st = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1)));
+                return p + ":" + st.reachable().value() + "/" + st.refuses().value();
+            }).toList()).append(" heard=").append(oracle.heardUri).append(" subs=")
             .append(oracle.subs.keySet().stream().map(k -> k.svc() + "" + k.player()).sorted().toList());
         return text.append(' ').append(describe(Oracle.Svc.ZGT, 1)).append(' ').append(describe(Oracle.Svc.CD, 1))
             .append(" now=").append(last.get(resource)).append(" link=").append(linkSources()).append(" resource=").append(resource).toString();
@@ -859,8 +876,7 @@ final class Run {
         boolean usable = players.stream().anyMatch(p -> oracle.contacted.contains(p) && !oracle.offline.contains(p)
             && !oracle.refusing.contains(p));
         boolean refusing = players.stream().anyMatch(oracle.refusing::contains);
-        boolean everyApi = players.stream().anyMatch(oracle.apiAnswered::contains)
-            && players.stream().allMatch(p -> oracle.apiAnswered.contains(p) || oracle.offline.contains(p));
+        boolean everyApi = players.stream().allMatch(p -> oracle.apiAnswered.contains(p) || oracle.offline.contains(p));
         Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
         expected.put("id", Oracle.Verdict.KNOWN);
         expected.put("discovery", Oracle.Verdict.KNOWN);

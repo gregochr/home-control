@@ -15,7 +15,9 @@ class StoryTest {
 
     public static void main(String[] args) {
         show("e", leftDuringItsRead());
-        show("f", anchorFailsBeforeItsTurn());
+        for (How how : How.values()) {
+            show("f " + how, anchorFailsBeforeItsTurn(how));
+        }
         System.exit(0);
     }
 
@@ -32,7 +34,9 @@ class StoryTest {
 
     @Test
     void theAnchorFailingBeforeItsTurnLeavesTheOtherToBeRead() {
-        assertThat(anchorFailsBeforeItsTurn().fault).isNull();
+        for (How how : How.values()) {
+            assertThat(anchorFailsBeforeItsTurn(how).fault).as("%s", how).isNull();
+        }
     }
 
     private static Run leftDuringItsRead() {
@@ -69,7 +73,10 @@ class StoryTest {
         });
     }
 
-    private static Run anchorFailsBeforeItsTurn() {
+    /** How the anchor is taken from between the two turns. */
+    private enum How { OWN_CALL, CHECK_ALONE, TOPOLOGY_DROPS_IT }
+
+    private static Run anchorFailsBeforeItsTurn(How how) {
         return Run.story(NO_EVENTS, run -> {
             World world = run.world();
             run.pass(700, false);
@@ -84,8 +91,21 @@ class StoryTest {
                         && failed.get() == null) {
                     failed.set(run.anchor());
                     world.log("story: p" + run.anchor() + " is anchor and fails before its own turn");
-                    world.speaker(run.anchor()).mode = World.Mode.REFUSED;
-                    run.call(run.anchor());
+                    int gone = run.anchor();
+                    if (how == How.TOPOLOGY_DROPS_IT) {
+                        world.speaker(gone).listed = false;
+                        world.topologyChanged();
+                        run.call(gone == 1 ? 2 : 1);
+                        run.ahead();
+                    } else {
+                        world.speaker(gone).mode = World.Mode.REFUSED;
+                        if (how == How.CHECK_ALONE) {
+                            run.checkAlone(gone);
+                        } else {
+                            run.call(gone);
+                        }
+                    }
+                    world.log("story: after it the anchor is p" + run.anchor());
                 }
             });
             world.log("story: two come back together");

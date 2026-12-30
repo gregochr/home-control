@@ -471,6 +471,7 @@ final class World {
         boolean failed = mode != Mode.OK || injected(s, action, full);
         Map<Integer, Integer> boots = new HashMap<>();
         Map<Integer, Integer> leaders = new HashMap<>();
+        regroup();
         speakers.stream().filter(x -> x.present && x.listed).forEach(x -> {
             boots.put(x.number, x.boot);
             leaders.put(x.number, x.leader);
@@ -611,6 +612,17 @@ final class World {
 
     static String roomKey(int number) {
         return ROOMS[number - 1].toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** As a household does: a group whose coordinator has gone takes the first member left as the new one. */
+    private void regroup() {
+        Map<Integer, Integer> elected = new HashMap<>();
+        for (Speaker member : speakers) {
+            Speaker head = speaker(member.leader);
+            if (member.present && member.listed && !(head.present && head.listed)) {
+                member.leader = elected.computeIfAbsent(head.number, gone -> member.number);
+            }
+        }
     }
 
     private String topology() {
