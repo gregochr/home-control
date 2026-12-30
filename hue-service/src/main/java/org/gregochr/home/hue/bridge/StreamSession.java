@@ -130,6 +130,9 @@ final class StreamSession {
             return End.RETRY;
         }
         if (!health.caughtUp(cache::current, connection, losses, this::noteCaughtUp)) {
+            // the cache holds what was read, so it is shown; the loss that ended the connection keeps it from being
+            // stood by
+            health.cacheChanged(cache::current);
             End ended = interrupted();
             return ended != null ? ended : End.RETRY;
         }

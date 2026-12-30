@@ -281,7 +281,7 @@ public final class BridgeHealth {
     void forceReconnect() {
         if (!closed) {
             noteEnded();
-            streamLost();
+            notices.deliver();
             noteForced();
             reconnect.run();
         }
@@ -304,8 +304,10 @@ public final class BridgeHealth {
         noteForced();
     }
 
+    /** Ends the connection and says the stream is lost in one step: a catch-up refused for it finds both. */
     private synchronized void noteEnded() {
         ended++;
+        notices.lost();
     }
 
     /** Moves {@link #mark()} on, before the reconnect is forced, so calls already in flight become stale. */
