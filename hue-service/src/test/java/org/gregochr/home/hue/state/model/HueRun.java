@@ -41,6 +41,11 @@ import tools.jackson.databind.node.ObjectNode;
  */
 final class HueRun implements HueNet.Server, Waiter, Scheduler {
 
+    // before anything of a seed: see Hashes
+    static {
+        Hashes.pin();
+    }
+
     record Fault(String kind, String detail, int step) {
     }
 

@@ -35,6 +35,10 @@ class HueUnknownModelTest {
         long started = System.nanoTime();
         for (long seed = base; seed < base + seeds; seed++) {
             HueRun run = HueRun.play(seed, HueScript.of(seed), true, false);
+            if (Boolean.getBoolean("model.each")) {
+                System.out.println("each " + seed + " " + run.judged + " "
+                    + (run.fault == null ? "-" : run.fault.kind() + " " + run.fault.step()));
+            }
             judged += run.judged;
             run.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
             if (run.fault != null) {
@@ -54,7 +58,7 @@ class HueUnknownModelTest {
                 100.0 * entry.getValue() / Math.max(1, judged));
         }
         broken.forEach((kind, list) -> {
-            System.out.println("KIND " + kind + ": " + list.size() + " seed(s) "
+            System.out.println("KIND " + kind + " order " + Hashes.ORDER + ": " + list.size() + " seed(s) "
                 + list.subList(0, Math.min(10, list.size())));
         });
         int shrunk = Integer.getInteger("model.shrink", 12);
@@ -68,7 +72,7 @@ class HueUnknownModelTest {
 
     private static void show(long seed, List<HueScript.Step> steps) {
         HueRun run = HueRun.play(seed, steps, true, true);
-        System.out.println("SEED " + seed + (run.fault == null ? " no fault" : " " + run.fault.kind() + " at step "
+        System.out.println("SEED " + seed + " order " + Hashes.ORDER + (run.fault == null ? " no fault" : " " + run.fault.kind() + " at step "
             + run.fault.step() + ": " + run.fault.detail()));
         steps.forEach(step -> System.out.println("    " + step + ","));
         int from = Math.max(0, run.log().size() - Integer.getInteger("model.tail", 80));

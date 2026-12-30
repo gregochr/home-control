@@ -88,7 +88,7 @@ class SonosUnknownModelTest {
                 100.0 * entry.getValue() / Math.max(1, judged));
         }
         broken.forEach((kind, list) -> {
-            System.out.println("KIND " + kind + ": " + list.size() + " seed(s) "
+            System.out.println("KIND " + kind + " order " + Hashes.ORDER + ": " + list.size() + " seed(s) "
                 + list.subList(0, Math.min(10, list.size())));
         });
         int shrunk = Integer.getInteger("model.shrink", 12);
@@ -102,7 +102,7 @@ class SonosUnknownModelTest {
 
     private static void show(long seed, List<Script.Step> steps) {
         Run run = Run.play(seed, steps, true, true);
-        System.out.println("SEED " + seed + (run.fault == null ? " no fault" : " " + run.fault.kind() + " at step "
+        System.out.println("SEED " + seed + " order " + Hashes.ORDER + (run.fault == null ? " no fault" : " " + run.fault.kind() + " at step "
             + run.fault.step() + ": " + run.fault.detail()));
         steps.forEach(step -> System.out.println("    " + step + ","));
         int from = Math.max(0, run.log().size() - Integer.getInteger("model.tail", 80));
