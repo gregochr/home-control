@@ -245,17 +245,13 @@ abstract class HouseholdDeck extends HouseholdSpeakers {
      * Draws whether, and when, a leaving's own STOPPED is told (see {@link EveningRoom#regroups}), and tells the
      * diaries where section 21 lets the leaving silence more than the leaver.
      */
-    int leftStop(EveningRoom leaver, EveningRoom heir, boolean sounded, boolean stays) {
+    int leftStop(EveningRoom heir, boolean sounded) {
         int stop = next(Draw.LEAVE_STOP, Weights.LEAVE_STOP_TOLD);
         if (stop == 1 && !moving(heir)) {
             diaries.get(heir.number).leadersStopMayHold(t);
         }
         if (sounded) {
             diaries.get(heir.number).tookOverMoving(t);
-        }
-        // The room that keeps the debt of a split pair, if its STOPPED reaches the service at all.
-        if (stays && !sounded && (leaver.reachable || stop != 0)) {
-            diaries.get(leaver.number).leadersStopMayHold(t);
         }
         return stop;
     }

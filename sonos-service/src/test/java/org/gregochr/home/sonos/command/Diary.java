@@ -243,8 +243,8 @@ final class Diary extends Checks {
 
     /**
      * The service may take a leaving for the stop of a group whose music is still owed: its leader's own STOPPED
-     * overtook the new group and the heir is not moving (section 21, rule 2), or a pair split with both on our address
-     * and the STOPPED is at the room that keeps the debt (rule 1). One silence here is then the limit we chose.
+     * overtook the new group and the heir is not moving (section 21, rule 2). One silence here is then the limit we
+     * chose.
      */
     void leadersStopMayHold(long second) {
         if (!notAskedFor(second)) {
