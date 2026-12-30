@@ -58,8 +58,8 @@ class ValuesThroughALossTest {
         assertThat(LossSpeaker.sendsTooMuch(rig.speaker, rig.link.eventPort())).isEqualTo(413);
         assertShown(REREAD, HOME_HEARD);
 
-        // renewals time out
-        LossSpeaker.subscriptions(rig.speaker, new FakeSpeaker.Stall());
+        // renewals get no answer: the connection is closed, since a stalled one would cost its real call limit each time
+        LossSpeaker.subscriptions(rig.speaker, new FakeSpeaker.Reset());
         rig.scheduler.advance(Duration.ofSeconds(1500));
         assertShown(REREAD, HOME_DEAF);
 

@@ -65,6 +65,11 @@ final class LossRig implements AutoCloseable {
             task.run();
         }
 
+        /** For a task submitted on this thread: it is held already, or never will be. */
+        void assertHeld(int tasks) {
+            assertThat(arrivals.tryAcquire(tasks)).isTrue();
+        }
+
         void awaitHeld(int tasks) throws InterruptedException {
             assertThat(arrivals.tryAcquire(tasks, TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
         }
