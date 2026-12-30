@@ -44,6 +44,11 @@ import org.gregochr.home.sonos.upnp.link.SpeakerAddresses;
 /** Plays a script against the real link and room states, and judges every label at every quiet point. */
 final class Run {
 
+    // before anything of a seed: see Hashes
+    static {
+        Hashes.pin();
+    }
+
     /** The first thing found wrong: what kind it is, and what was seen. */
     record Fault(String kind, String detail, int step) {
     }

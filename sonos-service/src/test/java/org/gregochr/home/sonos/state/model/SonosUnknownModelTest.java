@@ -61,8 +61,14 @@ class SonosUnknownModelTest {
         Map<String, Long> ambiguous = new TreeMap<>();
         long judged = 0;
         long started = System.nanoTime();
-        for (long seed = base; seed < base + seeds; seed++) {
+        for (long each = 0; each < seeds; each++) {
+            // backwards too, to show that no seed hangs on those before it
+            long seed = Boolean.getBoolean("model.reverse") ? base + seeds - 1 - each : base + each;
             Run run = Run.play(seed, Script.of(seed), true, false);
+            if (Boolean.getBoolean("model.each")) {
+                System.out.println("each " + seed + " " + run.judged + " "
+                    + (run.fault == null ? "-" : run.fault.kind() + " " + run.fault.step()));
+            }
             judged += run.judged;
             run.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
             if (run.fault != null) {
