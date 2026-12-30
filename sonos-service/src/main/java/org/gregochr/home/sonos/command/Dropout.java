@@ -90,7 +90,7 @@ final class Dropout {
         if (owed == null || owed.restored() || owed.load() == 0 || was != Doing.TRANSITIONING
                 || seen.address() == null || !seen.address().equals(owed.replaced())
                 || room.spellAt == RoomFacts.NEVER || room.wordAt - room.spellAt < 0
-                || room.now - room.wordAt > Duration.ofSeconds(SECONDS).toNanos()) {
+                || room.now - room.wordAt > OPENING_STOP) {
             return false;
         }
         boolean coming = seen.anyRelay() && what.heard().joinedSent() && what.heard().connectedSent()
@@ -103,7 +103,7 @@ final class Dropout {
         return true;
     }
 
-    private static final int SECONDS = 30;
+    static final long OPENING_STOP = Duration.ofSeconds(30).toNanos();
 
     private static boolean since(long moment, long from) {
         return moment != RoomFacts.NEVER && from != RoomFacts.NEVER && moment - from > 0;
