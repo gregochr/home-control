@@ -59,6 +59,27 @@ class SmallThingsTest {
             .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void theFreeSpaceFloorIsAsConfiguredAndFiveGigabytesUnlessItIs() {
+        ManualClock clock = new ManualClock(Fixture.START);
+        ManualScheduler scheduler = new ManualScheduler(clock);
+        Path file = folder.resolve("history.db");
+
+        assertThat(StoreSettings.of(file, clock, clock.ticker(), scheduler).minFreeBytes())
+            .isEqualTo(5L * 1024 * 1024 * 1024);
+        assertThat(StoreSettings.of(file, 123, clock, clock.ticker(), scheduler).minFreeBytes()).isEqualTo(123);
+        assertThat(StoreSettings.of(file, 0, clock, clock.ticker(), scheduler).minFreeBytes()).isZero();
+    }
+
+    @Test
+    void aNegativeFreeSpaceFloorIsRefused() {
+        ManualClock clock = new ManualClock(Fixture.START);
+        ManualScheduler scheduler = new ManualScheduler(clock);
+
+        assertThatThrownBy(() -> StoreSettings.of(folder.resolve("history.db"), -1, clock, clock.ticker(), scheduler))
+            .isInstanceOf(IllegalArgumentException.class).hasMessage("The free-space floor must not be negative");
+    }
+
     private Path header(int pageSize, int applicationId, int size) throws IOException {
         byte[] bytes = new byte[size];
         ByteBuffer buffer = ByteBuffer.wrap(bytes);

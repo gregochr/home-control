@@ -32,6 +32,7 @@ final class LinkCore {
     final LinkedTransport transport;
     final Sources sources;
     private final FullReads fullReads;
+    private final ReadAgain again;
 
     LinkCore(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, Executor executor,
              SpeakerEndpointPolicy policy,
@@ -48,10 +49,11 @@ final class LinkCore {
         this.reads = new CoalescedReads<>(executor, this::readFull);
         this.transport = new LinkedTransport(calls, health, cache, hub, reads::request, this::triggerTopology,
             this::anchorId, household, status);
+        this.again = new ReadAgain(reads::request, scheduler::schedule, this::inTopology,
+            settings.timings().subscribeBackoffMin(), settings.timings().reconcilePeriod());
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),
-            settings.timings().callTimeout(),
-            new ReadAgain(reads::request, scheduler::schedule, settings.timings().subscribeBackoffMin(),
-                settings.timings().reconcilePeriod()));
+            settings.timings().callTimeout(), again);
+        sources.asks(reads::request);
     }
 
     /** Changes were dropped before the listeners heard them. */
@@ -62,6 +64,23 @@ final class LinkCore {
 
     boolean favouritesLive() {
         return anchorId().filter(id -> sources.live(new LinkKey(id, EventService.CONTENT_DIRECTORY))).isPresent();
+    }
+
+    /** A list not read while its subscription is live is asked for again, as any other source is. */
+    void favouritesRead(boolean answered) {
+        anchorId().map(id -> new LinkKey(id, EventService.CONTENT_DIRECTORY)).ifPresent(key -> {
+            if (answered) {
+                again.answered(key);
+            } else if (sources.live(key)) {
+                again.failed(key);
+            }
+        });
+    }
+
+    private boolean inTopology(LinkKey key) {
+        return cache.current()
+            .map(topology -> topology.players().stream().anyMatch(player -> player.id().equals(key.player())))
+            .orElse(true);
     }
 
     private void readFull(LinkKey key) {

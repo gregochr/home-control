@@ -137,4 +137,13 @@ class SourceRowsSubscriptionTest {
 
         assertThat(harness.lost).containsExactly(KEY);
     }
+
+    @Test
+    void aSubscriptionWhoseSpeakerSendsNothingIsNotLive() {
+        assertThat(harness.manager.live(KEY)).isTrue();
+
+        harness.scheduler.advance(TestTimings.normal().initialEventWait());
+
+        assertThat(harness.manager.live(KEY)).isFalse();
+    }
 }

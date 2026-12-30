@@ -87,6 +87,16 @@ public final class SonosLink implements AutoCloseable {
     }
 
     /**
+     * Told what became of one read of the favourites list: one that failed while a change would be heard is made
+     * again.
+     *
+     * @param answered whether the list was read
+     */
+    public void favouritesRead(boolean answered) {
+        core.favouritesRead(answered);
+    }
+
+    /**
      * Whether a change of the favourites would be heard now.
      *
      * @return true with a live subscription, and always with eventing off

@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
@@ -215,5 +216,69 @@ class HubLossTest {
         run();
 
         assertThat(heard).startsWith("lost 0 topology favourites");
+    }
+
+    @Test
+    void aFormerAnchorsLossCountedAfterTheNewOneWasReadAsksTheNewOneAgain() {
+        LinkKey old = new LinkKey(ONE, EventService.ZONE_GROUP_TOPOLOGY);
+        LinkKey now = new LinkKey(TWO, EventService.ZONE_GROUP_TOPOLOGY);
+        List<LinkKey> asked = new ArrayList<>();
+        AtomicBoolean granted = new AtomicBoolean();
+        sources.anchor(() -> Optional.of(TWO));
+        sources.asks(asked::add);
+        sources.liveness(key -> {
+            if (granted.getAndSet(true)) {
+                return true;
+            }
+            // as it answers, the new anchor is granted and read
+            sources.topologyRead(now, sources.losses(now), 7);
+            return false;
+        });
+
+        sources.lost(old);
+
+        assertThat(sources.unheard(now)).isTrue();
+        assertThat(asked).containsExactly(now);
+    }
+
+    @Test
+    void theAnchorsOwnLossAndAPlayersAskNothingMore() {
+        List<LinkKey> asked = new ArrayList<>();
+        sources.anchor(() -> Optional.of(TWO));
+        sources.asks(asked::add);
+
+        sources.lost(new LinkKey(TWO, EventService.ZONE_GROUP_TOPOLOGY));
+        sources.lost(AV);
+
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
+    void aLossOfTheFavouritesAloneOrOfTheGroupingAloneIsTold() {
+        hub.lost(new Losses(Set.of(), false, true));
+        run();
+        hub.lost(new Losses(Set.of(), true, false));
+        run();
+
+        assertThat(heard).containsExactly("lost 0 favourites", "lost 0 topology");
+    }
+
+    @Test
+    void aPlainReportThatNamesNoOriginIsNotFollowedByTheLossAgain() {
+        hub.playerReport(ONE, PlayerReport.empty());
+        sources.lost(AV);
+
+        run();
+
+        assertThat(heard).containsExactly("lost 1", "report");
+    }
+
+    @Test
+    void aWholeWordWithNothingToAskOfItIsHeardAsWhole() {
+        hub.playerRead(ONE, EventService.AV_TRANSPORT, PlayerReport.empty());
+
+        run();
+
+        assertThat(heard).containsExactly("whole AV_TRANSPORT");
     }
 }

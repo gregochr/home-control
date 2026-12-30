@@ -69,7 +69,7 @@ class RestartTest {
         HistoryStore store = fixture.opened();
         fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, playing("20"));
         fixture.advance(Duration.ofSeconds(10));
-        store.heartbeat(Fixture.SONOS);
+        store.heartbeat(Fixture.SONOS, fixture.clock.instant());
         store.disconnected(Fixture.SONOS);
         fixture.advance(Duration.ofMinutes(5));
         return store;
@@ -110,7 +110,7 @@ class RestartTest {
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, group(true, "true"));
             fixture.advance(Duration.ofSeconds(10));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.advance(Duration.ofMinutes(5));
             fixture.snapshot(store, Fixture.SONOS, TWO, 1, LOUNGE, Fixture.state("null", "null"));
             send(fixture, store, 2, group(false, after));
@@ -185,15 +185,16 @@ class RestartTest {
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1);
             fixture.clock.jumpTo(Fixture.START.minus(Duration.ofHours(1)));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.advance(Duration.ofMinutes(10));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             store.disconnected(Fixture.SONOS);
             fixture.advance(Duration.ofMinutes(10));
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 90);
 
             assertThat(store.gaps()).last().isEqualTo(new Gap("sonos", "2027-01-10T07:10:00.000Z",
-                "2027-01-10T07:20:00.000Z", "too-far-behind"));
+                "2027-01-10T07:20:00.000Z", "too-far-behind",
+                "2027-01-10T07:20:00.000Z"));
         }
     }
 

@@ -13,6 +13,10 @@ import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
+import java.util.Set;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Losses;
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -86,5 +90,23 @@ class HouseholdUnknownTest {
         household(Discovery.SSDP, "h", Known.of(false), true);
 
         assertThat(home().unknown().names()).contains("apiDisabled").doesNotContain("online");
+    }
+
+    @Test
+    void aLossMarksOnlyWhatItSaysWasLost() {
+        states.favouritesLoaded(List.of());
+        sonos.publish(Topologies.of(1, 1));
+        household(Discovery.SSDP, "h", Known.of(false), true);
+        assertThat(home().unknown().names()).doesNotContain("playersFound", "unresolved");
+
+        states.lost(new Losses(Set.of(new Losses.Source(FakeIds.player(1), EventService.AV_TRANSPORT)), false,
+            false));
+        assertThat(home().unknown().names()).doesNotContain("playersFound", "unresolved");
+
+        states.lost(new Losses(Set.of(), false, true));
+        assertThat(home().unknown().names()).contains("unresolved").doesNotContain("playersFound");
+
+        states.lost(new Losses(Set.of(), true, false));
+        assertThat(home().unknown().names()).contains("playersFound", "unresolved");
     }
 }

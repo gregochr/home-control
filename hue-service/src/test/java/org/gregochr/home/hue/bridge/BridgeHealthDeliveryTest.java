@@ -315,7 +315,7 @@ class BridgeHealthDeliveryTest {
         });
 
         plain.streamLost();
-        plain.cacheHeard(() -> read);
+        plain.caughtUp(() -> read, plain.connection());
 
         assertThat(views).containsExactly(read);
     }
@@ -335,7 +335,7 @@ class BridgeHealthDeliveryTest {
         online();
         health.close();
 
-        health.cacheHeard(CacheView::empty);
+        health.caughtUp(CacheView::empty, health.connection());
 
         assertThat(listener.stream()).isEmpty();
     }

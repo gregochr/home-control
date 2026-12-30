@@ -105,8 +105,8 @@ class SourceRowsRetryTest {
         ManualScheduler waits = new ManualScheduler(clock);
         AtomicReference<FullReads> asking = new AtomicReference<>();
         asking.set(new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
-            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, Duration.ofSeconds(1),
-                Duration.ofMinutes(1))));
+            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true,
+                Duration.ofSeconds(1), Duration.ofMinutes(1))));
         rig.sources.lost(key);
 
         asking.get().read(key);
@@ -116,4 +116,54 @@ class SourceRowsRetryTest {
         assertThat(rig.sources.unheard(key)).isFalse();
     }
 
+    @Test
+    void anAnswerStartsTheWaitOverAndAFailureOfASourceNotLostIsNotAskedAgain() {
+        ManualClock clock = new ManualClock();
+        ManualScheduler waits = new ManualScheduler(clock);
+        AtomicReference<FullReads> asking = new AtomicReference<>();
+        asking.set(new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
+            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true,
+                Duration.ofSeconds(1), Duration.ofMinutes(1))));
+        Answer good = new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of());
+        Answer bad = new Answer(500, "", Map.of());
+        rig.speaker(1).always("GetTransportInfo", bad);
+
+        asking.get().read(av);
+        assertThat(waits.pendingTasks()).as("nothing was lost, so the sweep will do").isZero();
+
+        rig.sources.lost(av);
+        asking.get().read(av);
+        rig.speaker(1).always("GetTransportInfo", good);
+        waits.advance(Duration.ofSeconds(1));
+        assertThat(rig.sources.unheard(av)).isFalse();
+
+        rig.sources.lost(av);
+        rig.speaker(1).always("GetTransportInfo", bad);
+        asking.get().read(av);
+        rig.speaker(1).always("GetTransportInfo", good);
+        waits.advance(Duration.ofSeconds(1));
+        assertThat(rig.sources.unheard(av)).as("the first wait again, not the second").isFalse();
+    }
+
+    @Test
+    void anAnsweredReadOfTheTopologyStartsTheWaitOverToo() {
+        LinkKey key = new LinkKey(rig.player(1), EventService.ZONE_GROUP_TOPOLOGY);
+        ManualClock clock = new ManualClock();
+        ManualScheduler waits = new ManualScheduler(clock);
+        AtomicReference<FullReads> asking = new AtomicReference<>();
+        asking.set(new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
+            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true,
+                Duration.ofSeconds(1), Duration.ofMinutes(1))));
+        Answer good = new Answer(200, ZoneXml.answer(Map.of(1, rig.speaker(1).address().getPort(), 2,
+            rig.speaker(2).address().getPort()), 1, 2), Map.of());
+
+        for (int loss = 0; loss < 2; loss++) {
+            rig.speaker(1).always("GetZoneGroupState", new Answer(500, "", Map.of()));
+            rig.sources.lost(key);
+            asking.get().read(key);
+            rig.speaker(1).always("GetZoneGroupState", good);
+            waits.advance(Duration.ofSeconds(1));
+            assertThat(rig.sources.unheard(key)).as("the first wait, each time").isFalse();
+        }
+    }
 }

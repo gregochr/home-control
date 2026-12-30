@@ -149,4 +149,15 @@ class FavouritesHeldTest {
         assertThat(held.listed(FavouriteIds.of("FV:2/1"), "x-uri:Two"))
             .contains(TWO.getFirst());
     }
+
+    @Test
+    void anOlderReadThatEndsAfterANewerOneHasRestoredLeavesTheListCurrent() {
+        Consumer<CallResult<List<Favourite>>> older = reading();
+        held.lost();
+        reading().accept(ok(TWO));
+
+        older.accept(ok(ONE));
+
+        assertThat(held.current()).isTrue();
+    }
 }

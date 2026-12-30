@@ -3,6 +3,7 @@ package org.gregochr.home.hue.bridge;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,27 @@ class StreamHardeningTest {
             .isGreaterThanOrEqualTo(2);
         assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("the next connection came with no backoff")
             .hasSize(2);
+    }
+
+    @Test
+    void aFullReadOnAConnectionEndedWhileItRanIsNotHeardAndTheStreamIsLetGo() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream stream = new FakeStream();
+        CountDownLatch release = new CountDownLatch(1);
+        m.rig.fake.enqueueAt(FakeStream.PATH, stream.reply());
+        m.rig.fake.serveAlways(MonitorRig.RESOURCE,
+            FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.snapshot())));
+        m.monitor.start();
+        m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 1);
+        // the loop is not signalled: only the session's own look at its connection can stop it
+        m.health.onForcedReconnect(() -> { });
+        m.health.forceReconnect();
+
+        release.countDown();
+
+        stream.awaitClientGone();
+        assertThat(m.listener.log()).doesNotContain("cache", "online:true");
+        assertThat(m.listener.stream()).doesNotContain("heard");
     }
 
     @Test

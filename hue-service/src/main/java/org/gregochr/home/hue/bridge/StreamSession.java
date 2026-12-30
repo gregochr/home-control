@@ -44,6 +44,8 @@ final class StreamSession {
     private final EventStreamSubscriber subscriber;
     private volatile long caughtUpTick;
     private volatile boolean caughtUp;
+    /** The connection this session is, as the health counts them. */
+    private long connection;
 
     StreamSession(BridgeClient client, BridgeCache cache, BridgeHealth health, StreamControl control,
             MonitorEnvironment environment, StreamSettings settings) {
@@ -73,6 +75,7 @@ final class StreamSession {
     }
 
     End run() throws InterruptedException {
+        connection = health.connection();
         control.takeForced();
         control.touch();
         control.attach(() -> {
@@ -122,11 +125,13 @@ final class StreamSession {
             health.identityMismatch();
             return End.RETRY;
         }
+        if (!health.caughtUp(cache::current, connection)) {
+            End ended = interrupted();
+            return ended != null ? ended : End.RETRY;
+        }
         caughtUpTick = ticker.getAsLong();
         caughtUp = true;
         control.disarmStale();
-        health.cacheHeard(cache::current);
-        health.caughtUp();
         LOG.info("The Hue event stream has caught up");
         return null;
     }

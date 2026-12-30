@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
@@ -157,5 +158,128 @@ class BridgeHealthReconnectTest {
 
         assertThat(heard).containsExactly("stream lost", "online:false");
         assertThat(reconnects).hasValue(1);
+    }
+
+    /** Where the stale-stream timer of the stream before goes, around the catching up. */
+    private enum Stale { BEFORE, WHILE_THE_READ_IS_TOLD, AFTER }
+
+    @ParameterizedTest
+    @EnumSource(Stale.class)
+    void aStaleTimerAroundCatchingUpNeverLeavesAHealthyStreamUnheard(Stale when) {
+        List<String> heard = new ArrayList<>();
+        AtomicLong generation = new AtomicLong();
+        AtomicReference<Runnable> whileTold = new AtomicReference<>(() -> { });
+        AtomicReference<BridgeHealth> racing = new AtomicReference<>();
+        racing.set(new BridgeHealth(new BridgeStatusListener() {
+            @Override
+            public void online(boolean online) {
+                heard.add("online:" + online);
+            }
+
+            @Override
+            public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
+            public void cacheChanged(CacheView view) {
+                whileTold.getAndSet(() -> { }).run();
+            }
+
+            @Override
+            public void streamLost() {
+                heard.add("lost");
+            }
+
+            @Override
+            public void streamHeard() {
+                heard.add("heard");
+            }
+        }));
+        BridgeHealth bridge = racing.get();
+        bridge.caughtUp(CacheView::empty, bridge.connection());
+        bridge.streamLost();
+        long connection = bridge.connection();
+        generation.set(bridge.generation());
+        Runnable stale = () -> bridge.streamStale(generation.get());
+        switch (when) {
+            case BEFORE -> {
+                stale.run();
+                bridge.caughtUp(CacheView::empty, connection);
+            }
+            case WHILE_THE_READ_IS_TOLD -> {
+                whileTold.set(stale);
+                bridge.caughtUp(CacheView::empty, connection);
+            }
+            case AFTER -> {
+                bridge.caughtUp(CacheView::empty, connection);
+                stale.run();
+            }
+        }
+
+        assertThat(heard.stream().filter(entry -> !entry.startsWith("online")).reduce((first, last) -> last))
+            .contains("heard");
+        assertThat(heard.stream().filter(entry -> entry.startsWith("online")).reduce((first, last) -> last))
+            .contains("online:true");
+    }
+
+    /** What can take the bridge offline under a stream that has caught up. */
+    private enum Offline { CONNECT_REFUSED, BOOTING, TWO_RESETS, ANOTHER_BRIDGE }
+
+    @ParameterizedTest
+    @EnumSource(Offline.class)
+    void whateverTakesTheBridgeOfflineUnderACaughtUpStreamEndsThatStream(Offline cause) {
+        online();
+        long connection = health.connection();
+
+        switch (cause) {
+            case CONNECT_REFUSED -> health.record(unreachable(Reason.CONNECT_REFUSED));
+            case BOOTING -> health.record(unreachable(Reason.BOOTING));
+            case TWO_RESETS -> {
+                health.record(unreachable(Reason.RESET));
+                health.record(unreachable(Reason.RESET));
+            }
+            case ANOTHER_BRIDGE -> health.identityMismatch();
+        }
+
+        assertThat(listener.log()).contains("online:false");
+        assertThat(reconnects).hasValue(1);
+        assertThat(health.connection()).isNotEqualTo(connection);
+    }
+
+    /** What ends the connection a read was made on. */
+    private enum Ending { HARD_FAILURE, FORCED }
+
+    @ParameterizedTest
+    @EnumSource(Ending.class)
+    void aReadOnAConnectionThatHasSinceBeenEndedRestoresNothing(Ending how) {
+        online();
+        long connection = health.connection();
+        if (how == Ending.HARD_FAILURE) {
+            health.record(unreachable(Reason.CONNECT_REFUSED));
+        } else {
+            health.forceReconnect();
+        }
+        List<String> told = List.copyOf(listener.log());
+
+        assertThat(health.caughtUp(CacheView::empty, connection)).isFalse();
+
+        assertThat(listener.stream()).doesNotContain("heard");
+        assertThat(listener.log()).isEqualTo(told);
+    }
+
+    @Test
+    void aReadRestoresThoughTheBridgeWasCalledOfflineWhileItRanIfNothingEndedItsConnection() {
+        online();
+        long connection = health.connection();
+        health.streamStale(health.generation());
+
+        assertThat(health.caughtUp(CacheView::empty, connection)).isTrue();
+
+        assertThat(listener.stream()).endsWith("heard");
+        assertThat(listener.log()).containsSubsequence("online:false", "online:true");
     }
 }

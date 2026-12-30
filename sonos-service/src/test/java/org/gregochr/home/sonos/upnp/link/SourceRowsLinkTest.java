@@ -64,6 +64,7 @@ class SourceRowsLinkTest {
         core.health.reachable(player, core.health.mark(player));
         rig.heard.marks.clear();
         core.health.silent(player, core.health.mark(player));
+        assertThat(rig.heard.marks).as("one silent check changes nothing").isEmpty();
         clock.advance(PlayerHealth.SILENCE_APART);
         core.health.silent(player, core.health.mark(player));
         assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
