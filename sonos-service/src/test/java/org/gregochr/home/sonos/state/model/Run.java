@@ -67,8 +67,6 @@ final class Run {
     private boolean running = true;
     private boolean settling;
     Fault fault;
-    /** Whether finding F1 showed. */
-    boolean silentOnceToldOffline;
     /** How often each kind of "either" was met, and how many members were judged at all. */
     final Map<String, Long> ambiguous = new TreeMap<>();
     long judged;
@@ -704,14 +702,6 @@ final class Run {
         expected.put("item", media);
         expected.put("streamTitle", title);
         expected.put("art", shared);
-        // finding F1, reported and confirmed: a speaker never reached and silent once is told as offline. It stays
-        // red, but is sorted apart so that it hides nothing else
-        PlayerStatus held = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1)));
-        if (!oracle.contacted.contains(p) && !held.reachable().said()
-            && Boolean.FALSE.equals(held.reachable().value()) && !unknownOf(state).contains("online")) {
-            silentOnceToldOffline = true;
-            expected.remove("online");
-        }
         expect(state, "rooms/" + World.roomKey(p), expected);
     }
 
