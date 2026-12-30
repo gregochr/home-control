@@ -53,6 +53,8 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param newLead whether it has come to lead from being a member and said nothing since: what it says next is a state
  * @param openedAt when the open debt was made or last renewed, or NEVER
  * @param news what of its speaker's reports may be from before our last load
+ * @param leftMoving when a leader left a group that was then moving on the debt's music: kept by that leader, and by
+ *     its heir until the first read that says (section 21); else NEVER
  */
 record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stoppedAt, long quietAt, Owed owed,
                  Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
@@ -62,7 +64,8 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  Map<Long, Sent> loads,
                  Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
                  Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey, String follows,
-                 boolean newLead, long openedAt, News news) {
+                 boolean newLead, long openedAt, News news,
+                 long leftMoving) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -102,7 +105,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, NEVER,
             Map.of(), Map.of(), null, null, false,
-            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none());
+            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER);
     }
 
     /** When it was last alive: the latest of what is known here and the sound the event carries. */

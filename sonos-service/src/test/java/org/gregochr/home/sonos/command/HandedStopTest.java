@@ -143,4 +143,64 @@ class HandedStopTest {
 
         assertThat(memory.of(HEIR).wish().stopHanded()).isTrue();
     }
+
+    /** A restore goes out over the pair, and the room is opening it: the group moves, and the debt is open. */
+    private void opensAgain() {
+        long load = seq + 1;
+        tell(LEADER, 30, new RoomEvent.LoadSent(RoomEvent.By.PRESS, KEY, DIRECT, Restore.Loaded.DIRECT, DIRECT, true,
+            seconds(30)));
+        tell(LEADER, 30, new RoomEvent.Answered(load, Restore.Delivery.ANSWERED, false));
+        reads(LEADER, 31, DIRECT, Doing.TRANSITIONING);
+    }
+
+    /** The group was moving, so the heir should be playing: found stopped, the group was stopped. */
+    @ParameterizedTest
+    @EnumSource(value = Doing.class, names = {"STOPPED", "PAUSED"})
+    void anHeirOfAMovingGroupReadQuietWasStopped(Doing doing) {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+
+        reads(HEIR, 42, DIRECT, doing);
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void openingSaysNothingYet() {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+
+        reads(HEIR, 42, DIRECT, Doing.TRANSITIONING);
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+        reads(HEIR, 43, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void onlyTheFirstReadThatSaysCounts() {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+
+        reads(HEIR, 42, DIRECT, Doing.PLAYING);
+        reads(HEIR, 90, DIRECT, Doing.STOPPED);
+
+        assertThat(memory.of(HEIR).leftMoving()).isEqualTo(RoomFacts.NEVER);
+    }
+
+    /** A group that was not moving: its heir is quiet because of what is owed, and gets its music. */
+    @Test
+    void anHeirOfAQuietGroupReadStoppedWasNotStopped() {
+        opensAgain();
+        tell(LEADER, 40, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING, seconds(40)));
+        leaves(41);
+        inherits(41);
+
+        reads(HEIR, 42, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
 }

@@ -216,6 +216,7 @@ final class RoomSight {
             // Read playing since that stop: the group was not stopped, and the debt goes on (section 21).
             room.wish = room.wish.withAct(room.wish.act().before());
         }
+        stoodWhereItShouldPlay(what.seen());
         if (doubted != null && doubted.seen().doing() == what.seen().doing()
                 && doubted.seen().address().equals(what.seen().address())) {
             told = doubted.at();
@@ -235,10 +236,30 @@ final class RoomSight {
     }
 
     /**
+     * The heir of a group that was moving should be playing, as the playback is handed on. Where the first read since
+     * the leaving finds it stopped or paused on that music, the group was stopped (section 21). Opening says nothing.
+     */
+    private void stoodWhereItShouldPlay(Observation seen) {
+        if (room.leftMoving == RoomFacts.NEVER || !room.leads || room.now - room.leftMoving <= 0
+                || seen.doing() == Doing.TRANSITIONING) {
+            return;
+        }
+        room.leftMoving = RoomFacts.NEVER;
+        if (seen.doing() != Doing.PLAYING && (seen.direct() || seen.anyRelay()) && room.owed != null
+                && room.owed.cause() != Restore.Cause.STATION_FAILED && room.owed.cause() != Restore.Cause.LEFT_OVER) {
+            room.wish = room.wish.silenceReached().did(Wish.Kind.STOP, room.now);
+        }
+    }
+
+    /**
      * The room leads this music no more. A STOPPED that still waited for a read was told before the leaving, so it is
      * taken as told: it was the whole group's (section 21).
      */
     void leaving() {
+        boolean moving = (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING) && room.owed != null
+            && room.owed.address().equals(room.address)
+            && (room.spellAt == RoomFacts.NEVER || room.movedAt - room.spellAt > 0);
+        room.leftMoving = moving ? room.now : RoomFacts.NEVER;
         News.Report doubted = room.loads.isEmpty() ? room.news.doubted() : null;
         if (doubted != null && doubted.seen().doing() == Doing.STOPPED) {
             room.news = room.news.settled();
