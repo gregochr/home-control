@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.ZoneXml;
 import org.gregochr.home.sonos.upnp.LastChangeParser;
 import org.gregochr.home.sonos.upnp.TransportStates;
@@ -101,6 +102,7 @@ class SourceRowsReadTest {
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
         assertThat(rig.heard.marks).containsExactly("lost AV_TRANSPORT", "lost RENDERING_CONTROL");
+        assertThat(rig.heard.reports).as("the late answer was taken, and said as values only").hasSize(1);
     }
 
     @Test
@@ -254,6 +256,7 @@ class SourceRowsReadTest {
 
         reads.read(new LinkKey(rig.player(1), EventService.ZONE_GROUP_TOPOLOGY));
 
+        assertThat(rig.count("GetZoneGroupState")).as("the grouping was read").isEqualTo(1);
         assertThat(rig.heard.lostAt).isEmpty();
     }
 
@@ -289,9 +292,13 @@ class SourceRowsReadTest {
         rig.speaker(1).awaitRequest();
 
         lane(av).offer(event(0));
-        gate.countDown();
-        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        try (LogCapture log = new LogCapture(FullReads.class)) {
+            gate.countDown();
+            running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
+            assertThat(log.everything()).as("the late answer was taken, and discarded")
+                .anyMatch(line -> line.contains("discarded"));
+        }
         assertThat(again).isEmpty();
     }
 }
