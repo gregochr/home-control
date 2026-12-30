@@ -14,7 +14,7 @@ import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.gregochr.home.sonos.testing.ZoneXml;
 
 /** What one fake speaker says in {@link ValuesThroughALossTest}: all that drives that sequence but the clock. */
-final class LossSpeaker {
+public final class LossSpeaker {
 
     private static final String[] ACTIONS = {"GetHouseholdID", "GetZoneGroupState", "GetTransportInfo",
         "GetPositionInfo", "GetMediaInfo", "GetVolume", "GetMute", "GetOutputFixed", "Browse"};
@@ -22,7 +22,7 @@ final class LossSpeaker {
     private LossSpeaker() {
     }
 
-    static void found(FakeSpeaker speaker, FakeSsdpChannel channel) {
+    public static void found(FakeSpeaker speaker, FakeSsdpChannel channel) {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         channel.reply(Duration.ofMillis(100), loopback, Fixtures.text("ssdp/reply.txt")
             .replace("@LOCATION@", "http://" + loopback.getHostAddress() + ":" + speaker.address().getPort()
@@ -30,7 +30,7 @@ final class LossSpeaker {
             .replace("@PLAYER@", FakeIds.PLAYER_1).replace("@HOUSEHOLD@", FakeIds.HOUSEHOLD_1));
     }
 
-    static void grants(FakeSpeaker speaker, String sid) {
+    public static void grants(FakeSpeaker speaker, String sid) {
         for (EventService service : EventService.values()) {
             speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), SubHarness.granted(sid, 1800));
             speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(service)), new FakeSpeaker.Answer(200, ""));
@@ -80,7 +80,7 @@ final class LossSpeaker {
     }
 
     /** An album loaded, its art and track numbered, at a volume. */
-    static void answers(FakeSpeaker speaker, String track, int volume) {
+    public static void answers(FakeSpeaker speaker, String track, int volume) {
         speaker.answer("GetHouseholdID", SoapAnswers.response("GetHouseholdID", "DeviceProperties",
             "<CurrentHouseholdID>" + FakeIds.HOUSEHOLD_1 + "</CurrentHouseholdID>"));
         speaker.answer("GetZoneGroupState", ZoneXml.answer(Map.of(1, speaker.address().getPort()), 1));
