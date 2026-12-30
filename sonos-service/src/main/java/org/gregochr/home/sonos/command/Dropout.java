@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import java.time.Duration;
 import org.gregochr.home.sonos.command.Restore.Doing;
 import org.gregochr.home.sonos.command.Restore.Evidence;
 import org.gregochr.home.sonos.command.Restore.Observation;
@@ -81,6 +82,28 @@ final class Dropout {
         }
         return own;
     }
+
+    /** Section 20 (ii), a trial: back opening what our load was to replace, then stopped, early, once per spell. */
+    static boolean openingFailed(RoomChange room, RoomEvent.Seen what, Doing was) {
+        Restore.Owed owed = room.owed;
+        Observation seen = what.seen();
+        if (owed == null || owed.restored() || owed.load() == 0 || was != Doing.TRANSITIONING
+                || seen.address() == null || !seen.address().equals(owed.replaced())
+                || room.spellAt == RoomFacts.NEVER || room.wordAt - room.spellAt < 0
+                || room.now - room.wordAt > Duration.ofSeconds(SECONDS).toNanos()) {
+            return false;
+        }
+        boolean coming = seen.anyRelay() && what.heard().joinedSent() && what.heard().connectedSent()
+            || playedSince(room, owed);
+        boolean used = since(room.dropoutStop, room.spellAt);
+        if (coming || used) {
+            return false;
+        }
+        room.dropoutStop = room.now;
+        return true;
+    }
+
+    private static final int SECONDS = 30;
 
     private static boolean since(long moment, long from) {
         return moment != RoomFacts.NEVER && from != RoomFacts.NEVER && moment - from > 0;
