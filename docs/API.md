@@ -505,7 +505,8 @@ settling).
   topology or of the favourites failed.
 - What plays, or the volume, mute and fixed output, while events of that service may have been missed; `coordinator`,
   `members` and a group's shared members while a change of grouping may have been; `favourite` while a change of the
-  favourites may have been. Without eventing a change is told up to one sweep late.
+  favourites may have been. Without eventing a change is told up to one sweep late, and `coordinator`, `members`, `playersFound` and
+  `unresolved` are named from the moment no speaker is left to read them from until one has been read again.
 
 ### Radio through the relay
 

@@ -96,7 +96,7 @@ class SourceRowsReadTest {
         CompletableFuture<Void> running = CompletableFuture.runAsync(() -> reads.read(rc));
         rig.speaker(1).awaitRequest();
 
-        rig.sources.silenced(rig.player(1));
+        rig.sources.silenced(List.of(rig.player(1)), false);
         gate.countDown();
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 

@@ -452,7 +452,7 @@ class PlayerHealthTest {
         List<PlayerId> unusable = new ArrayList<>();
         health.track(player);
         health.reachable(player, health.mark(player));
-        health.onUnusable(unusable::add);
+        health.onUnusable((players, nobodyLeft) -> unusable.addAll(players));
         AtomicBoolean back = new AtomicBoolean();
         health.watch(new HealthWatcher() {
             @Override
@@ -479,17 +479,5 @@ class PlayerHealthTest {
 
         assertThat(health.usable(player)).isTrue();
         assertThat(unusable).containsExactly(player);
-    }
-    @Test
-    void aPlayerAlreadyUnusableIsNotSaidToBecomeSoAgain() {
-        List<PlayerId> unusable = new ArrayList<>();
-        health.track(ONE);
-        health.reachable(ONE, health.mark(ONE));
-        health.onUnusable(unusable::add);
-        health.hardFailure(ONE, health.mark(ONE));
-
-        health.hardFailure(ONE, health.mark(ONE));
-
-        assertThat(unusable).containsExactly(ONE);
     }
 }

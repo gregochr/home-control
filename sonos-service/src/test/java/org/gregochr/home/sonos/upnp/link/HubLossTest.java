@@ -291,4 +291,14 @@ class HubLossTest {
 
         assertThat(heard).isEmpty();
     }
+
+    @Test
+    void withEventingAPlayerGoingSilentTakesNothingOfTheHouseholdEvenAsTheLast() {
+        sources.liveness(key -> true);
+
+        sources.silenced(List.of(ONE), true);
+        run();
+
+        assertThat(heard).containsExactly("lost 2");
+    }
 }

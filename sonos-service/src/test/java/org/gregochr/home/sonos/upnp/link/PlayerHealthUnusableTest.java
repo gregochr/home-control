@@ -1,0 +1,112 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.testing.WatchingReports;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.junit.jupiter.api.Test;
+
+/** Who is told that a player cannot be used any more, and whether with it none can. */
+class PlayerHealthUnusableTest {
+
+    private static final PlayerId ONE = FakeIds.player(1);
+    private static final PlayerId TWO = FakeIds.player(2);
+
+    private final PlayerHealth health = new PlayerHealth(player -> { }, new ManualClock().ticker());
+
+    /** What the listener of the unusable is told, as text. */
+    private List<String> toldUnusable() {
+        List<String> told = new ArrayList<>();
+        health.onUnusable((players, nobodyLeft) -> told.add(players.size() + (nobodyLeft ? " last" : "")));
+        return told;
+    }
+
+    private void online(PlayerId player) {
+        health.track(player);
+        health.reachable(player, health.mark(player));
+    }
+
+    @Test
+    void onlyTheLastUsablePlayerToGoLeavesNobodyAndOnlyOnce() {
+        online(ONE);
+        online(TWO);
+        List<String> told = toldUnusable();
+
+        health.hardFailure(ONE, health.mark(ONE));
+        health.hardFailure(TWO, health.mark(TWO));
+        health.apiDisabled(TWO, health.mark(TWO));
+
+        assertThat(told).containsExactly("1", "1 last", "1");
+    }
+
+    @Test
+    void theLastUsablePlayerLeavingTheTopologyLeavesNobody() {
+        online(ONE);
+        health.track(TWO);
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(ONE));
+        assertThat(told).as("one that nobody read from").isEmpty();
+        health.retain(Set.of());
+
+        assertThat(told).containsExactly("0 last");
+    }
+
+    @Test
+    void aPlayerThatNobodyReadFromLeavingAfterTheLastHasGoneIsNotToldAgain() {
+        online(ONE);
+        health.track(TWO);
+        health.hardFailure(ONE, health.mark(ONE));
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(ONE));
+
+        assertThat(told).isEmpty();
+    }
+
+    @Test
+    void aUsablePlayerLeavingWhileAnotherStaysLeavesSomebody() {
+        online(ONE);
+        online(TWO);
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(ONE));
+
+        assertThat(told).isEmpty();
+    }
+
+    @Test
+    void noPlayerIsHeardToBeBackBeforeTheLossOfTheLastHasBeenNoted() throws Exception {
+        online(ONE);
+        AtomicReference<Thread> back = new AtomicReference<>();
+        health.onUnusable((players, nobodyLeft) -> {
+            back.set(Thread.ofPlatform().start(() -> health.reachable(ONE, health.mark(ONE))));
+            WatchingReports.awaitTrue("the answer waits for the note to be taken",
+                () -> back.get().getState() == Thread.State.BLOCKED);
+        });
+
+        health.hardFailure(ONE, health.mark(ONE));
+        back.get().join(TestPatience.SOCKET.toMillis());
+
+        assertThat(back.get().isAlive()).isFalse();
+    }
+
+    @Test
+    void aPlayerAlreadyUnusableIsNotSaidToBecomeSoAgain() {
+        List<PlayerId> unusable = new ArrayList<>();
+        online(ONE);
+        health.onUnusable((players, nobodyLeft) -> unusable.addAll(players));
+        health.hardFailure(ONE, health.mark(ONE));
+
+        health.hardFailure(ONE, health.mark(ONE));
+
+        assertThat(unusable).containsExactly(ONE);
+    }
+}
