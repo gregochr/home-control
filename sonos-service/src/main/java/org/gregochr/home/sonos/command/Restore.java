@@ -450,13 +450,18 @@ final class Restore {
             }
             return facts.closing() ? new Leave(Why.CHOSEN_ELSE) : new Wait(now + ASLEEP);
         }
-        boolean playedThen = owed.replacedPlaying() || facts.playedThere();
-        // Never while the speaker has been out of reach and nothing has had sound since, unless seen playing there.
-        boolean told = owed.cause() != Cause.OUT_OF_REACH || facts.playedThere();
-        if (playedThen && told && !facts.otherPressSinceMoving(owed) && !facts.quickStop()) {
+        if (quietByAPerson(facts, owed)) {
             return new Leave(seen.doing() == Doing.PAUSED ? Why.PAUSED : Why.STOPPED_BY_PERSON);
         }
         return theLoad(facts, owed, seen, heard, now);
+    }
+
+    /** Row 16: whether a stop or pause of what was to be replaced is a person's. */
+    private static boolean quietByAPerson(RoomFacts facts, Owed owed) {
+        boolean playedThen = owed.replacedPlaying() || facts.playedThere();
+        // Never while the speaker has been out of reach and nothing has had sound since, unless seen playing there.
+        boolean told = owed.cause() != Cause.OUT_OF_REACH || facts.playedThere();
+        return playedThen && told && !facts.otherPressSinceMoving(owed) && !facts.quickStop();
     }
 
     /** Rows 19 and 20: the speaker holds one of our two addresses. What a stop was, the facts have said already. */
