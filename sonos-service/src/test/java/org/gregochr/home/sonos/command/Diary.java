@@ -95,16 +95,6 @@ final class Diary extends Checks {
         return wanted;
     }
 
-    /** This room takes what the other wants, if that is the newer. */
-    private void wantsAs(Diary other) {
-        if (other.wantedAt > wantedAt) {
-            wantedAt = other.wantedAt;
-            wanted = other.wanted;
-            reached = other.reached;
-            askedAt = other.askedAt;
-            silenceExcuse = other.silenceExcuse;
-        }
-    }
 
 
 
@@ -280,7 +270,7 @@ final class Diary extends Checks {
 
 
 
-    /** This room takes over from another, which leaves: of each, the later. */
+    /** This room takes over from another, which leaves: the group's wish as it is, of all else the later. */
     void heirOf(Diary leaver) {
         if (leaver.allow > allow) {
             allow = leaver.allow;
@@ -298,7 +288,8 @@ final class Diary extends Checks {
         wasAway |= leaver.wasAway;
         // What either was seen to do since the last answer to a load, the group did.
         movingSeen |= leaver.movingSeen;
-        wantsAs(leaver);
+        // A member keeps no wish that its group has given up.
+        wantsAsBefore(leaver.asWanted());
     }
 
     /** A room that leaves a group it had joined keeps the group's record. */
