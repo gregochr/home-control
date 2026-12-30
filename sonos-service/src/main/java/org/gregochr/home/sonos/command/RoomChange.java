@@ -3,9 +3,6 @@ package org.gregochr.home.sonos.command;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -181,13 +178,6 @@ final class RoomChange {
             follows = null;
             newLead = true;
         }
-    }
-
-    /** The addresses of our calls that may still land: out, or without an answer for less than 10 minutes. */
-    Set<String> openCalls() {
-        return Stream.concat(loads.values().stream(), unanswered.values().stream())
-            .filter(sent -> now - sent.at() < Restore.OWED_FOR).map(RoomFacts.Sent::address)
-            .collect(Collectors.toSet());
     }
 
     /** Our own swap: what it brings is no landing of an earlier call, and no one's stop. */
