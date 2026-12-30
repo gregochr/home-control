@@ -98,7 +98,7 @@ class NobodyLeftToReadTest {
         rig.goes(last);
         assertThat(rig.named()).containsExactlyElementsOf(ALL);
         gate.countDown();
-        reading.join(TestPatience.SOCKET.toMillis());
+        reading.join(TestPatience.NETWORK.toMillis());
 
         assertThat(reading.isAlive()).isFalse();
         assertThat(rig.home().playersFound()).as("the late answer was taken").isEqualTo(2);

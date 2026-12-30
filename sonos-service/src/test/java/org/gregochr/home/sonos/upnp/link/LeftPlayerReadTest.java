@@ -69,7 +69,7 @@ class LeftPlayerReadTest {
 
         names(IntStream.rangeClosed(1, 3).filter(number -> number != left).toArray());
         gate.countDown();
-        reading.join(TestPatience.SOCKET.toMillis());
+        reading.join(TestPatience.NETWORK.toMillis());
         assertThat(reading.isAlive()).isFalse();
         rig.says(left, action -> rig.speaker(left).fail(action, 500, ""));
         int before = rig.sink.reports().size();

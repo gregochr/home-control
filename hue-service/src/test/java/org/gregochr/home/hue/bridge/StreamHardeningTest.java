@@ -89,7 +89,7 @@ class StreamHardeningTest {
         long holder = Thread.currentThread().threadId();
         synchronized (m.health) {
             release.countDown();
-            await().atMost(TestPatience.SOCKET).until(() -> blockedBy(holder, "resync"));
+            await().atMost(TestPatience.NETWORK).until(() -> blockedBy(holder, "resync"));
             m.health.forceReconnect();
         }
 

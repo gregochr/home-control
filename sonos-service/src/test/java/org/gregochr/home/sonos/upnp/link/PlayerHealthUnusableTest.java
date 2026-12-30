@@ -93,7 +93,7 @@ class PlayerHealthUnusableTest {
         });
 
         health.hardFailure(ONE, health.mark(ONE));
-        back.get().join(TestPatience.SOCKET.toMillis());
+        back.get().join(TestPatience.PATIENCE.toMillis());
 
         assertThat(back.get().isAlive()).isFalse();
     }

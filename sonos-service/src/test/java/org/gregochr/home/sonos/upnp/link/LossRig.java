@@ -122,8 +122,11 @@ final class LossRig implements AutoCloseable {
         /** Runs a task and waits for it. One that joins tasks behind it lets those run, or it would never end. */
         private void run(Runnable task) {
             Thread runner = Thread.ofPlatform().start(task);
+            long start = System.nanoTime();
             try {
                 while (!runner.join(LOOK)) {
+                    assertThat(System.nanoTime() - start).as("a task that does not end")
+                        .isLessThan(TestPatience.NETWORK.toNanos());
                     Runnable next = joining(runner) ? take() : null;
                     if (next != null) {
                         run(next);
