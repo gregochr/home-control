@@ -368,12 +368,12 @@ final class RoomSight {
             room.pauseExplains = false;
             return;
         }
-        if (!room.loads.isEmpty() || exempt(what.seen(), what.heard())) {
+        boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !first;
+        if (!room.loads.isEmpty() || exempt(what.seen(), what.heard(), stopping)) {
             return;
         }
         room.playExplains = false;
         room.wish = room.wish.silenceReached();
-        boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !first;
         // A read can't say when: music pressed since it was last heard makes an old stop older than the press.
         boolean older = what.from() == RoomEvent.From.READ && room.owed != null
             && room.facts().otherPressSinceMoving(room.owed);
@@ -470,8 +470,18 @@ final class RoomSight {
         }
     }
 
+    /** W8: something is stopped once for each spell, and not where audio to a listener since shows movement. */
+    private boolean dropoutsOwn(Observation seen, Evidence counted, boolean stopping) {
+        boolean again = stopping && room.unanswered.isEmpty()
+            && room.dropoutStop != RoomFacts.NEVER && room.dropoutStop - room.spellAt > 0;
+        boolean own = !again && !seen.address().equals(room.elsewhere)
+            && !(counted.joinedSent() && counted.connectedSent());
+        room.dropoutStop = own && stopping ? room.now : room.dropoutStop;
+        return own;
+    }
+
     /** The stops that are nobody's doing: the row decides at the next read. */
-    private boolean exempt(Observation seen, Evidence evidence) {
+    private boolean exempt(Observation seen, Evidence evidence, boolean stopping) {
         if (room.owed == null || room.owed.restored()) {
             return false;
         }
@@ -479,9 +489,7 @@ final class RoomSight {
         return switch (room.owed.cause()) {
             case STATION_FAILED, LEFT_OVER -> true;
             // Back and seen going elsewhere, what follows there is a person's; on ours it can't be told (W8).
-            // Audio to a listener connected since the spell shows that the room was moving there (W8).
-            case OUT_OF_REACH -> !seen.address().equals(room.elsewhere)
-                    && !(counted.joinedSent() && counted.connectedSent());
+            case OUT_OF_REACH -> dropoutsOwn(seen, counted, stopping);
             case LISTENER_LOST -> counted.ending() != Ended.BY_SPEAKER;
             case LOADED -> room.owed.by() == RoomEvent.By.MOVE && seen.relayed() && !counted.joined();
             case PRESSED, HANDED_BACK -> false;

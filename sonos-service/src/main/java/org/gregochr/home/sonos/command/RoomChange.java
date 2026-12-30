@@ -60,6 +60,7 @@ final class RoomChange {
     long leftAt;
     long shouldPlaySince;
     RoomFacts.Split split;
+    long dropoutStop;
     boolean onStation;
     private final Restore.Owed was;
 
@@ -110,6 +111,7 @@ final class RoomChange {
         shouldPlaySince = facts.shouldPlaySince();
         onStation = facts.onStation();
         split = facts.split();
+        dropoutStop = facts.dropoutStop();
         was = facts.owed();
     }
 
@@ -127,7 +129,7 @@ final class RoomChange {
             closing, resignedAt, address, awaitingWord, wordAt, spellAt,
             loads, unanswered, said, settled, pauseExplains,
             playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened(), news, leftMoving,
-            leftAt, shouldPlaySince, onStation, split);
+            leftAt, shouldPlaySince, onStation, split, dropoutStop);
     }
 
     void apply(RoomEvent what) {

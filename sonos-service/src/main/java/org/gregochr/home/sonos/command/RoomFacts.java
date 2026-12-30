@@ -59,6 +59,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param shouldPlaySince at an heir, the leaving after which it should be found playing, or NEVER
  * @param onStation whether it was last seen on the debt's station, at either of its addresses
  * @param split the question a pair that split has open here, or null (section 21)
+ * @param dropoutStop when a STOPPED was last taken as a dropout's own (W8), or NEVER
  */
 record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stoppedAt, long quietAt, Owed owed,
                  Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
@@ -70,7 +71,8 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey, String follows,
                  boolean newLead, long openedAt, News news,
                  long leftMoving, long leftAt,
-                 long shouldPlaySince, boolean onStation, Split split) {
+                 long shouldPlaySince, boolean onStation, Split split,
+                 long dropoutStop) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -122,7 +124,8 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, NEVER,
             Map.of(), Map.of(), null, null, false,
-            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER, NEVER, NEVER, false, null);
+            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER, NEVER, NEVER, false,
+                null, NEVER);
     }
 
     /** When it was last alive: the latest of what is known here and the sound the event carries. */

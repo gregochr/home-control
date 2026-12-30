@@ -1,0 +1,160 @@
+package org.gregochr.home.sonos.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.command.Rooms.DIRECT;
+import static org.gregochr.home.sonos.command.Rooms.KEY;
+import static org.gregochr.home.sonos.command.Rooms.RELAY;
+import static org.gregochr.home.sonos.command.Rooms.nobody;
+import static org.gregochr.home.sonos.command.Rooms.report;
+import static org.gregochr.home.sonos.command.Rooms.seconds;
+import static org.gregochr.home.sonos.command.Rooms.seen;
+
+import org.gregochr.home.sonos.command.Restore.Doing;
+import org.gregochr.home.sonos.command.RoomFacts.Last;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A stop in the first seconds after an out-of-reach speaker is back may be undone once: once for each spell, not for
+ * each opening. A second STOPPED after a fresh TRANSITIONING, or after our one restore, is a person's.
+ */
+class DropoutStopTest {
+
+    private static final String ROOM = "1";
+
+    private long seq;
+    private Memory memory = Memory.empty();
+
+    private void tell(long second, RoomEvent what) {
+        memory = memory.tell(new Told(new Mark(++seq, seconds(second)), seq, ROOM, what), seconds(second));
+    }
+
+    private Last last() {
+        return memory.of(ROOM).last();
+    }
+
+    private void reads(long second, String address, Doing doing) {
+        tell(second, new RoomEvent.Seen(seen(address, doing), nobody(), RoomEvent.From.READ, RoomFacts.NEVER));
+    }
+
+    /** Reported, and found so by the read that a report after a load of ours asks for. */
+    private void stops(long second) {
+        tell(second, report(DIRECT, Doing.STOPPED));
+        reads(second, DIRECT, Doing.STOPPED);
+    }
+
+    private void opens(long second) {
+        tell(second, report(DIRECT, Doing.TRANSITIONING));
+        reads(second, DIRECT, Doing.TRANSITIONING);
+    }
+
+    /** A restore goes out, and is answered, or refused. */
+    private void restores(long second, boolean refused) {
+        long load = seq + 1;
+        tell(second, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Restore.Loaded.DIRECT, "", false,
+            RoomFacts.NEVER, seconds(second)));
+        tell(second, new RoomEvent.Answered(load, Restore.Delivery.ANSWERED, refused));
+    }
+
+    private void goesOutOfReach(long second) {
+        tell(second, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING, seconds(second - 1)));
+    }
+
+    @BeforeEach
+    void playingThenOutOfReach() {
+        tell(1, report(RELAY, Doing.PLAYING));
+        tell(3, new RoomEvent.Press(true, false, false));
+        long load = seq + 1;
+        tell(3, new RoomEvent.LoadSent(RoomEvent.By.PRESS, KEY, DIRECT, Restore.Loaded.DIRECT, RELAY, true,
+            seconds(3)));
+        tell(3, new RoomEvent.Answered(load, Restore.Delivery.ANSWERED, false));
+        tell(4, report(DIRECT, Doing.PLAYING));
+        goesOutOfReach(10);
+        assertThat(memory.of(ROOM).owed().cause()).isEqualTo(Restore.Cause.OUT_OF_REACH);
+    }
+
+    @Test
+    void theFirstStopIsTheDropoutsOwnEvenToldTwice() {
+        opens(20);
+        stops(25);
+        reads(26, DIRECT, Doing.STOPPED);
+
+        assertThat(last()).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aSecondStopAfterAFreshOpeningIsAPersons() {
+        opens(20);
+        stops(25);
+        opens(30);
+
+        stops(35);
+
+        assertThat(last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void soItIsAfterARestoreThatWasRefused() {
+        opens(20);
+        stops(25);
+        restores(30, true);
+        opens(32);
+
+        stops(35);
+
+        assertThat(last()).isEqualTo(Last.SILENCE);
+    }
+
+    /** Green before this rule: an answered restore ends every such exemption. */
+    @Test
+    void soItIsAfterOurOneRestore() {
+        opens(20);
+        stops(25);
+        restores(30, false);
+        opens(32);
+        stops(35);
+
+        assertThat(last()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void anotherSpellHasItsOwnFirstStop() {
+        opens(20);
+        stops(25);
+        goesOutOfReach(40);
+        opens(50);
+
+        stops(55);
+
+        assertThat(last()).isEqualTo(Last.MUSIC);
+    }
+
+    /** It may be our own call landing, which stops what plays. */
+    @Test
+    void whileACallOfOursMayStillLandTheStopStaysNobodys() {
+        opens(20);
+        stops(25);
+        long load = seq + 1;
+        tell(30, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, RELAY, Restore.Loaded.RELAY, DIRECT, false,
+            RoomFacts.NEVER, seconds(30)));
+        tell(30, new RoomEvent.Answered(load, Restore.Delivery.UNSURE, false));
+        opens(32);
+
+        stops(35);
+
+        assertThat(last()).isEqualTo(Last.MUSIC);
+    }
+
+    /**
+     * The owner's rule: a stop after the music was seen playing is never undone. Green before the rule above, as that
+     * PLAYING pays the debt; it fails where it does not.
+     */
+    @Test
+    void aStopAfterItWasSeenPlayingAgainIsAPersons() {
+        tell(20, report(DIRECT, Doing.PLAYING));
+
+        stops(30);
+
+        assertThat(last()).isEqualTo(Last.SILENCE);
+    }
+}
