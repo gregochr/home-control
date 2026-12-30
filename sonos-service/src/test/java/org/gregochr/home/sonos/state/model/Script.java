@@ -12,7 +12,8 @@ final class Script {
         DELIVER, DELIVER_ALL, LOSE, GARBLE,
         ADVANCE, RUN, DRAIN,
         ANSWER, SPEAKER, GROUP, UNGROUP, LEAVE, RETURN, REBOOT,
-        FAIL_BROWSE, FAIL_TOPOLOGY, FAIL_READ, RESTART
+        FAIL_BROWSE, FAIL_TOPOLOGY, FAIL_READ, RESTART,
+        OUTAGE, RECOVER
     }
 
     private static final int[] WEIGHTS = {
@@ -20,7 +21,8 @@ final class Script {
         6, 5, 4, 1,
         14, 3, 4,
         12, 9, 4, 3, 2, 3, 3,
-        3, 4, 3, 1
+        3, 4, 3, 1,
+        3, 3
     };
 
     /** {@code drain}: whether what is queued is run before the next step, or left for it to fall among. */
@@ -48,6 +50,16 @@ final class Script {
             }
             Kind kind = Kind.values()[k];
             steps.add(step(random, kind));
+            // nobody to ask for a while, then two back together, and trouble before the queue has caught up
+            if (kind == Kind.OUTAGE) {
+                steps.add(step(random, Kind.ADVANCE));
+                steps.add(step(random, Kind.ADVANCE));
+                steps.add(step(random, Kind.RECOVER));
+            }
+            if (kind == Kind.OUTAGE || kind == Kind.RECOVER) {
+                steps.add(step(random, Kind.SPEAKER));
+                steps.add(step(random, random.nextBoolean() ? Kind.FAIL_TOPOLOGY : Kind.ADVANCE));
+            }
             // a failed read of the household's two sources, and the anchor gone before the next ask
             if ((kind == Kind.FAIL_BROWSE || kind == Kind.FAIL_TOPOLOGY) && random.nextInt(3) == 0) {
                 steps.add(step(random, Kind.FAVOURITES_EDIT));

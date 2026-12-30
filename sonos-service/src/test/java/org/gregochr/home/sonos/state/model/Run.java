@@ -292,7 +292,7 @@ final class Run {
         depth++;
         try {
             for (int i = random.nextInt(3); i >= 0; i--) {
-                int what = random.nextInt(14);
+                int what = random.nextInt(18);
                 world.log("  [during " + where + "] " + what);
                 switch (what) {
                     case 0, 1, 2, 3 -> loop.run(random.nextInt(1000));
@@ -304,6 +304,9 @@ final class Run {
                     case 10 -> apply(hookStep(Script.Kind.SPEAKER));
                     case 11 -> apply(hookStep(Script.Kind.ANSWER));
                     case 12 -> apply(hookStep(Script.Kind.VOLUME));
+                    // a read under way while a player leaves the topology, or comes back
+                    case 13, 14 -> apply(hookStep(Script.Kind.LEAVE));
+                    case 15 -> apply(hookStep(Script.Kind.RETURN));
                     default -> apply(hookStep(random.nextBoolean() ? Script.Kind.FAIL_TOPOLOGY
                         : Script.Kind.FAIL_BROWSE));
                 }
@@ -385,8 +388,18 @@ final class Run {
                     speaker.present = true;
                     speaker.boot++;
                     speaker.mode = World.Mode.OK;
+                    // it may come back before it can be read
+                    speaker.failReads = value % 3 == 0 ? 1 + value % 4 : 0;
                     world.topologyChanged();
                 }
+            }
+            case OUTAGE -> {
+                World.Mode[] gone = {World.Mode.SILENT, World.Mode.REFUSED, World.Mode.DISABLED};
+                world.speakers.forEach(x -> x.mode = gone[(value + x.number) % gone.length]);
+            }
+            case RECOVER -> {
+                world.speaker(1 + value % World.PLAYERS).mode = World.Mode.OK;
+                world.speaker(1 + (value + 1) % World.PLAYERS).mode = World.Mode.OK;
             }
             case REBOOT -> {
                 speaker.boot++;

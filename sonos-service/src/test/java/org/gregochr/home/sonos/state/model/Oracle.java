@@ -448,7 +448,13 @@ final class Oracle {
             }
         }
         lastGone(somebody);
+        if (!somebody && !nobodyUsable()) {
+            somebodySince = now.getAsLong();
+        }
     }
+
+    /** When there was last somebody to ask again after nobody. */
+    private long somebodySince;
 
     /** Players that have left the topology, until they answer again. */
     private final Set<Integer> departed = new java.util.HashSet<>();
@@ -514,9 +520,15 @@ final class Oracle {
         Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);
         long since = Math.max(source.lostNanos,
             Math.max(source.lastReadNanos, eventing ? subs.get(new Key(owner, svc)).grantedAt : 0));
-        // with eventing off a source never yet read is not a lost one: the sweep reads it
+        // ADR-0045: "With eventing switched off the periodic read is the source: known from read to read, so a
+        // change is told up to one sweep late." A source never yet read is the sweep's to read, not a lost one
         long wait = source.failures == 0 || !eventing && source.lossWhy.equals("never heard") ? eventing ? 15 * SECOND : SWEEP + 30 * SECOND
             : Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND;
+        // "restored by a read begun after that, from whichever player answers first": one that answers is read
+        if (!eventing && household(svc) && source.lossWhy.equals("no usable player left")) {
+            since = Math.max(since, somebodySince);
+            wait = 15 * SECOND;
+        }
         return now.getAsLong() - since > wait ? source.name + " lost by " + source.lossWhy + ", failures="
             + source.failures : null;
     }
