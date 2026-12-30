@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.state;
 
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -53,6 +54,17 @@ public record Known<T>(boolean said, T value) {
      */
     public Known<T> onlyIf(boolean met) {
         return met ? this : new Known<>(false, value);
+    }
+
+    /**
+     * Whether this member is known to be this: stood by, and equal. A decision asks this; a value alone is only what
+     * is shown, and may be a placeholder or what was last heard.
+     *
+     * @param expected the value asked about
+     * @return true if it is said and equal
+     */
+    public boolean isKnown(T expected) {
+        return said && Objects.equals(value, expected);
     }
 
     /**

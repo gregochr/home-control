@@ -19,6 +19,16 @@ import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.LogCapture;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.gregochr.home.sonos.testing.TestSettings;
+import org.gregochr.home.sonos.testing.RecordingReports;
+import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.room.StateLock;
+import org.gregochr.home.sonos.room.SonosKinds;
+import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.RoomState;
+import org.gregochr.home.sonos.room.HomeState;
+import org.gregochr.home.platform.core.ResourceKey;
 import org.junit.jupiter.api.Test;
 
 class PlayerHealthTest {
@@ -49,6 +59,39 @@ class PlayerHealthTest {
         assertThat(health.track(ONE)).isFalse();
         assertUncontacted(health.status(ONE));
         assertThat(changes).isEmpty();
+    }
+
+    @Test
+    void aSpeakerSilentFromTheStartIsSaidToBeOfflineOnlyAtTheSecondCheck() {
+        FakeSonos sonos = new FakeSonos();
+        RecordingReports reports = new RecordingReports();
+        RoomStates states = new RoomStates(sonos, reports, TestSettings.defaults(), StateLock.plain());
+        sonos.addListener(states);
+        states.start();
+        track();
+        sonos.status(1, health.status(ONE));
+        sonos.publish(Topologies.of(1, 1));
+
+        health.silent(ONE, health.mark(ONE));
+        sonos.status(1, health.status(ONE));
+
+        assertOnline(reports, false);
+
+        clock.advance(Duration.ofSeconds(10));
+        health.silent(ONE, health.mark(ONE));
+        sonos.status(1, health.status(ONE));
+
+        assertOnline(reports, true);
+    }
+
+    /** The room and the household show offline either way; only whether that is said changes. */
+    private static void assertOnline(RecordingReports reports, boolean said) {
+        RoomState room = (RoomState) reports.latest().get(SonosKinds.room(ResourceKey.of("room_1")));
+        HomeState home = (HomeState) reports.latest().get(SonosKinds.HOME);
+        assertThat(room.online()).isFalse();
+        assertThat(home.online()).isFalse();
+        assertThat(room.unknown().names().contains("online")).isNotEqualTo(said);
+        assertThat(home.unknown().names().contains("online")).isNotEqualTo(said);
     }
 
     @Test
