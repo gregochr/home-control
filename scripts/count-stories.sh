@@ -5,7 +5,8 @@
 # here only.
 #
 # Usage: count-stories.sh                     every run, with totals
-#        count-stories.sh --sign              the same, and writes the signed file from it, to commit alone
+#        count-stories.sh --sign [--release NAME:SEED ...]
+#                                             the same, and writes the signed file from it, to commit alone
 #        count-stories.sh --run NAME          one run: says PART and gives no total
 #        count-stories.sh --run NAME --seed N one story of one run: says PART
 #
@@ -25,7 +26,10 @@
 # ids of this script and the signed file are printed. An edit of both can't be shown from here: compare the ids.
 #
 # Only --sign writes the signed file, from a full count of a clean tree: a held story is written as red, with its old
-# check, and its unapproved excuse is not written.
+# check, and its unapproved excuse is not written. A real cure of a story that was red and excused is held by that
+# rule for good, so it is released by name: --release run:seed, as often as needed, by whoever has read the trace.
+# The story then loses its red line, keeps its approved excuse and is written as "released". It is refused for a
+# story that is red now, was not red in the signed file, or has no excuse the signed file holds for it.
 #
 # It compares the excuses with their ceilings itself. It takes no seeds, faults or Maven arguments from outside for a
 # full count, nor from the environment. Run it under whatever lock builds need.
@@ -68,24 +72,34 @@ for name in Checks Excuses Weights Diary DiaryPress DiaryState Act Household Hou
     HouseholdWorld ShellWorld EveningRoom EveningShell Book RandomStoryTest Story StoryRun; do
     JUDGE="$JUDGE $TESTS/$name.java"
 done
+JUDGE="$JUDGE sonos-service/src/test/java/org/gregochr/home/sonos/evening/Evening.java"
+JUDGE="$JUDGE pom.xml sonos-service/pom.xml .mvn"
 
 usage() {
-    echo "usage: count-stories.sh [--sign | --run NAME [--seed N]]" >&2
+    echo "usage: count-stories.sh [--sign [--release NAME:N ...] | --run NAME [--seed N]]" >&2
     exit 2
 }
 
 only_run=""
 only_seed=""
 sign=""
+release=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --run) [ $# -ge 2 ] || usage; only_run="$2"; shift 2 ;;
         --seed) [ $# -ge 2 ] || usage; only_seed="$2"; shift 2 ;;
         --sign) sign=1; shift ;;
+        --release)
+            [ $# -ge 2 ] || usage
+            printf '%s\n' "$2" | grep -qx '[a-z][a-z]*:[0-9][0-9]*' || usage
+            release="$release $2"
+            shift 2
+            ;;
         *) usage ;;
     esac
 done
 [ -z "$sign" ] || [ -z "$only_run$only_seed" ] || usage
+[ -z "$release" ] || [ -n "$sign" ] || usage
 wanted="$RUNS"
 test_filter="RandomStoryTest"
 if [ -n "$only_run" ]; then
@@ -180,6 +194,16 @@ fi
 : > "$work/judge"
 signed_commit=$(awk -F'\t' '$1 == "signed" { print $2; exit }' "$work/signed")
 if [ -n "$signed_commit" ]; then
+    # A hash, and the commit it is the start of: never HEAD, a branch or a tag.
+    full=$(git -C "$ROOT" rev-parse --verify --quiet "$signed_commit^{commit}")
+    case "$signed_commit" in
+        *[!0-9a-f]* | ??????? | ?????? | ????? | ????) named="" ;;
+        *) named=yes ;;
+    esac
+    if [ -z "$named" ] || { [ -n "$full" ] && [ "${full#"$signed_commit"}" = "$full" ]; }; then
+        echo "NO COUNT: the signed count names no commit by its hash: $signed_commit" >&2
+        exit 2
+    fi
     if ! git -C "$ROOT" merge-base --is-ancestor "$signed_commit^{commit}" HEAD 2> /dev/null; then
         echo "NO COUNT: the signed commit $signed_commit is not one this head comes from" >&2
         exit 2
@@ -238,7 +262,7 @@ for name in $files; do
     inputs+=("$RESULTS/$name.tsv")
 done
 
-awk -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run" -v seed="$only_seed" \
+awk -v release="$release" -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run" -v seed="$only_seed" \
     -v log_file="$LOG" -v signed_there="$signed_there" -v dirty="${tree_before:+1}" -v kind_list="$KINDS" \
     -v floor="$FLOOR" -v prove_list="$PROVES" '
     function fatal(what) { fatals[++nfatal] = what }
@@ -290,6 +314,12 @@ awk -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v 
             if (s[3] !~ /^[0-9]+$/) fatal("the signed count has a ceiling that is no number: " s[2] " " s[4])
             if ((s[2], s[4]) in signed_ceiling) fatal("the signed count has a ceiling twice: " s[2] " " s[4])
             signed_ceiling[s[2], s[4]] = s[3]
+        }
+        else if (s[1] == "released") {
+            # What one signing released, kept for whoever reads the change.
+            if (!(s[2] in is_run)) fatal("the signed count names a run that is not: " s[2])
+            else if ((s[2], s[3] + 0) in kept_release) fatal("the signed count releases a seed twice: " s[2] " " s[3])
+            kept_release[s[2], s[3] + 0] = s[4] "\t" s[5]
         }
         else if (s[1] == "red" || s[1] == "excused") {
             if (!(s[2] in is_run)) fatal("the signed count names a run that is not: " s[2])
@@ -426,6 +456,7 @@ awk -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v 
             for (i = 1; i <= nfatal; i++) print "  " fatals[i]
             exit 2
         }
+        check_releases()
         for (i = 1; i <= nruns; i++) {
             r = order[i]
             if (!(r in want)) continue
@@ -489,6 +520,7 @@ awk -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v 
         print "excused seeds:"
         for (i = 1; i <= nexcused; i++) print "  " excuses[i]
         difference()
+        releases()
         if (sign_to != "") sign()
         print ""
         if (nbroken) {
@@ -551,9 +583,9 @@ awk -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v 
         for (i = 1; i <= m; i++) broken(list[i])
     }
     # The signed file of this count. A held story stays red, and an excuse nobody approved of it is not written.
-    function sign(    k, p, i, j, m, list, t, red_now, nred) {
+    function sign(    k, p, i, j, m, list, line, t, red_now, nred) {
         for (k in now_red) red_now[k] = now_red[k]
-        for (k in is_held) red_now[k] = (k in was_red) ? was_red[k] : "held"
+        for (k in is_held) red_now[k] = (k in was_red) ? was_red[k] : (k in old_check) ? old_check[k] : "held"
         for (k in red_now) { split(k, p, SUBSEP); list[++m] = "red\t" p[1] "\t" p[2] "\t" red_now[k]; nred++ }
         for (k in now_excused) {
             split(k, p, SUBSEP)
@@ -564,9 +596,54 @@ awk -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v 
             for (j = i; j > 1 && list[j - 1] > list[j]; j--) { t = list[j]; list[j] = list[j - 1]; list[j - 1] = t }
         print "# The last count the reviewer signed, by seed, and the ceilings of its excuses (section 16)." \
             " Written by count-stories.sh --sign." > sign_to
-        print "signed\t" substr(head_commit, 1, 8) "\t" nred + 0 > sign_to
+        print "signed\t" head_commit "\t" nred + 0 > sign_to
         for (k in ceiling) { split(k, p, SUBSEP); print "ceiling\t" p[1] "\t" ceiling[k] "\t" p[2] > sign_to }
         for (i = 1; i <= m; i++) print list[i] > sign_to
+        # A release stays through later signings, and goes where the story is red again.
+        for (k in released) kept_release[k] = old_check[k] "\t" head_commit
+        m = 0
+        for (k in kept_release)
+            if (!(k in red_now)) { split(k, p, SUBSEP); line[++m] = p[1] "\t" p[2] "\t" kept_release[k] }
+        for (i = 2; i <= m; i++)
+            for (j = i; j > 1 && line[j - 1] > line[j]; j--) { t = line[j]; line[j] = line[j - 1]; line[j - 1] = t }
+        for (i = 1; i <= m; i++) print "released\t" line[i] > sign_to
+    }
+    # What has been released by name, as the signed file has it.
+    function releases(    k, p, f, m, line, i, j, t) {
+        for (k in kept_release) {
+            split(k, p, SUBSEP)
+            split(kept_release[k], f, "\t")
+            line[++m] = p[1] " seed " p[2] ": was red by " f[1] ", released at " substr(f[2], 1, 8)
+        }
+        for (i = 2; i <= m; i++)
+            for (j = i; j > 1 && line[j - 1] > line[j]; j--) { t = line[j]; line[j] = line[j - 1]; line[j - 1] = t }
+        print "released by name:"
+        for (i = 1; i <= m; i++) print "  " line[i]
+    }
+    # Each story released by name must be one a release is for, or nothing is signed.
+    function check_releases(    n, w, i, q, r, s, k, p, approved, why, refused) {
+        n = split(release, w, " ")
+        for (i = 1; i <= n; i++) {
+            split(w[i], q, ":")
+            r = q[1]; s = q[2] + 0
+            approved = 0
+            for (k in now_excused) {
+                split(k, p, SUBSEP)
+                if (p[1] == r && p[2] + 0 == s && (k in was_excused)) approved = 1
+            }
+            why = ((r, s) in released) ? "it is released twice" \
+                : ((r, s) in now_red) ? "it is red now" \
+                : !((r, s) in was_red) ? "it was not red in the signed count" \
+                : !approved ? "it has no excuse that the signed count holds for it" : ""
+            if (why != "") { refused = refused "\n  " w[i] ": " why; continue }
+            released[r, s] = 1
+        }
+        # The old red goes, and only that: a name over its ceiling holds the story still.
+        for (k in released) { old_check[k] = was_red[k]; delete was_red[k] }
+        if (refused != "") {
+            print "NOT SIGNED, a release is refused:" refused
+            exit 2
+        }
     }
     function difference(    k, p, green, fresh, other) {
         print ""

@@ -530,7 +530,7 @@ assert_contains "signed: the held story stays red with its check" "$WRITTEN" "$(
 assert_not_contains "signed: its excuse is not written" "$WRITTEN" "$(printf 'excused\tmain\t5\t')"
 assert_contains "signed: an excuse of a story that was not red is" "$WRITTEN" \
     "$(printf 'excused\tstale\t5\ta debt that a shutdown could not deliver')"
-assert_contains "signed: of this commit, one red" "$WRITTEN" "$(printf 'signed\t%s\t1' "$(at_head)")"
+assert_contains "signed: of this commit, one red" "$WRITTEN" "$(printf 'signed\t%s\t1' "$(git -C "$REPO" rev-parse HEAD)")"
 assert_contains "signed: the ceilings of the run" "$WRITTEN" "$(printf 'ceiling\tmain\t0\ta new name')"
 commit_signed signed-by-script
 ARGS=()
@@ -538,6 +538,96 @@ count take:main grab:stale
 total_is "counted again against what was signed" 1 1
 assert_not_contains "counted again: the judge unchanged" "$OUT" "JUDGE CHANGED"
 git -C "$REPO" reset -q --hard HEAD~2
+# A real cure of a story signed red and excused is released by name, and by nothing else.
+BOTH='excused\tmain\t5\ta debt that a shutdown could not deliver'
+signed_as "$BOTH"
+ARGS=(--sign)
+count grab:main
+assert_contains "without a release the cure is written red again" \
+    "$(cat "$REPO/scripts/count-stories.signed")" "$(printf 'red\tmain\t5\tcheck 2')"
+git -C "$REPO" reset -q --hard HEAD
+ARGS=(--sign --release main:5)
+count grab:main
+assert_eq "signing with a release: exit 0" 0 "$RC"
+WRITTEN=$(cat "$REPO/scripts/count-stories.signed")
+assert_not_contains "released: no red line" "$WRITTEN" "$(printf 'red\tmain\t5')"
+assert_contains "released: its excuse stays" "$WRITTEN" \
+    "$(printf 'excused\tmain\t5\ta debt that a shutdown could not deliver')"
+assert_contains "released: run, seed, old check and commit" "$WRITTEN" \
+    "$(printf 'released\tmain\t5\tcheck 2\t%s' "$(git -C "$REPO" rev-parse HEAD)")"
+assert_contains "released: signed with no red, by the full hash" "$WRITTEN" \
+    "$(printf 'signed\t%s\t0' "$(git -C "$REPO" rev-parse HEAD)")"
+commit_signed released
+ARGS=()
+count grab:main
+assert_eq "counted after the release: exit 0" 0 "$RC"
+total_is "a released cure" 0 0
+assert_contains "every count lists the release" "$OUT" "  main seed 5: was red by check 2, released at "
+ARGS=(--sign)
+count grab:main
+assert_contains "a release stays through a later signing" \
+    "$(cat "$REPO/scripts/count-stories.signed")" "$(printf 'released\tmain\t5\tcheck 2')"
+git -C "$REPO" reset -q --hard HEAD
+count red:main
+assert_not_contains "a release goes where the story is red again" \
+    "$(cat "$REPO/scripts/count-stories.signed")" "$(printf 'released\t')"
+git -C "$REPO" reset -q --hard HEAD~2
+signed_as "$BOTH"
+# not_released DESCRIPTION NEEDLE RELEASE SCENARIO-WORDS...
+not_released() {
+    local what="$1" needle="$2"
+    ARGS=(--sign --release "$3")
+    shift 3
+    count "$@"
+    assert_eq "$what: exit 2" 2 "$RC"
+    assert_contains "$what: says why" "$OUT" "$needle"
+    assert_eq "$what: nothing written" "" "$(git -C "$REPO" status --porcelain scripts)"
+}
+not_released "releasing a red story" "main:5: it is red now" main:5 red:main
+not_released "releasing a story not signed red" "main:1: it was not red in the signed count" main:1 grab:main
+not_released "releasing a story with no approved excuse" \
+    "main:5: it has no excuse that the signed count holds for it" main:5 take:main
+# A release takes the old red only: a name nobody approved, over its ceiling, holds the story still.
+ARGS=(--sign --release main:5)
+count grab:main take:main
+assert_eq "released, but an unapproved name over its ceiling: exit 1" 1 "$RC"
+assert_contains "released but held: written red" \
+    "$(cat "$REPO/scripts/count-stories.signed")" "$(printf 'red\tmain\t5\tcheck 2')"
+assert_not_contains "released but held: no release line" \
+    "$(cat "$REPO/scripts/count-stories.signed")" "$(printf 'released\t')"
+git -C "$REPO" reset -q --hard HEAD
+ARGS=(--release main:5)
+count grab:main
+assert_eq "a plain count takes no release: exit 2" 2 "$RC"
+assert_contains "a plain count takes no release: usage" "$OUT" "usage:"
+ARGS=(--sign --release main:5 --release main:5)
+count grab:main
+assert_contains "one story, one release" "$OUT" "main:5: it is released twice"
+ARGS=(--sign --release five)
+count grab:main
+assert_eq "a release that names no story: exit 2" 2 "$RC"
+git -C "$REPO" reset -q --hard HEAD~1
+# The signed commit is a hash: HEAD and a branch name move with what they should measure.
+branch=$(git -C "$REPO" symbolic-ref --short HEAD)
+for name in HEAD "$branch"; do
+    { printf 'signed\t%s\t0\n' "$name"; ceilings; } > "$REPO/scripts/count-stories.signed"
+    commit_signed "signed-as-$name"
+    ARGS=()
+    refused "a signed commit named $name" "names no commit by its hash: $name" none
+    git -C "$REPO" reset -q --hard HEAD~1
+done
+# The evening, the poms and the build's settings decide a verdict too.
+for judge in sonos-service/src/test/java/org/gregochr/home/sonos/evening/Evening.java pom.xml \
+        sonos-service/pom.xml .mvn/maven.config; do
+    mkdir -p "$REPO/$(dirname "$judge")"
+    echo 'changed' >> "$REPO/$judge"
+    git -C "$REPO" add -f "$judge"
+    git -C "$REPO" commit -q -m judge
+    ARGS=()
+    count none
+    assert_contains "$judge decides a verdict" "$OUT" "the judge has changed since the signed commit: $judge"
+    git -C "$REPO" reset -q --hard HEAD~1
+done
 ARGS=(--sign --run main)
 count none
 assert_eq "signing one run: exit 2" 2 "$RC"
