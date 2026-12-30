@@ -20,6 +20,10 @@ final class Dropout {
         if (seen.doing() == Doing.PLAYING) {
             room.playedAt = room.now;
         }
+        if (seen.doing() == Doing.TRANSITIONING && room.owed != null && seen.address() != null
+                && seen.address().equals(room.owed.replaced())) {
+            room.openingAt = room.now;
+        }
     }
 
     /**
@@ -84,10 +88,11 @@ final class Dropout {
     }
 
     /** Section 20 (ii), a trial: back opening what our load was to replace, then stopped, early, once per spell. */
-    static boolean openingFailed(RoomChange room, RoomEvent.Seen what, Doing was) {
+    static boolean openingFailed(RoomChange room, RoomEvent.Seen what) {
         Restore.Owed owed = room.owed;
         Observation seen = what.seen();
-        if (owed == null || owed.restored() || owed.load() == 0 || was != Doing.TRANSITIONING
+        if (owed == null || owed.restored() || owed.load() == 0 || seen.doing() != Doing.STOPPED
+                || room.openingAt == RoomFacts.NEVER || room.openingAt - room.spellAt <= 0
                 || seen.address() == null || !seen.address().equals(owed.replaced())
                 || room.spellAt == RoomFacts.NEVER || room.wordAt - room.spellAt < 0
                 || room.now - room.wordAt > OPENING_STOP) {
@@ -103,7 +108,7 @@ final class Dropout {
         return true;
     }
 
-    static final long OPENING_STOP = Duration.ofSeconds(10).toNanos();
+    static final long OPENING_STOP = Duration.ofSeconds(30).toNanos();
 
     private static boolean since(long moment, long from) {
         return moment != RoomFacts.NEVER && from != RoomFacts.NEVER && moment - from > 0;

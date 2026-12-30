@@ -74,7 +74,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  long leftMoving, long leftAt,
                  long shouldPlaySince, boolean onStation, Split split,
                  long dropoutStop,
-                 long playedAt) {
+                 long playedAt, long openingAt) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -127,7 +127,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, NEVER,
             Map.of(), Map.of(), null, null, false,
             false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER, NEVER, NEVER, false,
-                null, NEVER, NEVER);
+                null, NEVER, NEVER, NEVER);
     }
 
     /** When it was last alive: the latest of what is known here and the sound the event carries. */

@@ -379,7 +379,7 @@ final class RoomSight {
             return;
         }
         boolean stopping = !spellWord && Dropout.stops(room, what, was, first);
-        if (stopping && Dropout.openingFailed(room, what, was) || !room.loads.isEmpty() || exempt(what.seen(), what.heard(), stopping)) {
+        if (Dropout.openingFailed(room, what) || !room.loads.isEmpty() || exempt(what.seen(), what.heard(), stopping)) {
             return;
         }
         room.playExplains = false;
