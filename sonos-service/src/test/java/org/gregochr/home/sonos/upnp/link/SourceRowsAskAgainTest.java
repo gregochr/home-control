@@ -52,7 +52,7 @@ class SourceRowsAskAgainTest {
         rig.close();
     }
 
-    /** A link whose two players have both answered, so that the first is the anchor. */
+    /** A link whose two players have both answered, so that one of them is the anchor. */
     private LinkCore core(ManualClock clock, ManualScheduler waits) {
         LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.empty(),
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), TestTimings.normal(),
@@ -111,5 +111,19 @@ class SourceRowsAskAgainTest {
         waits.advance(TestTimings.normal().subscribeBackoffMin());
 
         assertThat(rig.count("GetTransportInfo")).isZero();
+    }
+
+    @Test
+    void aSpeakerThatIsNotTheAnchorLosingAHouseholdSourceLosesNothing() {
+        ManualClock clock = new ManualClock();
+        LinkCore core = core(clock, new ManualScheduler(clock));
+        core.cache.offer(rig.cache.current().orElseThrow());
+
+        // the anchor is the speaker whose hashed id sorts first
+        boolean oneFirst = rig.player(1).hashed().compareTo(rig.player(2).hashed()) < 0;
+        LinkKey other = new LinkKey(rig.player(oneFirst ? 2 : 1), EventService.ZONE_GROUP_TOPOLOGY);
+        core.sources.lost(other);
+
+        assertThat(core.sources.unheard(other)).isFalse();
     }
 }

@@ -1,0 +1,91 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+
+import org.gregochr.home.sonos.testing.FakeSpeaker;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The rule for values (ADR-0045) through real losses, driven from outside: by what a speaker answers and by the
+ * clock, which the service had before it had a name for a loss. The literals are what that service showed, run on
+ * it with this same sequence; here the same sequence must show them still. A change of grouping or of the favourites
+ * that goes unheard is lost with its renewals, as the other sources are. Events dropped by the
+ * service's own full queue are {@link ValuesThroughAnOverflowTest}.
+ */
+class ValuesThroughALossTest {
+
+    private static final String SPEAKING = "true false lounge [lounge] PLAYING 20 true false Track 1 other null "
+        + "apple-music album null art0";
+    private static final String REREAD = "true false lounge [lounge] PLAYING 20 true false Track 2 other null "
+        + "apple-music album null art1";
+    private static final String CHANGED = "true false lounge [lounge] PLAYING 30 true false Track 3 other null "
+        + "apple-music album null art2";
+    private static final String SILENT = "false false lounge [lounge] PLAYING 30 true false Track 3 other null "
+        + "apple-music album null art2";
+    private static final String HOME_HEARD = "d7722d9b90c14d2f true 1 ssdp false false "
+        + "[favourites/invented_pin] off";
+    private static final String HOME_DEAF = "d7722d9b90c14d2f true 1 ssdp false true [favourites/invented_pin] off";
+    private static final String HOME_GONE = "d7722d9b90c14d2f false 1 none false true "
+        + "[favourites/invented_pin] off";
+
+    private LossRig rig;
+
+    @BeforeEach
+    void start() {
+        rig = new LossRig();
+    }
+
+    @AfterEach
+    void stop() {
+        rig.close();
+    }
+
+    @Test
+    void everyValueIsWhatItWasThroughRenewalsLostAndASpeakerGone() {
+        assertShown(SPEAKING, HOME_HEARD);
+
+        // an event too large to take, after which what plays is read again
+        LossSpeaker.answers(rig.speaker, "2", 20);
+        assertThat(LossSpeaker.sendsTooMuch(rig.speaker, rig.link.eventPort())).isEqualTo(413);
+        assertShown(REREAD, HOME_HEARD);
+
+        // renewals time out
+        LossSpeaker.subscriptions(rig.speaker, new FakeSpeaker.Stall());
+        rig.scheduler.advance(Duration.ofSeconds(1500));
+        assertShown(REREAD, HOME_DEAF);
+
+        // refused, and the speaker changes unheard
+        LossSpeaker.subscriptions(rig.speaker, new FakeSpeaker.Answer(500, ""));
+        LossSpeaker.answers(rig.speaker, "3", 30);
+        assertShown(REREAD, HOME_DEAF);
+
+        // given up and the leases ended: a sweep reads what changed
+        rig.scheduler.advance(Duration.ofMinutes(30));
+        assertShown(CHANGED, HOME_DEAF);
+        assertThat(rig.room().unknown().names()).as("the loss is real").contains("playback");
+
+        LossSpeaker.grants(rig.speaker, "uuid:FAKE-SID-2");
+        rig.scheduler.advance(Duration.ofMinutes(30));
+        assertShown(CHANGED, HOME_DEAF);
+
+        LossSpeaker.stopsAnswering(rig.speaker);
+        rig.scheduler.advance(Duration.ofMinutes(30));
+        assertShown(SILENT, HOME_GONE);
+
+        // answering again, which by itself brings nothing back
+        LossSpeaker.answers(rig.speaker, "4", 40);
+        LossSpeaker.grants(rig.speaker, "uuid:FAKE-SID-3");
+        LossSpeaker.found(rig.speaker, rig.channel);
+        rig.scheduler.advance(Duration.ofHours(2));
+        assertShown(SILENT, HOME_GONE);
+    }
+
+    private void assertShown(String room, String home) {
+        assertThat(rig.roomShown()).isEqualTo(room);
+        assertThat(rig.homeShown()).isEqualTo(home);
+    }
+}

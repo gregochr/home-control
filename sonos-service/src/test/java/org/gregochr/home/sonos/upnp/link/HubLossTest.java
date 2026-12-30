@@ -252,4 +252,33 @@ class HubLossTest {
 
         assertThat(asked).isEmpty();
     }
+
+    @Test
+    void aLossOfTheFavouritesAloneOrOfTheGroupingAloneIsTold() {
+        hub.lost(new Losses(Set.of(), false, true));
+        run();
+        hub.lost(new Losses(Set.of(), true, false));
+        run();
+
+        assertThat(heard).containsExactly("lost 0 favourites", "lost 0 topology");
+    }
+
+    @Test
+    void aPlainReportThatNamesNoOriginIsNotFollowedByTheLossAgain() {
+        hub.playerReport(ONE, PlayerReport.empty());
+        sources.lost(AV);
+
+        run();
+
+        assertThat(heard).containsExactly("lost 1", "report");
+    }
+
+    @Test
+    void aWholeWordWithNothingToAskOfItIsHeardAsWhole() {
+        hub.playerRead(ONE, EventService.AV_TRANSPORT, PlayerReport.empty());
+
+        run();
+
+        assertThat(heard).containsExactly("whole AV_TRANSPORT");
+    }
 }

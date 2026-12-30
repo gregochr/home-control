@@ -79,4 +79,14 @@ class ReadAgainTest {
         assertThat(asked).isEmpty();
         assertThat(due).isEmpty();
     }
+
+    @Test
+    void aFailureWhileAnAskIsWaitingDoesNotLengthenTheNextWait() {
+        again.failed(AV);
+        again.failed(AV);
+        due.remove().run();
+        again.failed(AV);
+
+        assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 2L);
+    }
 }
