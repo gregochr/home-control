@@ -78,6 +78,10 @@ final class Diary extends Checks {
             soundingSince = second;
         }
         soundedAt = second;
+        // Over a standing silence a sound renews a wish, but makes none.
+        if (wanted == null && silence(press, last(second, true))) {
+            return;
+        }
         if (key.equals(wanted) || askedAt == UNKNOWN || soundingSince > askedAt) {
             wants(second, key);
         }
