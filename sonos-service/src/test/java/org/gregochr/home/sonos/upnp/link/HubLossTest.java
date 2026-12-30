@@ -250,6 +250,7 @@ class HubLossTest {
         sources.lost(new LinkKey(TWO, EventService.ZONE_GROUP_TOPOLOGY));
         sources.lost(AV);
 
+        assertThat(sources.unheard(AV)).as("a player's own loss counts, whoever the anchor is").isTrue();
         assertThat(asked).isEmpty();
     }
 
@@ -280,5 +281,14 @@ class HubLossTest {
         run();
 
         assertThat(heard).containsExactly("whole AV_TRANSPORT");
+    }
+    @Test
+    void aLossWithNothingLeftToTellIsNotTold() {
+        // what a second request finds when the one before it took its flags
+        hub.lost(new Losses(Set.of(), false, false));
+
+        run();
+
+        assertThat(heard).isEmpty();
     }
 }

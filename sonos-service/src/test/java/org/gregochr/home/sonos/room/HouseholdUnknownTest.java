@@ -9,7 +9,11 @@ import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
+import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.TestSettings;
@@ -134,6 +138,17 @@ class HouseholdUnknownTest {
         states.relayStatus("off");
 
         assertThat(sink.reports()).hasSize(reported);
+    }
+
+    @Test
+    void aRoomThatLeadsItselfStillSaysWhatItPlaysWhenTheGroupingIsLost() {
+        sonos.publish(Topologies.of(5, 1));
+        sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-fake:one", SourceKind.RADIO, "", null, null,
+            TrackState.CLEARED, null, null, null));
+
+        states.topologyLost(6);
+
+        assertThat(room().unknown().names()).contains("coordinator").doesNotContain("playback", "source");
     }
 
     private RoomState room() {

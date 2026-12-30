@@ -98,4 +98,11 @@ class PlayerPartsHeardTest {
         assertThat(first.foundSince(silent)).contains(MediaUris.key(STATION));
         assertThat(again.foundSince(first)).isEmpty();
     }
+    @Test
+    void whatAPlayerPlayedFromStaysEverKnownWhenAQueueItCannotNameFollows() {
+        PlayerParts parts = PlayerParts.EMPTY.merge(loaded(STATION, null)).merge(loaded(QUEUE, null));
+
+        assertThat(parts.mediaSaid()).isFalse();
+        assertThat(parts.heard().loadedOnce()).isTrue();
+    }
 }

@@ -480,4 +480,16 @@ class PlayerHealthTest {
         assertThat(health.usable(player)).isTrue();
         assertThat(unusable).containsExactly(player);
     }
+    @Test
+    void aPlayerAlreadyUnusableIsNotSaidToBecomeSoAgain() {
+        List<PlayerId> unusable = new ArrayList<>();
+        health.track(ONE);
+        health.reachable(ONE, health.mark(ONE));
+        health.onUnusable(unusable::add);
+        health.hardFailure(ONE, health.mark(ONE));
+
+        health.hardFailure(ONE, health.mark(ONE));
+
+        assertThat(unusable).containsExactly(ONE);
+    }
 }

@@ -283,4 +283,25 @@ class BridgeHealthReconnectTest {
         assertThat(listener.stream()).endsWith("heard");
         assertThat(listener.log()).containsSubsequence("online:false", "online:true");
     }
+    /** What takes the bridge offline, ending the connection, before the reconciler forces a reconnect too. */
+    @ParameterizedTest
+    @EnumSource(value = Offline.class, names = {"CONNECT_REFUSED", "BOOTING"})
+    void aConnectionEndedTwiceStaysEnded(Offline cause) {
+        online();
+        long connection = health.connection();
+        health.record(unreachable(cause == Offline.BOOTING ? Reason.BOOTING : Reason.CONNECT_REFUSED));
+
+        health.forceReconnect();
+
+        assertThat(health.caughtUp(CacheView::empty, connection)).isFalse();
+    }
+
+    @Test
+    void aFailureFoundWithTheBridgeAlreadyOfflineDoesNotEndTheConnectionBeingMade() {
+        long connection = health.connection();
+
+        health.record(unreachable(Reason.CONNECT_REFUSED));
+
+        assertThat(health.caughtUp(CacheView::empty, connection)).isTrue();
+    }
 }
