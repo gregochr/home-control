@@ -38,6 +38,7 @@ final class RoomSight {
         }
         room.address = seen.address();
         room.onStation = seen.direct() || seen.relayed();
+        Dropout.looked(room, seen);
         since(seen);
         movedFromWhereItStood(seen);
         if (seen.doing() == Doing.PLAYING) {
@@ -368,7 +369,7 @@ final class RoomSight {
             room.pauseExplains = false;
             return;
         }
-        boolean stopping = (was == Doing.PLAYING || was == Doing.TRANSITIONING) && !spellWord && !first;
+        boolean stopping = !spellWord && Dropout.stops(room, what, was, first);
         if (!room.loads.isEmpty() || exempt(what.seen(), what.heard(), stopping)) {
             return;
         }
@@ -472,16 +473,6 @@ final class RoomSight {
         }
     }
 
-    /** W8: something is stopped once for each spell, and not where audio to a listener since shows movement. */
-    private boolean dropoutsOwn(Observation seen, Evidence counted, boolean stopping) {
-        boolean again = stopping && room.unanswered.isEmpty()
-            && room.dropoutStop != RoomFacts.NEVER && room.dropoutStop - room.spellAt > 0;
-        boolean own = !again && !seen.address().equals(room.elsewhere)
-            && !(counted.joinedSent() && counted.connectedSent());
-        room.dropoutStop = own && stopping ? room.now : room.dropoutStop;
-        return own;
-    }
-
     /** The stops that are nobody's doing: the row decides at the next read. */
     private boolean exempt(Observation seen, Evidence evidence, boolean stopping) {
         if (room.owed == null || room.owed.restored()) {
@@ -491,7 +482,7 @@ final class RoomSight {
         return switch (room.owed.cause()) {
             case STATION_FAILED, LEFT_OVER -> true;
             // Back and seen going elsewhere, what follows there is a person's; on ours it can't be told (W8).
-            case OUT_OF_REACH -> dropoutsOwn(seen, counted, stopping);
+            case OUT_OF_REACH -> Dropout.own(room, seen, counted, stopping);
             case LISTENER_LOST -> counted.ending() != Ended.BY_SPEAKER;
             case LOADED -> room.owed.by() == RoomEvent.By.MOVE && seen.relayed() && !counted.joined();
             case PRESSED, HANDED_BACK -> false;

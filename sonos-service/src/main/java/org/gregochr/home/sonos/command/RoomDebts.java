@@ -375,6 +375,7 @@ final class RoomDebts {
 
     /** The debt, and the intents, of the room that led this music before: the later intent wins. */
     void inherit(RoomFacts from) {
+        Dropout.inherit(room, from);
         Wish left = from.wish();
         if (left.stopSeen()) {
             // Section 21: a stop after the leaving was seen is the leave's own, and the leaver's only; one before it

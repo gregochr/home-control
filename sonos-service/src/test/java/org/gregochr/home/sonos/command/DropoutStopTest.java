@@ -24,12 +24,53 @@ import org.junit.jupiter.api.Test;
 class DropoutStopTest {
 
     private static final String ROOM = "1";
+    private static final String HEIR = "2";
 
     private long seq;
     private Memory memory = Memory.empty();
 
     private void tell(long second, RoomEvent what) {
-        memory = memory.tell(new Told(new Mark(++seq, seconds(second)), seq, ROOM, what), seconds(second));
+        tell(ROOM, second, what);
+    }
+
+    private void tell(String room, long second, RoomEvent what) {
+        memory = memory.tell(new Told(new Mark(++seq, seconds(second)), seq, room, what), seconds(second));
+    }
+
+    private void heir(long second, Doing doing) {
+        tell(HEIR, second, report(DIRECT, doing));
+        tell(HEIR, second, new RoomEvent.Seen(seen(DIRECT, doing), nobody(), RoomEvent.From.READ, RoomFacts.NEVER));
+    }
+
+    private Last heirs() {
+        return memory.of(HEIR).last();
+    }
+
+    /** The second room is in the group of the first, which drops out of reach with it or without it. */
+    private void paired(boolean bothDropOut) {
+        memory = Memory.empty();
+        tell(1, report(RELAY, Doing.PLAYING));
+        tell(HEIR, 2, new RoomEvent.Joined(ROOM));
+        tell(3, new RoomEvent.Press(true, false, false));
+        long load = seq + 1;
+        tell(3, new RoomEvent.LoadSent(RoomEvent.By.PRESS, KEY, DIRECT, Restore.Loaded.DIRECT, RELAY, true,
+            seconds(3)));
+        tell(3, new RoomEvent.Answered(load, Restore.Delivery.ANSWERED, false));
+        tell(4, report(DIRECT, Doing.PLAYING));
+        goesOutOfReach(10);
+        if (bothDropOut) {
+            tell(HEIR, 10, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING, seconds(9)));
+        }
+    }
+
+    private void leads(long second) {
+        tell(second, new RoomEvent.Regrouped(false));
+        tell(HEIR, second, new RoomEvent.Regrouped(true));
+    }
+
+    private void inherits(long second) {
+        tell(HEIR, second, new RoomEvent.Inherit(ROOM));
+        tell(second + 1, new RoomEvent.Regrouped(true));
     }
 
     private Last last() {
@@ -132,20 +173,124 @@ class DropoutStopTest {
         assertThat(last()).isEqualTo(Last.MUSIC);
     }
 
-    /** It may be our own call landing, which stops what plays. */
+    private void sendsWithoutAnAnswer(long second, String address, Restore.Loaded loaded) {
+        long load = seq + 1;
+        tell(second, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, address, loaded, DIRECT, false,
+            RoomFacts.NEVER, seconds(second)));
+        tell(second, new RoomEvent.Answered(load, Restore.Delivery.UNSURE, false));
+    }
+
+    /** It may be our own call landing there, which stops what plays. */
     @Test
-    void whileACallOfOursMayStillLandTheStopStaysNobodys() {
+    void whileACallToWhereItStoppedMayStillLandTheStopStaysNobodys() {
         opens(20);
         stops(25);
-        long load = seq + 1;
-        tell(30, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, RELAY, Restore.Loaded.RELAY, DIRECT, false,
-            RoomFacts.NEVER, seconds(30)));
-        tell(30, new RoomEvent.Answered(load, Restore.Delivery.UNSURE, false));
+        sendsWithoutAnAnswer(30, DIRECT, Restore.Loaded.DIRECT);
         opens(32);
 
         stops(35);
 
         assertThat(last()).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aCallToAnotherAddressThatMayStillLandExcusesNoSecondStop() {
+        opens(20);
+        stops(25);
+        sendsWithoutAnAnswer(30, RELAY, Restore.Loaded.RELAY);
+        opens(32);
+
+        stops(35);
+
+        assertThat(last()).isEqualTo(Last.SILENCE);
+    }
+
+    /** DS1: the heir's own speaker was never out of reach, so it has no dropout to excuse. */
+    @Test
+    void anHeirThatNeverDroppedOutIsStoppedByAPerson() {
+        paired(false);
+        leads(20);
+        inherits(20);
+        heir(24, Doing.TRANSITIONING);
+
+        heir(28, Doing.STOPPED);
+
+        assertThat(heirs()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void anHeirThatDroppedOutItselfHasItsFirstStopExcused() {
+        paired(true);
+        leads(20);
+        inherits(20);
+        heir(24, Doing.TRANSITIONING);
+
+        heir(28, Doing.STOPPED);
+
+        assertThat(heirs()).isEqualTo(Last.MUSIC);
+    }
+
+    /** DS2: seen PLAYING as a member since its spell, it was seen moving. */
+    @Test
+    void aMemberSeenPlayingSinceItsSpellIsStoppedByAPersonOnceItLeads() {
+        paired(true);
+        heir(15, Doing.PLAYING);
+        leads(20);
+        inherits(20);
+
+        heir(30, Doing.STOPPED);
+
+        assertThat(heirs()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void soIsOneSeenPlayingBetweenLeadingAndTakingTheDebtOver() {
+        paired(true);
+        leads(20);
+        heir(21, Doing.PLAYING);
+        inherits(22);
+
+        heir(30, Doing.STOPPED);
+
+        assertThat(heirs()).isEqualTo(Last.SILENCE);
+    }
+
+    @Test
+    void soItIsWhereItComesToLeadWithNoDebtHandedToIt() {
+        paired(true);
+        heir(15, Doing.PLAYING);
+        leads(20);
+
+        heir(30, Doing.STOPPED);
+
+        assertThat(heirs()).isEqualTo(Last.SILENCE);
+    }
+
+    /** As section 4 has it: a new leader's first word is a state. */
+    @Test
+    void aMemberNotSeenPlayingSinceItsSpellSaysAStateWhenItFirstLeads() {
+        paired(true);
+        leads(20);
+        inherits(20);
+
+        heir(30, Doing.STOPPED);
+
+        assertThat(heirs()).isEqualTo(Last.MUSIC);
+    }
+
+    /** DS3: what the leader used up, the heir has used up too. */
+    @Test
+    void anHeirTakesOverThatTheStopWasUsedUp() {
+        paired(true);
+        opens(20);
+        stops(22);
+        leads(24);
+        inherits(24);
+        heir(26, Doing.TRANSITIONING);
+
+        heir(28, Doing.STOPPED);
+
+        assertThat(heirs()).isEqualTo(Last.SILENCE);
     }
 
     /** A dead connection's buffer may still be taking audio: it shows no movement, so a pause is a state. */
