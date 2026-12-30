@@ -396,13 +396,18 @@ final class Oracle {
         if (!ok) {
             source.failures++;
             if (household(read.key.svc())) {
-                failedRead = new FailedRead(source, read.key.player(), now.getAsLong(), source.lostAt,
-                    source.lostNanos, source.lossWhy, source.doubt);
+                // ruled: "A FAILED read of a household source is a loss, always, whoever was asked and whatever
+                // became of them: nobody knows then what they would have said"
                 lose(source, "read failed");
             }
             return;
         }
-        source.failures = 0;
+        // ruled: "A successful topology read that isn't the source's own ... need not restore", but the source's
+        // own stays due within its bound, so what is owed is left as it was
+        boolean another = !eventing && read.key.svc() == Svc.ZGT && !read.periodic;
+        if (!another) {
+            source.failures = 0;
+        }
         if (read.key.svc() == Svc.CD) {
             favouritesRead = true;
         }
@@ -475,7 +480,8 @@ final class Oracle {
     /** "No usable player left (offline, asleep, refusing, gone)". One never tried is none of these. */
     boolean nobodyUsable() {
         for (int p = 1; p <= World.PLAYERS; p++) {
-            if (!offline.contains(p) && !refusing.contains(p) && !departed.contains(p)) {
+            // one never yet reached is not usable either: it is the last that was, going, that loses the household
+            if (contacted.contains(p) && !offline.contains(p) && !refusing.contains(p) && !departed.contains(p)) {
                 return false;
             }
         }
@@ -490,24 +496,7 @@ final class Oracle {
         }
     }
 
-    /** A failed read of the household's, as long as it may turn out to be how the player was found to be gone. */
-    private record FailedRead(Source source, int player, long at, long lostAt, long lostNanos, String why,
-                              String doubt) {
-    }
-
-    private FailedRead failedRead;
-
     private void silenced(int player, String why) {
-        // ADR-0045, eventing off: "While another player is usable nothing is lost: the next sweep reads it there,
-        // and a failed read is a loss." The read that found this one gone is not that sweep's
-        if (!eventing && failedRead != null && failedRead.player == player && failedRead.at == now.getAsLong()
-                && !nobodyUsable()) {
-            failedRead.source.lostAt = failedRead.lostAt;
-            failedRead.source.lostNanos = failedRead.lostNanos;
-            failedRead.source.lossWhy = failedRead.why;
-            failedRead.source.doubt = failedRead.doubt;
-            failedRead = null;
-        }
         for (Svc svc : Svc.values()) {
             if (!household(svc) || eventing && Integer.valueOf(player).equals(anchor(svc))) {
                 lose(source(svc, player), why);
@@ -554,8 +543,10 @@ final class Oracle {
         // change is told up to one sweep late." A source never yet read is the sweep's to read, not a lost one
         // ADR-0045 asks a failed read again within the back-off only while a subscription is live. With eventing
         // switched off there is none: "the next sweep reads it there", whatever was lost and however
-        long wait = !eventing ? SWEEP + 30 * SECOND : source.failures == 0 ? 15 * SECOND
-            : Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND;
+        // ruled: a failed read "is asked again of the anchor of the time, after the usual wait" (1 s doubling)
+        long wait = source.failures > 0 && (eventing || household(svc))
+            ? Math.min(SWEEP, SECOND << Math.min(source.failures - 1, 9)) + 6 * SECOND
+            : eventing ? 15 * SECOND : SWEEP + 30 * SECOND;
         // "restored by a read begun after that, from whichever player answers first": one that answers is read
         if (!eventing && household(svc) && source.lossWhy.equals("no usable player left")) {
             since = Math.max(since, somebodySince);

@@ -184,6 +184,8 @@ final class World {
         if (sub.expires < loop.nanos()) {
             return;
         }
+        // the first event of a subscription says everything, whatever prompted it
+        whole |= sub.seq == 0;
         Event event = new Event(null, null, false);
         String body = switch (sub.svc) {
             case AV -> {

@@ -68,7 +68,7 @@ class SonosUnknownModelTest {
             if (run.fault != null) {
                 broken.computeIfAbsent(run.fault.kind(), k -> new ArrayList<>()).add(seed);
             }
-            if ((seed - base) % 1000 == 999) {
+            if ((seed - base) % 100 == 99) {
                 System.out.println("... " + (seed - base + 1) + " seeds, " + broken.size() + " kinds, "
                     + (System.nanoTime() - started) / 1_000_000_000 + " s");
                 broken.forEach((kind, list) -> System.out.println("    " + kind + " x" + list.size() + " first "

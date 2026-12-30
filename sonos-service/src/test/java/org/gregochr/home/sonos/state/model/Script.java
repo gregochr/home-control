@@ -37,7 +37,19 @@ final class Script {
     private Script() {
     }
 
+    /**
+     * {@code -Dmodel.aim=e}: a read under way while its player leaves. {@code -Dmodel.aim=f}: nobody to ask, then
+     * two back together. Short lists, without eventing; null for the general draws.
+     */
+    static final String AIM = System.getProperty("model.aim");
+
+    private static final Kind[] LEAVING = {Kind.LEAVE, Kind.LEAVE, Kind.RETURN, Kind.RETURN, Kind.ADVANCE,
+        Kind.ADVANCE, Kind.ADVANCE, Kind.FAIL_READ, Kind.VOLUME, Kind.APP_MEDIA, Kind.RUN};
+
     static List<Step> of(long seed) {
+        if (AIM != null) {
+            return aimed(seed);
+        }
         Random random = new Random(seed * 0x9E3779B97F4A7C15L + 17);
         int length = 8 + random.nextInt(40);
         List<Step> steps = new ArrayList<>();
@@ -74,6 +86,28 @@ final class Script {
                     steps.add(step(random, after[random.nextInt(after.length)]));
                 }
             }
+        }
+        return steps;
+    }
+
+    private static List<Step> aimed(long seed) {
+        Random random = new Random(seed * 0x9E3779B97F4A7C15L + 91);
+        List<Step> steps = new ArrayList<>();
+        if ("e".equals(AIM)) {
+            for (int i = 4 + random.nextInt(8); i > 0; i--) {
+                steps.add(step(random, LEAVING[random.nextInt(LEAVING.length)]));
+            }
+            return steps;
+        }
+        steps.add(step(random, Kind.ADVANCE));
+        steps.add(step(random, Kind.OUTAGE));
+        for (int i = 1 + random.nextInt(3); i > 0; i--) {
+            steps.add(step(random, Kind.ADVANCE));
+        }
+        steps.add(step(random, Kind.RECOVER));
+        Kind[] after = {Kind.SPEAKER, Kind.RUN, Kind.ADVANCE, Kind.FAIL_TOPOLOGY, Kind.FAIL_BROWSE, Kind.RUN};
+        for (int i = 2 + random.nextInt(5); i > 0; i--) {
+            steps.add(step(random, after[random.nextInt(after.length)]));
         }
         return steps;
     }

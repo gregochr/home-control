@@ -148,7 +148,7 @@ final class Run {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         List<InetSocketAddress> seeds = world.speakers.stream().map(s -> World.address(s.number)).toList();
         // one household in eight has no address speakers can reach, so eventing is off and the reads are the source
-        oracle.eventing = seed % 8 != 5;
+        oracle.eventing = Script.AIM == null && seed % 8 != 5;
         LinkSettings settings = new LinkSettings("", oracle.eventing ? Optional.of(loopback) : Optional.empty(),
             target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), seeds, LinkTimings.production(), Duration.ofSeconds(1),
@@ -293,13 +293,15 @@ final class Run {
 
     /** What may happen while an exchange is in flight, or between two of the things a listener is told. */
     void hook(String where) {
-        if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(9) != 0) {
+        if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(Script.AIM == null ? 9 : 3) != 0) {
             return;
         }
         depth++;
         try {
             for (int i = random.nextInt(3); i >= 0; i--) {
-                int what = random.nextInt(18);
+                // aimed: what a read is held across is the player going and coming, and the queue running
+                int[] aimed = {0, 0, 0, 7, 7, 13, 13, 14, 15, 15};
+                int what = Script.AIM == null ? random.nextInt(18) : aimed[random.nextInt(aimed.length)];
                 world.log("  [during " + where + "] " + what);
                 switch (what) {
                     case 0, 1, 2, 3 -> loop.run(random.nextInt(1000));
@@ -711,6 +713,12 @@ final class Run {
             favourite = state.favourite() == null ? Oracle.Verdict.either("queue that may be filled from nothing")
                 : favourite;
         }
+        // API.md: favourite is unknown until the favourites have been read "unless nothing is loaded", as far as
+        // the values go: a change of what is loaded that was lost is the media's to say
+        if (media.label() == Oracle.Label.KNOWN && favourite.label() != Oracle.Label.KNOWN && state.favourite() == null
+                && state.source() != null && "none".equalsIgnoreCase(state.source().toString())) {
+            favourite = Oracle.Verdict.either("nothing loaded, as far as the values go");
+        }
         boolean live = uri != null && (uri.startsWith("x-sonosapi-") || uri.startsWith("http"));
         Oracle.Verdict title = live || queue ? media.and(Oracle.Verdict.either("stream that may be older than the run"))
             : media;
@@ -748,6 +756,10 @@ final class Run {
         expected.put("unresolved", topology.and(favouritesVerdict()));
         expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.UNKNOWN);
+        // the topology the service holds is not the last one served: who it has to have reached is not this list
+        if (state.playersFound() != players.size()) {
+            expected.put("online", Oracle.Verdict.either("an older or newer topology than the last served"));
+        }
         expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         boolean subscribed = oracle.subs.keySet().stream()
             .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN && !oracle.offline.contains(key.player())
