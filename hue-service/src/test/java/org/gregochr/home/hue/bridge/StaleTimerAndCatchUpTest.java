@@ -135,9 +135,9 @@ class StaleTimerAndCatchUpTest {
         assertThat(lastOfStream()).isEqualTo("heard");
     }
 
-    /** The brightness of the first light in the view last told. */
-    private double told() {
-        return m.listener.lastView().lights().get(0).dimming().brightness();
+    /** The brightness of the first light in the view told {@code index}th, from 0. */
+    private double told(int index) {
+        return m.listener.view(index).lights().get(0).dimming().brightness();
     }
 
     private long viewsTold() {
@@ -159,7 +159,7 @@ class StaleTimerAndCatchUpTest {
         m.loopWaiter.awaitUntilRecorded(now.plus(SECOND.multipliedBy(2)));
 
         assertThat(viewsTold()).isEqualTo(2);
-        assertThat(told()).isEqualTo(12.5);
+        assertThat(told(1)).isEqualTo(12.5);
         assertThat(lastOfStream()).isEqualTo("lost");
     }
 
@@ -167,14 +167,15 @@ class StaleTimerAndCatchUpTest {
     void aReadThatCatchesUpIsToldOnce() throws Exception {
         FakeStream second = heldAtTheSecondRead()[0];
 
+        // counted while the read is held, so that the event cannot be pushed before the read's view is told
+        int before = (int) viewsTold();
         release.countDown();
-        m.listener.awaitCount("online:true", 1);
-        m.listener.awaitCount("cache", 2);
+        m.listener.awaitCount("cache", before + 1);
         second.pushEvent(MonitorRig.brightnessEvent(m.cache.current().lights().get(0).id(), 3.5));
-        m.listener.awaitCount("cache", 3);
+        m.listener.awaitCount("cache", before + 2);
 
-        assertThat(told()).as("the event's view is the third: the read's was told once").isEqualTo(3.5);
-        assertThat(viewsTold()).isEqualTo(3);
+        // that view itself, not the last: a read told twice would be there, with the event's still to come
+        assertThat(told(before + 1)).as("the event's view follows the read's, told once").isEqualTo(3.5);
     }
 
     @Test
