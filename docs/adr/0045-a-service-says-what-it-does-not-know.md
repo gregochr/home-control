@@ -71,7 +71,8 @@ The tests of the rows:
   favourites are the household's, and are asked of the anchor of the time.
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
-  whichever player's change made it so, and without eventing a loss asks the anchor once unless a read is waiting.
+  whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
+  loss asks the anchor once unless a read is waiting.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.
@@ -80,7 +81,9 @@ The tests of the rows:
 - What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says. After a loss they stay unknown
   for as long as no event names the queue's source again, which may be a long time.
   An event names it only if nothing of what plays was lost from the event's arrival to its telling: one that waited
-  through a loss gives its values and is not stood by for the queue's source.
+  through a loss gives its values and is not stood by for the queue's source. If a read had made up for that loss
+  before the event was applied, the event's older words have gone over the read's: that is a loss like any other,
+  counted and read afresh.
 - **With eventing switched off** the periodic read is the source: known from read to read, so a change is told up to one
   sweep late. Only then is that enough, and only while there is somebody to read from: when the last usable player stops
   being usable (offline, asleep, refusing or gone) the grouping and the favourites are lost at that moment, and a read

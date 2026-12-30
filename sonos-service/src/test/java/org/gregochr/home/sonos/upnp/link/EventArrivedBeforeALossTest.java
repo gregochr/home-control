@@ -3,7 +3,13 @@ package org.gregochr.home.sonos.upnp.link;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Queue;
+import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -14,6 +20,8 @@ import org.gregochr.home.sonos.upnp.LastChangeParser;
 import org.gregochr.home.sonos.upnp.TransportStates;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -25,12 +33,15 @@ class EventArrivedBeforeALossTest {
     private final Queue<Runnable> tasks = new ArrayDeque<>();
     private final ListenerHub hub = new ListenerHub(tasks::add);
     private final Sources sources = new Sources(hub, new TopologyCache(hub::topologyChanged));
+    private final List<LinkKey> asked = new ArrayList<>();
     private final LinkKey av = new LinkKey(FakeIds.player(1), EventService.AV_TRANSPORT);
     private final EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), hub,
-        new AppliedCounters(), new LastTold(), sources, key -> { });
+        new AppliedCounters(), new LastTold(), sources, asked::add);
     private final Lane.Sink sink = processor.sinkFor(av);
     /** As the rooms keep it: an event that names the source says it, and a loss unsays it. */
     private boolean originHeard;
+    /** What the listeners have as lost. */
+    private final Set<EventService> lost = EnumSet.noneOf(EventService.class);
 
     EventArrivedBeforeALossTest() {
         hub.add(new DeviceListener() {
@@ -44,8 +55,20 @@ class EventArrivedBeforeALossTest {
             }
 
             @Override
+            public void oldPlayerReport(PlayerId player, PlayerReport report) {
+                // its words are old: they say nothing of where a queue was filled from
+            }
+
+            @Override
             public void sourceLost(PlayerId player, EventService service) {
                 originHeard &= service != EventService.AV_TRANSPORT;
+                lost.add(service);
+            }
+
+            @Override
+            public void playerRead(PlayerId player, EventService service, PlayerReport report) {
+                lost.remove(service);
+                playerReport(player, report);
             }
         });
     }
@@ -110,5 +133,59 @@ class EventArrivedBeforeALossTest {
         told();
 
         assertThat(originHeard).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 1})
+    void anOldEventAppliedAfterAReadRestoredTheSourceIsALossAndIsReadAfreshAtOnce(long seq) {
+        Lane.Event event = arrives(seq);
+        sources.lost(av);
+        sources.restore(av, sources.losses(av), PlayerReport.empty());
+        told();
+
+        sink.apply(event);
+        told();
+
+        assertThat(sources.unheard(av)).as("its old words are over the read's").isTrue();
+        assertThat(asked).containsExactly(av);
+        assertThat(lost).containsExactly(EventService.AV_TRANSPORT);
+
+        sources.restore(av, sources.losses(av), PlayerReport.empty());
+        told();
+        assertThat(lost).isEmpty();
+    }
+
+    /** Every order in which an event can arrive and be applied among a loss, a read that restores and the tellings. */
+    static Stream<Arguments> orders() {
+        return Stream.of(0L, 1L).flatMap(seq -> permutations("APLRT").filter(order -> order.indexOf('A')
+            < order.indexOf('P')).map(order -> Arguments.of(seq, order)));
+    }
+
+    private static Stream<String> permutations(String steps) {
+        if (steps.isEmpty()) {
+            return Stream.of("");
+        }
+        return IntStream.range(0, steps.length()).boxed().flatMap(at -> permutations(steps.substring(0, at)
+            + steps.substring(at + 1)).map(rest -> steps.charAt(at) + rest));
+    }
+
+    @ParameterizedTest
+    @MethodSource("orders")
+    void whateverTheListenersHaveAsLostSourcesHasAsUnheard(long seq, String order) {
+        Lane.Event event = null;
+        for (char step : order.toCharArray()) {
+            switch (step) {
+                case 'A' -> event = arrives(seq);
+                case 'P' -> sink.apply(event);
+                case 'L' -> sources.lost(av);
+                case 'R' -> sources.restore(av, sources.losses(av), PlayerReport.empty());
+                default -> told();
+            }
+        }
+        told();
+
+        assertThat(lost.contains(EventService.AV_TRANSPORT)).isEqualTo(sources.unheard(av));
+        assertThat(originHeard).as("only an event that arrived after the loss says it")
+            .isEqualTo(order.indexOf('L') < order.indexOf('A'));
     }
 }

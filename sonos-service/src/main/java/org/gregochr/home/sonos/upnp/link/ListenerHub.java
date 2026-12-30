@@ -95,24 +95,17 @@ final class ListenerHub implements DeviceListener {
     }
 
     /**
-     * What a player said. What its queue was filled from only an event says, so that is stood by only if nothing of
-     * the source has been lost from the report's arrival to its telling, which {@code unbroken} answers.
+     * What a player said, told as old words if anything of the source has been lost from the report's arrival to its
+     * telling, which {@code unbroken} answers.
      */
     void playerReport(PlayerId player, PlayerReport report, BooleanSupplier unbroken) {
         queue.execute(() -> {
-            tell(listener -> listener.playerReport(player, report));
-            if (!unbroken.getAsBoolean()) {
-                unsayTheQueuesSource(player, report);
+            if (unbroken.getAsBoolean()) {
+                tell(listener -> listener.playerReport(player, report));
+            } else {
+                tell(listener -> listener.oldPlayerReport(player, report));
             }
         });
-    }
-
-    /** A report from before a loss must not be what says, after it, where the queue came from. */
-    private void unsayTheQueuesSource(PlayerId player, PlayerReport report) {
-        if (report.enqueuedUri() != null) {
-            Losses.Source origin = new Losses.Source(player, EventService.AV_TRANSPORT);
-            tell(listener -> listener.lost(new Losses(Set.of(origin), false, false)));
-        }
     }
 
     @Override
@@ -130,14 +123,13 @@ final class ListenerHub implements DeviceListener {
         playerRead(player, service, report, () -> true);
     }
 
-    /** A whole word of a source: told as a plain report if the source has been lost again before it is heard. */
+    /** A whole word of a source: told as old words if the source has been lost again before it is heard. */
     void playerRead(PlayerId player, EventService service, PlayerReport report, BooleanSupplier unbroken) {
         queue.execute(() -> {
             if (unbroken.getAsBoolean()) {
                 tell(listener -> listener.playerRead(player, service, report));
             } else {
-                tell(listener -> listener.playerReport(player, report));
-                unsayTheQueuesSource(player, report);
+                tell(listener -> listener.oldPlayerReport(player, report));
             }
         });
     }

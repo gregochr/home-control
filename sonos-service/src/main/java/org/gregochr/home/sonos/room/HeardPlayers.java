@@ -40,6 +40,12 @@ final class HeardPlayers {
         heard(player, report, UnaryOperator.identity());
     }
 
+    /** The same of what was said before a loss: it does not say where a queue was filled from. */
+    void reportedOld(PlayerId player, PlayerReport report) {
+        boolean originLost = of(player).heard().originLost();
+        heard(player, report, merged -> merged.originLost(originLost));
+    }
+
     /** Takes all a service of a player says, which makes up for what was missed before it was asked. */
     void read(PlayerId player, EventService service, PlayerReport report) {
         heard(player, report, merged -> merged.heardWhole(service));
