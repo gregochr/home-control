@@ -29,6 +29,8 @@ class ReconciledValuesTest {
     /** One entry for each view told that has the corrected name: whether the stream was then said to be lost. */
     private final List<Boolean> correctedToldAsLost = new ArrayList<>();
     private boolean lost;
+    /** The same for each view told that has a corrected scene, which the wider read asks for last. */
+    private final List<Boolean> laterToldAsLost = new ArrayList<>();
     private int losses;
     private Runnable atTheLoss = () -> { };
     private final BridgeHealth health = new BridgeHealth(new BridgeStatusListener() {
@@ -52,7 +54,15 @@ class ReconciledValuesTest {
         }
 
         @Override
+        public void streamHeard() {
+            lost = false;
+        }
+
+        @Override
         public void cacheChanged(CacheView view) {
+            if (view.scenes().stream().anyMatch(scene -> RENAMED.equals(scene.metadata().name()))) {
+                laterToldAsLost.add(lost);
+            }
             if (view.rooms().stream().anyMatch(room -> RENAMED.equals(room.metadata().name()))) {
                 correctedToldAsLost.add(lost);
             }
@@ -119,6 +129,23 @@ class ReconciledValuesTest {
         finished(running);
         assertThat(correctedToldAsLost).containsOnly(true);
         assertThat(losses).isPositive();
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void aCorrectionAfterTheStreamCaughtUpInTheMiddleOfTheRunIsNotToldAsKnown() throws Exception {
+        // a later type differs too
+        ObjectNode scenes = (ObjectNode) BridgeJson.mapper().readTree(MonitorRig.read("scene"));
+        ((ObjectNode) scenes.path("data").get(0).path("metadata")).put("name", RENAMED);
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, scenes.toString()));
+        Thread running = reconcileHeldAtTheSecondType();
+
+        assertThat(health.caughtUp(cache::current, health.connection())).isTrue();
+        assertThat(lost).as("the catch-up restored what was said to be lost").isFalse();
+        release.countDown();
+        finished(running);
+
+        assertThat(laterToldAsLost).isNotEmpty().containsOnly(true);
         assertThat(reconnects).hasValue(1);
     }
 

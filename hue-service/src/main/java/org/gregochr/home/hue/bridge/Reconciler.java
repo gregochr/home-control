@@ -85,8 +85,9 @@ final class Reconciler implements Runnable {
                 BridgeResult<JsonNode> read = client.getType(type, client.backgroundDeadline());
                 health.record(read, since);
                 if (read instanceof Ok<JsonNode> ok) {
-                    if (!force && forces(type, cache.differing(type, ok.body(), version), periodic)) {
-                        // said before the merge: an event could else tell a corrected value as certain
+                    if (forces(type, cache.differing(type, ok.body(), version), periodic)) {
+                        // said before each such merge: an event could else tell a corrected value as certain, and
+                        // the stream may have caught up again since it was last said
                         force = true;
                         health.streamLost();
                     }
