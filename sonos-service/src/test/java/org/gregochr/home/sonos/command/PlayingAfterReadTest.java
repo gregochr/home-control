@@ -122,7 +122,8 @@ class PlayingAfterReadTest {
 
     @Test
     void anUnsureCallMayLandForTenMinutesFromItsSend() {
-        Room within = loaded().at(599, read(DIRECT, Doing.STOPPED)).at(601, report(DIRECT, Doing.PLAYING));
+        // Section 26.2: told after the call's ten minutes, it is newer news (was: held when told at 601 s).
+        Room within = loaded().at(598, read(DIRECT, Doing.STOPPED)).at(599, report(DIRECT, Doing.PLAYING));
         assertThat(within.facts().asksARead()).isTrue();
 
         Room after = loaded().at(600, read(DIRECT, Doing.STOPPED)).at(601, report(DIRECT, Doing.PLAYING));
@@ -224,5 +225,38 @@ class PlayingAfterReadTest {
         assertThat(held().at(103, first).facts().last()).isEqualTo(Last.MUSIC);
         Room nothing = loaded().at(100, read(RELAY, Doing.STOPPED)).at(102, report(DIRECT, Doing.STOPPED));
         assertThat(nothing.facts().last()).isEqualTo(Last.MUSIC);
+    }
+
+    /** Section 26.2: the call was sent at 0, so from 600 s it may land no more, and the denial ends with it. */
+    @Test
+    void aDenialEndsWithTheCallItWasFor() {
+        Room counts = loaded().at(5, read(DIRECT, Doing.STOPPED)).at(3000, read(DIRECT, Doing.STOPPED))
+            .at(3001, report(DIRECT, Doing.PLAYING));
+
+        assertThat(counts.facts().asksARead()).isFalse();
+        assertThat(counts.owed()).isNull();
+    }
+
+    @Test
+    void soItDoesWithNoReadSinceTheCallAged() {
+        Room counts = loaded().at(5, read(DIRECT, Doing.STOPPED)).at(600, report(DIRECT, Doing.PLAYING));
+
+        assertThat(counts.facts().asksARead()).isFalse();
+        assertThat(counts.owed()).isNull();
+    }
+
+    @Test
+    void aSecondSoonerTheCallMayStillLandAndThePlayingIsHeld() {
+        assertDoubted(loaded().at(5, read(DIRECT, Doing.STOPPED)).at(599, report(DIRECT, Doing.PLAYING)),
+            RoomFacts.NEVER);
+    }
+
+    /** It played when it said so, call or no call: the stop after it is still a person's. */
+    @Test
+    void aStopAfterAHeldPlayingCountsThoughTheCallHasEndedSince() {
+        Room stopped = loaded().at(5, read(DIRECT, Doing.STOPPED)).at(599, report(DIRECT, Doing.PLAYING))
+            .at(700, report(DIRECT, Doing.STOPPED));
+
+        assertThat(stopped.facts().last()).isEqualTo(Last.SILENCE);
     }
 }

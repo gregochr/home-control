@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.command;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -197,11 +196,11 @@ final class RoomChange {
             ? Math.min(now, pressed - 1) : now;
     }
 
-    /** The addresses of our calls that may still land: out, or without an answer for less than 10 minutes. */
-    Set<String> openCalls() {
+    /** The addresses of our calls that may still land, and until when the last of them to each may. */
+    Map<String, Long> openCalls() {
         return Stream.concat(loads.values().stream(), unanswered.values().stream())
-            .filter(sent -> now - sent.at() < Restore.OWED_FOR).map(RoomFacts.Sent::address)
-            .collect(Collectors.toSet());
+            .filter(sent -> now - sent.at() < Restore.OWED_FOR)
+            .collect(Collectors.toMap(Sent::address, sent -> sent.at() + Restore.OWED_FOR, Math::max));
     }
 
     /**

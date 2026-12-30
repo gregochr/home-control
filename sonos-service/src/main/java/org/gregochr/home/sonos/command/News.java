@@ -64,35 +64,38 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
      * may have been sent before that call landed (section 24). With no such call it is newer news, and counts.
      *
      * @param addresses every one of them
-     * @param denied those a read did not find it playing on, none sent and none found playing since
+     * @param denied those a read did not find it playing on, none sent and none found playing since, each with when
+     *     the last call that made it so can land no more
      * @param read when that read began
      */
-    record Named(Set<String> addresses, Set<String> denied, long read) {
+    record Named(Set<String> addresses, Map<String, Long> denied, long read) {
 
         Named {
             addresses = Set.copyOf(addresses);
-            denied = Set.copyOf(denied);
+            denied = Map.copyOf(denied);
         }
 
         static Named none() {
-            return new Named(Set.of(), Set.of(), RoomFacts.NEVER);
+            return new Named(Set.of(), Map.of(), RoomFacts.NEVER);
         }
 
         Named sent(String address) {
             Set<String> all = new HashSet<>(addresses);
             all.add(address);
-            Set<String> left = new HashSet<>(denied);
+            Map<String, Long> left = new HashMap<>(denied);
             left.remove(address);
             return new Named(all, left, read);
         }
 
-        /** A read begun at {@code at}, while calls to the addresses {@code open} may still land. */
-        Named readAt(String address, Doing doing, long at, Set<String> open) {
-            Set<String> next = new HashSet<>(denied);
+        /** A read begun at {@code at}, while calls to the addresses in {@code open} may still land, each until then. */
+        Named readAt(String address, Doing doing, long at, Map<String, Long> open) {
+            Map<String, Long> next = new HashMap<>(denied);
             for (String one : addresses) {
-                if (open.stream().anyMatch(call -> !call.equals(one))) {
-                    next.add(one);
-                }
+                open.forEach((call, until) -> {
+                    if (!call.equals(one)) {
+                        next.merge(one, until, (a, b) -> a - b > 0 ? a : b);
+                    }
+                });
             }
             if (doing == Doing.PLAYING || doing == Doing.TRANSITIONING) {
                 next.remove(address);
@@ -100,9 +103,13 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
             return new Named(addresses, next, at);
         }
 
-        /** Whether the last read speaks against this report, which may be older than it. */
-        boolean denies(Observation seen, long subscribed) {
-            return seen.doing() == Doing.PLAYING && seen.named() && denied.contains(seen.address())
+        /**
+         * Whether the last read speaks against this report, which may be older than it. A denial ends with its call
+         * (section 26.2): after that the report is newer news.
+         */
+        boolean denies(Observation seen, long subscribed, long now) {
+            Long until = denied.get(seen.address());
+            return seen.doing() == Doing.PLAYING && seen.named() && until != null && now - until < 0
                 && !(subscribed != RoomFacts.NEVER && subscribed - read > 0);
         }
     }
@@ -171,7 +178,7 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
      * A read begun at {@code at} found the room doing this at {@code address}: {@code place} is its own in the order
      * of what is learned.
      */
-    News looked(String address, Doing doing, long place, long at, Set<String> open) {
+    News looked(String address, Doing doing, long place, long at, Map<String, Long> open) {
         return new News(load, sent, wasPlaying, former, doubted, held, paused, moved, looks.found(doing, place),
             named.readAt(address, doing, at, open));
     }
@@ -183,7 +190,7 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
 
     Word of(Observation seen, boolean sounds, long subscribed, long now) {
         Word byLoad = byLoad(seen, sounds, subscribed, now);
-        if (byLoad == Word.COUNTS && !sounds && named.denies(seen, subscribed)) {
+        if (byLoad == Word.COUNTS && !sounds && named.denies(seen, subscribed, now)) {
             return Word.DENIED;
         }
         return byLoad == Word.COUNTS && beforeOurPause(seen.doing(), subscribed, now) ? Word.DOUBTED : byLoad;
@@ -240,7 +247,7 @@ record News(String load, long sent, boolean wasPlaying, Map<String, Replaced> fo
     /** Whether a PLAYING at {@code address} is held because a read spoke against it (section 24.1). */
     boolean holdsPlaying(String address) {
         return doubted != null && doubted.seen().address().equals(address)
-            && named.denies(doubted.seen(), doubted.subscribed());
+            && named.denies(doubted.seen(), doubted.subscribed(), doubted.at());
     }
 
     /** Nothing waits for a read any more. */
