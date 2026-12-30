@@ -154,14 +154,30 @@ class PairSplitTest {
         assertThat(memory.of(MEMBER).asksARead()).isTrue();
     }
 
+    /** Only an answer decides: meanwhile the leader's debt waits. */
     @Test
-    void aMemberGoneOutOfReachAnswersNothing() {
+    void aMemberGoneOutOfReachSettlesNothing() {
         splits(70);
 
         tell(MEMBER, 71, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.TRANSITIONING,
             RoomFacts.NEVER));
 
-        assertThat(memory.of(MEMBER).asksARead()).isFalse();
+        assertThat(memory.of(MEMBER).asksARead()).isTrue();
+        assertThat(memory.of(LEADER).beingJudged()).isTrue();
+    }
+
+    @Test
+    void anUnansweredReadSettlesNothing() {
+        splits(70);
+        stops(70);
+
+        reads(MEMBER, 71, null, Doing.STOPPED);
+
+        assertThat(memory.of(MEMBER).asksARead()).isTrue();
+        assertThat(memory.of(LEADER).beingJudged()).isTrue();
+        reads(MEMBER, 80, DIRECT, Doing.PLAYING);
+        assertThat(last(LEADER)).isEqualTo(Last.SILENCE);
+        assertThat(last(MEMBER)).isEqualTo(Last.MUSIC);
         assertThat(memory.of(LEADER).beingJudged()).isFalse();
     }
 

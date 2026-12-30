@@ -44,11 +44,11 @@ final class PairSplit {
         }
     }
 
-    /** The follower's first read answers, or its going; either of the two in a group again, or following, ends it. */
+    /** The follower's first answered read decides; either of the two in a group again, or following, ends it. */
     private static boolean ends(RoomFacts.Split split, RoomEvent what) {
         return switch (what) {
-            case RoomEvent.Seen seen -> !split.keeps() && seen.from() == RoomEvent.From.READ;
-            case RoomEvent.Offline _ -> !split.keeps();
+            case RoomEvent.Seen seen -> !split.keeps() && seen.from() == RoomEvent.From.READ
+                && seen.seen().address() != null;
             case RoomEvent.Joined _ -> true;
             case RoomEvent.Regrouped group -> !group.leads();
             default -> false;
