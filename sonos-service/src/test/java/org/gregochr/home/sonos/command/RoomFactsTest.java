@@ -8,11 +8,13 @@ import static org.gregochr.home.sonos.command.Rooms.OTHER;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
 import static org.gregochr.home.sonos.command.Rooms.ended;
 import static org.gregochr.home.sonos.command.Rooms.judged;
+import static org.gregochr.home.sonos.command.Rooms.joinedOnly;
 import static org.gregochr.home.sonos.command.Rooms.listening;
 import static org.gregochr.home.sonos.command.Rooms.load;
 import static org.gregochr.home.sonos.command.Rooms.loaded;
 import static org.gregochr.home.sonos.command.Rooms.nobody;
 import static org.gregochr.home.sonos.command.Rooms.offline;
+import static org.gregochr.home.sonos.command.Rooms.oldListener;
 import static org.gregochr.home.sonos.command.Rooms.plainPlay;
 import static org.gregochr.home.sonos.command.Rooms.pressed;
 import static org.gregochr.home.sonos.command.Rooms.read;
@@ -210,7 +212,11 @@ class RoomFactsTest {
             .isEqualTo(Last.NONE);
         assertThat(stopped(room().at(0, judged(Cause.LISTENER_LOST, 0)), ended(Ended.BY_SPEAKER)).facts().last())
             .isEqualTo(Last.SILENCE);
-        assertThat(stopped(room().at(0, offline(Doing.PLAYING)), listening()).facts().last()).isEqualTo(Last.NONE);
+        assertThat(stopped(room().at(0, offline(Doing.PLAYING)), nobody()).facts().last()).isEqualTo(Last.NONE);
+        // With audio to a connection made since the spell the room was moving there: the stop is a person's.
+        assertThat(stopped(room().at(0, offline(Doing.PLAYING)), listening()).facts().last()).isEqualTo(Last.SILENCE);
+        assertThat(stopped(room().at(0, offline(Doing.PLAYING)), joinedOnly()).facts().last()).isEqualTo(Last.NONE);
+        assertThat(stopped(room().at(0, offline(Doing.PLAYING)), oldListener()).facts().last()).isEqualTo(Last.NONE);
     }
 
     @Test

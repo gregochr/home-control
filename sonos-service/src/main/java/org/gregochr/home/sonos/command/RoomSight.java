@@ -479,7 +479,9 @@ final class RoomSight {
         return switch (room.owed.cause()) {
             case STATION_FAILED, LEFT_OVER -> true;
             // Back and seen going elsewhere, what follows there is a person's; on ours it can't be told (W8).
-            case OUT_OF_REACH -> !seen.address().equals(room.elsewhere);
+            // Audio to a listener connected since the spell shows that the room was moving there (W8).
+            case OUT_OF_REACH -> !seen.address().equals(room.elsewhere)
+                    && !(counted.joinedSent() && counted.connectedSent());
             case LISTENER_LOST -> counted.ending() != Ended.BY_SPEAKER;
             case LOADED -> room.owed.by() == RoomEvent.By.MOVE && seen.relayed() && !counted.joined();
             case PRESSED, HANDED_BACK -> false;
