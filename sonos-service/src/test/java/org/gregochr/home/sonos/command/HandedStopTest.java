@@ -144,6 +144,19 @@ class HandedStopTest {
         assertThat(memory.of(HEIR).wish().stopHanded()).isTrue();
     }
 
+    /** The leaver may be told that it leads again before the heir takes over: the leaving keeps its own time. */
+    @Test
+    void theLeaverToldItLeadsDoesNotMoveTheTimeOfItsLeaving() {
+        tell(LEADER, 60, new RoomEvent.Regrouped(false));
+        tell(LEADER, 61, report(DIRECT, Doing.STOPPED));
+        tell(LEADER, 62, new RoomEvent.Regrouped(true));
+        tell(HEIR, 63, new RoomEvent.Regrouped(true));
+        inherits(63);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+        assertThat(last(LEADER)).isEqualTo(Last.SILENCE);
+    }
+
     /** With nothing owed no hand-over is told: the stop is marked as the follower comes to lead. */
     @Test
     void anHeirToldNoHandOverHasTheStopHandedDownAndAsksForARead() {

@@ -272,6 +272,9 @@ final class RoomSight {
         boolean moving = (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING) && room.owed != null
             && (room.spellAt == RoomFacts.NEVER || room.movedAt - room.spellAt > 0);
         room.leftMoving = moving ? room.now : RoomFacts.NEVER;
+        if (room.leads) {
+            room.leftAt = room.now;
+        }
         News.Report doubted = room.loads.isEmpty() ? room.news.doubted() : null;
         if (doubted != null && doubted.seen().doing() == Doing.STOPPED) {
             room.news = room.news.settled();

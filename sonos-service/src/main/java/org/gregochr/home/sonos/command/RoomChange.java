@@ -57,6 +57,7 @@ final class RoomChange {
     long openedAt;
     News news;
     long leftMoving;
+    long leftAt;
     private final Restore.Owed was;
 
     RoomChange(RoomFacts facts, Mark at, long number) {
@@ -102,6 +103,7 @@ final class RoomChange {
         openedAt = facts.openedAt();
         news = facts.news();
         leftMoving = facts.leftMoving();
+        leftAt = facts.leftAt();
         was = facts.owed();
     }
 
@@ -118,7 +120,8 @@ final class RoomChange {
             playedElsewhere, elsewhere, pausedSince, missed, followsSince, regroupedAt, leads, waiting, judging,
             closing, resignedAt, address, awaitingWord, wordAt, spellAt,
             loads, unanswered, said, settled, pauseExplains,
-            playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened(), news, leftMoving);
+            playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened(), news, leftMoving,
+            leftAt);
     }
 
     void apply(RoomEvent what) {
