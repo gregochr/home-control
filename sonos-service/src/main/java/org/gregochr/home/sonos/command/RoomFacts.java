@@ -58,6 +58,7 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  *     its heir to take (section 21); else NEVER
  * @param shouldPlaySince at an heir, the leaving after which it should be found playing, or NEVER
  * @param onStation whether it was last seen on the debt's station, at either of its addresses
+ * @param split the question a pair that split has open here, or null (section 21)
  */
 record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stoppedAt, long quietAt, Owed owed,
                  Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
@@ -69,7 +70,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey, String follows,
                  boolean newLead, long openedAt, News news,
                  long leftMoving, long leftAt,
-                 long shouldPlaySince, boolean onStation) {
+                 long shouldPlaySince, boolean onStation, Split split) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -100,6 +101,13 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         }
     }
 
+    /**
+     * A pair split, both on our address, and who left is not known yet: the other room, the address the group held,
+     * and whether this is the one that led, whose debt waits, or the one that followed, whose read says.
+     */
+    record Split(String other, String address, boolean keeps) {
+    }
+
     /** A debt kept for an heir until {@code until}. */
     record Kept(Owed owed, long until) {
     }
@@ -109,7 +117,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, NEVER,
             Map.of(), Map.of(), null, null, false,
-            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER, NEVER, NEVER, false);
+            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER, NEVER, NEVER, false, null);
     }
 
     /** When it was last alive: the latest of what is known here and the sound the event carries. */
@@ -146,7 +154,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
 
     /** Whether a stop is being judged, or a report waits for a read to say whether it is so. */
     boolean beingJudged() {
-        return judging || news.doubted() != null;
+        return judging || news.doubted() != null || split != null && split.keeps();
     }
 
     /**
@@ -154,7 +162,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
      * ended.
      */
     boolean asksARead() {
-        return (news.doubted() != null || wish.awaitsRead()) && loads.isEmpty();
+        return (news.doubted() != null || wish.awaitsRead() || split != null && !split.keeps()) && loads.isEmpty();
     }
 
     boolean commandWaiting() {
@@ -246,6 +254,13 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         RoomChange next = new RoomChange(this, at, answer.load());
         new RoomDebts(next).answeredDebt(answer);
         return next.facts();
+    }
+
+    /** The same facts with this question of a split pair open, or none. */
+    RoomFacts splitting(Split next, Mark at) {
+        RoomChange change = new RoomChange(this, at, at.seq());
+        change.split = next;
+        return change.facts();
     }
 
     /** The next facts when the room that leads this music now takes its debt over: it has none left here. */

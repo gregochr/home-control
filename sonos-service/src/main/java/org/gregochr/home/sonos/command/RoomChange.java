@@ -59,6 +59,7 @@ final class RoomChange {
     long leftMoving;
     long leftAt;
     long shouldPlaySince;
+    RoomFacts.Split split;
     boolean onStation;
     private final Restore.Owed was;
 
@@ -108,6 +109,7 @@ final class RoomChange {
         leftAt = facts.leftAt();
         shouldPlaySince = facts.shouldPlaySince();
         onStation = facts.onStation();
+        split = facts.split();
         was = facts.owed();
     }
 
@@ -125,7 +127,7 @@ final class RoomChange {
             closing, resignedAt, address, awaitingWord, wordAt, spellAt,
             loads, unanswered, said, settled, pauseExplains,
             playExplains, judged, restoreUntil, loadedAt, lastKey, follows, newLead, opened(), news, leftMoving,
-            leftAt, shouldPlaySince, onStation);
+            leftAt, shouldPlaySince, onStation, split);
     }
 
     void apply(RoomEvent what) {
@@ -196,6 +198,8 @@ final class RoomChange {
     void joined(String leader, RoomFacts own) {
         owed = null;
         kept = null;
+        // The group's question is not the joiner's.
+        split = null;
         leads = false;
         follows = leader;
         newLead = false;

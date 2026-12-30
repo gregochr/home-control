@@ -161,7 +161,8 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
         if (withdrawn.holds(told)) {
             return;
         }
-        RoomFacts was = rooms.getOrDefault(told.room(), RoomFacts.fresh());
+        RoomFacts before = rooms.getOrDefault(told.room(), RoomFacts.fresh());
+        RoomFacts was = PairSplit.taking(rooms, before, told);
         RoomFacts next = switch (told.what()) {
             case RoomEvent.Inherit from -> was.inheriting(rooms.getOrDefault(from.from(), RoomFacts.fresh()),
                 told.at());
@@ -182,5 +183,6 @@ record Memory(Map<String, RoomFacts> base, long baseOrder, List<Told> recent, Ma
             rooms.replaceAll((room, facts) -> !room.equals(told.room()) && facts.owes(answer.load())
                 ? facts.answeredElsewhere(answer, told.at()) : facts);
         }
+        PairSplit.after(rooms, before, told);
     }
 }
