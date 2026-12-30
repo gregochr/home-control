@@ -54,12 +54,18 @@ final class NobodyLeftRig implements AutoCloseable {
     final SonosLink link;
 
     NobodyLeftRig() {
-        numbers.forEach(this::answers);
+        this(rig -> rig.numbers.forEach(rig::answers), TestTimings.of(TestPatience.SOCKET, Duration.ofSeconds(2),
+            Duration.ofSeconds(1), Duration.ofMinutes(5)));
+        assertThat(named()).isEmpty();
+    }
+
+    /** A link over speakers that say from the start what {@code script} gives them to say. */
+    NobodyLeftRig(Consumer<NobodyLeftRig> script, LinkTimings timings) {
+        script.accept(this);
         LossSpeaker.found(speaker(1), channel);
         List<Integer> ports = speakers.stream().map(speaker -> speaker.address().getPort()).toList();
         LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.empty(),
-            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(),
-            TestTimings.of(TestPatience.SOCKET, Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofMinutes(5)),
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), timings,
             TestPatience.SOCKET, Optional.empty());
         link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, Runnable::run, channel,
             new SpeakerAddresses(), address -> ports.contains(address.getPort()));
@@ -85,7 +91,6 @@ final class NobodyLeftRig implements AutoCloseable {
         link.start();
         pass(Duration.ofSeconds(30));
         assertThat(link.transport().household().eventingOff()).isTrue();
-        assertThat(named()).isEmpty();
     }
 
     @Override
@@ -105,6 +110,19 @@ final class NobodyLeftRig implements AutoCloseable {
         speaker(number).answer("GetZoneGroupState", ZoneXml.answer(ports, 1, 2, 3));
         speaker(number).answer("GetHouseholdID", SoapAnswers.response("GetHouseholdID", "DeviceProperties",
             "<CurrentHouseholdID>" + FakeIds.HOUSEHOLD_1 + "</CurrentHouseholdID>"));
+    }
+
+    /**
+     * The speaker names the household and its grouping, as it does to a search, and says {@code otherwise} to every
+     * other call: no check of it succeeds.
+     */
+    void onlyFound(int number, FakeSpeaker.Reply otherwise) {
+        answers(number);
+        for (String action : ACTIONS) {
+            if (!"GetHouseholdID".equals(action) && !"GetZoneGroupState".equals(action)) {
+                speaker(number).always(action, otherwise);
+            }
+        }
     }
 
     void says(int number, Consumer<String> each) {

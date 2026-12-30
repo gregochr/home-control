@@ -18,8 +18,10 @@ class PlayerHealthUnusableTest {
 
     private static final PlayerId ONE = FakeIds.player(1);
     private static final PlayerId TWO = FakeIds.player(2);
+    private static final PlayerId THREE = FakeIds.player(3);
 
-    private final PlayerHealth health = new PlayerHealth(player -> { }, new ManualClock().ticker());
+    private final ManualClock clock = new ManualClock();
+    private final PlayerHealth health = new PlayerHealth(player -> { }, clock.ticker());
 
     /** What the listener of the unusable is told, as text. */
     private List<String> toldUnusable() {
@@ -59,14 +61,92 @@ class PlayerHealthUnusableTest {
         assertThat(told).containsExactly("1", "1 last");
     }
 
+    /** The loss is said again, of what is lost already. */
     @Test
-    void aPlayerThatNobodyReadFromLeavingAfterTheLastHasGoneDoesNotLeaveNobodyAgain() {
+    void theLastUncheckedPlayerLeavingOnlyUnusableOnesLeavesNobody() {
         online(ONE);
         health.track(TWO);
         health.hardFailure(ONE, health.mark(ONE));
         List<String> told = toldUnusable();
 
         health.retain(Set.of(ONE));
+
+        assertThat(told).containsExactly("1 last");
+    }
+
+    @Test
+    void theLastUncheckedPlayerLeavingPlayersNeverReachedLeavesNobody() {
+        health.track(ONE);
+        health.track(TWO);
+        health.hardFailure(ONE, health.mark(ONE));
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(ONE));
+
+        assertThat(told).containsExactly("1 last");
+    }
+
+    @Test
+    void anUncheckedPlayerLeavingWhileAnotherIsStillUncheckedLeavesSomebodyToAsk() {
+        health.track(ONE);
+        health.track(TWO);
+        health.track(THREE);
+        health.hardFailure(ONE, health.mark(ONE));
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(ONE, TWO));
+
+        assertThat(told).containsExactly("1");
+    }
+
+    /** The players that take their place are named before they are tracked. */
+    @Test
+    void uncheckedPlayersReplacedByNewOnesLeaveSomebodyToAsk() {
+        health.track(ONE);
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(TWO));
+
+        assertThat(told).containsExactly("1");
+    }
+
+    @Test
+    void nobodyIsLeftOnlyOnceEveryPlayerNeverReachedHasBeenFoundOut() {
+        health.track(ONE);
+        health.track(TWO);
+        health.track(THREE);
+        List<String> told = toldUnusable();
+
+        health.hardFailure(ONE, health.mark(ONE));
+        health.apiDisabled(TWO, health.mark(TWO));
+        assertThat(told).as("one is still unchecked").containsExactly("1", "1");
+
+        health.answered(THREE, health.mark(THREE));
+
+        assertThat(told).containsExactly("1", "1", "1 last");
+    }
+
+    @Test
+    void twoSilentChecksOfTheLastPlayerNeverReachedLeaveNobody() {
+        health.track(ONE);
+        List<String> told = toldUnusable();
+
+        health.silent(ONE, health.mark(ONE));
+        assertThat(told).isEmpty();
+        clock.advance(PlayerHealth.SILENCE_APART);
+        health.silent(ONE, health.mark(ONE));
+
+        assertThat(told).containsExactly("1 last");
+    }
+
+    @Test
+    void aFirstCheckThatFailsBeforeASecondAnswersLeavesSomebody() {
+        health.track(ONE);
+        health.track(TWO);
+        List<String> told = toldUnusable();
+
+        health.hardFailure(ONE, health.mark(ONE));
+        health.reachable(TWO, health.mark(TWO));
 
         assertThat(told).containsExactly("1");
     }

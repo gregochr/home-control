@@ -121,8 +121,10 @@ final class PlayerHealth {
 
     /**
      * Who is told of a change that left a player unusable, before the listener is: what was decided with the change,
-     * however soon the player is back. It is told under this object's lock, so that no player can be heard to be
-     * back before it has returned: it must only take note, and never call back here from another thread.
+     * however soon the player is back. With that change none is usable any more if it took the last usable one, or if
+     * it was the last word there was to have of a player never heard from and none is usable. It is told under this
+     * object's lock, so that no player can be heard to be back before it has returned: it must only take note, and
+     * never call back here from another thread.
      *
      * @param who told the players that became unusable or left the topology, and whether with that no player is
      *     usable any more
@@ -141,9 +143,11 @@ final class PlayerHealth {
         synchronized (this) {
             gone = players.keySet().stream().filter(player -> !visible.contains(player)).toList();
             boolean wasRead = gone.stream().anyMatch(this::usable);
+            boolean unchecked = gone.stream().anyMatch(player -> !players.get(player).contacted);
             gone.forEach(players::remove);
             if (!gone.isEmpty()) {
-                unusable.accept(gone, wasRead && nobodyUsable());
+                // one named and not yet tracked is as unchecked as one tracked and not yet contacted
+                unusable.accept(gone, nobodyLeft(wasRead, unchecked && players.keySet().containsAll(visible)));
             }
         }
         gone.forEach(watcher::forgotten);
@@ -431,7 +435,7 @@ final class PlayerHealth {
             notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
             line = logLine(state, wasOnline);
             if (notify && !usable(player)) {
-                unusable.accept(List.of(player), wasUsable && nobodyUsable());
+                unusable.accept(List.of(player), nobodyLeft(wasUsable, !wasContacted && state.contacted));
             }
         }
         if (line != null) {
@@ -445,8 +449,13 @@ final class PlayerHealth {
         }
     }
 
-    private boolean nobodyUsable() {
-        return players.keySet().stream().noneMatch(this::usable);
+    /**
+     * Whether a change has left nobody to read from (ADR-0045): none is usable, and either the change took one that
+     * was, or it settled the last player there was no word of. While one is still unchecked, nothing is lost.
+     */
+    private boolean nobodyLeft(boolean tookAUsableOne, boolean settledOne) {
+        return players.keySet().stream().noneMatch(this::usable)
+            && (tookAUsableOne || settledOne && players.values().stream().allMatch(state -> state.contacted));
     }
 
     /** What to log about a player after an update, and the bookkeeping that goes with it (the lock is held). */
