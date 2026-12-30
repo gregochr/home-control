@@ -144,6 +144,51 @@ class HandedStopTest {
         assertThat(memory.of(HEIR).wish().stopHanded()).isTrue();
     }
 
+    /** With nothing owed no hand-over is told: the stop is marked as the follower comes to lead. */
+    @Test
+    void anHeirToldNoHandOverHasTheStopHandedDownAndAsksForARead() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(40);
+
+        assertThat(memory.of(HEIR).wish().stopHanded()).isTrue();
+        assertThat(memory.of(HEIR).asksARead()).isTrue();
+        reads(HEIR, 50, DIRECT, Doing.PLAYING);
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+        assertThat(memory.of(HEIR).asksARead()).isFalse();
+        tell(HEIR, 300, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING, seconds(299)));
+        assertThat(memory.of(HEIR).owed()).isNotNull();
+    }
+
+    @Test
+    void itAsksOnceWhateverTheReadFinds() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(40);
+
+        reads(HEIR, 50, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+        assertThat(memory.of(HEIR).asksARead()).isFalse();
+    }
+
+    @Test
+    void aReadFromNoLaterThanTheStopAnswersNothing() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        leaves(40);
+
+        reads(HEIR, 40, DIRECT, Doing.STOPPED);
+
+        assertThat(memory.of(HEIR).asksARead()).isTrue();
+    }
+
+    @Test
+    void theRoomThatLedAllAlongIsHandedNothing() {
+        tell(LEADER, 40, report(DIRECT, Doing.STOPPED));
+        tell(LEADER, 41, new RoomEvent.Regrouped(true));
+
+        assertThat(memory.of(LEADER).wish().stopHanded()).isFalse();
+        assertThat(memory.of(LEADER).asksARead()).isFalse();
+    }
+
     /** A restore goes out over the pair, and the room is opening it: the group moves, and the debt is open. */
     private void opensAgain() {
         long load = seq + 1;

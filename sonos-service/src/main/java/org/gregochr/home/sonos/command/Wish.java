@@ -27,12 +27,13 @@ record Wish(Press press, Act act, long musicPressedAt, long musicPressedSeq, lon
 
     /**
      * A thing done at the speaker; a stop keeps what was done before it, should it turn out to be no one's.
-     * {@code handed} says it is a stop seen at the leader this room has since taken over from (section 21).
+     * {@code handed} says it is a stop seen at the leader this room has since taken over from (section 21), and
+     * {@code unread} that this room has not been read since.
      */
-    record Act(Kind kind, long at, Act before, boolean handed) {
+    record Act(Kind kind, long at, Act before, boolean handed, boolean unread) {
 
         Act(Kind kind, long at, Act before) {
-            this(kind, at, before, false);
+            this(kind, at, before, false, false);
         }
     }
 
@@ -105,9 +106,20 @@ record Wish(Press press, Act act, long musicPressedAt, long musicPressedSeq, lon
         return stopSeen() && act.handed();
     }
 
-    /** The stop seen, marked as handed down by the room that led before. */
+    /** The stop seen, marked as handed down by the room that led before; a read is to say whether it holds. */
     Wish handedDown() {
-        return withAct(new Act(act.kind(), act.at(), act.before(), true));
+        return act.handed() ? this : withAct(new Act(act.kind(), act.at(), act.before(), true, true));
+    }
+
+    /** Whether a stop handed down still waits for a read of this room. */
+    boolean awaitsRead() {
+        return stopHanded() && act.unread();
+    }
+
+    /** This room was read, at {@code at}: one no later than the stop says nothing of it. */
+    Wish readAt(long at) {
+        return awaitsRead() && at - act.at() > 0
+            ? withAct(new Act(act.kind(), act.at(), act.before(), true, false)) : this;
     }
 
     /** A silence already asked is now known to have reached the speaker. */

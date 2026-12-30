@@ -139,6 +139,10 @@ final class RoomChange {
             case RoomEvent.QuietSwap _ -> swapping();
             case RoomEvent.Regrouped group -> {
                 if (group.leads()) {
+                    // Section 21: what stopped the group is this room's to show otherwise, debt or none.
+                    if (follows != null && wish.stopSeen()) {
+                        wish = wish.handedDown();
+                    }
                     comeToLead();
                 } else {
                     new RoomSight(this).leaving();

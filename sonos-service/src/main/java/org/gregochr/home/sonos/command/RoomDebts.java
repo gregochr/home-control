@@ -380,7 +380,8 @@ final class RoomDebts {
             // Section 21: a stop after the leaving was seen is the leave's own, and the leaver's only; one before it
             // was the group's, unless this room is read playing since.
             boolean after = left.act().at() - from.regroupedAt() > 0;
-            if (left.act().equals(room.wish.act())) {
+            Wish.Act held = room.wish.act();
+            if (held != null && held.kind() == left.act().kind() && held.at() == left.act().at()) {
                 room.wish = after ? room.wish.withAct(left.act().before()) : room.wish.handedDown();
             }
             left = after ? left.withAct(left.act().before()) : left.handedDown();

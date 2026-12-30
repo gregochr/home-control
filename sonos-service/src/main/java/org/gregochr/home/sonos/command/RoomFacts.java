@@ -145,9 +145,12 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         return judging || news.doubted() != null;
     }
 
-    /** Whether the one read a doubted report asks for can be made: the call it may be older than has ended. */
+    /**
+     * Whether the one read a doubted report or a handed stop asks for can be made: the call it may be older than has
+     * ended.
+     */
     boolean asksARead() {
-        return news.doubted() != null && loads.isEmpty();
+        return (news.doubted() != null || wish.awaitsRead()) && loads.isEmpty();
     }
 
     boolean commandWaiting() {
