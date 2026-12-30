@@ -404,7 +404,7 @@ final class Household extends HouseholdDeck {
             mayBeStarted(leaver);
             return;
         }
-        boolean sounded = sounding(leaver);
+        boolean sounded = sounding(leaver) || leaver.opening;
         other.address = leaver.address;
         other.doing = leaver.doing;
         other.opening = leaver.opening;
