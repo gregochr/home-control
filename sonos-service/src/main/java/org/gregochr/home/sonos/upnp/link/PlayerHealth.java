@@ -124,8 +124,8 @@ final class PlayerHealth {
      * however soon the player is back. It is told under this object's lock, so that no player can be heard to be
      * back before it has returned: it must only take note, and never call back here from another thread.
      *
-     * @param who told the players that became unusable (none for one that left the topology), and whether with that
-     *     no player is usable any more
+     * @param who told the players that became unusable or left the topology, and whether with that no player is
+     *     usable any more
      */
     void onUnusable(BiConsumer<List<PlayerId>, Boolean> who) {
         this.unusable = who;
@@ -142,8 +142,8 @@ final class PlayerHealth {
             gone = players.keySet().stream().filter(player -> !visible.contains(player)).toList();
             boolean wasRead = gone.stream().anyMatch(this::usable);
             gone.forEach(players::remove);
-            if (wasRead && nobodyUsable()) {
-                unusable.accept(List.of(), true);
+            if (!gone.isEmpty()) {
+                unusable.accept(gone, wasRead && nobodyUsable());
             }
         }
         gone.forEach(watcher::forgotten);

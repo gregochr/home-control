@@ -89,12 +89,19 @@ public final class LossSpeaker {
             .as("%s", service).isEqualTo(200));
     }
 
+    /** An event of what plays, naming what the queue was filled from. */
+    static String playingFrom(String enqueued) {
+        return lastChange(Fixtures.text("lastchange/avtransport-queue.xml").strip()
+            .replace("<EnqueuedTransportURIMetaData", "<EnqueuedTransportURI val=\"" + enqueued
+                + "\"/><EnqueuedTransportURIMetaData"));
+    }
+
     private static String lastChange(String change) {
         return "<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\"><e:property><LastChange>"
             + SoapAnswers.escape(change) + "</LastChange></e:property></e:propertyset>";
     }
 
-    private static int post(FakeSpeaker speaker, int port, EventService service, String sid, long seq, int length,
+    static int post(FakeSpeaker speaker, int port, EventService service, String sid, long seq, int length,
             String body) {
         String callback = speaker.requests().stream()
             .filter(request -> request.method().equals("SUBSCRIBE") && request.headers().containsKey("callback")

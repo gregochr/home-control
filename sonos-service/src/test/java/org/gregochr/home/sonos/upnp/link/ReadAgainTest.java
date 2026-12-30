@@ -89,4 +89,16 @@ class ReadAgainTest {
 
         assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 2L);
     }
+
+    @Test
+    void aReadWaitsOnlyFromItsAskingUntilItIsMade() {
+        assertThat(again.waiting(AV)).isFalse();
+
+        again.failed(AV);
+
+        assertThat(again.waiting(AV)).isTrue();
+        assertThat(again.waiting(RC)).isFalse();
+        due.remove().run();
+        assertThat(again.waiting(AV)).isFalse();
+    }
 }

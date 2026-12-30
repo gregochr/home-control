@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -59,6 +62,30 @@ class EventStreamLoopBackoffResetStepTest {
         Instant droppedAt = m.rig.clock.instant();
         second.drop();
         return droppedAt;
+    }
+
+    /** A test moves the clock on being told, and the minute is counted from before anyone was. */
+    @Test
+    void aConnectionIsCaughtUpFromBeforeAnyoneIsToldOfIt() throws Exception {
+        m = MonitorRig.createSteppable(1_000);
+        FakeStream third = new FakeStream();
+        FakeStream second = new FakeStream();
+        FakeStream first = m.startOnline(MonitorRig.snapshot(), second, third);
+        Instant start = m.rig.clock.instant();
+        first.drop();
+        m.loopWaiter.awaitUntilRecorded(start.plus(SECOND));
+        CountDownLatch telling = new CountDownLatch(1);
+        m.listener.blockNextCacheChange(telling, release);
+        m.rig.clock.advance(SECOND);
+        assertThat(telling.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+        m.rig.clock.advance(MINUTE);
+        release.countDown();
+        m.listener.awaitCount("cache", 2);
+        Instant droppedAt = m.rig.clock.instant();
+        second.drop();
+
+        m.loopWaiter.awaitUntilRecorded(droppedAt.plus(SECOND));
     }
 
     @ParameterizedTest

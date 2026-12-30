@@ -23,10 +23,10 @@ import org.gregochr.home.sonos.device.Topology;
  */
 final class LinkReactions implements DeviceListener {
 
-    private static final List<EventService> PER_PLAYER = List.of(EventService.AV_TRANSPORT,
-        EventService.RENDERING_CONTROL);
     private static final List<EventService> ANCHORED = List.of(EventService.ZONE_GROUP_TOPOLOGY,
         EventService.CONTENT_DIRECTORY);
+    private static final List<EventService> PER_PLAYER = List.of(EventService.AV_TRANSPORT,
+        EventService.RENDERING_CONTROL);
 
     private final PlayerHealth health;
     private final TopologyCache cache;
@@ -34,17 +34,19 @@ final class LinkReactions implements DeviceListener {
     private final SubscriptionManager subscriptions;
     private final Consumer<LinkKey> reads;
     private final Consumer<PlayerId> probeNew;
+    private final HouseholdReads household;
     /** Who led each player in the last topology. Only the hub's thread uses it. */
     private final Map<PlayerId, PlayerId> leaders = new HashMap<>();
 
     LinkReactions(PlayerHealth health, TopologyCache cache, Anchors anchors, SubscriptionManager subscriptions,
-                  Consumer<LinkKey> reads, Consumer<PlayerId> probeNew) {
+                  Consumer<LinkKey> reads, Consumer<PlayerId> probeNew, HouseholdReads household) {
         this.health = health;
         this.cache = cache;
         this.anchors = anchors;
         this.subscriptions = subscriptions;
         this.reads = reads;
         this.probeNew = probeNew;
+        this.household = household;
     }
 
     @Override
@@ -57,7 +59,7 @@ final class LinkReactions implements DeviceListener {
                 probeNew.accept(player.id());
             }
         }
-        resync();
+        household.of(resync().map(Player::id));
         readWhoChangedLeader(topology);
     }
 
@@ -79,12 +81,17 @@ final class LinkReactions implements DeviceListener {
     @Override
     public void statusChanged(PlayerId player) {
         Optional<Player> anchor = resync();
+        Set<LinkKey> justAsked = new HashSet<>();
         if (health.usable(player)) {
             PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
             if (anchor.isPresent() && anchor.get().id().equals(player)) {
-                ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
+                ANCHORED.stream().map(service -> new LinkKey(player, service)).forEach(key -> {
+                    reads.accept(key);
+                    justAsked.add(key);
+                });
             }
         }
+        household.of(anchor.map(Player::id), justAsked);
     }
 
     /** Brings the subscriptions in line with the topology; returns the anchor it chose (the one place it moves). */

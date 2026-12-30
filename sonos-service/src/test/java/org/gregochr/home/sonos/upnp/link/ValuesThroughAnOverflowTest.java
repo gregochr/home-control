@@ -42,7 +42,7 @@ class ValuesThroughAnOverflowTest {
     }
 
     @Test
-    void anEventDroppedByTheFullQueue() throws InterruptedException {
+    void anEventDroppedByTheFullQueue() {
         assertShown(20, HOME_HEARD);
         // the consumer of the listeners' queue stops before its first call, and the queue fills behind it
         rig.gate.holdAfter(0);
@@ -61,7 +61,7 @@ class ValuesThroughAnOverflowTest {
         assertUnknown("art", "coordinator", "favourite", "fixedVolume", "item", "members", "muted", "playback",
             "source", "streamTitle", "track", "volume");
         rig.gate.runNext();
-        rig.scheduler.advance(Duration.ofMinutes(1));
+        rig.advance(Duration.ofMinutes(1));
         assertShown(25, HOME_DEAF);
         assertUnknown(WHAT_PLAYS);
         LossSpeaker.answers(rig.speaker, "1", 35);

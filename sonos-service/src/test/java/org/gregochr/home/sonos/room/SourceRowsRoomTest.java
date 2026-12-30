@@ -297,4 +297,30 @@ class SourceRowsRoomTest {
         assertThat(room(ROOM_1).online()).as("shown as main showed it").isTrue();
         assertThat(unknown(ROOM_1)).contains("online", "apiDisabled");
     }
+
+    @Test
+    void aReportFromBeforeALossStillShowsItsValuesAndRestoresNothing() {
+        solo();
+        sonos.lost(1, EventService.AV_TRANSPORT);
+
+        states.oldPlayerReport(FakeIds.player(1), playing(STATION, SourceKind.RADIO));
+
+        assertThat(room(ROOM_1).playback()).isEqualTo("PLAYING");
+        assertThat(room(ROOM_1).source()).isEqualTo("radio");
+        assertThat(unknown(ROOM_1)).containsExactly(PLAYED);
+    }
+
+    @Test
+    void aReportFromBeforeALossDoesNotSayWhereAQueueWasFilledFrom() {
+        solo();
+        sonos.lost(1, EventService.AV_TRANSPORT);
+        String queue = "x-rincon-queue:" + FakeIds.player(1).uuid() + "#0";
+
+        states.oldPlayerReport(FakeIds.player(1), new PlayerReport(null, queue, SourceKind.QUEUE, null, null, null,
+            TrackState.ABSENT, null, null, null, null, STATION));
+        sonos.heard(1, EventService.AV_TRANSPORT, new PlayerReport(TransportState.PLAYING, queue, SourceKind.QUEUE,
+            null, null, null, TrackState.CLEARED, null, null, null, null, null));
+
+        assertThat(unknown(ROOM_1)).contains("item", "streamTitle");
+    }
 }

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -225,7 +226,12 @@ public final class BridgeKit implements AutoCloseable {
      * @param health the component
      */
     public static void caughtUp(BridgeHealth health) {
-        health.caughtUp(() -> NO_READ, health.connection());
+        caughtUp(health, () -> NO_READ, health.connection());
+    }
+
+    /** A catch-up of a read made with nothing lost since, on the given connection. */
+    static boolean caughtUp(BridgeHealth health, Supplier<CacheView> current, long connection) {
+        return health.caughtUp(current, connection, health.losses(), () -> { });
     }
 
     /**

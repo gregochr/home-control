@@ -200,7 +200,7 @@ class BridgeHealthReconnectTest {
             }
         }));
         BridgeHealth bridge = racing.get();
-        bridge.caughtUp(CacheView::empty, bridge.connection());
+        BridgeKit.caughtUp(bridge, CacheView::empty, bridge.connection());
         bridge.streamLost();
         long connection = bridge.connection();
         generation.set(bridge.generation());
@@ -208,14 +208,14 @@ class BridgeHealthReconnectTest {
         switch (when) {
             case BEFORE -> {
                 stale.run();
-                bridge.caughtUp(CacheView::empty, connection);
+                BridgeKit.caughtUp(bridge, CacheView::empty, connection);
             }
             case WHILE_THE_READ_IS_TOLD -> {
                 whileTold.set(stale);
-                bridge.caughtUp(CacheView::empty, connection);
+                BridgeKit.caughtUp(bridge, CacheView::empty, connection);
             }
             case AFTER -> {
-                bridge.caughtUp(CacheView::empty, connection);
+                BridgeKit.caughtUp(bridge, CacheView::empty, connection);
                 stale.run();
             }
         }
@@ -266,7 +266,7 @@ class BridgeHealthReconnectTest {
         List<String> told = List.copyOf(listener.log());
         List<String> stream = listener.stream();
 
-        assertThat(health.caughtUp(CacheView::empty, connection)).isFalse();
+        assertThat(BridgeKit.caughtUp(health, CacheView::empty, connection)).isFalse();
 
         assertThat(listener.stream()).isEqualTo(stream);
         assertThat(listener.log()).isEqualTo(told);
@@ -278,7 +278,7 @@ class BridgeHealthReconnectTest {
         long connection = health.connection();
         health.streamStale(health.generation());
 
-        assertThat(health.caughtUp(CacheView::empty, connection)).isTrue();
+        assertThat(BridgeKit.caughtUp(health, CacheView::empty, connection)).isTrue();
 
         assertThat(listener.stream()).endsWith("heard");
         assertThat(listener.log()).containsSubsequence("online:false", "online:true");
@@ -293,7 +293,7 @@ class BridgeHealthReconnectTest {
 
         health.forceReconnect();
 
-        assertThat(health.caughtUp(CacheView::empty, connection)).isFalse();
+        assertThat(BridgeKit.caughtUp(health, CacheView::empty, connection)).isFalse();
     }
 
     @Test
@@ -302,6 +302,6 @@ class BridgeHealthReconnectTest {
 
         health.record(unreachable(Reason.CONNECT_REFUSED));
 
-        assertThat(health.caughtUp(CacheView::empty, connection)).isTrue();
+        assertThat(BridgeKit.caughtUp(health, CacheView::empty, connection)).isTrue();
     }
 }

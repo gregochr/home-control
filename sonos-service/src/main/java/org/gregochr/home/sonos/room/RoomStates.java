@@ -269,6 +269,14 @@ public final class RoomStates implements DeviceListener {
     }
 
     @Override
+    public void oldPlayerReport(PlayerId player, PlayerReport report) {
+        lock.run(() -> {
+            players.reportedOld(player, report);
+            publish();
+        });
+    }
+
+    @Override
     public void playerRead(PlayerId player, EventService service, PlayerReport report) {
         lock.run(() -> {
             players.read(player, service, report);

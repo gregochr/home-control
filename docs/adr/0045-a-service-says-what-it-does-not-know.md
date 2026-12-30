@@ -70,6 +70,12 @@ The tests of the rows:
   and a player that has left the topology is forgotten with what was its own; the grouping and the
   favourites are the household's, and are asked of the anchor of the time.
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
+- The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
+  whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
+  loss asks the anchor once unless a read is waiting.
+- Without eventing a read of the grouping or the favourites that fails is a loss always, also when the anchor asked has
+  just gone, and the anchor of the time is asked after the usual wait. A topology read made for something else (a
+  command, say) need not restore a lost grouping: the source's own next read, due within that wait, does.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.
@@ -77,6 +83,10 @@ The tests of the rows:
   say (see the backlog).
 - What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says. After a loss they stay unknown
   for as long as no event names the queue's source again, which may be a long time.
+  An event names it only if nothing of what plays was lost from the event's arrival to its telling: one that waited
+  through a loss gives its values and is not stood by for the queue's source. If a read had made up for that loss
+  before the event was applied, the event's older words have gone over the read's: that is a loss like any other,
+  counted and read afresh.
 - **With eventing switched off** the periodic read is the source: known from read to read, so a change is told up to one
   sweep late. Only then is that enough, and only while there is somebody to read from: when the last usable player stops
   being usable (offline, asleep, refusing or gone) the grouping and the favourites are lost at that moment, and a read
@@ -91,7 +101,9 @@ The tests of the rows:
   disagree.
 - The member is additive. It changes no other member's value or meaning, and emits no event of its own beyond those where
   `unknown` itself changes. It does cost device calls, and these are all of them: a read of a player whose leader
-  changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; a read asked of
+  changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; a read of the grouping
+  and a browse of the favourites when another player's change has made a new anchor; without eventing, the same once
+  for a loss of them that no read is waiting to make up; a read asked of
   a new anchor when a household loss was found to count only after it was granted and read; the sweep's read
   of members that contradict the topology; one more read, after the shortest subscribe back-off, when an ordinary
   event overtook a full read of a source that was still lost; and, while a source is lost though its subscription is

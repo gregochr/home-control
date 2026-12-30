@@ -31,8 +31,12 @@ class NobodyLeftToReadTest {
 
     @Test
     void theAnchorGoingWhileAnotherAnswersLosesNothingOfTheHousehold() {
+        long asked = rig.groupingAsks(rig.numbers.get(1)) + rig.groupingAsks(rig.numbers.get(2));
+
         rig.goes(rig.numbers.get(0));
 
+        assertThat(rig.groupingAsks(rig.numbers.get(1)) + rig.groupingAsks(rig.numbers.get(2)))
+            .as("another became the anchor, so the first was seen to go").isGreaterThan(asked);
         assertThat(rig.named()).isEmpty();
         assertThat(rig.household).isEmpty();
     }
@@ -58,6 +62,7 @@ class NobodyLeftToReadTest {
     @Test
     void aSpeakerThatComesBackAndIsReadGivesTheHouseholdBack() {
         rig.numbers.forEach(rig::goes);
+        assertThat(rig.named()).containsExactlyElementsOf(ALL);
 
         rig.comesBack(rig.numbers.get(2));
 
@@ -81,9 +86,11 @@ class NobodyLeftToReadTest {
         rig.goes(rig.numbers.get(0));
         rig.goes(rig.numbers.get(1));
         long asked = rig.groupingAsks(last);
+        // the answer no longer names the anchor, so that it can be seen to have been taken
+        Map<Integer, Integer> ports = Map.of(1, rig.speaker(1).address().getPort(), 2,
+            rig.speaker(2).address().getPort(), 3, rig.speaker(3).address().getPort());
         rig.speaker(last).once("GetZoneGroupState", new FakeSpeaker.Held(gate, new FakeSpeaker.Answer(200,
-            ZoneXml.answer(Map.of(1, rig.speaker(1).address().getPort(), 2, rig.speaker(2).address().getPort(), 3,
-                rig.speaker(3).address().getPort()), 1, 2, 3))));
+            ZoneXml.answer(ports, rig.numbers.get(1), last))));
         Thread reading = Thread.ofPlatform().start(() -> rig.link.transport()
             .refresh(FakeIds.player(last), EventService.ZONE_GROUP_TOPOLOGY));
         WatchingReports.awaitTrue("the read is at the speaker", () -> rig.groupingAsks(last) > asked);
@@ -91,9 +98,13 @@ class NobodyLeftToReadTest {
         rig.goes(last);
         assertThat(rig.named()).containsExactlyElementsOf(ALL);
         gate.countDown();
-        reading.join(TestPatience.SOCKET.toMillis());
+        reading.join(TestPatience.NETWORK.toMillis());
 
         assertThat(reading.isAlive()).isFalse();
-        assertThat(rig.named()).containsExactlyElementsOf(ALL);
+        assertThat(rig.home().playersFound()).as("the late answer was taken").isEqualTo(2);
+        // the anchor's room has gone with it; what is left of the household is named still
+        assertThat(rig.home().unknown().names()).contains("playersFound", "unresolved");
+        assertThat(rig.room(List.of("lounge", "kitchen", "office").get(last - 1)).unknown().names())
+            .contains("coordinator", "members");
     }
 }

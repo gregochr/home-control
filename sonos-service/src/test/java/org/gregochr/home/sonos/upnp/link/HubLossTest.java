@@ -59,6 +59,11 @@ class HubLossTest {
             }
 
             @Override
+            public void oldPlayerReport(PlayerId player, PlayerReport report) {
+                heard.add("old report");
+            }
+
+            @Override
             public void playerRead(PlayerId player, EventService service, PlayerReport report) {
                 heard.add("whole " + service);
             }
@@ -137,7 +142,7 @@ class HubLossTest {
     }
 
     @Test
-    void whatRestoresASourceAndIsStillWaitingWhenItIsLostAgainIsAPlainReport() {
+    void whatRestoresASourceAndIsStillWaitingWhenItIsLostAgainIsToldAsOldWords() {
         sources.lost(AV);
         run();
         heard.clear();
@@ -147,21 +152,22 @@ class HubLossTest {
         sources.restore(AV, sources.losses(AV), PlayerReport.empty());
         run();
 
-        assertThat(heard).containsExactly("lost 1", "report", "whole AV_TRANSPORT");
+        assertThat(heard).containsExactly("lost 1", "old report", "whole AV_TRANSPORT");
     }
 
     @Test
-    void whatAQueueWasFilledFromHeardFromBeforeALossIsFollowedByTheLossAgain() {
+    void whatWasSaidBeforeALossIsToldAsOldWordsWithNoLossOfItsOwn() {
         hub.playerReport(ONE, QUEUE_FILLED);
         run();
         assertThat(heard).containsExactly("report");
         heard.clear();
 
-        hub.playerReport(ONE, QUEUE_FILLED);
+        long arrived = sources.losses(AV);
+        hub.playerReport(ONE, QUEUE_FILLED, () -> sources.losses(AV) == arrived);
         sources.lost(AV);
         run();
 
-        assertThat(heard).containsExactly("lost 1", "report", "lost 1");
+        assertThat(heard).containsExactly("lost 1", "old report");
     }
 
     @Test
@@ -174,7 +180,7 @@ class HubLossTest {
         sources.lost(AV);
         run();
 
-        assertThat(heard).containsExactly("lost 1", "report", "lost 1");
+        assertThat(heard).containsExactly("lost 1", "old report");
     }
 
     @Test
@@ -191,6 +197,7 @@ class HubLossTest {
     @Test
     void aPlayerThatIsNoLongerTheAnchorSaysNothingOfTheHouseholdOnceTheAnchorTellsIt() {
         sources.anchor(() -> Optional.of(TWO));
+        sources.liveness(key -> true);
         for (EventService service : new EventService[] {EventService.ZONE_GROUP_TOPOLOGY,
             EventService.CONTENT_DIRECTORY}) {
             sources.lost(new LinkKey(ONE, service));

@@ -69,8 +69,10 @@ class StreamHardeningTest {
         release.countDown();
 
         stream.awaitClientGone();
-        assertThat(m.listener.log()).doesNotContain("cache", "online:true");
-        assertThat(m.listener.stream()).doesNotContain("heard");
+        // what was read is shown, as a full read always was, and says nothing of the bridge being heard or online
+        m.listener.awaitCount("cache", 1);
+        assertThat(m.listener.log()).doesNotContain("online:true");
+        assertThat(m.listener.stream()).contains("lost").doesNotContain("heard");
     }
 
     @Test
@@ -87,7 +89,7 @@ class StreamHardeningTest {
         long holder = Thread.currentThread().threadId();
         synchronized (m.health) {
             release.countDown();
-            await().atMost(TestPatience.SOCKET).until(() -> blockedBy(holder, "resync"));
+            await().atMost(TestPatience.NETWORK).until(() -> blockedBy(holder, "resync"));
             m.health.forceReconnect();
         }
 

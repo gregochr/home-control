@@ -86,6 +86,11 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
         return lost(EventService.AV_TRANSPORT).lost(EventService.RENDERING_CONTROL);
     }
 
+    /** The same with what a queue was filled from lost or not, as given. */
+    PlayerParts originLost(boolean originLost) {
+        return with(new Heard(heard.avLost(), heard.rcLost(), originLost, heard.loadedOnce()));
+    }
+
     /** The same once this service has been heard whole again. */
     PlayerParts heardWhole(EventService service) {
         return with(new Heard(heard.avLost() && service != EventService.AV_TRANSPORT,

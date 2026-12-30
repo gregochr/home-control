@@ -148,4 +148,23 @@ class BridgeCacheReconcileTest {
         own.apply(List.of());
         assertThat(own.version()).as("a batch that changes nothing").isEqualTo(2);
     }
+
+    @Test
+    void whatAMergeWouldFindIsCountedWithoutMergingIt() {
+        CacheView before = cache.current();
+
+        assertThat(cache.differing("grouped_light", groupedLights(FakeIds.GROUPED_ROOM_1, 10.0), cache.version()))
+            .hasValue(1);
+
+        assertThat(cache.current()).isSameAs(before);
+    }
+
+    @Test
+    void nothingIsCountedForAMergeThatWouldBeDropped() {
+        JsonNode read = groupedLights(FakeIds.GROUPED_ROOM_1, 10.0);
+
+        assertThat(cache.differing("grouped_light", read, cache.version() - 1)).isEmpty();
+        assertThat(cache.differing("no_such_type", read, cache.version())).isEmpty();
+        assertThat(cache.differing("grouped_light", BridgeJson.mapper().readTree("{}"), cache.version())).isEmpty();
+    }
 }

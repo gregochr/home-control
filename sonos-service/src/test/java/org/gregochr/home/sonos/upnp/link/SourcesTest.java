@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Losses;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Topology;
@@ -22,6 +23,8 @@ class SourcesTest {
     private static final PlayerId TWO = FakeIds.player(2);
 
     private final List<String> told = new ArrayList<>();
+    /** Each set of losses the hub was given, apart from what follows from it. */
+    private final List<String> lostSaid = new ArrayList<>();
     private final ListenerHub hub = new ListenerHub(Runnable::run);
     private final Sources sources = new Sources(hub, new TopologyCache(topology -> { }));
 
@@ -37,6 +40,12 @@ class SourcesTest {
 
             @Override
             public void householdChanged() {
+            }
+
+            @Override
+            public void lost(Losses losses) {
+                lostSaid.add("sources=" + losses.players().size() + " household=" + losses.topology());
+                DeviceListener.super.lost(losses);
             }
 
             @Override
@@ -105,10 +114,61 @@ class SourcesTest {
     @Test
     void anotherSpeakersLossOfAHouseholdSourceTheAnchorStillHearsIsNone() {
         sources.anchor(() -> Optional.of(ONE));
+        sources.liveness(key -> true);
 
         sources.lost(key(TWO, EventService.ZONE_GROUP_TOPOLOGY));
 
         assertThat(sources.unheard(key(ONE, EventService.ZONE_GROUP_TOPOLOGY))).isFalse();
         assertThat(told).isEmpty();
+    }
+
+    @Test
+    void withoutEventsNoOtherSpeakerIsAskedAtOnceForALossOfTheHouseholds() {
+        List<LinkKey> asked = new ArrayList<>();
+        sources.asks(asked::add);
+        sources.anchor(() -> Optional.of(ONE));
+
+        sources.lost(key(TWO, EventService.ZONE_GROUP_TOPOLOGY));
+
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
+    void aSpeakersOwnSourceIsLostThoughAnotherIsTheAnchor() {
+        sources.anchor(() -> Optional.of(ONE));
+        sources.liveness(key -> true);
+
+        sources.lost(key(TWO, EventService.AV_TRANSPORT));
+
+        assertThat(sources.unheard(key(TWO, EventService.AV_TRANSPORT))).isTrue();
+    }
+
+    @Test
+    void onlyALostSourceWaitsForAReadAndOnlyWithoutEvents() {
+        LinkKey topology = key(ONE, EventService.ZONE_GROUP_TOPOLOGY);
+        assertThat(sources.awaitsARead(topology)).isFalse();
+
+        sources.lost(topology);
+        assertThat(sources.awaitsARead(topology)).isTrue();
+
+        sources.liveness(key -> true);
+        assertThat(sources.awaitsARead(topology)).isFalse();
+    }
+
+    @Test
+    void aSilencedSpeakerWithOthersLeftTakesNothingOfTheHouseholds() {
+        sources.silenced(List.of(ONE), false);
+
+        assertThat(sources.unheard(key(ONE, EventService.ZONE_GROUP_TOPOLOGY))).isFalse();
+        assertThat(sources.unheard(key(ONE, EventService.CONTENT_DIRECTORY))).isFalse();
+        assertThat(lostSaid).containsExactly("sources=2 household=false");
+    }
+
+    @Test
+    void everythingLostWithNoSpeakerStillTakesTheHouseholds() {
+        sources.lostAll(List.of());
+
+        assertThat(lostSaid).containsExactly("sources=0 household=true");
+        assertThat(told).containsExactly("topology", "favourites");
     }
 }

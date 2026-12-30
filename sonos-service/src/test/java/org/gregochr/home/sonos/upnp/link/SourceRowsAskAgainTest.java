@@ -178,6 +178,7 @@ class SourceRowsAskAgainTest {
         ManualClock clock = new ManualClock();
         LinkCore core = core(clock, new ManualScheduler(clock));
         core.cache.offer(rig.cache.current().orElseThrow());
+        core.sources.liveness(key -> true);
 
         // the anchor is the speaker whose hashed id sorts first
         boolean oneFirst = rig.player(1).hashed().compareTo(rig.player(2).hashed()) < 0;

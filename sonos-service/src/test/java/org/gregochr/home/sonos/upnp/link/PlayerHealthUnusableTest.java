@@ -53,14 +53,14 @@ class PlayerHealthUnusableTest {
         List<String> told = toldUnusable();
 
         health.retain(Set.of(ONE));
-        assertThat(told).as("one that nobody read from").isEmpty();
+        assertThat(told).as("one that nobody read from").containsExactly("1");
         health.retain(Set.of());
 
-        assertThat(told).containsExactly("0 last");
+        assertThat(told).containsExactly("1", "1 last");
     }
 
     @Test
-    void aPlayerThatNobodyReadFromLeavingAfterTheLastHasGoneIsNotToldAgain() {
+    void aPlayerThatNobodyReadFromLeavingAfterTheLastHasGoneDoesNotLeaveNobodyAgain() {
         online(ONE);
         health.track(TWO);
         health.hardFailure(ONE, health.mark(ONE));
@@ -68,7 +68,7 @@ class PlayerHealthUnusableTest {
 
         health.retain(Set.of(ONE));
 
-        assertThat(told).isEmpty();
+        assertThat(told).containsExactly("1");
     }
 
     @Test
@@ -79,7 +79,7 @@ class PlayerHealthUnusableTest {
 
         health.retain(Set.of(ONE));
 
-        assertThat(told).isEmpty();
+        assertThat(told).containsExactly("1");
     }
 
     @Test
@@ -93,7 +93,7 @@ class PlayerHealthUnusableTest {
         });
 
         health.hardFailure(ONE, health.mark(ONE));
-        back.get().join(TestPatience.SOCKET.toMillis());
+        back.get().join(TestPatience.PATIENCE.toMillis());
 
         assertThat(back.get().isAlive()).isFalse();
     }
@@ -108,5 +108,15 @@ class PlayerHealthUnusableTest {
         health.hardFailure(ONE, health.mark(ONE));
 
         assertThat(unusable).containsExactly(ONE);
+    }
+
+    @Test
+    void aTopologyThatNamesEveryTrackedPlayerTellsOfNoneGone() {
+        online(ONE);
+        List<String> told = toldUnusable();
+
+        health.retain(Set.of(ONE));
+
+        assertThat(told).isEmpty();
     }
 }

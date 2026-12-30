@@ -97,14 +97,25 @@ final class EventProcessor {
             lost(key);
             return;
         }
+        boolean overwrote;
         synchronized (applied.lock(key)) {
             applied.bump(key);
             told.update(key.player(), report);
             // The first event of a subscription says everything, so it makes up for a loss, unless there has been
             // one since it arrived; any later one says only what changed.
-            if (event.seq() != 0 || !sources.restore(key, event.losses(), report)) {
-                hub.playerReport(key.player(), report);
+            if (event.seq() == 0 && sources.restore(key, event.losses(), report)) {
+                return;
             }
+            // A read may have made up for a loss since this arrived, and these older words go over its newer ones.
+            overwrote = sources.losses(key) != event.losses() && !sources.unheard(key);
+            if (overwrote) {
+                // ahead of the words: a hub that keeps up would else tell them of a source still heard
+                sources.lost(key);
+            }
+            hub.playerReport(key.player(), report, () -> sources.losses(key) == event.losses());
+        }
+        if (overwrote) {
+            fullRead.accept(key);
         }
     }
 

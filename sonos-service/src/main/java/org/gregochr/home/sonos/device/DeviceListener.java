@@ -26,6 +26,17 @@ public interface DeviceListener {
     }
 
     /**
+     * What a player said before a loss that has been counted since: its values are the latest there are, and it says
+     * nothing of what a loss leaves only an event to say, which is where a queue was filled from.
+     *
+     * @param player the player
+     * @param report what it said
+     */
+    default void oldPlayerReport(PlayerId player, PlayerReport report) {
+        playerReport(player, report);
+    }
+
+    /**
      * Sources have been lost: all that was found since the last call, at once. Unless a listener takes them
      * together, each is told to {@link #sourceLost}, {@link #topologyLost} or {@link #favouritesLost}.
      *

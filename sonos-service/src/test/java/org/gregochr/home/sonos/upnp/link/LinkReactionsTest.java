@@ -34,7 +34,8 @@ class LinkReactionsTest {
             h.speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
         }
         reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add,
-            probed::add);
+            probed::add,
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, key -> { }));
         topology = Topologies.of(1, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
     }
 
@@ -231,5 +232,20 @@ class LinkReactionsTest {
 
         reactions.topologyChanged(Topologies.of(4, 1, 2));
         assertThat(reads).containsExactly(member, member);
+    }
+
+    @Test
+    void aTopologyThatFindsAnotherAnchorHasItAskedForTheHouseholds() {
+        List<LinkKey> household = new ArrayList<>();
+        LinkReactions asking = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add, probed::add,
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, household::add));
+        cache.offer(topology);
+        asking.topologyChanged(topology);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+
+        asking.topologyChanged(topology);
+
+        assertThat(household).containsExactly(new LinkKey(SubHarness.PLAYER, EventService.ZONE_GROUP_TOPOLOGY),
+            new LinkKey(SubHarness.PLAYER, EventService.CONTENT_DIRECTORY));
     }
 }

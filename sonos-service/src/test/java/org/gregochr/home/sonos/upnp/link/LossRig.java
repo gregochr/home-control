@@ -7,17 +7,19 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -38,15 +40,23 @@ import org.gregochr.home.sonos.testing.TestSettings;
  */
 final class LossRig implements AutoCloseable {
 
-    /** The link's executor, at which a task can be stopped: everything else runs where it is submitted. */
+    /**
+     * The link's executor, as production's is in what matters to a lock: nothing runs in the thread that submits it, so
+     * no listener is told under its submitter's locks. Tasks wait in the order they came until the test's thread
+     * drains them, one at a time, each on a thread of its own. One task can be held back.
+     */
     static final class Gate implements Executor {
 
+        private static final Duration LOOK = Duration.ofMillis(1);
+
+        private final Queue<Runnable> ready = new ArrayDeque<>();
         private final Queue<Runnable> held = new ArrayDeque<>();
         private final Semaphore arrivals = new Semaphore(0);
         private int pass;
         private int hold;
+        private boolean closing;
 
-        /** Lets this many of the next tasks run, and holds the one after them. */
+        /** Lets this many of the next tasks go their way, and holds the one after them. */
         synchronized void holdAfter(int tasks) {
             pass = tasks;
             hold = 1;
@@ -61,8 +71,19 @@ final class LossRig implements AutoCloseable {
                     arrivals.release();
                     return;
                 }
+                if (!closing) {
+                    ready.add(task);
+                    return;
+                }
             }
-            task.run();
+            Thread.ofPlatform().start(task);
+        }
+
+        /** Runs what waits, and what that submits, until nothing waits. */
+        void drain() {
+            for (Runnable next = take(); next != null; next = take()) {
+                run(next);
+            }
         }
 
         /** For a task submitted on this thread: it is held already, or never will be. */
@@ -70,16 +91,55 @@ final class LossRig implements AutoCloseable {
             assertThat(arrivals.tryAcquire(tasks)).isTrue();
         }
 
-        void awaitHeld(int tasks) throws InterruptedException {
-            assertThat(arrivals.tryAcquire(tasks, TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+        void awaitHeld(int tasks) {
+            Eventually.await("a task to hold", () -> {
+                drain();
+                return arrivals.tryAcquire(tasks);
+            });
         }
 
         void runNext() {
-            Runnable next;
+            run(takeHeld());
+            drain();
+        }
+
+        /** From now each task runs as it comes, on a thread of its own: closing the link waits for what it submits. */
+        private void open() {
             synchronized (this) {
-                next = held.remove();
+                closing = true;
             }
-            next.run();
+            drain();
+        }
+
+        private synchronized Runnable take() {
+            return ready.poll();
+        }
+
+        private synchronized Runnable takeHeld() {
+            return held.remove();
+        }
+
+        /** Runs a task and waits for it. One that joins tasks behind it lets those run, or it would never end. */
+        private void run(Runnable task) {
+            Thread runner = Thread.ofPlatform().start(task);
+            long start = System.nanoTime();
+            try {
+                while (!runner.join(LOOK)) {
+                    assertThat(System.nanoTime() - start).as("a task that does not end")
+                        .isLessThan(TestPatience.NETWORK.toNanos());
+                    Runnable next = joining(runner) ? take() : null;
+                    if (next != null) {
+                        run(next);
+                    }
+                }
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private static boolean joining(Thread runner) {
+            return Arrays.stream(runner.getStackTrace()).anyMatch(frame -> frame.getMethodName().equals("join")
+                && frame.getClassName().equals(CompletableFuture.class.getName()));
         }
     }
 
@@ -114,20 +174,33 @@ final class LossRig implements AutoCloseable {
             () -> states.favourites().reading(link::favouritesLive, link::favouritesRead)));
         states.start();
         link.start();
-        scheduler.advance(Duration.ofSeconds(1));
+        advance(Duration.ofSeconds(1));
+    }
+
+    /** Passes the time a second at a time, running after each what it set going. */
+    void advance(Duration time) {
+        gate.drain();
+        for (long second = 0; second < time.toSeconds(); second++) {
+            scheduler.advance(Duration.ofSeconds(1));
+            gate.drain();
+        }
     }
 
     @Override
     public void close() {
+        gate.open();
         link.close();
         speaker.close();
     }
 
+    /** The household as last reported, once what waits has run. */
     HomeState home() {
+        gate.drain();
         return (HomeState) sink.latest().get(SonosKinds.HOME);
     }
 
     RoomState room() {
+        gate.drain();
         return (RoomState) sink.latest().get(SonosKinds.room(ResourceKey.of("lounge")));
     }
 

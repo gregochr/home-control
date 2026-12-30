@@ -89,13 +89,14 @@ final class RecordingListener implements BridgeStatusListener {
             block[0].countDown();
             awaitWithoutGivingUp(block[1]);
         }
+        // one hold, so that whoever counts the "cache" entries finds as many views
         lock.lock();
         try {
             views.add(view);
+            add("cache");
         } finally {
             lock.unlock();
         }
-        add("cache");
     }
 
     /**
@@ -132,6 +133,16 @@ final class RecordingListener implements BridgeStatusListener {
         lock.lock();
         try {
             return List.copyOf(log);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The view told {@code index}th, from 0: the one the {@code index}th "cache" of the log came with. */
+    CacheView view(int index) {
+        lock.lock();
+        try {
+            return views.get(index);
         } finally {
             lock.unlock();
         }

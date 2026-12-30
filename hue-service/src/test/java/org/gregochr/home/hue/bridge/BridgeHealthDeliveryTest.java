@@ -315,7 +315,7 @@ class BridgeHealthDeliveryTest {
         });
 
         plain.streamLost();
-        plain.caughtUp(() -> read, plain.connection());
+        BridgeKit.caughtUp(plain, () -> read, plain.connection());
 
         assertThat(views).containsExactly(read);
     }
@@ -335,8 +335,18 @@ class BridgeHealthDeliveryTest {
         online();
         health.close();
 
-        health.caughtUp(CacheView::empty, health.connection());
+        BridgeKit.caughtUp(health, CacheView::empty, health.connection());
 
         assertThat(listener.stream()).as("only what was heard before").containsExactly("heard");
+    }
+
+    @Test
+    void aBridgeFoundStartingWhileTheStreamIsBelievedLiveHasTheStreamSaidLost() {
+        BridgeKit.caughtUp(health);
+        assertThat(listener.stream()).containsExactly("heard");
+
+        health.record(unreachable(Reason.BOOTING));
+
+        assertThat(listener.stream()).containsExactly("heard", "lost");
     }
 }

@@ -63,7 +63,7 @@ class ValuesThroughALossTest {
 
         // renewals get no answer: the connection is closed, as a stalled one would cost its real call limit each time
         LossSpeaker.subscriptions(rig.speaker, new FakeSpeaker.Reset());
-        rig.scheduler.advance(Duration.ofSeconds(1500));
+        rig.advance(Duration.ofSeconds(1500));
         assertShown(REREAD, HOME_DEAF);
 
         // refused, and the speaker changes unheard
@@ -72,30 +72,30 @@ class ValuesThroughALossTest {
         assertShown(REREAD, HOME_DEAF);
 
         // given up and the leases ended: a sweep reads what changed
-        rig.scheduler.advance(Duration.ofMinutes(30));
+        rig.advance(Duration.ofMinutes(30));
         assertShown(CHANGED, HOME_DEAF);
         assertThat(rig.room().unknown().names()).as("the loss is real").contains("playback");
 
         LossSpeaker.grants(rig.speaker, "uuid:FAKE-SID-2");
-        rig.scheduler.advance(Duration.ofMinutes(30));
+        rig.advance(Duration.ofMinutes(30));
         assertShown(CHANGED, HOME_DEAF);
 
         LossSpeaker.stopsAnswering(rig.speaker);
-        rig.scheduler.advance(Duration.ofMinutes(30));
+        rig.advance(Duration.ofMinutes(30));
         assertShown(SILENT, HOME_GONE);
 
         // answering again, and found: nothing changes until the next search and sweep
         LossSpeaker.answers(rig.speaker, "4", 40);
         LossSpeaker.grants(rig.speaker, "uuid:FAKE-SID-3");
         LossSpeaker.found(rig.speaker, rig.channel);
-        rig.scheduler.advance(Duration.ofSeconds(15));
+        rig.advance(Duration.ofSeconds(15));
         assertShown(SILENT, HOME_GONE);
 
-        rig.scheduler.advance(Duration.ofSeconds(45));
+        rig.advance(Duration.ofSeconds(45));
         assertShown(BACK, HOME_FOUND);
 
         // its new subscriptions send no first event, so what is read of it is shown and not stood by
-        rig.scheduler.advance(Duration.ofSeconds(300));
+        rig.advance(Duration.ofSeconds(300));
         assertShown(BACK, HOME_DEAF);
         assertThat(rig.room().unknown().names()).contains("playback", "volume", "coordinator");
 
