@@ -2,10 +2,8 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.util.Optional;
 import java.util.concurrent.Executor;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.gregochr.home.platform.core.time.Scheduler;
-import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.HouseholdStatus;
@@ -68,21 +66,15 @@ final class LinkCore {
         return anchorId().filter(id -> sources.live(new LinkKey(id, EventService.CONTENT_DIRECTORY))).isPresent();
     }
 
-    /**
-     * What takes the result of one read of the favourites list, telling the link too: a list not read while its
-     * subscription is live is asked for again, as any other source is.
-     */
-    <T> Consumer<CallResult<T>> favouritesReading(Consumer<CallResult<T>> into) {
-        return result -> {
-            into.accept(result);
-            anchorId().map(id -> new LinkKey(id, EventService.CONTENT_DIRECTORY)).ifPresent(key -> {
-                if (result instanceof CallResult.Ok<T>) {
-                    again.answered(key);
-                } else if (sources.live(key)) {
-                    again.failed(key);
-                }
-            });
-        };
+    /** A list not read while its subscription is live is asked for again, as any other source is. */
+    void favouritesRead(boolean answered) {
+        anchorId().map(id -> new LinkKey(id, EventService.CONTENT_DIRECTORY)).ifPresent(key -> {
+            if (answered) {
+                again.answered(key);
+            } else if (sources.live(key)) {
+                again.failed(key);
+            }
+        });
     }
 
     private boolean inTopology(LinkKey key) {

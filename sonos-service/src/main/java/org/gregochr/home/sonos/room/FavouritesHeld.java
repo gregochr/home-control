@@ -83,6 +83,17 @@ public final class FavouritesHeld {
      * @return takes the result
      */
     public Consumer<CallResult<List<Favourite>>> reading(BooleanSupplier certain) {
+        return reading(certain, answered -> { });
+    }
+
+    /**
+     * As {@link #reading(BooleanSupplier)}, telling whoever may ask again whether the list was read.
+     *
+     * @param certain whether a change would be heard now
+     * @param read told, once the result has been taken, whether the list was read
+     * @return takes the result
+     */
+    public Consumer<CallResult<List<Favourite>>> reading(BooleanSupplier certain, Consumer<Boolean> read) {
         boolean before = certain.getAsBoolean();
         AtomicLong mark = new AtomicLong();
         lock.run(() -> mark.set(losses));
@@ -92,6 +103,7 @@ public final class FavouritesHeld {
             } else {
                 lost();
             }
+            read.accept(result instanceof CallResult.Ok<?>);
         };
     }
 

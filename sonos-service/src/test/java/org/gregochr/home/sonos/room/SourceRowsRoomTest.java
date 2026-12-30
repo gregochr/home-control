@@ -9,6 +9,8 @@ import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SourceKind;
@@ -209,6 +211,37 @@ class SourceRowsRoomTest {
 
         states.favouritesLoaded(List.of());
         assertThat(unknown(ROOM_1)).isEmpty();
+    }
+
+    @Test
+    void aFavouriteShownWhileTheListIsNotHeardIsNotStoodBy() {
+        states.favouritesLoaded(List.of(new Favourite("FV:2/1", "Invented Radio", FavouriteType.INSTANT_PLAY,
+            STATION, "", "", "", null)));
+        solo();
+        sonos.report(1, playing(STATION, SourceKind.RADIO));
+        assertThat(unknown(ROOM_1)).doesNotContain("favourite");
+
+        states.favouritesLost();
+
+        assertThat(room(ROOM_1).favourite()).isEqualTo("invented_radio");
+        assertThat(unknown(ROOM_1)).contains("favourite");
+    }
+
+    @Test
+    void whatAQueueWasFilledFromIsStoodByAgainOnceAReportNamesIt() {
+        solo();
+        String queue = "x-rincon-queue:" + FakeIds.player(1).uuid() + "#0";
+        PlayerReport filled = new PlayerReport(TransportState.PLAYING, queue, SourceKind.QUEUE, "", null, null,
+            TrackState.CLEARED, null, null, null, null, STATION);
+        sonos.report(1, filled);
+        sonos.lost(1, EventService.RENDERING_CONTROL);
+        assertThat(unknown(ROOM_1)).as("the volume's subscription says nothing of the queue")
+            .containsExactly(RENDERED);
+        sonos.lost(1, EventService.AV_TRANSPORT);
+
+        sonos.heard(1, EventService.AV_TRANSPORT, filled);
+
+        assertThat(unknown(ROOM_1)).doesNotContain("item", "favourite");
     }
 
     @Test

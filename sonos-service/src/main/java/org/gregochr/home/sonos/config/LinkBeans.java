@@ -107,7 +107,7 @@ public class LinkBeans {
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker,
             RoomStates states, SonosLink link) {
         return new FavouritesCache(linkExecutor, transport::favourites, ticker, FAVOURITES_TIMEOUT,
-            () -> link.favouritesReading(states.favourites().reading(link::favouritesLive)));
+            () -> states.favourites().reading(link::favouritesLive, link::favouritesRead));
     }
 
     /**

@@ -105,8 +105,8 @@ class SourceRowsRetryTest {
         ManualScheduler waits = new ManualScheduler(clock);
         AtomicReference<FullReads> asking = new AtomicReference<>();
         asking.set(new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
-            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true, Duration.ofSeconds(1),
-                Duration.ofMinutes(1))));
+            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true,
+                Duration.ofSeconds(1), Duration.ofMinutes(1))));
         rig.sources.lost(key);
 
         asking.get().read(key);

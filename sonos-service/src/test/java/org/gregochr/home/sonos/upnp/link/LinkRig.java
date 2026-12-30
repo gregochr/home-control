@@ -40,7 +40,8 @@ final class LinkRig implements AutoCloseable {
 
     /** A {@link ReadAgain} that asks at once, without waiting. */
     static ReadAgain atOnce(Consumer<LinkKey> request) {
-        return new ReadAgain(request, (task, wait) -> task.run(), key -> true, Duration.ofSeconds(1), Duration.ofMinutes(1));
+        return new ReadAgain(request, (task, wait) -> task.run(), key -> true, Duration.ofSeconds(1),
+            Duration.ofMinutes(1));
     }
 
     /** What the listeners were told. */
