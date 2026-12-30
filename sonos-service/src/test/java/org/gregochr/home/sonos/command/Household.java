@@ -179,7 +179,7 @@ final class Household extends HouseholdDeck {
         Diary diary = diaries.get(room.number);
         // One the speaker never gets going is no start, and nothing is wanted of it.
         if (room.doing == STOPPED) {
-            diary.wantsNothing(Excuses.CHOSE_WHAT_DOES_NOT_OPEN, t);
+            diary.choseWhatDoesNotOpen(EveningRoom.key(room.address));
             trace(room, "the person chose " + room.address + ", which does not open");
             room.report(stationAlive(room), t);
             return;

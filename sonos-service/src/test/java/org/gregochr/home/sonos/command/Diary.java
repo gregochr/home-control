@@ -114,6 +114,13 @@ final class Diary extends Checks {
         }
     }
 
+    /** Choosing the very station that is owed leaves the wish as it is; choosing anything else ends it. */
+    void choseWhatDoesNotOpen(String key) {
+        if (!key.equals(wanted)) {
+            wantsNothing();
+        }
+    }
+
     /** It stops asking for a reason that is not a person's act: counted, if it would still have asked. */
     void wantsNothing(String why, long second) {
         if (!notAskedFor(second)) {
