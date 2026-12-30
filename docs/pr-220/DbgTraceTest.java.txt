@@ -1,0 +1,21 @@
+package org.gregochr.home.sonos.command;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.TreeSet;
+
+import org.junit.jupiter.api.Test;
+
+class DbgTraceTest {
+
+    @Test
+    void trace() throws Exception {
+        for (String one : System.getProperty("dbg").split(",")) {
+            String[] p = one.split(":");
+            StringBuilder log = new StringBuilder();
+            String found = Household.live(Long.parseLong(p[1]), new TreeSet<>(), log, HouseholdWorld.Aim.valueOf(p[0]));
+            Files.writeString(Path.of(System.getProperty("dbgdir"), p[0] + "-" + p[1] + ".log"),
+                log + "\n" + found + "\n");
+        }
+    }
+}
