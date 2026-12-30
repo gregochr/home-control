@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.state.model;
 
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.RecordComponent;
 import java.net.InetAddress;
@@ -14,9 +15,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.room.HomeState;
 import org.gregochr.home.sonos.room.RoomState;
@@ -148,7 +153,7 @@ final class Run {
         service.states = new RoomStates(service.link.transport(), service.reports, TestSettings.defaults(),
             StateLock.plain());
         service.favourites = new FavouritesCache(loop, service.link.transport()::favourites, loop.clock.ticker(),
-            Duration.ofSeconds(15), () -> service.states.favourites().reading(service.link::favouritesLive));
+            Duration.ofSeconds(15), this::reading);
         service.link.transport().addListener(service.states);
         service.link.transport().addListener(service.favourites);
         service.link.transport().addListener((DeviceListener) Proxy.newProxyInstance(
@@ -166,6 +171,34 @@ final class Run {
         service.states.start();
         service.link.start();
         service.favourites.start(loop, Duration.ofMinutes(10));
+    }
+
+    /**
+     * What takes a read of the favourites, wired as the service wires it: a head that tells the link how the read
+     * went has a second argument, an older one has not. Both are the same test against either.
+     */
+    @SuppressWarnings("unchecked")
+    private Consumer<CallResult<List<Favourite>>> reading() {
+        SonosLink link = service.link;
+        Object held = service.states.favourites();
+        BooleanSupplier certain = link::favouritesLive;
+        for (Method method : held.getClass().getMethods()) {
+            if (method.getName().equals("reading") && method.getParameterCount() == 2) {
+                Consumer<Boolean> read = answered -> {
+                    try {
+                        SonosLink.class.getMethod("favouritesRead", boolean.class).invoke(link, answered);
+                    } catch (ReflectiveOperationException e) {
+                        throw new IllegalStateException(e);
+                    }
+                };
+                try {
+                    return (Consumer<CallResult<List<Favourite>>>) method.invoke(held, certain, read);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+        return service.states.favourites().reading(link::favouritesLive);
     }
 
     private void stop() {
@@ -544,7 +577,9 @@ final class Run {
         Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
         expected.put("id", Oracle.Verdict.KNOWN);
         expected.put("online", oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
-        expected.put("apiDisabled", oracle.apiAnswered.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
+        expected.put("apiDisabled", oracle.apiAnswered.contains(p) ? Oracle.Verdict.KNOWN
+            : oracle.answeredEarly.contains(p) ? Oracle.Verdict.either("answered only before the first topology")
+                : Oracle.Verdict.UNKNOWN);
         expected.put("coordinator", topology);
         expected.put("members", topology);
         expected.put("playback", shared);
@@ -575,7 +610,10 @@ final class Run {
         expected.put("unresolved", topology.and(favouritesVerdict()));
         expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.UNKNOWN);
-        expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
+        boolean everyEarly = players.stream().allMatch(p -> oracle.apiAnswered.contains(p)
+            || oracle.answeredEarly.contains(p) || oracle.offline.contains(p));
+        expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN
+            : everyEarly ? Oracle.Verdict.either("answered only before the first topology") : Oracle.Verdict.UNKNOWN);
         boolean subscribed = oracle.subs.keySet().stream()
             .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN);
         expected.put("eventsSilent", subscribed ? Oracle.Verdict.KNOWN

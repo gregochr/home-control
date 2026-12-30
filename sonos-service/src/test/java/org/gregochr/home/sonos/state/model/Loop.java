@@ -67,10 +67,47 @@ final class Loop implements Executor, Scheduler {
         return ready.size();
     }
 
-    /** Runs the task the number picks. */
+    /** Checks of speakers now on the stack: the probe would wait for ever for one of them. */
+    private int checking;
+
+    /**
+     * Runs the task the number picks. The link's periodic work waits for the checks it starts or finds running, which
+     * on one thread means that those still queued run first, and that it cannot fall inside one.
+     */
     void run(int pick) {
-        if (!ready.isEmpty()) {
-            ready.remove(Math.floorMod(pick, ready.size())).run();
+        if (ready.isEmpty()) {
+            return;
+        }
+        int at = Math.floorMod(pick, ready.size());
+        if (name(ready.get(at)).contains("SonosLink$$")) {
+            if (checking > 0) {
+                return;
+            }
+            Runnable tick = ready.remove(at);
+            for (int i = 0; i < ready.size(); i++) {
+                if (name(ready.get(i)).contains("SpeakerChecks$$")) {
+                    check(ready.remove(i));
+                    i = -1;
+                }
+            }
+            tick.run();
+        } else if (name(ready.get(at)).contains("SpeakerChecks$$")) {
+            check(ready.remove(at));
+        } else {
+            ready.remove(at).run();
+        }
+    }
+
+    private static String name(Runnable task) {
+        return task.getClass().getName();
+    }
+
+    private void check(Runnable task) {
+        checking++;
+        try {
+            task.run();
+        } finally {
+            checking--;
         }
     }
 

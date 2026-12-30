@@ -116,6 +116,9 @@ final class Oracle {
     final Map<Integer, Boolean> originHeard = new HashMap<>();
     final Set<Integer> originLost = new java.util.HashSet<>();
     boolean favouritesRead;
+    /** Set once a topology has been served: before it, the service has nowhere to keep a speaker's answer. */
+    boolean topologyServed;
+    final Set<Integer> answeredEarly = new java.util.HashSet<>();
 
     Oracle(LongSupplier now) {
         this.now = now;
@@ -362,7 +365,7 @@ final class Oracle {
     /** A call was answered: the player is there (the table's "online" rows). */
     void answered(int player, boolean apiRefused) {
         contacted.add(player);
-        apiAnswered.add(player);
+        (topologyServed ? apiAnswered : answeredEarly).add(player);
         silentSince.remove(player);
         offline.remove(player);
         if (apiRefused) {
@@ -415,6 +418,7 @@ final class Oracle {
         originLost.add(player);
         contacted.remove(player);
         apiAnswered.remove(player);
+        answeredEarly.remove(player);
         offline.remove(player);
         refusing.remove(player);
         silentSince.remove(player);

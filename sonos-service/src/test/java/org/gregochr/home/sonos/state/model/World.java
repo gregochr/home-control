@@ -272,10 +272,18 @@ final class World {
             case "SUBSCRIBE" -> request.headers().firstValue("SID").isPresent() ? renew(s, request) : subscribe(s,
                 request);
             case "UNSUBSCRIBE" -> unsubscribe(s, request);
-            case "GET" -> ok("<root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device><modelName>Sonos One"
-                + "</modelName><modelNumber>S18</modelNumber></device></root>");
+            case "GET" -> description(s);
             default -> soap(s, request, main);
         };
+    }
+
+    private FakeHttp.Answer description(Speaker s) {
+        if (!s.present || s.mode != Mode.OK) {
+            throw fail(new ConnectException("refused"));
+        }
+        return ok("<root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device><UDN>uuid:"
+            + FakeIds.PLAYERS.get(s.number - 1) + "</UDN><modelName>Sonos One</modelName><modelNumber>S18"
+            + "</modelNumber></device></root>");
     }
 
     private static Oracle.Svc service(HttpRequest request) {
@@ -559,6 +567,7 @@ final class World {
     private void serve(Served next) {
         Served before = served;
         served = next;
+        oracle.topologyServed = true;
         for (Speaker x : speakers) {
             boolean here = next.boots().containsKey(x.number);
             if (!here && (before == null || before.boots().containsKey(x.number))) {
