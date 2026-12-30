@@ -125,9 +125,6 @@ final class World {
     void log(String line) {
         if (logging) {
             log.add(String.format("%8.1fs %s", loop.nanos() / 1e9, line));
-            if (Boolean.getBoolean("model.print")) {
-                System.out.println(log.get(log.size() - 1));
-            }
         }
     }
 

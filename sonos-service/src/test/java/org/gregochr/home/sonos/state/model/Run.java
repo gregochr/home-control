@@ -67,8 +67,6 @@ final class Run {
     private boolean running = true;
     private boolean settling;
     Fault fault;
-    /** Whether finding F2 showed. */
-    boolean groupingStoodByWithNobodyToAsk;
     /** How often each kind of "either" was met, and how many members were judged at all. */
     final Map<String, Long> ambiguous = new TreeMap<>();
     long judged;
@@ -162,14 +160,7 @@ final class Run {
         if (hubCapacity > 0) {
             service.seams.hubCapacity(hubCapacity);
         }
-        oracle.note = text -> {
-            world.log(text);
-            if (Boolean.getBoolean("model.parts") && service.states != null && text.contains("av2")) {
-                world.log("parts " + java.util.regex.Pattern.compile("Heard\\[[^\\]]*\\]").matcher(parts()).results()
-                    .map(java.util.regex.MatchResult::group).toList() + " status="
-                    + service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(1))));
-            }
-        };
+        oracle.note = world::log;
         oracle.anchored = () -> service.seams.anchor().map(id -> FakeIds.PLAYERS.indexOf(id.uuid()) + 1).orElse(null);
         service.seams.observeStatus((id, status) -> tell(FakeIds.PLAYERS.indexOf(id.uuid()) + 1, status));
         service.states = new RoomStates(service.link.transport(), service.reports, TestSettings.defaults(),
@@ -178,7 +169,6 @@ final class Run {
             Duration.ofSeconds(15), this::reading);
         service.link.transport().addListener(service.states);
         service.link.transport().addListener(service.favourites);
-        SonosLink mine = service.link;
         service.link.transport().addListener((DeviceListener) Proxy.newProxyInstance(
             DeviceListener.class.getClassLoader(), new Class<?>[] {DeviceListener.class}, (proxy, method, args) -> {
                 if (method.getDeclaringClass() == Object.class) {
@@ -191,24 +181,6 @@ final class Run {
                 if (hubCapacity > 0 && method.getName().equals("lost")) {
                     // a change dropped by a full queue cannot be seen from outside: taken as the link tells it
                     dropped(args[0]);
-                }
-                if (Boolean.getBoolean("model.parts") && args != null) {
-                    String told = java.util.Arrays.deepToString(args);
-                    String at2 = java.util.Objects.toString(args[0]);
-                    String who = args[0] instanceof PlayerId id ? "p" + (FakeIds.PLAYERS.indexOf(id.uuid()) + 1)
-                        : args[0] instanceof org.gregochr.home.sonos.upnp.link.Losses l ? l.players().stream()
-                            .map(x -> "p" + (FakeIds.PLAYERS.indexOf(x.player().uuid()) + 1) + x.service().name()
-                                .substring(0, 1)).distinct().toList().toString() : "";
-                    if (who.contains("p2")) {
-                        world.log((mine == service.link ? "told " : "told(OLD) ") + method.getName() + " " + who + " " + told.replaceAll("ArtRef\\[[^\\]]*\\]|Track\\[[^\\]]*\\]", "")
-                            + " -> " + ofTwo());
-                        if (method.getName().equals("playerReport")) {
-                            world.log("told from " + java.util.Arrays.stream(new Throwable().getStackTrace())
-                                .filter(f -> f.getClassName().startsWith("org.gregochr.home.sonos"))
-                                .map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "."
-                                    + f.getMethodName() + ":" + f.getLineNumber()).limit(12).toList());
-                        }
-                    }
                 }
                 hook("heard " + method.getName());
                 return null;
@@ -281,47 +253,10 @@ final class Run {
 
     private String linkSources() {
         StringBuilder text = new StringBuilder();
-        if (Boolean.getBoolean("model.parts")) {
-            text.append(parts());
-        }
         for (int p = 1; p <= World.PLAYERS; p++) {
             text.append(" p").append(p).append(':').append(service.seams.sources(new PlayerId(FakeIds.PLAYERS.get(p - 1))));
         }
         return text.toString();
-    }
-
-    /** For reading a fault by hand only, never judged. */
-    private String parts() {
-        try {
-            java.lang.reflect.Field players = RoomStates.class.getDeclaredField("players");
-            players.setAccessible(true);
-            Object held = players.get(service.states);
-            Method parts = held.getClass().getDeclaredMethod("parts");
-            parts.setAccessible(true);
-            return String.valueOf(parts.invoke(held));
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private String ofTwo() {
-        try {
-            java.lang.reflect.Field players = RoomStates.class.getDeclaredField("players");
-            players.setAccessible(true);
-            Object held = players.get(service.states);
-            Method of = held.getClass().getDeclaredMethod("of", PlayerId.class);
-            of.setAccessible(true);
-            Object parts = of.invoke(held, new PlayerId(FakeIds.PLAYERS.get(1)));
-            java.util.regex.Matcher found = java.util.regex.Pattern.compile("enqueuedUri=[^,]*|Heard\\[[^\\]]*\\]")
-                .matcher(String.valueOf(parts));
-            StringBuilder text = new StringBuilder();
-            while (found.find()) {
-                text.append(found.group()).append(' ');
-            }
-            return text.toString();
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private void stop() {
@@ -704,22 +639,6 @@ final class Run {
         return oracle.favouritesRead ? oracle.of(Oracle.Svc.CD, 0) : Oracle.Verdict.UNKNOWN;
     }
 
-    /**
-     * Finding F2, reported: with eventing off nothing loses the grouping when no speaker is left to ask it of. It
-     * stays red, but is sorted apart so that it hides nothing else.
-     */
-    private void apart(Record state, Map<String, Oracle.Verdict> expected, String... grouping) {
-        if (oracle.eventing || !oracle.nobodyUsable()) {
-            return;
-        }
-        for (String member : grouping) {
-            if (expected.get(member).label() == Oracle.Label.UNKNOWN && !unknownOf(state).contains(member)) {
-                groupingStoodByWithNobodyToAsk = true;
-                expected.remove(member);
-            }
-        }
-    }
-
     private void judgeRoom(int p, RoomState state) {
         int c = p;
         for (int n = 1; n <= World.PLAYERS; n++) {
@@ -786,7 +705,6 @@ final class Run {
         expected.put("item", media);
         expected.put("streamTitle", title);
         expected.put("art", shared);
-        apart(state, expected, "coordinator", "members", "favourite");
         expect(state, "rooms/" + World.roomKey(p), expected);
     }
 
@@ -812,7 +730,6 @@ final class Run {
         expected.put("eventsSilent", subscribed ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.either("no subscription heard, refused ones may still say silent"));
         expected.put("relay", Oracle.Verdict.UNKNOWN);
-        apart(state, expected, "playersFound", "unresolved");
         expect(state, "household/home", expected);
     }
 
