@@ -112,7 +112,7 @@ final class Dropout {
         return true;
     }
 
-    static final long OPENING_STOP = Duration.ofSeconds(30).toNanos();
+    static final long OPENING_STOP = Duration.ofSeconds(10).toNanos();
 
     private static boolean since(long moment, long from) {
         return moment != RoomFacts.NEVER && from != RoomFacts.NEVER && moment - from > 0;
