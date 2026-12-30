@@ -100,18 +100,35 @@ final class RoomSight {
     private void report(RoomEvent.Seen what) {
         Evidence heard = room.owed == null ? what.heard() : Restore.counted(room.owed, what.heard());
         boolean sounds = what.seen().relayed() && heard.joinedSent();
-        if (room.wish.stopHanded() && playsOurs(what.seen())) {
+        changedFromHeld(what);
+        News.Word word = room.news.of(what.seen(), sounds, what.subscribed(), room.now);
+        if (word != News.Word.DENIED && room.wish.stopHanded() && playsOurs(what.seen())) {
             // It may have been sent before the stop that was handed down: a read is to say.
             doubted(what);
             return;
         }
-        switch (room.news.of(what.seen(), sounds, what.subscribed(), room.now)) {
+        switch (word) {
             case OLD -> older(what);
             case DOUBTED -> doubted(what);
+            case DENIED -> held(what); // Pays nothing and shows nothing.
             case COUNTS -> {
                 room.news = room.news.settled();
                 look(what);
             }
+        }
+    }
+
+    /** A stop or pause reported after a held PLAYING is a change from it, a person's (section 24.1): it played. */
+    private void changedFromHeld(RoomEvent.Seen what) {
+        Doing doing = what.seen().doing();
+        boolean quiet = doing == Doing.STOPPED || doing == Doing.PAUSED;
+        if (!what.first() && quiet
+                && room.news.holdsPlaying(what.seen().address())) {
+            word();
+            room.movedSinceTheSpell();
+            room.said = Doing.PLAYING;
+            room.settled = Doing.PLAYING;
+            room.dropoutStop = room.now;
         }
     }
 
@@ -138,7 +155,7 @@ final class RoomSight {
     }
 
     private void movedSinceSpell(Observation seen, Doing doing) {
-        movedSinceTheSpell();
+        room.movedSinceTheSpell();
         openedThere(seen);
         if (doing == Doing.PLAYING && room.owed != null) {
             if (seen.address().equals(room.owed.replaced())) {
@@ -160,20 +177,6 @@ final class RoomSight {
         if (seen.doing() == Doing.TRANSITIONING && room.owed != null && seen.address().equals(room.owed.replaced())) {
             room.playedThere = true;
         }
-    }
-
-    /**
-     * What a late or doubted report shows: moving since the last spell, and nothing else of when. So it counts only
-     * where nothing has been seen moving since a spell, and no later than just before the newest press made since:
-     * a stop that a read finds is not made newer than a press by it.
-     */
-    private void movedSinceTheSpell() {
-        if (room.spellAt == RoomFacts.NEVER || room.movedAt - room.spellAt > 0) {
-            return;
-        }
-        long pressed = room.wish.pressedAt();
-        room.movedAt = pressed != RoomFacts.NEVER && pressed - room.spellAt > 0
-            ? Math.min(room.now, pressed - 1) : room.now;
     }
 
     /**
@@ -204,9 +207,14 @@ final class RoomSight {
         Doing doing = what.seen().doing();
         if ((doing == Doing.PLAYING || doing == Doing.TRANSITIONING)
                 && !room.news.beforeOurPause(doing, what.subscribed(), room.now)) {
-            movedSinceTheSpell();
+            room.movedSinceTheSpell();
             room.news = room.news.movedBefore(room.spellAt);
         }
+        held(what);
+    }
+
+    /** Held back for a read to say, showing nothing. */
+    private void held(RoomEvent.Seen what) {
         room.news = room.news.doubting(new News.Report(what.seen(), what.heard(), room.now, what.subscribed()));
     }
 
@@ -225,7 +233,8 @@ final class RoomSight {
             }
             return;
         }
-        room.news = room.news.found(what.seen().address()).looked(what.seen().doing(), room.at.seq());
+        room.news = room.news.found(what.seen().address())
+            .looked(what.seen().address(), what.seen().doing(), room.at.seq(), room.now, room.openCalls());
         room.wish = room.wish.readAt(room.now);
         if (room.wish.stopHanded() && playsOurs(what.seen()) && room.now - room.wish.act().at() > 0) {
             // Read playing since that stop: the group was not stopped, and the debt goes on (section 21).

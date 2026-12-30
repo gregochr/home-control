@@ -272,7 +272,12 @@ class NewsTest {
     void theDoubtEndsWithAReportOfAnAddressTheRoomDidNotHold() {
         News fresh = News.none().sent(RELAY, ALBUM, ALBUM, false, seconds(100), RoomFacts.NEVER, RoomFacts.NEVER);
 
-        assertThat(fresh.counted(seen(RELAY, Doing.PLAYING))).isEqualTo(News.none());
+        News ended = fresh.counted(seen(RELAY, Doing.PLAYING));
+        assertThat(ended.load()).isNull();
+        assertThat(ended.former()).isEmpty();
+        assertThat(ended.doubted()).isNull();
+        // What our loads named is not forgotten: a read may yet speak against a report of one (section 24).
+        assertThat(ended.named().addresses()).containsExactly(RELAY);
         assertThat(fresh.counted(seen(OTHER, Doing.PLAYING))).isSameAs(fresh);
         assertThat(fresh.counted(unnamed(RELAY, Doing.PLAYING))).isSameAs(fresh);
     }

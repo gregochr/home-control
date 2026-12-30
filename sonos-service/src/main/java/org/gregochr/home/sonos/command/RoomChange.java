@@ -3,6 +3,9 @@ package org.gregochr.home.sonos.command;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.gregochr.home.sonos.command.Restore.Cause;
 import org.gregochr.home.sonos.command.Restore.Doing;
@@ -178,6 +181,27 @@ final class RoomChange {
             follows = null;
             newLead = true;
         }
+    }
+
+    /**
+     * What a late or doubted report shows: moving since the last spell, and nothing else of when. So it counts only
+     * where nothing has been seen moving since a spell, and no later than just before the newest press made since:
+     * a stop that a read finds is not made newer than a press by it.
+     */
+    void movedSinceTheSpell() {
+        if (spellAt == RoomFacts.NEVER || movedAt - spellAt > 0) {
+            return;
+        }
+        long pressed = wish.pressedAt();
+        movedAt = pressed != RoomFacts.NEVER && pressed - spellAt > 0
+            ? Math.min(now, pressed - 1) : now;
+    }
+
+    /** The addresses of our calls that may still land: out, or without an answer for less than 10 minutes. */
+    Set<String> openCalls() {
+        return Stream.concat(loads.values().stream(), unanswered.values().stream())
+            .filter(sent -> now - sent.at() < Restore.OWED_FOR).map(RoomFacts.Sent::address)
+            .collect(Collectors.toSet());
     }
 
     /** Our own swap: what it brings is no landing of an earlier call, and no one's stop. */
