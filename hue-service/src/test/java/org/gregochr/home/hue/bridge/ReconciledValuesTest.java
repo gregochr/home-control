@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -33,6 +34,7 @@ class ReconciledValuesTest {
     private final List<Boolean> laterToldAsLost = new ArrayList<>();
     private int losses;
     private Runnable atTheLoss = () -> { };
+    private volatile Runnable atTheView = () -> { };
     private final BridgeHealth health = new BridgeHealth(new BridgeStatusListener() {
         @Override
         public void online(boolean online) {
@@ -60,6 +62,9 @@ class ReconciledValuesTest {
 
         @Override
         public void cacheChanged(CacheView view) {
+            Runnable once = atTheView;
+            atTheView = () -> { };
+            once.run();
             if (view.scenes().stream().anyMatch(scene -> RENAMED.equals(scene.metadata().name()))) {
                 laterToldAsLost.add(lost);
             }
@@ -172,6 +177,32 @@ class ReconciledValuesTest {
 
         assertThat(losses).isPositive();
         assertThat(reconnects).hasValue(1);
+    }
+
+    /** Events are being told, one slowly and one behind it, as reconciliation finds what it must correct. */
+    @Test
+    void aViewQueuedBeforeTheLossDoesNotTellTheCorrectedValueAsKnown() throws Exception {
+        CountDownLatch telling = new CountDownLatch(1);
+        CountDownLatch slow = new CountDownLatch(1);
+        atTheView = () -> {
+            telling.countDown();
+            try {
+                assertThat(slow.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        Thread stream = new Thread(() -> health.cacheChanged(cache::current));
+        stream.start();
+        assertThat(telling.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+        health.cacheChanged(cache::current);
+
+        reconciler.runTopology();
+        assertThat(corrected()).isTrue();
+        slow.countDown();
+        finished(stream);
+
+        assertThat(correctedToldAsLost).isNotEmpty().containsOnly(true);
     }
 
     @Test
