@@ -47,11 +47,6 @@ final class Excuses {
     static final String STILL_ON_ITS_WAY = "unknowable: the report that it played is still on its way";
     private static final String STOP_READ_AFTER = "unknowable: a stop read after ";
 
-    // --- Silences the diary stops asking about for a reason that is not a person's act (section 15).
-
-    static final String THEIRS_ENDED_SETTLING = "asked no more: back going on what is not ours, which ended";
-    static final String THEIRS_ENDED_AFTER_A_SPELL = "asked no more: chosen, ended by itself after a spell";
-
     // --- The ceilings.
 
     /** The runs, in the order of a row's ceilings: each of the first two has 4,000 stories, the others 400. */
@@ -61,8 +56,7 @@ final class Excuses {
 
     /** The most stories of each run that each name may touch (the reviewer's table, eighth round). */
     private static final Map<String, List<Integer>> CEILINGS = Map.ofEntries(
-        // No ceiling is agreed for these three yet: any story with one is over. No story has a new run's.
-        Map.entry(THEIRS_ENDED_SETTLING, NONE), Map.entry(THEIRS_ENDED_AFTER_A_SPELL, NONE),
+        // No ceiling is agreed for this one yet: any story with one is over. No story has a new run's.
         Map.entry(NOT_SOMEONES + NEW_RUN, NONE),
         Map.entry(LANDS_LATE, List.of(0, 0, 32, 0, 0)),
         Map.entry(STALE_UNKNOWN, List.of(28, 40, 91, 3, 3)),

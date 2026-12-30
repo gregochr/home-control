@@ -107,7 +107,6 @@ final class Diary extends Checks {
     void sounds(long second, Address address, long connected) {
         allowed(second);
         trouble = null;
-        wasAway = false;
         if (press != null && (press.on == null || press.on == address)
                 && (EveningRoom.direct(address) || connected >= press.at || second - press.at >= DUE)) {
             press.heard = true;
@@ -180,7 +179,6 @@ final class Diary extends Checks {
     }
 
     void outOfReach(String what, long second) {
-        wasAway = true;
         trouble = Excuses.Trouble.outOfReach(what, second);
     }
 
@@ -292,7 +290,6 @@ final class Diary extends Checks {
         if (trouble == null) {
             trouble = leaver.trouble;
         }
-        wasAway |= leaver.wasAway;
         // What either was seen to do since the last answer to a load, the group did.
         movingSeen |= leaver.movingSeen;
         // A member keeps no wish that its group has given up.
