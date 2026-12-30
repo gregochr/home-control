@@ -89,6 +89,7 @@ final class RoomSight {
      * that may be old news is not seen at all until a read has said ({@link News}).
      */
     void seen(RoomEvent.Seen what) {
+        Dropout.opening(room, what.seen());
         if (what.from() == RoomEvent.From.REPORT) {
             report(what);
         } else {

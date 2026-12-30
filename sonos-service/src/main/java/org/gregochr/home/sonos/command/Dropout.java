@@ -20,6 +20,10 @@ final class Dropout {
         if (seen.doing() == Doing.PLAYING) {
             room.playedAt = room.now;
         }
+    }
+
+    /** Every report and read, held or not: opening on what our load was to replace. */
+    static void opening(RoomChange room, Observation seen) {
         if (seen.doing() == Doing.TRANSITIONING && room.owed != null && seen.address() != null
                 && seen.address().equals(room.owed.replaced())) {
             room.openingAt = room.now;
@@ -108,7 +112,7 @@ final class Dropout {
         return true;
     }
 
-    static final long OPENING_STOP = Duration.ofSeconds(10).toNanos();
+    static final long OPENING_STOP = Duration.ofSeconds(30).toNanos();
 
     private static boolean since(long moment, long from) {
         return moment != RoomFacts.NEVER && from != RoomFacts.NEVER && moment - from > 0;
