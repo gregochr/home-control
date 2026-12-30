@@ -187,6 +187,13 @@ abstract class HouseholdWorld implements ShellWorld {
         return draw(scene, span);
     }
 
+    /** Whether, and when, a leaving's own STOPPED is told: see {@link EveningRoom#regroups}. */
+    int leftStop(Diary heir, boolean moved) {
+        int stop = next(Draw.LEAVE_STOP, Weights.LEAVE_STOP_TOLD);
+        heir.leadersStopTold(stop == 1 || moved);
+        return stop;
+    }
+
     int next(Draw purpose, int bound) {
         return draws.get(purpose).nextInt(bound);
     }

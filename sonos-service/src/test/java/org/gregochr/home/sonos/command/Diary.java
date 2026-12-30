@@ -234,6 +234,25 @@ final class Diary extends Checks {
         act.copies.forEach(this::notTold);
     }
 
+    /**
+     * The service may take the leaving for the group's stop: the leaver's own STOPPED was told before the new group
+     * was (rule 2), or the group moved and its heir may be read stopped for a moment (rule 4). At this heir one silence
+     * is then the limit we chose, until a look finds it moving, or the next press or start (section 21).
+     */
+    void leadersStopTold(boolean may) {
+        if (may && wanted != null && trouble == null) {
+            silenceExcuse = Excuses.LEADERS_STOP;
+        }
+    }
+
+    /** The heir found moving shows the group was not stopped: the leaver's stop excuses nothing more. */
+    private void seenNotStopped(Doing doing) {
+        if ((doing == Doing.PLAYING || doing == Doing.TRANSITIONING)
+                && Excuses.LEADERS_STOP.equals(silenceExcuse)) {
+            silenceExcuse = null;
+        }
+    }
+
     /** A read found the room like this. */
     void read(long second, Doing doing) {
         read(second, second, doing, true);
@@ -244,6 +263,7 @@ final class Diary extends Checks {
      * no load has been answered since the look.
      */
     void read(long second, long looked, Doing doing, boolean fresh) {
+        seenNotStopped(doing);
         for (Act act : acts) {
             // Its report may still be on its way: a read finds it before that.
             foundWhenDue(act, second, looked, doing);
