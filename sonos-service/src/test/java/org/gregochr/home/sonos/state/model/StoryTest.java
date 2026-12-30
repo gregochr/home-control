@@ -93,10 +93,7 @@ class StoryTest {
                     world.log("story: p" + run.anchor() + " is anchor and fails before its own turn");
                     int gone = run.anchor();
                     if (how == How.TOPOLOGY_DROPS_IT) {
-                        world.speaker(gone).listed = false;
-                        world.topologyChanged();
-                        run.call(gone == 1 ? 2 : 1);
-                        run.ahead();
+                        run.dropFromTopology(gone);
                     } else {
                         world.speaker(gone).mode = World.Mode.REFUSED;
                         if (how == How.CHECK_ALONE) {

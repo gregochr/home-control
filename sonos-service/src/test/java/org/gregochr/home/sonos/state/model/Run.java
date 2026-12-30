@@ -387,6 +387,20 @@ final class Run {
         }
     }
 
+    /** A topology read of another player says the household no longer has this one, though it still answers. */
+    void dropFromTopology(int player) {
+        World.Speaker gone = world.speaker(player);
+        List<World.Speaker> stay = world.speakers.stream().filter(x -> x != gone && x.present && x.listed).toList();
+        if (stay.isEmpty()) {
+            return;
+        }
+        ungroup(gone);
+        gone.listed = false;
+        world.topologyChanged();
+        call(stay.getFirst().number);
+        ahead();
+    }
+
     /** The sweep's check of one player alone: no call of the service's own goes to it. Runs what that queues. */
     void checkAlone(int player) {
         service.seams.check(new PlayerId(FakeIds.PLAYERS.get(player - 1)));
@@ -419,6 +433,11 @@ final class Run {
                 // aimed: what a read is held across is the player going and coming, and the queue running
                 int[] aimed = {0, 0, 0, 7, 7, 13, 13, 14, 15, 15};
                 int what = Script.AIM == null ? random.nextInt(18) : aimed[random.nextInt(aimed.length)];
+                // between two turns of the listeners, the anchor may be taken away by another thread
+                if (where.equals("heard statusChanged") && anchor() != null
+                        && random.nextInt("f".equals(Script.AIM) ? 2 : 6) == 0) {
+                    what = 18 + random.nextInt(2);
+                }
                 world.log("  [during " + where + "] " + what);
                 switch (what) {
                     case 0, 1, 2, 3 -> loop.run(random.nextInt(1000));
@@ -433,6 +452,12 @@ final class Run {
                     // a read under way while a player leaves the topology, or comes back
                     case 13, 14 -> apply(hookStep(Script.Kind.LEAVE));
                     case 15 -> apply(hookStep(Script.Kind.RETURN));
+                    case 18 -> {
+                        int anchor = anchor();
+                        world.speaker(anchor).mode = random.nextBoolean() ? World.Mode.REFUSED : World.Mode.DISABLED;
+                        checkAlone(anchor);
+                    }
+                    case 19 -> dropFromTopology(anchor());
                     default -> apply(hookStep(random.nextBoolean() ? Script.Kind.FAIL_TOPOLOGY
                         : Script.Kind.FAIL_BROWSE));
                 }
@@ -876,7 +901,9 @@ final class Run {
         boolean usable = players.stream().anyMatch(p -> oracle.contacted.contains(p) && !oracle.offline.contains(p)
             && !oracle.refusing.contains(p));
         boolean refusing = players.stream().anyMatch(oracle.refusing::contains);
-        boolean everyApi = players.stream().allMatch(p -> oracle.apiAnswered.contains(p) || oracle.offline.contains(p));
+        // ADR-0045: "enough players have answered a check to say it" - "none" needs one that answered
+        boolean everyApi = players.stream().anyMatch(oracle.apiAnswered::contains)
+            && players.stream().allMatch(p -> oracle.apiAnswered.contains(p) || oracle.offline.contains(p));
         Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
         expected.put("id", Oracle.Verdict.KNOWN);
         expected.put("discovery", Oracle.Verdict.KNOWN);
