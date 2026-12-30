@@ -232,6 +232,16 @@ class RestoreTest {
         assertThat(after.decide(40, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(new Send());
     }
 
+    /** quickStop is a load's own: a debt out of reach is judged by its own row. */
+    @Test
+    void rowSixteenGivesNoSecondGoToAStopOfADebtOutOfReach() {
+        Room room = unsure(RoomEvent.By.PRESS, true).at(10, offline(Doing.PLAYING)).pressed(15, true)
+            .at(20, read(ALBUM, Doing.TRANSITIONING)).at(25, read(ALBUM, Doing.STOPPED));
+
+        assertThat(room.facts().quickStop()).isTrue();
+        assertThat(room.decide(40, seen(ALBUM, Doing.STOPPED), nobody())).isEqualTo(leave(Why.STOPPED_BY_PERSON));
+    }
+
     @Test
     void rowSeventeenAsItWasAndNeverPlayingIsSentTo() {
         Room room = unsure(RoomEvent.By.MOVE, false);

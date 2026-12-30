@@ -461,7 +461,9 @@ final class Restore {
         boolean playedThen = owed.replacedPlaying() || facts.playedThere();
         // Never while the speaker has been out of reach and nothing has had sound since, unless seen playing there.
         boolean told = owed.cause() != Cause.OUT_OF_REACH || facts.playedThere();
-        return playedThen && told && !facts.otherPressSinceMoving(owed) && !facts.quickStop();
+        // quickStop is a load's own: a debt out of reach is judged by its own row, until a restore of it is answered.
+        boolean again = facts.quickStop() && (owed.cause() != Cause.OUT_OF_REACH || owed.restored());
+        return playedThen && told && !facts.otherPressSinceMoving(owed) && !again;
     }
 
     /** Rows 19 and 20: the speaker holds one of our two addresses. What a stop was, the facts have said already. */
