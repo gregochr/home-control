@@ -108,10 +108,14 @@ final class EventProcessor {
             }
             // A read may have made up for a loss since this arrived, and these older words go over its newer ones.
             overwrote = sources.losses(key) != event.losses() && !sources.unheard(key);
+            if (overwrote) {
+                // ahead of the words: a hub that keeps up would else tell them of a source still heard
+                sources.lost(key);
+            }
             hub.playerReport(key.player(), report, () -> sources.losses(key) == event.losses());
         }
         if (overwrote) {
-            lost(key);
+            fullRead.accept(key);
         }
     }
 

@@ -8,6 +8,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.gregochr.home.sonos.device.DeviceListener;
@@ -18,6 +19,7 @@ import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.upnp.LastChangeParser;
 import org.gregochr.home.sonos.upnp.TransportStates;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -31,19 +33,29 @@ import org.junit.jupiter.params.provider.ValueSource;
 class EventArrivedBeforeALossTest {
 
     private final Queue<Runnable> tasks = new ArrayDeque<>();
-    private final ListenerHub hub = new ListenerHub(tasks::add);
-    private final Sources sources = new Sources(hub, new TopologyCache(hub::topologyChanged));
     private final List<LinkKey> asked = new ArrayList<>();
     private final LinkKey av = new LinkKey(FakeIds.player(1), EventService.AV_TRANSPORT);
-    private final EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), hub,
-        new AppliedCounters(), new LastTold(), sources, asked::add);
-    private final Lane.Sink sink = processor.sinkFor(av);
+    private ListenerHub hub;
+    private Sources sources;
+    private Lane.Sink sink;
     /** As the rooms keep it: an event that names the source says it, and a loss unsays it. */
     private boolean originHeard;
     /** What the listeners have as lost. */
     private final Set<EventService> lost = EnumSet.noneOf(EventService.class);
+    /** Whether old words were ever told of a source the listeners did not have as lost: they would stand by them. */
+    private boolean oldStoodBy;
 
-    EventArrivedBeforeALossTest() {
+    @BeforeEach
+    void theHubTellsWhenRun() {
+        hubTells(tasks::add);
+    }
+
+    /** Builds the link on a hub that tells on this executor. */
+    private void hubTells(Executor backing) {
+        hub = new ListenerHub(backing);
+        sources = new Sources(hub, new TopologyCache(hub::topologyChanged));
+        sink = new EventProcessor(new LastChangeParser(new TransportStates()), hub, new AppliedCounters(),
+            new LastTold(), sources, asked::add).sinkFor(av);
         hub.add(new DeviceListener() {
             @Override
             public void topologyChanged(Topology topology) {
@@ -57,6 +69,7 @@ class EventArrivedBeforeALossTest {
             @Override
             public void oldPlayerReport(PlayerId player, PlayerReport report) {
                 // its words are old: they say nothing of where a queue was filled from
+                oldStoodBy |= !lost.contains(EventService.AV_TRANSPORT);
             }
 
             @Override
@@ -155,10 +168,14 @@ class EventArrivedBeforeALossTest {
         assertThat(lost).isEmpty();
     }
 
-    /** Every order in which an event can arrive and be applied among a loss, a read that restores and the tellings. */
+    /**
+     * Every order in which an event can arrive and be applied among a loss, a read that restores and the tellings,
+     * with a hub that tells when its turn comes and with one that keeps up and tells at once.
+     */
     static Stream<Arguments> orders() {
-        return Stream.of(0L, 1L).flatMap(seq -> permutations("APLRT").filter(order -> order.indexOf('A')
-            < order.indexOf('P')).map(order -> Arguments.of(seq, order)));
+        return Stream.of(false, true).flatMap(atOnce -> Stream.of(0L, 1L).flatMap(seq -> permutations("APLRT")
+            .filter(order -> order.indexOf('A') < order.indexOf('P'))
+            .map(order -> Arguments.of(atOnce, seq, order))));
     }
 
     private static Stream<String> permutations(String steps) {
@@ -171,7 +188,10 @@ class EventArrivedBeforeALossTest {
 
     @ParameterizedTest
     @MethodSource("orders")
-    void whateverTheListenersHaveAsLostSourcesHasAsUnheard(long seq, String order) {
+    void whateverTheListenersHaveAsLostSourcesHasAsUnheard(boolean atOnce, long seq, String order) {
+        if (atOnce) {
+            hubTells(Runnable::run);
+        }
         Lane.Event event = null;
         for (char step : order.toCharArray()) {
             switch (step) {
@@ -187,5 +207,6 @@ class EventArrivedBeforeALossTest {
         assertThat(lost.contains(EventService.AV_TRANSPORT)).isEqualTo(sources.unheard(av));
         assertThat(originHeard).as("only an event that arrived after the loss says it")
             .isEqualTo(order.indexOf('L') < order.indexOf('A'));
+        assertThat(oldStoodBy).as("old words are never told of a source not yet said to be lost").isFalse();
     }
 }

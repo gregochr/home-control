@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.gregochr.home.sonos.device.EventService;
@@ -14,7 +15,8 @@ import org.gregochr.home.sonos.device.PlayerId;
  * Asks the anchor for what is the household's and no one player's, the grouping and the favourites (ADR-0045), beyond
  * the asking {@link LinkReactions} does at each change of the anchor's own status: whenever another player has become
  * the anchor, whichever player's change made it so, and, without events, once for each loss that no read is yet
- * waiting to make up. A read asked for twice is coalesced. Only the hub's thread uses it.
+ * waiting to make up. It never asks again for what the same change has asked for, since a second ask for a read that
+ * is running is another read. Only the hub's thread uses it.
  */
 final class HouseholdReads {
 
@@ -36,13 +38,20 @@ final class HouseholdReads {
 
     /** Takes the anchor as it is after a change, or none. */
     void of(Optional<PlayerId> now) {
+        of(now, Set.of());
+    }
+
+    /** The same, when this change has already asked for some of the reads: they count as asked for here. */
+    void of(Optional<PlayerId> now, Set<LinkKey> justAsked) {
         boolean moved = !Objects.equals(now.orElse(null), anchor);
         anchor = now.orElse(null);
         now.ifPresent(player -> SOURCES.stream().map(service -> new LinkKey(player, service))
-            .filter(key -> moved || lostUnasked(key))
+            .filter(key -> justAsked.contains(key) || moved || lostUnasked(key))
             .forEach(key -> {
                 asked.put(key.service(), sources.losses(key));
-                reads.accept(key);
+                if (!justAsked.contains(key)) {
+                    reads.accept(key);
+                }
             }));
     }
 

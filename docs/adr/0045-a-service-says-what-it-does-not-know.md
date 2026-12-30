@@ -101,7 +101,9 @@ The tests of the rows:
   disagree.
 - The member is additive. It changes no other member's value or meaning, and emits no event of its own beyond those where
   `unknown` itself changes. It does cost device calls, and these are all of them: a read of a player whose leader
-  changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; a read asked of
+  changed; a browse of the favourites at each loss of them; a full read after a renewal that came late; a read of the grouping
+  and a browse of the favourites when another player's change has made a new anchor; without eventing, the same once
+  for a loss of them that no read is waiting to make up; a read asked of
   a new anchor when a household loss was found to count only after it was granted and read; the sweep's read
   of members that contradict the topology; one more read, after the shortest subscribe back-off, when an ordinary
   event overtook a full read of a source that was still lost; and, while a source is lost though its subscription is

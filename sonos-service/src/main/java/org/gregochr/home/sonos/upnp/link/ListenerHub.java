@@ -30,8 +30,8 @@ import org.slf4j.LoggerFactory;
  * <p>A loss is never queued. It is a flag, one for each source, set again and again without harm, and all that are set
  * are told together before the next queued call: so whatever was queued after a loss is heard after it, a thousand
  * drops cost the listeners one telling, and the telling of a loss can never fill the queue (ADR-0045). So a loss can
- * overtake what was queued before it: what restores a source is queued with a check that it has not been lost since,
- * and a report of what a queue was filled from, which would be taken as heard, is followed by the loss again.
+ * overtake what was queued before it: what restores a source, and what an event said, are queued with a check that it
+ * has not been lost since, and are told as old words if it has.
  */
 final class ListenerHub implements DeviceListener {
 
@@ -48,7 +48,6 @@ final class ListenerHub implements DeviceListener {
     /** Guards the flags below. */
     private final Object flags = new Object();
     private final Set<Losses.Source> lostPlayers = new LinkedHashSet<>();
-    /** How often each player's source has been said to be lost. */
     private boolean lostTopology;
     private boolean lostFavourites;
 

@@ -17,6 +17,8 @@ import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The household's sources are the household's: whoever is the anchor after a change is asked, whichever player's
@@ -103,6 +105,38 @@ class HouseholdAskedOfTheAnchorTest {
 
         assertThat(reads).contains(new LinkKey(anchor, EventService.ZONE_GROUP_TOPOLOGY),
             new LinkKey(anchor, EventService.CONTENT_DIRECTORY));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void oneChangeOfStatusAsksTheAnchorOnceForEach(boolean eventing) {
+        if (eventing) {
+            sources.liveness(key -> true);
+        }
+        LinkReactions reactions = new LinkReactions(health, cache, new Anchors(), harness.manager, reads::add,
+            player -> { }, new HouseholdReads(sources, key -> false, reads::add));
+        Topology alone = Topologies.of(1, Map.of(1, harness.address().getPort()), 1);
+        cache.offer(alone);
+        PlayerId anchor = FakeIds.player(1);
+        LinkKey zones = new LinkKey(anchor, EventService.ZONE_GROUP_TOPOLOGY);
+        LinkKey favourites = new LinkKey(anchor, EventService.CONTENT_DIRECTORY);
+        health.track(anchor);
+        health.reachable(anchor, health.mark(anchor));
+
+        // the anchor is new to the household's reads, and the change that made it so is its own
+        reactions.statusChanged(anchor);
+        assertThat(reads).contains(zones, favourites).doesNotHaveDuplicates();
+
+        reads.clear();
+        sources.lost(zones);
+        sources.lost(favourites);
+        reactions.statusChanged(anchor);
+        assertThat(reads).contains(zones, favourites).doesNotHaveDuplicates();
+
+        // that ask counts for the loss, so what changes nothing of the anchor does not ask for it again
+        reads.clear();
+        reactions.topologyChanged(alone);
+        assertThat(reads).doesNotContain(zones, favourites);
     }
 
     private final PlayerId one = FakeIds.player(1);

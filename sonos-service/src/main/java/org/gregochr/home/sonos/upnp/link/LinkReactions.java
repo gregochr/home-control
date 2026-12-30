@@ -81,13 +81,17 @@ final class LinkReactions implements DeviceListener {
     @Override
     public void statusChanged(PlayerId player) {
         Optional<Player> anchor = resync();
+        Set<LinkKey> justAsked = new HashSet<>();
         if (health.usable(player)) {
             PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
             if (anchor.isPresent() && anchor.get().id().equals(player)) {
-                ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
+                ANCHORED.stream().map(service -> new LinkKey(player, service)).forEach(key -> {
+                    reads.accept(key);
+                    justAsked.add(key);
+                });
             }
         }
-        household.of(anchor.map(Player::id));
+        household.of(anchor.map(Player::id), justAsked);
     }
 
     /** Brings the subscriptions in line with the topology; returns the anchor it chose (the one place it moves). */
