@@ -201,4 +201,6 @@ final class Weights {
     private static boolean ownRead(RoomEvent event) {
         return event instanceof RoomEvent.Seen seen && seen.from() == RoomEvent.From.READ;
     }
+    /** Of a leaving's own STOPPED on the old address: not told, told just before the group is, just after. */
+    static final int LEAVE_STOP_TOLD = 3;
 }

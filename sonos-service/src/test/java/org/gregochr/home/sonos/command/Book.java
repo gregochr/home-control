@@ -264,6 +264,11 @@ final class Book {
         held.add(new Held(due, new Told(mark, mark.seq(), room, event), second));
     }
 
+    /** Told as it happens, with no wait on the way and nothing drawn: its place is this one. */
+    void atOnce(String room, RoomEvent event, long second) {
+        stamp(room, 0, event, second, true, second);
+    }
+
     long reports(String room) {
         return reported.getOrDefault(room, 0L);
     }

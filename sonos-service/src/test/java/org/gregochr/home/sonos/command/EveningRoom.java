@@ -208,6 +208,22 @@ final class EveningRoom {
         book.tell(name(), seen(holds, shows, named, stationAlive, second, false), second);
     }
 
+    /**
+     * The service is told of its new group, after a leaving. The leaving's own STOPPED on the address left is not told
+     * ({@code stop} 0), told just before that (1), or just after (2).
+     */
+    void regroups(int stop, Address left, boolean stationAlive, RoomEvent group, long second) {
+        ownStop(stop == 1, left, stationAlive, second);
+        tell(group, second);
+        ownStop(stop == 2, left, stationAlive, second);
+    }
+
+    private void ownStop(boolean told, Address left, boolean stationAlive, long second) {
+        if (told) {
+            book.atOnce(name(), seen(left, Restore.Doing.STOPPED, true, stationAlive, second, false).get(), second);
+        }
+    }
+
     /** A report as it is when the service takes it in. */
     private Supplier<RoomEvent> seen(Address holds, Restore.Doing shows, boolean named, boolean stationAlive,
             long second, boolean first) {

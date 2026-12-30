@@ -33,7 +33,8 @@ abstract class HouseholdWorld implements ShellWorld {
      * others' stories as they were.
      */
     enum Draw {
-        SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE, CHECK, GAP, RECHECK
+        SCENARIO, REPORTS, ANSWERS, LANDINGS, TELLING, SELF_STOP, RELEASE, INSIDE, NAMELESS, PROBE, CHECK, GAP, RECHECK,
+        LEAVE_STOP
     }
 
     /** A speaker check's read on its way: what it saw at the look, and how many reports had come by then. */
