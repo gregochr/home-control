@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Map;
@@ -14,7 +16,7 @@ import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.gregochr.home.sonos.testing.ZoneXml;
 
 /** What one fake speaker says in {@link ValuesThroughALossTest}: all that drives that sequence but the clock. */
-final class LossSpeaker {
+public final class LossSpeaker {
 
     private static final String[] ACTIONS = {"GetHouseholdID", "GetZoneGroupState", "GetTransportInfo",
         "GetPositionInfo", "GetMediaInfo", "GetVolume", "GetMute", "GetOutputFixed", "Browse"};
@@ -22,7 +24,7 @@ final class LossSpeaker {
     private LossSpeaker() {
     }
 
-    static void found(FakeSpeaker speaker, FakeSsdpChannel channel) {
+    public static void found(FakeSpeaker speaker, FakeSsdpChannel channel) {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         channel.reply(Duration.ofMillis(100), loopback, Fixtures.text("ssdp/reply.txt")
             .replace("@LOCATION@", "http://" + loopback.getHostAddress() + ":" + speaker.address().getPort()
@@ -30,7 +32,7 @@ final class LossSpeaker {
             .replace("@PLAYER@", FakeIds.PLAYER_1).replace("@HOUSEHOLD@", FakeIds.HOUSEHOLD_1));
     }
 
-    static void grants(FakeSpeaker speaker, String sid) {
+    public static void grants(FakeSpeaker speaker, String sid) {
         for (EventService service : EventService.values()) {
             speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), SubHarness.granted(sid, 1800));
             speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(service)), new FakeSpeaker.Answer(200, ""));
@@ -52,35 +54,63 @@ final class LossSpeaker {
 
     /** An event of what plays that is over the listener's cap, which it can only refuse: a gap. */
     static int sendsTooMuch(FakeSpeaker speaker, int port) {
-        return post(speaker, port, EventService.AV_TRANSPORT, 0, 256 * 1024 + 1, "");
+        return post(speaker, port, EventService.AV_TRANSPORT, "uuid:FAKE-SID-1", 0, 256 * 1024 + 1, "");
     }
 
     /** An event of the sound, saying the volume. */
     static int sendsVolume(FakeSpeaker speaker, int port, long seq, int volume) {
         String change = Fixtures.text("lastchange/rendering-volume.xml")
             .replace("\"Master\" val=\"25\"", "\"Master\" val=\"" + volume + "\"");
-        String body = "<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\"><e:property><LastChange>"
-            + SoapAnswers.escape(change.strip()) + "</LastChange></e:property></e:propertyset>";
-        return post(speaker, port, EventService.RENDERING_CONTROL, seq, body.length(), body);
+        String body = lastChange(change.strip());
+        return post(speaker, port, EventService.RENDERING_CONTROL, "uuid:FAKE-SID-1", seq, body.length(), body);
     }
 
-    private static int post(FakeSpeaker speaker, int port, EventService service, long seq, int length,
+    /**
+     * The first event of each new subscription, which says everything: the next track of the same album, at the
+     * volume given.
+     */
+    static void sendsFirstEvents(FakeSpeaker speaker, int port, String sid, String track, int volume) {
+        String album = "x-rincon-cpcontainer:1004206calbum%3a123456789" + track + "?sid=204&amp;flags=1&amp;sn=1";
+        String played = Fixtures.text("lastchange/avtransport-queue.xml").strip()
+            .replace("x-rincon-queue:RINCON_00000000000101400#0", album)
+            .replace("Track 1&lt;", "Track " + track + "&lt;")
+            .replace("&lt;/item&gt;", "&lt;upnp:albumArtURI&gt;/getaa?s=" + track
+                + "&lt;/upnp:albumArtURI&gt;&lt;/item&gt;")
+            .replace("<EnqueuedTransportURIMetaData", "<EnqueuedTransportURI val=\"" + album
+                + "\"/><EnqueuedTransportURIMetaData");
+        String sound = Fixtures.text("lastchange/rendering-volume.xml").strip()
+            .replace("\"Master\" val=\"25\"", "\"Master\" val=\"" + volume + "\"")
+            .replace("</InstanceID>", "<Mute channel=\"Master\" val=\"1\"/><OutputFixed val=\"0\"/></InstanceID>");
+        Map<EventService, String> bodies = Map.of(EventService.AV_TRANSPORT, lastChange(played),
+            EventService.RENDERING_CONTROL, lastChange(sound),
+            EventService.ZONE_GROUP_TOPOLOGY, Fixtures.text("propertyset/propertyset-zonegroup.xml").strip(),
+            EventService.CONTENT_DIRECTORY, Fixtures.text("propertyset/propertyset-contentdirectory.xml").strip());
+        bodies.forEach((service, body) -> assertThat(post(speaker, port, service, sid, 0, body.length(), body))
+            .as("%s", service).isEqualTo(200));
+    }
+
+    private static String lastChange(String change) {
+        return "<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\"><e:property><LastChange>"
+            + SoapAnswers.escape(change) + "</LastChange></e:property></e:propertyset>";
+    }
+
+    private static int post(FakeSpeaker speaker, int port, EventService service, String sid, long seq, int length,
             String body) {
         String callback = speaker.requests().stream()
             .filter(request -> request.method().equals("SUBSCRIBE") && request.headers().containsKey("callback")
                 && request.path().equals(GenaClient.path(service)))
-            .findFirst().orElseThrow().headers().get("callback");
+            .reduce((earlier, later) -> later).orElseThrow().headers().get("callback");
         String path = callback.substring(callback.indexOf("/notify/"), callback.length() - 1);
         try (RawHttp http = new RawHttp(port)) {
             return http.send(RawHttp.request("NOTIFY", path,
                 "Host: " + InetAddress.getLoopbackAddress().getHostAddress() + ":" + port, "NT: upnp:event",
-                "NTS: upnp:propchange", "SID: uuid:FAKE-SID-1", "SEQ: " + seq, "Content-Length: " + length) + body)
+                "NTS: upnp:propchange", "SID: " + sid, "SEQ: " + seq, "Content-Length: " + length) + body)
                 .status();
         }
     }
 
     /** An album loaded, its art and track numbered, at a volume. */
-    static void answers(FakeSpeaker speaker, String track, int volume) {
+    public static void answers(FakeSpeaker speaker, String track, int volume) {
         speaker.answer("GetHouseholdID", SoapAnswers.response("GetHouseholdID", "DeviceProperties",
             "<CurrentHouseholdID>" + FakeIds.HOUSEHOLD_1 + "</CurrentHouseholdID>"));
         speaker.answer("GetZoneGroupState", ZoneXml.answer(Map.of(1, speaker.address().getPort()), 1));

@@ -16,14 +16,14 @@ class BridgeAttemptTest {
 
         health.attemptEnded();
         health.attemptEnded();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         assertThat(listener.attempts()).isEqualTo(1);
     }
 
     @Test
     void catchingUpEndsTheFirstAttemptBeforeTheConnectionEnds() {
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         assertThat(listener.attempts()).isEqualTo(1);
     }

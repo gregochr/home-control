@@ -65,6 +65,11 @@ final class LossRig implements AutoCloseable {
             task.run();
         }
 
+        /** For a task submitted on this thread: it is held already, or never will be. */
+        void assertHeld(int tasks) {
+            assertThat(arrivals.tryAcquire(tasks)).isTrue();
+        }
+
         void awaitHeld(int tasks) throws InterruptedException {
             assertThat(arrivals.tryAcquire(tasks, TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
         }
@@ -85,6 +90,7 @@ final class LossRig implements AutoCloseable {
     final Gate gate = new Gate();
     final FakeSpeaker speaker = FakeSpeaker.start();
     final SonosLink link;
+    final RoomStates states;
     /** Art ids are keyed with a secret of the run, so they are numbered in the order they appear. */
     private final List<String> arts = new ArrayList<>();
 
@@ -100,7 +106,7 @@ final class LossRig implements AutoCloseable {
             Optional.empty());
         link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, gate, channel,
             new SpeakerAddresses(), address -> address.getPort() == port);
-        RoomStates states = new RoomStates(link.transport(), sink,
+        states = new RoomStates(link.transport(), sink,
             TestSettings.pinned(Map.of(), Map.of("invented_pin", "0123456789abcdef")), StateLock.plain());
         link.transport().addListener(states);
         link.transport().addListener(new FavouritesCache(Runnable::run, link.transport()::favourites,
@@ -115,6 +121,10 @@ final class LossRig implements AutoCloseable {
     public void close() {
         link.close();
         speaker.close();
+    }
+
+    HomeState home() {
+        return (HomeState) sink.latest().get(SonosKinds.HOME);
     }
 
     RoomState room() {
@@ -141,7 +151,7 @@ final class LossRig implements AutoCloseable {
 
     /** The household's values, without what names them unknown. */
     String homeShown() {
-        HomeState house = (HomeState) sink.latest().get(SonosKinds.HOME);
+        HomeState house = home();
         return shown(house.id(), house.online(), house.playersFound(), house.discovery(), house.apiDisabled(),
             house.eventsSilent(), house.unresolved(), house.relay());
     }

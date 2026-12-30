@@ -11,7 +11,8 @@ import java.util.function.Predicate;
  * When a full read of a source that is still lost is asked for again: nothing else may ask until the sweep. One
  * waits for each source at most, and a shorter wait takes the place of a longer one. A read that was overtaken is
  * asked again after the shortest wait, so that a speaker sending events all the time is not read all the time; one
- * that failed waits twice as long each time, up to the longest. A player that has left the topology is forgotten.
+ * that failed waits twice as long each time, up to the longest. The grouping and the favourites are each one source,
+ * whichever player was asked. A player that has left the topology is forgotten with its own sources.
  */
 final class ReadAgain {
 
@@ -29,8 +30,8 @@ final class ReadAgain {
     private final Predicate<LinkKey> known;
     private final Duration shortest;
     private final Duration longest;
-    private final Map<LinkKey, Ask> waiting = new HashMap<>();
-    private final Map<LinkKey, Duration> waits = new HashMap<>();
+    private final Map<Object, Ask> waiting = new HashMap<>();
+    private final Map<Object, Duration> waits = new HashMap<>();
 
     ReadAgain(Consumer<LinkKey> request, BiConsumer<Runnable, Duration> later, Predicate<LinkKey> known,
               Duration shortest, Duration longest) {
@@ -51,37 +52,37 @@ final class ReadAgain {
         Duration wait;
         synchronized (this) {
             if (!known.test(key)) {
-                waits.remove(key);
+                waits.remove(Sources.source(key));
                 return;
             }
-            if (waiting.containsKey(key)) {
+            if (waiting.containsKey(Sources.source(key))) {
                 return;
             }
-            Duration last = waits.get(key);
+            Duration last = waits.get(Sources.source(key));
             wait = last == null ? shortest : last.multipliedBy(2);
             wait = wait.compareTo(longest) > 0 ? longest : wait;
-            waits.put(key, wait);
+            waits.put(Sources.source(key), wait);
         }
         ask(key, wait);
     }
 
     /** A read of the source was answered, so the next failure starts from the shortest wait again. */
     synchronized void answered(LinkKey key) {
-        waits.remove(key);
+        waits.remove(Sources.source(key));
     }
 
     private void ask(LinkKey key, Duration wait) {
         Ask ask = new Ask(wait);
         synchronized (this) {
-            Ask pending = waiting.get(key);
+            Ask pending = waiting.get(Sources.source(key));
             if (pending != null && pending.wait.compareTo(wait) <= 0) {
                 return;
             }
-            waiting.put(key, ask);
+            waiting.put(Sources.source(key), ask);
         }
         later.accept(() -> {
             synchronized (this) {
-                if (!waiting.remove(key, ask) || !known.test(key)) {
+                if (!waiting.remove(Sources.source(key), ask) || !known.test(key)) {
                     return;
                 }
             }

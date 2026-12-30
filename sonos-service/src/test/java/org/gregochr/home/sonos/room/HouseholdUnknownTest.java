@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 
+import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.HouseholdChoice;
@@ -108,5 +109,34 @@ class HouseholdUnknownTest {
 
         states.lost(new Losses(Set.of(), true, false));
         assertThat(home().unknown().names()).contains("playersFound", "unresolved");
+    }
+
+    @Test
+    void aTopologyNumberedAsTheLossWasMakesItUp() {
+        sonos.publish(Topologies.of(5, 1, 2));
+        household(Discovery.SSDP, "h", Known.of(false), true);
+        states.topologyLost(6);
+        assertThat(home().unknown().names()).contains("playersFound");
+        assertThat(room().unknown().names()).contains("coordinator");
+
+        sonos.publish(Topologies.of(6, 1, 2));
+        states.topologyLost(6);
+
+        assertThat(home().unknown().names()).doesNotContain("playersFound");
+        assertThat(room().unknown().names()).doesNotContain("coordinator");
+    }
+
+    @Test
+    void theRelaysStatusSaidTwiceIsReportedOnce() {
+        states.relayStatus("off");
+        int reported = sink.reports().size();
+
+        states.relayStatus("off");
+
+        assertThat(sink.reports()).hasSize(reported);
+    }
+
+    private RoomState room() {
+        return (RoomState) sink.latest().get(SonosKinds.room(ResourceKey.of("room_1")));
     }
 }

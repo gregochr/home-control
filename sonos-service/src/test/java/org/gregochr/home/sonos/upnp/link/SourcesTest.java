@@ -43,6 +43,11 @@ class SourcesTest {
             public void topologyLost(long readSeq) {
                 told.add("topology");
             }
+
+            @Override
+            public void favouritesLost() {
+                told.add("favourites");
+            }
         });
     }
 
@@ -67,6 +72,7 @@ class SourcesTest {
         assertThat(sources.unheard(key(ONE, EventService.ZONE_GROUP_TOPOLOGY))).isTrue();
         assertThat(sources.unheard(key(ONE, EventService.CONTENT_DIRECTORY))).isTrue();
         assertThat(sources.unheard(key(ONE, EventService.AV_TRANSPORT))).isFalse();
+        assertThat(told).containsExactly("topology", "favourites");
     }
 
     @Test

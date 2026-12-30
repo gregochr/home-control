@@ -25,7 +25,7 @@ class BridgeHealthReconnectTest {
 
     private void online() {
         health.onForcedReconnect(reconnects::incrementAndGet);
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
     }
 
     private static BridgeResult<JsonNode> unreachable(Reason reason) {
@@ -102,7 +102,7 @@ class BridgeHealthReconnectTest {
     void aHardFailureFromACallThatBeganDuringTheTeardownIsIgnoredOnceTheTeardownHasEnded(Reason reason) {
         AtomicLong duringTeardown = new AtomicLong();
         health.onForcedReconnect(() -> duringTeardown.set(health.mark()));
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         health.forceReconnect();
         health.teardownEnded();
 
@@ -151,7 +151,7 @@ class BridgeHealthReconnectTest {
             }
         });
         ordered.onForcedReconnect(reconnects::incrementAndGet);
-        ordered.caughtUp();
+        BridgeKit.caughtUp(ordered);
         heard.clear();
 
         ordered.record(unreachable(Reason.CONNECT_REFUSED));
@@ -264,10 +264,11 @@ class BridgeHealthReconnectTest {
             health.forceReconnect();
         }
         List<String> told = List.copyOf(listener.log());
+        List<String> stream = listener.stream();
 
         assertThat(health.caughtUp(CacheView::empty, connection)).isFalse();
 
-        assertThat(listener.stream()).doesNotContain("heard");
+        assertThat(listener.stream()).isEqualTo(stream);
         assertThat(listener.log()).isEqualTo(told);
     }
 

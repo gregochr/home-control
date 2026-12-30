@@ -65,9 +65,9 @@ public interface DeviceListener {
     }
 
     /**
-     * Changes of grouping may have been missed. A topology from a read numbered above this one restores it.
+     * Changes of grouping may have been missed. A topology from a read numbered this or higher restores it.
      *
-     * @param readSeq the number no read begun before the loss can exceed
+     * @param readSeq a number above that of every read begun before the loss
      */
     default void topologyLost(long readSeq) {
         // Ignored unless the listener keeps the topology.

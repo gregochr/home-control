@@ -177,7 +177,8 @@ public final class FakeSpeaker implements AutoCloseable {
     private void respond(HttpExchange exchange, Reply reply) throws IOException {
         switch (reply) {
             case Answer answer -> send(exchange, answer);
-            case Reset reset -> exchange.close();
+            // thrown, not closed: the server counts a connection the handler closed itself against its limit for good
+            case Reset reset -> throw new IOException("reset, as the test asked");
             case Stall stall -> stall(exchange);
             case Held held -> {
                 gates.add(held.gate());

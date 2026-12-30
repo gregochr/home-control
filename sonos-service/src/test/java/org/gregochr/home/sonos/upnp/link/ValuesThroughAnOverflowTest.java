@@ -49,7 +49,7 @@ class ValuesThroughAnOverflowTest {
         for (int call = 0; call < ListenerHub.QUEUE_CAPACITY; call++) {
             rig.link.householdChanged();
         }
-        rig.gate.awaitHeld(1);
+        rig.gate.assertHeld(1);
         // one report more than fits: the resynchronisation asked for is stopped too, after the event's own lane
         LossSpeaker.answers(rig.speaker, "1", 25);
         rig.gate.holdAfter(1);

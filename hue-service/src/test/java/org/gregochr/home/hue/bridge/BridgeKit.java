@@ -2,6 +2,8 @@ package org.gregochr.home.hue.bridge;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -213,13 +215,17 @@ public final class BridgeKit implements AutoCloseable {
         return ClientRig.timings(request);
     }
 
+    /** The view {@link #caughtUp} hands on: of no read, which {@link RecordingListener} does not record. */
+    static final CacheView NO_READ = new CacheView(new CacheView.Contents(List.of(), List.of(), List.of(), List.of(),
+        Map.of(), Map.of(), null));
+
     /**
      * Makes the health component think the event stream has caught up, so the bridge counts as online.
      *
      * @param health the component
      */
     public static void caughtUp(BridgeHealth health) {
-        health.caughtUp();
+        health.caughtUp(() -> NO_READ, health.connection());
     }
 
     /**

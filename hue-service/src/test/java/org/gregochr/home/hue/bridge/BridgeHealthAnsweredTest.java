@@ -106,8 +106,8 @@ class BridgeHealthAnsweredTest {
 
     @Test
     void aCatchUpAnswersBothBeforeItSaysOnline() {
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
-        assertThat(log).containsExactly("tlsAnswered", "keyAnswered", "online:true", "attempted");
+        assertThat(log).containsExactly("cache", "tlsAnswered", "keyAnswered", "online:true", "attempted");
     }
 }

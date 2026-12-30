@@ -180,14 +180,6 @@ public final class BridgeHealth {
         return ended;
     }
 
-    /** As {@link #caughtUp(Supplier, long)} with no read to hand on, so it says nothing of the stream being heard. */
-    void caughtUp() {
-        synchronized (this) {
-            catchUp();
-        }
-        finish(false);
-    }
-
     private void catchUp() {
         generation++;
         resets = 0;

@@ -5,7 +5,7 @@ import java.time.Duration;
 import org.gregochr.home.platform.core.testing.TestPatience;
 
 /** Link timings for tests: the production values, with the few a test needs to be short. */
-final class TestTimings {
+public final class TestTimings {
 
     private TestTimings() {
     }
@@ -16,7 +16,8 @@ final class TestTimings {
     }
 
     /** Production values except for the four that tests shorten. */
-    static LinkTimings of(Duration callTimeout, Duration shutdownBudget, Duration backoffMin, Duration backoffMax) {
+    public static LinkTimings of(Duration callTimeout, Duration shutdownBudget, Duration backoffMin,
+            Duration backoffMax) {
         return new LinkTimings(3, Duration.ofMillis(500), Duration.ofMillis(3500), Duration.ofSeconds(5),
             Duration.ofSeconds(5), Duration.ofMinutes(5), callTimeout, Duration.ofSeconds(5), Duration.ofSeconds(60),
             Duration.ofMinutes(5), Duration.ofSeconds(10), Duration.ofSeconds(10), backoffMin, backoffMax, 0.8,
