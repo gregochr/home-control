@@ -5,6 +5,7 @@
 # here only.
 #
 # Usage: count-stories.sh                     every run, with totals
+#        count-stories.sh --sign              the same, and writes the signed file from it, to commit alone
 #        count-stories.sh --run NAME          one run: says PART and gives no total
 #        count-stories.sh --run NAME --seed N one story of one run: says PART
 #
@@ -16,7 +17,15 @@
 # An unapproved excuse never lowers a count. An excuse is APPROVED for a story only where the signed file holds that run,
 # seed and name. A story that is not red but has an excuse that isn't approved is HELD, and counted as red, if it was
 # red in the signed count or the name is over its ceiling in that run (or has none). The signed file holds the ceilings
-# too: one in the code above the signed one, or not signed at all, is named, and the signed one is used (else 0).
+# too: one that differs from the code's is named, and the lower one is used (none signed: 0). While the signed file
+# lists a story as red, no excuse of it is approved.
+#
+# The signed commit must exist and be an ancestor. Every file that decides a verdict and has changed since it is
+# listed, and the total line says so; the one commit that wrote the signed file, and nothing else, is no change. The
+# ids of this script and the signed file are printed. An edit of both can't be shown from here: compare the ids.
+#
+# Only --sign writes the signed file, from a full count of a clean tree: a held story is written as red, with its old
+# check, and its unapproved excuse is not written.
 #
 # It compares the excuses with their ceilings itself. It takes no seeds, faults or Maven arguments from outside for a
 # full count, nor from the environment. Run it under whatever lock builds need.
@@ -52,21 +61,31 @@ self-stop-undone:2,arrival-order:2,stale-leave:4,offline-dated-late:4,late-judge
 heir-leads-late:4"
 KINDS="inside:Seen,Offline,SoundBegins,Judged,Joined,Regrouped,Check"
 FLOOR=20
+# The files that decide a verdict (section 16), under the tests of the command package.
+TESTS="sonos-service/src/test/java/org/gregochr/home/sonos/command"
+JUDGE="scripts/count-stories.sh scripts/test/count-stories.test.sh"
+for name in Checks Excuses Weights Diary DiaryPress DiaryState Act Household HouseholdDeck HouseholdSpeakers \
+    HouseholdWorld ShellWorld EveningRoom EveningShell Book RandomStoryTest Story StoryRun; do
+    JUDGE="$JUDGE $TESTS/$name.java"
+done
 
 usage() {
-    echo "usage: count-stories.sh [--run NAME [--seed N]]" >&2
+    echo "usage: count-stories.sh [--sign | --run NAME [--seed N]]" >&2
     exit 2
 }
 
 only_run=""
 only_seed=""
+sign=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --run) [ $# -ge 2 ] || usage; only_run="$2"; shift 2 ;;
         --seed) [ $# -ge 2 ] || usage; only_seed="$2"; shift 2 ;;
+        --sign) sign=1; shift ;;
         *) usage ;;
     esac
 done
+[ -z "$sign" ] || [ -z "$only_run$only_seed" ] || usage
 wanted="$RUNS"
 test_filter="RandomStoryTest"
 if [ -n "$only_run" ]; then
@@ -107,6 +126,10 @@ if printf '%s\n' "$unseen" | grep '\(^\|/\)src/' | grep -v '\(^\|/\)\.DS_Store$'
     exit 2
 fi
 start="$(date +%s)$$"
+if [ -n "$sign" ] && [ -n "$tree_before" ]; then
+    echo "NO COUNT: a dirty tree is not signed" >&2
+    exit 2
+fi
 
 rm -rf "$RESULTS" "$XML"
 mkdir -p "$MODULE/target"
@@ -153,6 +176,30 @@ if [ -f "$SIGNED" ]; then
 else
     : > "$work/signed"
 fi
+# What decides a verdict and has changed since the signed count, whose commit must be one this head comes from.
+: > "$work/judge"
+signed_commit=$(awk -F'\t' '$1 == "signed" { print $2; exit }' "$work/signed")
+if [ -n "$signed_commit" ]; then
+    if ! git -C "$ROOT" merge-base --is-ancestor "$signed_commit^{commit}" HEAD 2> /dev/null; then
+        echo "NO COUNT: the signed commit $signed_commit is not one this head comes from" >&2
+        exit 2
+    fi
+    # shellcheck disable=SC2086 # names without blanks
+    git -C "$ROOT" diff --name-only "$signed_commit" -- $JUDGE > "$work/judge" \
+        || { echo "NO COUNT: git diff failed" >&2; exit 2; }
+    # The signed file is written after the commit it names: that one commit, of that file alone, is the signing.
+    signed_path="scripts/count-stories.signed"
+    since=$(git -C "$ROOT" log --format=%H "$signed_commit..HEAD" -- "$signed_path") \
+        || { echo "NO COUNT: git log failed" >&2; exit 2; }
+    signing=""
+    if [ -n "$since" ] && [ "$(printf '%s\n' "$since" | wc -l)" -eq 1 ]; then
+        signing=$(git -C "$ROOT" show --name-only --format= "$since")
+    fi
+    if { [ -n "$since" ] && [ "$signing" != "$signed_path" ]; } \
+        || ! git -C "$ROOT" diff --quiet HEAD -- "$signed_path"; then
+        echo "$signed_path" >> "$work/judge"
+    fi
+fi
 printf '%s\n' "$wanted" > "$work/wanted"
 printf '%s\n' "$RUNS" > "$work/runs"
 : > "$work/found"
@@ -178,6 +225,9 @@ if [ -n "$only_run" ]; then
     first="PART, no total: run $only_run${only_seed:+ seed $only_seed}; $first"
 fi
 echo "$first"
+ids="count-stories.sh $(git -C "$ROOT" hash-object "$ROOT/scripts/count-stories.sh" | cut -c1-8)"
+[ ! -f "$SIGNED" ] || ids="$ids, count-stories.signed $(git -C "$ROOT" hash-object "$SIGNED" | cut -c1-8)"
+echo "ids: $ids"
 
 changed=""
 [ "$commit_before" = "$commit_after" ] || changed="the commit changed during the run ($commit_after)"
@@ -188,7 +238,7 @@ for name in $files; do
     inputs+=("$RESULTS/$name.tsv")
 done
 
-awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run" -v seed="$only_seed" \
+awk -v sign_to="${sign:+$work/newly-signed}" -v head_commit="$commit_before" -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run" -v seed="$only_seed" \
     -v log_file="$LOG" -v signed_there="$signed_there" -v dirty="${tree_before:+1}" -v kind_list="$KINDS" \
     -v floor="$FLOOR" -v prove_list="$PROVES" '
     function fatal(what) { fatals[++nfatal] = what }
@@ -231,6 +281,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         came[known_test[$1]] = $2
         next
     }
+    FILENAME == ARGV[6] { judge[++njudge] = $0; next }
     FILENAME == ARGV[5] {
         split($0, s, "\t")
         if (s[1] == "signed") { signed_at = s[2]; signed_red = s[3] }
@@ -400,6 +451,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             r = order[i]
             if ((r in want) && nheld_in[r]) broken(r ": " nheld_in[r] " held (excused, but not approved)")
         }
+        for (i = 1; i <= njudge; i++) broken("the judge has changed since the signed commit: " judge[i])
         if (dirty != "") {
             if (part == "") broken("the tree is dirty")
             else unproven = unproven "\n  the tree is dirty"
@@ -437,6 +489,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         print "excused seeds:"
         for (i = 1; i <= nexcused; i++) print "  " excuses[i]
         difference()
+        if (sign_to != "") sign()
         print ""
         if (nbroken) {
             print "NOT GREEN:"
@@ -453,14 +506,18 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
         return out
     }
     function row(name, a, b, c1, d, held_too, e, f1, g, h, i1, j) {
-        printf "%-8s %7d %7d %7d %5d %5d %7d %7d %7d %7d %8d %5d\n", name, a, b, c1, d, held_too, e, f1, g, h, i1, j
+        printf "%-8s %7d %7d %7d %5d %5d %7d %7d %7d %7d %8d %5d%s\n", name, a, b, c1, d, held_too, e, f1, g, h, i1, j, \
+            (name == "total" && njudge) ? "  JUDGE CHANGED, NOT SIGNED" : ""
     }
     # The stories that are not red only by an excuse nobody has approved.
     function hold(    i, j, r, k, p, name, line, t) {
         for (k in now_excused) {
             split(k, p, SUBSEP)
             r = p[1]; name = p[3]
-            if (!(r in want) || ((r, p[2] + 0) in now_red) || (k in was_excused)) continue
+            if (!(r in want) || ((r, p[2] + 0) in now_red)) continue
+            # While the signed file lists the story red, no excuse of it is approved.
+            if ((k in was_excused) && !((r, p[2] + 0) in was_red)) continue
+            if (!(k in was_excused)) unapproved[k] = 1
             if (!((r, p[2] + 0) in was_red) && excused[name, r] <= in_force(r, name)) continue
             if (!((r, p[2] + 0) in is_held)) nheld_in[r]++
             is_held[r, p[2] + 0] = 1
@@ -481,10 +538,35 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             if (!(k in signed_ceiling)) list[++m] = r ": a ceiling that is not signed: " p[2] " " ceiling[k]
             else if (ceiling[k] + 0 > signed_ceiling[k] + 0)
                 list[++m] = r ": a ceiling above the signed one: " p[2] " " ceiling[k] " > " signed_ceiling[k]
+            else if (ceiling[k] + 0 < signed_ceiling[k] + 0)
+                list[++m] = r ": a ceiling below the signed one: " p[2] " " ceiling[k] " < " signed_ceiling[k]
+        }
+        for (k in signed_ceiling) {
+            split(k, p, SUBSEP)
+            if ((p[1] in want) && !(k in ceiling))
+                list[++m] = p[1] ": a signed ceiling that the code has not: " p[2] " " signed_ceiling[k]
         }
         for (i = 2; i <= m; i++)
             for (j = i; j > 1 && list[j - 1] > list[j]; j--) { t = list[j]; list[j] = list[j - 1]; list[j - 1] = t }
         for (i = 1; i <= m; i++) broken(list[i])
+    }
+    # The signed file of this count. A held story stays red, and an excuse nobody approved of it is not written.
+    function sign(    k, p, i, j, m, list, t, red_now, nred) {
+        for (k in now_red) red_now[k] = now_red[k]
+        for (k in is_held) red_now[k] = (k in was_red) ? was_red[k] : "held"
+        for (k in red_now) { split(k, p, SUBSEP); list[++m] = "red\t" p[1] "\t" p[2] "\t" red_now[k]; nred++ }
+        for (k in now_excused) {
+            split(k, p, SUBSEP)
+            if ((k in unapproved) && ((p[1], p[2] + 0) in is_held)) continue
+            list[++m] = "excused\t" p[1] "\t" p[2] "\t" p[3]
+        }
+        for (i = 2; i <= m; i++)
+            for (j = i; j > 1 && list[j - 1] > list[j]; j--) { t = list[j]; list[j] = list[j - 1]; list[j - 1] = t }
+        print "# The last count the reviewer signed, by seed, and the ceilings of its excuses (section 16)." \
+            " Written by count-stories.sh --sign." > sign_to
+        print "signed\t" substr(head_commit, 1, 8) "\t" nred + 0 > sign_to
+        for (k in ceiling) { split(k, p, SUBSEP); print "ceiling\t" p[1] "\t" ceiling[k] "\t" p[2] > sign_to }
+        for (i = 1; i <= m; i++) print list[i] > sign_to
     }
     function difference(    k, p, green, fresh, other) {
         print ""
@@ -504,7 +586,7 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
             split(k, p, SUBSEP)
             if (!(k in was_red)) fresh = fresh " " p[1] ":" p[2] " (held)"
         }
-        print "  green:" sorted(green)
+        print "  green" (njudge ? ", not signed" : "") ":" sorted(green)
         print "  newly red:" sorted(fresh)
         print "  another check:" sorted(other)
         print "  newly excused: " nnewly + 0
@@ -553,7 +635,11 @@ awk -v start="$start" -v build="$build" -v changed="$changed" -v part="$only_run
                 (signed_at == "" ? "" : " signed:" before)
         }
     }
-' "$work/runs" "$work/wanted" "$work/found" "$work/tests" "$work/signed" ${inputs[@]+"${inputs[@]}"}
+' "$work/runs" "$work/wanted" "$work/found" "$work/tests" "$work/signed" "$work/judge" ${inputs[@]+"${inputs[@]}"}
 status=$?
+if [ -n "$sign" ] && [ "$status" -lt 2 ]; then
+    cp "$work/newly-signed" "$SIGNED" || exit 2
+    echo "signed file written: commit it alone"
+fi
 [ "$status" -le 2 ] || status=2
 exit "$status"

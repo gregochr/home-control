@@ -67,6 +67,7 @@ do
         printf 'excused\t%s\ta debt that a shutdown could not deliver\n' "${only:-1}"
         printf 'excused\t%s\ta limit we chose: a station\n' "${only:-2}"
         printf 'ceiling\ta debt that a shutdown could not deliver\t4\nceiling\ta limit we chose: a station\t4\n'
+        printf 'ceiling\ta plenty\t4000\n'
         if says "over:$run" || says "over-silent:$run"; then
             awk 'BEGIN { for (i = 10; i < 14; i++) printf "excused\t%d\ta debt that a shutdown could not deliver\n", i }'
         fi
@@ -74,7 +75,6 @@ do
         if says "unlisted:$run" || says "unlisted-silent:$run"; then printf 'excused\t9\ta name of my own\n'; fi
         if says "unlisted:$run"; then printf 'fault\tan excuse not listed: a name of my own (1)\n'; fi
         if says "many:$run" || says "many-silent:$run"; then
-            printf 'ceiling\ta plenty\t4000\n'
             awk 'BEGIN { for (i = 100; i < 300; i++) printf "excused\t%d\ta plenty\n", i }'
         fi
         if says "many:$run"; then printf 'fault\tstories with any excuse: 202, at most 5 in 100 (200)\n'; fi
@@ -147,9 +147,21 @@ ceilings() {
         printf 'ceiling\t%s\t4000\ta plenty\n' "$run"
     done
 }
-{ printf 'signed\tbase\t0\n'; ceilings; } > "$REPO/scripts/count-stories.signed"
+# One of the files that decide a verdict: what the script watches.
+CHECKS="sonos-service/src/test/java/org/gregochr/home/sonos/command/Checks.java"
+mkdir -p "$REPO/$(dirname "$CHECKS")"
+echo 'class Checks {}' > "$REPO/$CHECKS"
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m base
+# at_head : the commit a count signed now would be of.
+at_head() { git -C "$REPO" rev-parse --short=8 HEAD; }
+# commit_signed MESSAGE : commits the signed file alone.
+commit_signed() {
+    git -C "$REPO" add scripts/count-stories.signed
+    git -C "$REPO" commit -q -m "$1"
+}
+{ printf 'signed\t%s\t0\n' "$(at_head)"; ceilings; } > "$REPO/scripts/count-stories.signed"
+commit_signed first-signed
 
 # count SCENARIO-WORDS... : runs the script; OUT and RC.
 count() {
@@ -328,33 +340,35 @@ count none
 assert_eq "no signed count, one run: exit 0" 0 "$RC"
 ARGS=()
 git -C "$REPO" reset -q --hard HEAD~1
-printf 'signed\tx\t1\nred\tnobody\t5\tcheck 1\n' > "$REPO/scripts/count-stories.signed"
-git -C "$REPO" commit -q -am unknown-signed
+printf 'signed\t%s\t1\nred\tnobody\t5\tcheck 1\n' "$(at_head)" > "$REPO/scripts/count-stories.signed"
+commit_signed unknown-signed
 refused "a signed count of a run that is not" "the signed count names a run that is not: nobody" none
-printf 'signed\tx\t3\nred\tmain\t5\tcheck 1\nred\tmain\t6\tcheck 1\n' > "$REPO/scripts/count-stories.signed"
-git -C "$REPO" commit -q -am short-signed
+printf 'signed\t%s\t3\nred\tmain\t5\tcheck 1\nred\tmain\t6\tcheck 1\n' "$(at_head)" \
+    > "$REPO/scripts/count-stories.signed"
+commit_signed short-signed
 refused "a signed count that is not the sum of its lines" "the signed count says 3 red and holds 2" none
-printf 'signed\tx\t2\nred\tmain\t5\tcheck 1\nred\tmain\t5\tcheck 2\n' > "$REPO/scripts/count-stories.signed"
-git -C "$REPO" commit -q -am twice-signed
+printf 'signed\t%s\t2\nred\tmain\t5\tcheck 1\nred\tmain\t5\tcheck 2\n' "$(at_head)" \
+    > "$REPO/scripts/count-stories.signed"
+commit_signed twice-signed
 refused "a signed count with a seed twice" "the signed count has a seed twice: main 5" none
-printf 'signed\tx\t1\nred\tstale\t400\tcheck 1\n' > "$REPO/scripts/count-stories.signed"
-git -C "$REPO" commit -q -am far-signed
+printf 'signed\t%s\t1\nred\tstale\t400\tcheck 1\n' "$(at_head)" > "$REPO/scripts/count-stories.signed"
+commit_signed far-signed
 refused "a signed count with a seed out of range" "the signed count has a seed out of range: stale 400" none
 git -C "$REPO" reset -q --hard HEAD~4
 
 # Against a signed count, by seed: seed 5 was red of another check, seed 9 is green now, seed 6 is new.
+SHA=$(at_head)
 {
-    printf '# a comment\nsigned\tabc123\t3\n'
+    printf '# a comment\nsigned\t%s\t3\n' "$SHA"
     ceilings
     printf 'red\tmain\t5\tcheck 1\nred\tmain\t9\tcheck 3\nred\tmain\t10\tcheck 4\n'
     printf 'excused\tmain\t1\ta debt that a shutdown could not deliver\n'
     printf 'excused\tmain\t7\ta debt that a shutdown could not deliver\n'
 } > "$REPO/scripts/count-stories.signed"
-git -C "$REPO" add -A
-git -C "$REPO" commit -q -m signed
+commit_signed signed
 ARGS=()
 count red:main too-late:main over:main
-assert_contains "signed: says which count" "$OUT" "against the signed count of abc123 (3 red):"
+assert_contains "signed: says which count" "$OUT" "against the signed count of $SHA (3 red):"
 # Seed 10 has an excuse nobody signed, of a name over its ceiling: held, not green.
 assert_contains "signed: turned green" "$OUT" "  green: main:9"
 assert_contains "signed: newly red" "$OUT" \
@@ -377,8 +391,7 @@ ARGS=(--run stale)
 count none
 assert_not_contains "signed, one run: nothing said of the others" "$OUT" "main:9"
 printf 'nonsense\n' >> "$REPO/scripts/count-stories.signed"
-git -C "$REPO" add -A
-git -C "$REPO" commit -q -m bad
+commit_signed bad
 ARGS=()
 refused "a signed count that cannot be read" "the signed count has a line that cannot be read" none
 git -C "$REPO" reset -q --hard HEAD~2
@@ -386,9 +399,9 @@ git -C "$REPO" reset -q --hard HEAD~2
 # An excuse nobody has approved lowers no count. Signed: story 5 of main is red, and nothing excuses it.
 # signed_as LINE... : commits a signed count with those lines after its ceilings.
 signed_as() {
-    { printf 'signed\tx\t1\nred\tmain\t5\tcheck 2\n'; ceilings; [ $# -eq 0 ] || printf '%b\n' "$@"; } \
+    { printf 'signed\t%s\t1\nred\tmain\t5\tcheck 2\n' "$(at_head)"; ceilings; [ $# -eq 0 ] || printf '%b\n' "$@"; } \
         > "$REPO/scripts/count-stories.signed"
-    git -C "$REPO" commit -q -am signed-one
+    commit_signed signed-one
 }
 # total_is DESCRIPTION RED HELD : the total's red and held.
 total_is() {
@@ -434,15 +447,24 @@ assert_not_contains "one run, held: no total" "$OUT" "total  "
 ARGS=()
 git -C "$REPO" reset -q --hard HEAD~1
 
+# An approval counts only while the signed file does not list the story as red too.
 signed_as 'excused\tmain\t5\ta debt that a shutdown could not deliver'
+count grab:main
+assert_eq "approved, and signed red as well: exit 1" 1 "$RC"
+total_is "an approved excuse widened over a red" 1 1
+git -C "$REPO" reset -q --hard HEAD~1
+{ printf 'signed\t%s\t0\n' "$(at_head)"; ceilings; printf 'excused\tmain\t5\ta debt that a shutdown could not deliver\n'; } \
+    > "$REPO/scripts/count-stories.signed"
+commit_signed approved
 count grab:main
 assert_eq "an approved story and name: exit 0" 0 "$RC"
 total_is "an approved excuse" 0 0
 git -C "$REPO" reset -q --hard HEAD~1
 
 # A signed ceiling below the one in the code is the one that counts.
-{ printf 'signed\tx\t0\n'; ceilings | sed 's/^\(ceiling\tmain\t\)4\t/\11\t/'; } > "$REPO/scripts/count-stories.signed"
-git -C "$REPO" commit -q -am lower-signed
+{ printf 'signed\t%s\t0\n' "$(at_head)"; ceilings | sed 's/^\(ceiling\tmain\t\)4\t/\11\t/'; } \
+    > "$REPO/scripts/count-stories.signed"
+commit_signed lower-signed
 count none
 assert_eq "a signed ceiling below the code's: exit 1" 1 "$RC"
 total_is "a signed ceiling below the code's, not over it" 0 0
@@ -451,10 +473,79 @@ assert_contains "a signed ceiling below the code's: named" "$OUT" \
 count over:main
 total_is "over the signed ceiling, under the code's: its unsigned stories are held" 5 5
 git -C "$REPO" reset -q --hard HEAD~1
-printf 'signed\tx\t0\nceiling\tmain\t1\ta\nceiling\tmain\t2\ta\n' > "$REPO/scripts/count-stories.signed"
-git -C "$REPO" commit -q -am twice-ceiling
+printf 'signed\t%s\t0\nceiling\tmain\t1\ta\nceiling\tmain\t2\ta\n' "$(at_head)" > "$REPO/scripts/count-stories.signed"
+commit_signed twice-ceiling
 refused "a signed ceiling twice" "the signed count has a ceiling twice: main a" none
 git -C "$REPO" reset -q --hard HEAD~1
+
+# A ceiling that differs is named either way, and one the code no longer has.
+{ printf 'signed\t%s\t0\n' "$(at_head)"; ceilings | sed 's/^\(ceiling\tmain\t\)4\t/\19\t/'
+  printf 'ceiling\tmain\t7\ta name that has gone\n'; } > "$REPO/scripts/count-stories.signed"
+commit_signed higher-signed
+count none
+assert_eq "a ceiling below the signed one: exit 1" 1 "$RC"
+assert_contains "below the signed one: named" "$OUT" \
+    "main: a ceiling below the signed one: a debt that a shutdown could not deliver 4 < 9"
+assert_contains "gone from the code: named" "$OUT" \
+    "main: a signed ceiling that the code has not: a name that has gone 7"
+git -C "$REPO" reset -q --hard HEAD~1
+
+# The signed commit, and what decides a verdict since.
+{ printf 'signed\tdeadbeef\t0\n'; ceilings; } > "$REPO/scripts/count-stories.signed"
+commit_signed no-such-commit
+refused "a signed commit that does not exist" "the signed commit deadbeef is not one this head comes from" none
+git -C "$REPO" reset -q --hard HEAD~1
+aside=$(git -C "$REPO" commit-tree -m aside "HEAD^{tree}" | cut -c1-8)
+{ printf 'signed\t%s\t0\n' "$aside"; ceilings; } > "$REPO/scripts/count-stories.signed"
+commit_signed not-an-ancestor
+refused "a signed commit that is no ancestor" "the signed commit $aside is not one this head comes from" none
+git -C "$REPO" reset -q --hard HEAD~1
+count none
+assert_not_contains "nothing changed since: no word of the judge" "$OUT" "JUDGE CHANGED"
+assert_contains "the ids are printed" "$OUT" "ids: count-stories.sh "
+echo 'class Checks { int weaker; }' > "$REPO/$CHECKS"
+git -C "$REPO" commit -q -am weaker-check
+count none
+assert_eq "a check changed since the signed commit: exit 1" 1 "$RC"
+assert_contains "a changed judge: the total says so" \
+    "$(printf '%s\n' "$OUT" | grep '^total')" "JUDGE CHANGED, NOT SIGNED"
+assert_contains "a changed judge: by name" "$OUT" "the judge has changed since the signed commit: $CHECKS"
+assert_contains "a changed judge: green is not signed" "$OUT" "  green, not signed:"
+git -C "$REPO" reset -q --hard HEAD~1
+printf '# added later\n' >> "$REPO/scripts/count-stories.signed"
+commit_signed edited-again
+count none
+assert_contains "the signed file written twice since: named" "$OUT" \
+    "the judge has changed since the signed commit: scripts/count-stories.signed"
+git -C "$REPO" reset -q --hard HEAD~1
+
+# Only the script writes the signed file: a held story stays red, and its excuse is not written.
+signed_as
+ARGS=(--sign)
+count take:main grab:stale
+assert_eq "signing a count with a held story: exit 1" 1 "$RC"
+assert_contains "signing: said" "$OUT" "signed file written: commit it alone"
+WRITTEN=$(cat "$REPO/scripts/count-stories.signed")
+assert_contains "signed: the held story stays red with its check" "$WRITTEN" "$(printf 'red\tmain\t5\tcheck 2')"
+assert_not_contains "signed: its excuse is not written" "$WRITTEN" "$(printf 'excused\tmain\t5\t')"
+assert_contains "signed: an excuse of a story that was not red is" "$WRITTEN" \
+    "$(printf 'excused\tstale\t5\ta debt that a shutdown could not deliver')"
+assert_contains "signed: of this commit, one red" "$WRITTEN" "$(printf 'signed\t%s\t1' "$(at_head)")"
+assert_contains "signed: the ceilings of the run" "$WRITTEN" "$(printf 'ceiling\tmain\t0\ta new name')"
+commit_signed signed-by-script
+ARGS=()
+count take:main grab:stale
+total_is "counted again against what was signed" 1 1
+assert_not_contains "counted again: the judge unchanged" "$OUT" "JUDGE CHANGED"
+git -C "$REPO" reset -q --hard HEAD~2
+ARGS=(--sign --run main)
+count none
+assert_eq "signing one run: exit 2" 2 "$RC"
+ARGS=(--sign)
+: > "$REPO/untracked.java"
+refused "signing a dirty tree" "a dirty tree is not signed" none
+rm -f "$REPO/untracked.java"
+ARGS=()
 
 : > "$REPO/untracked.java"
 count none
