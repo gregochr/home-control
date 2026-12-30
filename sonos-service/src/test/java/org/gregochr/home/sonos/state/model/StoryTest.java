@@ -14,6 +14,7 @@ class StoryTest {
     private static final long NO_EVENTS = 5;
 
     public static void main(String[] args) {
+        show("read", aReadAnsweredWhileEveryoneIsKnownToBeGone());
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
         for (How how : How.values()) {
@@ -33,6 +34,15 @@ class StoryTest {
         assertThat(leftDuringItsRead().fault).isNull();
     }
 
+    /**
+     * Seeds 334 (aimed e and f) and 491 (aimed e) have this shape: no player was ever usable, so none was the last to
+     * stop being, and the grouping was stood by for good. Red until "nobody left" is also reached from there.
+     */
+    @Test
+    void aGroupingReadFromAPlayerNeverUsableIsNotKnownForGood() {
+        assertThat(everyoneRefusesAfterTheFirstRead().fault).isNull();
+    }
+
     @Test
     void theAnchorFailingBeforeItsTurnLeavesTheOtherToBeRead() {
         for (How how : How.values()) {
@@ -50,6 +60,27 @@ class StoryTest {
                 run.pass(minutes * 60, false);
                 run.world().log("story: " + run.published("rooms/lounge"));
                 run.world().log("story: " + run.published("household/home"));
+            }
+        });
+    }
+
+    static Run aReadAnsweredWhileEveryoneIsKnownToBeGone() {
+        return Run.story(NO_EVENTS, run -> {
+            run.pass(700, false);
+            run.world().speakers.forEach(speaker -> speaker.mode = World.Mode.REFUSED);
+            run.pass(700, false);
+            run.world().log("story: all gone, " + run.published("rooms/lounge"));
+            // they are back, and answer who they are and how they are grouped, and nothing else
+            run.at(where -> {
+                boolean answers = !where.startsWith("sent ") || where.startsWith("sent GetZoneGroupState");
+                if (where.startsWith("sent ") || where.startsWith("answered ")) {
+                    run.world().speakers.forEach(speaker -> speaker.mode = answers ? World.Mode.OK : World.Mode.REFUSED);
+                }
+            });
+            run.world().speakers.forEach(speaker -> speaker.mode = World.Mode.OK);
+            for (int minutes = 1; minutes <= 60; minutes *= 4) {
+                run.pass(minutes * 60, false);
+                run.world().log("story: " + run.published("rooms/lounge"));
             }
         });
     }
