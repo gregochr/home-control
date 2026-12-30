@@ -20,7 +20,7 @@ import org.gregochr.home.sonos.device.PlayerId;
  */
 final class HouseholdReads {
 
-    private static final List<EventService> SOURCES = List.of(EventService.ZONE_GROUP_TOPOLOGY,
+    private static final List<EventService> HOUSEHOLD = List.of(EventService.ZONE_GROUP_TOPOLOGY,
         EventService.CONTENT_DIRECTORY);
 
     private final Sources sources;
@@ -45,7 +45,7 @@ final class HouseholdReads {
     void of(Optional<PlayerId> now, Set<LinkKey> justAsked) {
         boolean moved = !Objects.equals(now.orElse(null), anchor);
         anchor = now.orElse(null);
-        now.ifPresent(player -> SOURCES.stream().map(service -> new LinkKey(player, service))
+        now.ifPresent(player -> HOUSEHOLD.stream().map(service -> new LinkKey(player, service))
             .filter(key -> justAsked.contains(key) || moved || lostUnasked(key))
             .forEach(key -> {
                 asked.put(key.service(), sources.losses(key));
