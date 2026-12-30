@@ -89,19 +89,31 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
      * A load sent: its address, the station, which of the two addresses, and whether the speaker has been seen playing
      * there since, when it has arrived whatever its answer says. {@code at} is when it was sent. {@code stood} says the
      * room stood stopped at the address when it went out, and has been seen nowhere else since: standing so still is
-     * then no landing.
+     * then no landing. {@code overtaken} says somebody chose other music since: its landing is still ours, but
+     * nothing is owed for it (section 26.4).
      */
     record Sent(long load, String key, String address, Loaded loaded, boolean arrived, long at, boolean restore,
+                boolean stood, boolean overtaken) {
+
+        /** A load as it goes out. */
+        Sent(long load, String key, String address, Loaded loaded, boolean arrived, long at, boolean restore,
                 boolean stood) {
+            this(load, key, address, loaded, arrived, at, restore, stood, false);
+        }
 
         /** This load, seen playing at its address. */
         Sent seenArrived() {
-            return new Sent(load, key, address, loaded, true, at, restore, stood);
+            return new Sent(load, key, address, loaded, true, at, restore, stood, overtaken);
         }
 
         /** This load, once the room has been seen other than stopped at its address. */
         Sent seenOtherwise() {
-            return new Sent(load, key, address, loaded, arrived, at, restore, false);
+            return new Sent(load, key, address, loaded, arrived, at, restore, false, overtaken);
+        }
+
+        /** This load, with other music chosen since it went out. */
+        Sent overtakenByAChoice() {
+            return new Sent(load, key, address, loaded, arrived, at, restore, stood, true);
         }
     }
 

@@ -227,6 +227,9 @@ final class RoomDebts {
         if (room.now - sent.at() >= Restore.OWED_FOR) {
             return false;
         }
+        if (sent.overtaken()) {
+            return true;
+        }
         Owed was = room.owed;
         // The open debt's own load keeps the debt whole; another's makes a new one of what was loaded last.
         room.owed = was != null && was.address().equals(sent.address()) ? was.landed(room.now) : landedAsNew(sent);
@@ -353,12 +356,20 @@ final class RoomDebts {
         }
     }
 
+    /** The debt is kept for an heir; music chosen instead stands over whatever of ours lands after it (26.4). */
+    private void chosenElse() {
+        room.kept = new RoomFacts.Kept(room.owed, room.now + Restore.SETTLE);
+        if (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING) {
+            room.unanswered.replaceAll((address, sent) -> sent.overtakenByAChoice());
+        }
+    }
+
     private void left(RoomEvent.Left left) {
         if (!openWhen(left.readAt()) || !left.decidedOn(room.owed)) {
             return;
         }
         if (left.why() == Restore.Why.CHOSEN_ELSE) {
-            room.kept = new RoomFacts.Kept(room.owed, room.now + Restore.SETTLE);
+            chosenElse();
         }
         ended();
         if (left.why() == Restore.Why.PAID) {
