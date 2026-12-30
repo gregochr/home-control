@@ -54,8 +54,10 @@ import org.gregochr.home.sonos.command.Restore.Owed;
  * @param openedAt when the open debt was made or last renewed, or NEVER
  * @param news what of its speaker's reports may be from before our last load
  * @param leftAt when it last left as leader: its own time, which no later change of group moves
- * @param leftMoving when a leader left a group that was then moving on the debt's music: kept by that leader, and by
- *     its heir until the first read that says (section 21); else NEVER
+ * @param leftMoving when a leader left a group that was then moving on the debt's music: kept by that leader for
+ *     its heir to take (section 21); else NEVER
+ * @param shouldPlaySince at an heir, the leaving after which it should be found playing, or NEVER
+ * @param onStation whether it was last seen on the debt's station, at either of its addresses
  */
 record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stoppedAt, long quietAt, Owed owed,
                  Kept kept, boolean playedThere, boolean playedElsewhere, String elsewhere, long pausedSince,
@@ -66,7 +68,8 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
                  Map<String, Sent> unanswered, Doing said, Doing settled, boolean pauseExplains, boolean playExplains,
                  Map<Cause, Long> judged, long restoreUntil, long loadedAt, String lastKey, String follows,
                  boolean newLead, long openedAt, News news,
-                 long leftMoving, long leftAt) {
+                 long leftMoving, long leftAt,
+                 long shouldPlaySince, boolean onStation) {
 
     /** A moment that never was. */
     static final long NEVER = Long.MIN_VALUE / 2;
@@ -106,7 +109,7 @@ record RoomFacts(Wish wish, long heardAt, long movedAt, long aliveAt, long stopp
         return new RoomFacts(Wish.none(), NEVER, NEVER, NEVER, NEVER, NEVER, null, null, false, false, null, NEVER, 0,
             NEVER, NEVER, true, 0, false, false, NEVER, null, false, NEVER, NEVER,
             Map.of(), Map.of(), null, null, false,
-            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER, NEVER);
+            false, Map.of(), NEVER, NEVER, null, null, false, NEVER, News.none(), NEVER, NEVER, NEVER, false);
     }
 
     /** When it was last alive: the latest of what is known here and the sound the event carries. */

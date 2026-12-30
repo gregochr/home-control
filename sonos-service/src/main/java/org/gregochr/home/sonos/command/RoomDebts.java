@@ -401,7 +401,7 @@ final class RoomDebts {
             room.settled = from.settled();
         }
         room.comeToLead();
-        room.leftMoving = from.leftMoving();
+        room.shouldPlaySince = from.leftMoving();
         from.judged().forEach((cause, number) -> room.judged.merge(cause, number, Math::max));
         take(from, ownPressWins);
     }

@@ -262,6 +262,128 @@ class HandedStopTest {
         assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
     }
 
+    private void away(String room, long second) {
+        tell(room, second, new RoomEvent.Offline(KEY, DIRECT, Restore.Loaded.DIRECT, Doing.PLAYING, seconds(second)));
+    }
+
+    private void presses(String room, long second) {
+        tell(room, second, new RoomEvent.Press(true, false, false));
+    }
+
+    /** Rule 4 is about a group that was quiet with nothing to explain it: a press on the heir since explains it. */
+    @Test
+    void aPressOnTheHeirSinceTheLeaveIsNotLost() {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+        presses(HEIR, 41);
+
+        reads(HEIR, 42, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void norOneBetweenTheLeaveAndTheHandOver() {
+        opensAgain();
+        leaves(40);
+        presses(HEIR, 40);
+        inherits(41);
+
+        reads(HEIR, 42, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aSpellOfTheHeirSinceTheLeaveExplainsItsStop() {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+        away(HEIR, 41);
+
+        reads(HEIR, 50, DIRECT, Doing.STOPPED);
+        reads(HEIR, 60, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void soDoesBeingAwayWhileItHappened() {
+        opensAgain();
+        away(HEIR, 35);
+        leaves(40);
+        inherits(40);
+
+        reads(HEIR, 50, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void andComingBackOnlyAfterTheLeave() {
+        opensAgain();
+        away(HEIR, 35);
+        leaves(40);
+        tell(HEIR, 41, report(DIRECT, Doing.STOPPED));
+        inherits(42);
+
+        reads(HEIR, 43, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aLoadOfOursToTheHeirExplainsItsStop() {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+        tell(HEIR, 41, new RoomEvent.LoadSent(RoomEvent.By.RESTORE, KEY, DIRECT, Restore.Loaded.DIRECT, DIRECT, true,
+            RoomFacts.NEVER, seconds(41)));
+
+        reads(HEIR, 42, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void theLeaverIsNeverHeldToIt() {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+        tell(LEADER, 50, new RoomEvent.Regrouped(true));
+        away(LEADER, 4000);
+
+        reads(LEADER, 4800, DIRECT, Doing.STOPPED);
+
+        assertThat(last(LEADER)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void norIsAnHeirThatHasSinceLeftItself() {
+        opensAgain();
+        leaves(40);
+        inherits(40);
+        tell(HEIR, 41, new RoomEvent.Regrouped(false));
+        tell(HEIR, 42, new RoomEvent.Regrouped(true));
+
+        reads(HEIR, 43, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void aGroupThatMovedSomethingElseWasNotMovingTheDebtsMusic() {
+        opensAgain();
+        reads(LEADER, 35, Rooms.ALBUM, Doing.PLAYING);
+        leaves(40);
+        inherits(40);
+
+        reads(HEIR, 42, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
+    }
+
     /** Seed 3823: moving at the station's own address, while the load for the relay's was never answered. */
     @Test
     void movingOnTheStationAtItsOtherAddressIsMovingOnTheDebtsMusic() {

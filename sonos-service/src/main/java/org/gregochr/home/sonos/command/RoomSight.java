@@ -37,6 +37,7 @@ final class RoomSight {
             room.resignedAt = RoomFacts.NEVER;
         }
         room.address = seen.address();
+        room.onStation = seen.direct() || seen.relayed();
         since(seen);
         movedFromWhereItStood(seen);
         if (seen.doing() == Doing.PLAYING) {
@@ -253,15 +254,26 @@ final class RoomSight {
      * the leaving finds it stopped or paused on that music, the group was stopped (section 21). Opening says nothing.
      */
     private void stoodWhereItShouldPlay(Observation seen) {
-        if (room.leftMoving == RoomFacts.NEVER || !room.leads || room.now - room.leftMoving <= 0
+        long since = room.shouldPlaySince;
+        if (since == RoomFacts.NEVER || !room.leads || room.now - since <= 0
                 || seen.doing() == Doing.TRANSITIONING) {
             return;
         }
-        room.leftMoving = RoomFacts.NEVER;
-        if (seen.doing() != Doing.PLAYING && (seen.direct() || seen.anyRelay()) && room.owed != null
+        room.shouldPlaySince = RoomFacts.NEVER;
+        if (!explainedSince(since) && seen.doing() != Doing.PLAYING && (seen.direct() || seen.anyRelay())
+                && room.owed != null
                 && room.owed.cause() != Restore.Cause.STATION_FAILED && room.owed.cause() != Restore.Cause.LEFT_OVER) {
             room.wish = room.wish.silenceReached().did(Wish.Kind.STOP, room.now);
         }
+    }
+
+    /** Whether a press, a start, a load of ours or a spell at this room since then can explain what it is at. */
+    private boolean explainedSince(long since) {
+        // Away still, or first heard from again only since: the spell was on when the leaver left, or after it.
+        boolean away = room.awaitingWord
+            || room.spellAt != RoomFacts.NEVER && Math.max(room.spellAt, room.wordAt) - since >= 0;
+        boolean asked = room.wish.since() != RoomFacts.NEVER && room.wish.since() - since >= 0;
+        return away || asked || room.loadedAt != RoomFacts.NEVER && room.loadedAt - since >= 0;
     }
 
     /**
@@ -269,11 +281,13 @@ final class RoomSight {
      * taken as told: it was the whole group's (section 21).
      */
     void leaving() {
-        boolean moving = (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING) && room.owed != null
-            && (room.spellAt == RoomFacts.NEVER || room.movedAt - room.spellAt > 0);
+        boolean moving = (room.said == Doing.PLAYING || room.said == Doing.TRANSITIONING) && room.onStation
+            && room.owed != null && (room.spellAt == RoomFacts.NEVER || room.movedAt - room.spellAt > 0);
         room.leftMoving = moving ? room.now : RoomFacts.NEVER;
         if (room.leads) {
             room.leftAt = room.now;
+            // It is the leaver now: what it was to be found doing as an heir is over.
+            room.shouldPlaySince = RoomFacts.NEVER;
         }
         News.Report doubted = room.loads.isEmpty() ? room.news.doubted() : null;
         if (doubted != null && doubted.seen().doing() == Doing.STOPPED) {
