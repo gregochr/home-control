@@ -288,14 +288,22 @@ final class Book {
         long due = second + outside.applyAsInt(event);
         if (event instanceof RoomEvent.Seen report && report.from() == RoomEvent.From.REPORT) {
             // A speaker's reports are put in their own order before they are stamped (section 10).
-            due = Math.max(due, reportsDue.getOrDefault(room, due));
-            reportsDue.put(room, due);
+            due = inOrder(room, due);
+        } else if (event instanceof RoomEvent.Regrouped || event instanceof RoomEvent.Joined) {
+            // The topology is the whole household's, read whole and told in its order (PLAN 5.3).
+            due = inOrder("topology", due);
         }
         if (due > second) {
             coming.add(new Coming(due, room, number, event.getClass(), made, false, counts, second));
             return 0;
         }
         return land(room, number, event, second, counts, second);
+    }
+
+    private long inOrder(String source, long due) {
+        long next = Math.max(due, reportsDue.getOrDefault(source, due));
+        reportsDue.put(source, next);
+        return next;
     }
 
     private long stamp(String room, long number, RoomEvent event, long second, boolean own, long sent) {

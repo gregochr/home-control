@@ -437,9 +437,9 @@ final class Household extends HouseholdDeck {
         }
         leaver.report(stationAlive(leaver), t);
         other.report(stationAlive(other), t);
-        // The debt is handed on at the next tick; after that the leaver leads its own music again.
+        // The debt is handed on at the next tick; after that the leaver is told it leads its own music (PLAN 5.3).
         advance(2);
-        if (leaver.leader == leaver.number && !leaver.facts().leads()) {
+        if (leaver.leader == leaver.number) {
             leaver.tell(new RoomEvent.Regrouped(true), t);
         }
         mayBeStarted(leaver);
