@@ -407,9 +407,11 @@ final class RoomSight {
         room.pauseExplains = false;
     }
 
-    /** Seen going, or our audio reaching it: what a stop found by a later read is compared with. */
+    /** Seen going, or our audio reaching it (not moved since a spell: a listener since; an older one may be dead). */
     private void moving(Observation seen, Evidence evidence) {
-        if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING || evidence.connectedSent()) {
+        boolean audio = evidence.connectedSent() && (evidence.joinedSent() || room.spellAt == RoomFacts.NEVER
+            || room.movedAt - room.spellAt > 0);
+        if (seen.doing() == Doing.PLAYING || seen.doing() == Doing.TRANSITIONING || audio) {
             room.movedAt = room.now;
         }
     }

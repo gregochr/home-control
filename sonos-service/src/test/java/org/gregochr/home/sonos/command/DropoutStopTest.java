@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.command.Rooms.DIRECT;
 import static org.gregochr.home.sonos.command.Rooms.KEY;
 import static org.gregochr.home.sonos.command.Rooms.RELAY;
+import static org.gregochr.home.sonos.command.Rooms.listening;
 import static org.gregochr.home.sonos.command.Rooms.nobody;
+import static org.gregochr.home.sonos.command.Rooms.oldListener;
 import static org.gregochr.home.sonos.command.Rooms.report;
 import static org.gregochr.home.sonos.command.Rooms.seconds;
 import static org.gregochr.home.sonos.command.Rooms.seen;
@@ -15,8 +17,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * A stop in the first seconds after an out-of-reach speaker is back may be undone once: once for each spell, not for
- * each opening. A second STOPPED after a fresh TRANSITIONING, or after our one restore, is a person's.
+ * What a speaker back from out of reach says of a person's stop or pause. A stop in the first seconds may be undone
+ * once for each spell, not for each opening: a second STOPPED after a fresh TRANSITIONING, or after our one restore,
+ * is a person's.
  */
 class DropoutStopTest {
 
@@ -143,6 +146,21 @@ class DropoutStopTest {
         stops(35);
 
         assertThat(last()).isEqualTo(Last.MUSIC);
+    }
+
+    /** A dead connection's buffer may still be taking audio: it shows no movement, so a pause is a state. */
+    @Test
+    void backPausedWithAudioOnlyToAConnectionOlderThanTheSpellIsAState() {
+        tell(20, new RoomEvent.Seen(seen(DIRECT, Doing.PAUSED), oldListener(), RoomEvent.From.READ, RoomFacts.NEVER));
+
+        assertThat(last()).isEqualTo(Last.MUSIC);
+    }
+
+    @Test
+    void backPausedAfterAudioReachedAListenerConnectedSinceIsAPersons() {
+        tell(20, new RoomEvent.Seen(seen(DIRECT, Doing.PAUSED), listening(), RoomEvent.From.READ, RoomFacts.NEVER));
+
+        assertThat(last()).isEqualTo(Last.SILENCE);
     }
 
     /**
