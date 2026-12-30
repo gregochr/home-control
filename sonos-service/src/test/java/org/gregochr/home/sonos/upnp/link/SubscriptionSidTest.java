@@ -272,7 +272,8 @@ class SubscriptionSidTest {
         TopologyCache cache = new TopologyCache(topology -> { });
         List<LinkKey> reads = new ArrayList<>();
         LinkReactions reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager,
-            reads::add, player -> { });
+            reads::add, player -> { },
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, key -> { }));
         Topology topology = Topologies.of(1, Map.of(1, h.address().getPort()), 1);
         cache.offer(topology);
         h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));

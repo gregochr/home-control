@@ -70,6 +70,8 @@ The tests of the rows:
   and a player that has left the topology is forgotten with what was its own; the grouping and the
   favourites are the household's, and are asked of the anchor of the time.
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
+- The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
+  whichever player's change made it so, and without eventing a loss asks the anchor once unless a read is waiting.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.

@@ -74,6 +74,11 @@ final class Sources {
         return live.test(key);
     }
 
+    /** Whether the source is lost and, without events, only a read will say it again. */
+    synchronized boolean awaitsARead(LinkKey key) {
+        return !eventing && unheard(key);
+    }
+
     /** How often this source has been lost: taken before a read, to see afterwards whether it still counts. */
     synchronized long losses(LinkKey key) {
         return losses.getOrDefault(source(key), 0L);

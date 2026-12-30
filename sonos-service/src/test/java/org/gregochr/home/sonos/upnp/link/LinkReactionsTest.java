@@ -34,7 +34,8 @@ class LinkReactionsTest {
             h.speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
         }
         reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add,
-            probed::add);
+            probed::add,
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, reads::add));
         topology = Topologies.of(1, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
     }
 
@@ -88,6 +89,8 @@ class LinkReactionsTest {
         h.health.reachable(FakeIds.player(2), h.health.mark(FakeIds.player(2)));
         PlayerId anchor = new Anchors().of(topology, id -> true).orElseThrow().id();
         PlayerId other = anchor.equals(SubHarness.PLAYER) ? FakeIds.player(2) : SubHarness.PLAYER;
+        reactions.statusChanged(anchor);
+        reads.clear();
         reactions.statusChanged(other);
         assertThat(reads).containsExactlyInAnyOrder(new LinkKey(other, EventService.AV_TRANSPORT),
             new LinkKey(other, EventService.RENDERING_CONTROL));

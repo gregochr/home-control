@@ -1,0 +1,53 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.PlayerId;
+
+/**
+ * Asks the anchor for what is the household's and no one player's, the grouping and the favourites (ADR-0045):
+ * whenever another player has become the anchor, whichever player's change made it so, and, without events, once
+ * for each loss that no read is yet waiting to make up. Only the hub's thread uses it.
+ */
+final class HouseholdReads {
+
+    private static final List<EventService> SOURCES = List.of(EventService.ZONE_GROUP_TOPOLOGY,
+        EventService.CONTENT_DIRECTORY);
+
+    private final Sources sources;
+    private final Predicate<LinkKey> waiting;
+    private final Consumer<LinkKey> reads;
+    /** The losses each source had when it was last asked for. */
+    private final Map<EventService, Long> asked = new EnumMap<>(EventService.class);
+    private PlayerId anchor;
+
+    HouseholdReads(Sources sources, Predicate<LinkKey> waiting, Consumer<LinkKey> reads) {
+        this.sources = sources;
+        this.waiting = waiting;
+        this.reads = reads;
+    }
+
+    /** Takes the anchor as it is after a change, or none. */
+    void of(Optional<PlayerId> now) {
+        boolean moved = !Objects.equals(now.orElse(null), anchor);
+        anchor = now.orElse(null);
+        now.ifPresent(player -> SOURCES.stream().map(service -> new LinkKey(player, service))
+            .filter(key -> moved || lostUnasked(key))
+            .forEach(key -> {
+                asked.put(key.service(), sources.losses(key));
+                reads.accept(key);
+            }));
+    }
+
+    /** With events a new subscription and a failed read see to a loss; without them only this and the sweep do. */
+    private boolean lostUnasked(LinkKey key) {
+        return sources.awaitsARead(key) && sources.losses(key) != asked.getOrDefault(key.service(), 0L)
+            && !waiting.test(key);
+    }
+}

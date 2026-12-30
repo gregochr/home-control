@@ -66,6 +66,11 @@ final class ReadAgain {
         ask(key, wait);
     }
 
+    /** Whether a read of the source is already waiting to be made. */
+    synchronized boolean waiting(LinkKey key) {
+        return waiting.containsKey(Sources.source(key));
+    }
+
     /** A read of the source was answered, so the next failure starts from the shortest wait again. */
     synchronized void answered(LinkKey key) {
         waits.remove(Sources.source(key));
