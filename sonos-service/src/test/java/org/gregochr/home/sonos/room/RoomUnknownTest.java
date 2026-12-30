@@ -324,6 +324,15 @@ class RoomUnknownTest {
     }
 
     @Test
+    void aStatusBuiltWithAValueAndNotSaidIsUnknownForTheRoomAndTheHousehold() {
+        sonos.status(1, new PlayerStatus(new Known<>(false, false), new Known<>(false, true)));
+
+        assertThat(room(ROOM_1).online()).isFalse();
+        assertThat(unknown()).contains("online", "apiDisabled");
+        assertThat(home().unknown().names()).contains("apiDisabled", "online");
+    }
+
+    @Test
     void aSleepingSpeakerKeepsNothingSoNothingOfItIsSaidToBeEmpty() {
         assertThat(RoomState.asleep("R").unknown().names()).containsExactly("apiDisabled", "art",
             "favourite", "fixedVolume", "item", "muted", "playback", "source", "streamTitle", "track", "volume");

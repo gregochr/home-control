@@ -31,7 +31,12 @@ class SaidTest {
             Arguments.of(UNSAID, NO, new Known<>(false, false)),
             Arguments.of(YES, UNSAID, new Known<>(false, true)),
             Arguments.of(ONCE_YES, NO, new Known<>(false, true)),
-            Arguments.of(YES, ONCE_NO, new Known<>(false, true)));
+            Arguments.of(YES, ONCE_NO, new Known<>(false, true)),
+            // a value that is shown and not said decides nothing
+            Arguments.of(ONCE_NO, NO, new Known<>(false, false)),
+            Arguments.of(ONCE_NO, UNSAID, new Known<>(false, false)),
+            Arguments.of(UNSAID, ONCE_YES, new Known<>(false, false)),
+            Arguments.of(YES, ONCE_YES, new Known<>(false, false)));
     }
 
     @ParameterizedTest

@@ -256,7 +256,7 @@ final class StateProjector {
     /** True if any is; false once every one is known not to be. */
     private static Known<Boolean> any(List<Known<Boolean>> each) {
         boolean one = each.stream().anyMatch(known -> Boolean.TRUE.equals(known.value()));
-        boolean saidOne = each.stream().anyMatch(known -> known.said() && Boolean.TRUE.equals(known.value()));
+        boolean saidOne = each.stream().anyMatch(known -> known.isKnown(true));
         return Known.of(one).onlyIf(saidOne || each.stream().allMatch(Known::said));
     }
 
@@ -268,9 +268,8 @@ final class StateProjector {
         boolean one = players.stream().anyMatch(PlayerStatus::apiDisabled);
         boolean settled = players.isEmpty()
             || players.stream().anyMatch(status -> status.refuses().said())
-            && players.stream().allMatch(status -> status.refuses().said()
-                || status.reachable().said() && !status.online());
-        return Known.of(one).onlyIf(one || settled);
+            && players.stream().allMatch(status -> status.refuses().said() || status.reachable().isKnown(false));
+        return Known.of(one).onlyIf(settled || players.stream().anyMatch(status -> status.refuses().isKnown(true)));
     }
 
     private static String source(SourceKind kind) {

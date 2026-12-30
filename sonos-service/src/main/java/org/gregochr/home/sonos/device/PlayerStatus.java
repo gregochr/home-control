@@ -56,7 +56,7 @@ public record PlayerStatus(Known<Boolean> reachable, Known<Boolean> refuses) {
      * @return said once it is
      */
     public Known<Boolean> saidUsable() {
-        if (Boolean.FALSE.equals(reachable.value()) || Boolean.TRUE.equals(refuses.value())) {
+        if (reachable.isKnown(false) || refuses.isKnown(true)) {
             return Known.of(false);
         }
         // neither says no, so once both are said it is usable

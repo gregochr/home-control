@@ -85,4 +85,12 @@ class KnownTest {
     void onlyTheMemberThatCannotBeNullIsHeldToHavingAValue() {
         assertThat(Unknown.from(Mixed.class, new Members(Known.of("true"), Known.of(null)))).isEqualTo(Unknown.NONE);
     }
+
+    @Test
+    void aMemberIsKnownToBeAValueOnlyWhenItIsSaidAndEqual() {
+        assertThat(Known.of(false).isKnown(false)).isTrue();
+        assertThat(Known.of(false).isKnown(true)).isFalse();
+        assertThat(new Known<>(false, false).isKnown(false)).isFalse();
+        assertThat(Known.<Boolean>unknown().isKnown(null)).isFalse();
+    }
 }
