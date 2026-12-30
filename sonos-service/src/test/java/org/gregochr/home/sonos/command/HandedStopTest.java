@@ -203,4 +203,20 @@ class HandedStopTest {
 
         assertThat(last(HEIR)).isEqualTo(Last.MUSIC);
     }
+
+    /** Seed 3823: moving at the station's own address, while the load for the relay's was never answered. */
+    @Test
+    void movingOnTheStationAtItsOtherAddressIsMovingOnTheDebtsMusic() {
+        tell(LEADER, 30, new RoomEvent.LoadSent(RoomEvent.By.PRESS, KEY, RELAY, Restore.Loaded.RELAY, DIRECT, true,
+            seconds(30)));
+        reads(LEADER, 35, DIRECT, Doing.PLAYING);
+        tell(LEADER, 36, new RoomEvent.Judged(Restore.Cause.LOADED, seconds(30), KEY, RELAY, Restore.Loaded.RELAY,
+            seconds(35)));
+        leaves(40);
+        inherits(40);
+
+        reads(HEIR, 42, DIRECT, Doing.STOPPED);
+
+        assertThat(last(HEIR)).isEqualTo(Last.SILENCE);
+    }
 }
