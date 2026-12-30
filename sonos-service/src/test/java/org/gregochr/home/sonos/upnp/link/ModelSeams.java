@@ -2,9 +2,13 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.lang.reflect.Field;
 import java.net.http.HttpClient;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.http.DeadlineExchange;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerStatus;
 
 /**
  * The few things a model run needs of the link that no other caller does: the two HTTP clients swapped for one of
@@ -68,5 +72,20 @@ public final class ModelSeams {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * Tells every change of what is held of a player's health as it is made, ahead of the service's own listener. A
+     * head whose status is not of this shape is one the model cannot read.
+     */
+    @SuppressWarnings("unchecked")
+    public void observeStatus(BiConsumer<PlayerId, PlayerStatus> observer) {
+        Object players = get(get(link, "core"), "health");
+        Consumer<PlayerId> original = (Consumer<PlayerId>) get(players, "changed");
+        Consumer<PlayerId> observed = player -> {
+            observer.accept(player, link.transport().status(player));
+            original.accept(player);
+        };
+        set(players, "changed", observed);
     }
 }

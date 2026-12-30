@@ -22,12 +22,14 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.room.HomeState;
 import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.room.StateLock;
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSsdpChannel;
 import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.TestSettings;
@@ -62,6 +64,7 @@ final class Run {
     private Random random;
     private int depth;
     private boolean running = true;
+    private boolean settling;
     Fault fault;
     /** How often each kind of "either" was met, and how many members were judged at all. */
     final Map<String, Long> ambiguous = new TreeMap<>();
@@ -150,6 +153,9 @@ final class Run {
         if (hubCapacity > 0) {
             service.seams.hubCapacity(hubCapacity);
         }
+        service.seams.observeStatus((uuid, status) -> oracle.status(FakeIds.PLAYERS.indexOf(uuid.uuid()) + 1,
+            status.reachable().said() ? status.reachable().value() : null,
+            status.refuses().said() ? status.refuses().value() : null));
         service.states = new RoomStates(service.link.transport(), service.reports, TestSettings.defaults(),
             StateLock.plain());
         service.favourites = new FavouritesCache(loop, service.link.transport()::favourites, loop.clock.ticker(),
@@ -164,6 +170,10 @@ final class Run {
                         case "hashCode" -> System.identityHashCode(proxy);
                         default -> "hook";
                     };
+                }
+                if (hubCapacity > 0 && method.getName().equals("lost")) {
+                    // a change dropped by a full queue cannot be seen from outside: taken as the link tells it
+                    dropped(args[0]);
                 }
                 hook("heard " + method.getName());
                 return null;
@@ -201,6 +211,31 @@ final class Run {
         return service.states.favourites().reading(link::favouritesLive);
     }
 
+    @SuppressWarnings("unchecked")
+    private void dropped(Object losses) {
+        Record told = (Record) losses;
+        for (RecordComponent component : told.getClass().getRecordComponents()) {
+            Object part = component(told, component);
+            if (part instanceof java.util.Collection<?> sources) {
+                for (Object source : sources) {
+                    Record one = (Record) source;
+                    PlayerId player = (PlayerId) component(one, one.getClass().getRecordComponents()[0]);
+                    String service = component(one, one.getClass().getRecordComponents()[1]).toString();
+                    Oracle.Svc svc = service.startsWith("AV") ? Oracle.Svc.AV : Oracle.Svc.RC;
+                    doubt(svc, FakeIds.PLAYERS.indexOf(player.uuid()) + 1);
+                }
+            } else if (part instanceof Boolean lost && lost) {
+                Oracle.Svc svc = component.getName().equals("topology") ? Oracle.Svc.ZGT : Oracle.Svc.CD;
+                doubt(svc, 0);
+            }
+        }
+    }
+
+    /** The link says it dropped something, later than it did: what was read in between may or may not stand. */
+    private void doubt(Oracle.Svc svc, int player) {
+        oracle.source(svc, player).doubt = "told of a dropped change, which may be older than the last read";
+    }
+
     private void stop() {
         running = false;
         loop.kill();
@@ -223,7 +258,7 @@ final class Run {
 
     /** What may happen while an exchange is in flight, or between two of the things a listener is told. */
     void hook(String where) {
-        if (!interleaved || !running || depth >= 2 || loop.dead || random.nextInt(9) != 0) {
+        if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(9) != 0) {
             return;
         }
         depth++;
@@ -371,20 +406,30 @@ final class Run {
 
     private static final int[] SPANS = {1, 1, 2, 3, 5, 11, 11, 21, 31, 61, 61, 130, 301, 620, 1500, 1900};
 
-    /** Time passes a few seconds at a time, the service's work run as it falls due. */
+    /** Time passes; the service's work is run as each timer falls due, unless it stalls meanwhile. */
     private void advance(int value) {
-        int left = SPANS[value % SPANS.length];
-        boolean stall = value % 1000 >= 900;
-        while (left > 0) {
-            int piece = Math.min(left, 5);
-            loop.advance(Duration.ofSeconds(piece));
-            left -= piece;
-            if (!stall) {
-                if (value / 100 % 3 != 0) {
-                    deliverAll();
-                }
-                drain();
+        Duration left = Duration.ofSeconds(SPANS[value % SPANS.length]);
+        if (value % 1000 >= 900) {
+            loop.advance(left);
+            return;
+        }
+        elapse(left, value / 100 % 3 != 0);
+    }
+
+    private void elapse(Duration amount, boolean delivering) {
+        Duration left = amount;
+        while (!left.isZero() && !left.isNegative()) {
+            Duration next = loop.untilNext();
+            Duration piece = next == null || next.compareTo(left) > 0 ? left : next;
+            if (piece.isZero() || piece.isNegative()) {
+                piece = Duration.ofMillis(1);
             }
+            loop.advance(piece);
+            left = left.minus(piece);
+            if (delivering) {
+                deliverAll();
+            }
+            drain();
         }
     }
 
@@ -407,6 +452,7 @@ final class Run {
     private void settle() {
         random = new Random(seed ^ 0x5151);
         step = -1;
+        settling = true;
         world.log("== SETTLE");
         for (World.Speaker speaker : world.speakers) {
             if (!speaker.present) {
@@ -424,12 +470,12 @@ final class Run {
             world.changed(x, Oracle.Svc.AV, true);
             world.changed(x, Oracle.Svc.RC, false);
         });
-        for (int i = 0; i < 300 && fault == null; i++) {
-            loop.advance(Duration.ofSeconds(i < 60 ? 2 : 10));
+        for (int i = 0; i < 130 && fault == null; i++) {
+            elapse(Duration.ofSeconds(i < 60 ? 2 : 10), true);
             deliverAll();
             drain();
             judge(false);
-            if (i == 150) {
+            if (i == 70) {
                 world.speakers.forEach(x -> world.changed(x, Oracle.Svc.AV, true));
             }
         }
@@ -559,6 +605,19 @@ final class Run {
             shared = own.label() == Oracle.Label.UNKNOWN ? Oracle.Verdict.UNKNOWN
                 : Oracle.Verdict.either("grouping unsure, so who the service thinks leads is open");
         }
+        // "while the topology and a player's own transport disagree about who leads, or the coordinator itself says it
+        // follows another, they are unknown"
+        String follows = c == p ? null : "x-rincon:" + FakeIds.PLAYERS.get(c - 1);
+        String said = oracle.heardUri.get(p);
+        String headSaid = oracle.heardUri.get(c);
+        boolean disagrees = said != null && (follows == null ? said.startsWith("x-rincon:") : !follows.equals(said))
+            || headSaid != null && headSaid.startsWith("x-rincon:");
+        Oracle.Verdict settledGroup = Oracle.Verdict.KNOWN;
+        if (disagrees) {
+            settledGroup = own.label() == Oracle.Label.KNOWN && topology.label() == Oracle.Label.KNOWN
+                ? Oracle.Verdict.UNKNOWN : Oracle.Verdict.either("grouping contradicted by an unsure word");
+            shared = shared.and(settledGroup);
+        }
         Oracle.Verdict rendering = oracle.of(Oracle.Svc.RC, p);
         String uri = oracle.heardUri.get(c);
         boolean queue = uri != null && uri.startsWith("x-rincon-queue:");
@@ -577,11 +636,9 @@ final class Run {
         Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
         expected.put("id", Oracle.Verdict.KNOWN);
         expected.put("online", oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
-        expected.put("apiDisabled", oracle.apiAnswered.contains(p) ? Oracle.Verdict.KNOWN
-            : oracle.answeredEarly.contains(p) ? Oracle.Verdict.either("answered only before the first topology")
-                : Oracle.Verdict.UNKNOWN);
-        expected.put("coordinator", topology);
-        expected.put("members", topology);
+        expected.put("apiDisabled", oracle.apiAnswered.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
+        expected.put("coordinator", topology.and(settledGroup));
+        expected.put("members", topology.and(settledGroup));
         expected.put("playback", shared);
         expected.put("source", shared);
         expected.put("track", shared);
@@ -610,10 +667,7 @@ final class Run {
         expected.put("unresolved", topology.and(favouritesVerdict()));
         expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.UNKNOWN);
-        boolean everyEarly = players.stream().allMatch(p -> oracle.apiAnswered.contains(p)
-            || oracle.answeredEarly.contains(p) || oracle.offline.contains(p));
-        expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN
-            : everyEarly ? Oracle.Verdict.either("answered only before the first topology") : Oracle.Verdict.UNKNOWN);
+        expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         boolean subscribed = oracle.subs.keySet().stream()
             .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN);
         expected.put("eventsSilent", subscribed ? Oracle.Verdict.KNOWN

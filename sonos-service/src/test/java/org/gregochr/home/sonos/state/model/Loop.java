@@ -163,6 +163,17 @@ final class Loop implements Executor, Scheduler {
         }
     }
 
+    /** How long until the next timer falls due, or null if none is set. */
+    Duration untilNext() {
+        Instant next = null;
+        for (Timer timer : timers) {
+            if (!timer.cancelled && (next == null || timer.due.isBefore(next))) {
+                next = timer.due;
+            }
+        }
+        return next == null ? null : Duration.between(clock.instant(), next);
+    }
+
     /** The process ends: nothing of it runs again. */
     void kill() {
         dead = true;

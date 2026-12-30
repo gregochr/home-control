@@ -29,6 +29,13 @@ class SonosUnknownModelTest {
             show(trace, Shrinker.shrink(trace, Script.of(trace)));
             return;
         }
+        String several = System.getProperty("model.traces");
+        if (several != null) {
+            for (String seed : several.split(",")) {
+                show(Long.parseLong(seed), Shrinker.shrink(Long.parseLong(seed), Script.of(Long.parseLong(seed))));
+            }
+            return;
+        }
         Map<String, List<Long>> broken = new LinkedHashMap<>();
         Map<String, Long> ambiguous = new TreeMap<>();
         long judged = 0;

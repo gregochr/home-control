@@ -94,8 +94,6 @@ final class World {
     Served served;
     private int sids;
     private final Map<Oracle.Key, Oracle.Read> reading = new HashMap<>();
-    private final Map<Integer, List<Boolean>> checks = new HashMap<>();
-    private final Map<Integer, Long> checkStarted = new HashMap<>();
     private final Map<Oracle.Key, Integer> renewTimeouts = new HashMap<>();
     final List<String> log = new ArrayList<>();
     boolean logging;
@@ -115,7 +113,6 @@ final class World {
         oracle = fresh;
         served = null;
         reading.clear();
-        checks.clear();
         renewTimeouts.clear();
         broken.clear();
         lastMedia.clear();
@@ -338,7 +335,6 @@ final class World {
         run.hook("subscribe answered " + key);
         log("SUBSCRIBE " + key + " -> " + answer + (granted == null ? "" : " " + granted.sid));
         if (granted != null) {
-            oracle.answered(s.number, false);
             oracle.granted(key, token, granted.sid, lease, sentAt);
             return new FakeHttp.Answer(200, Map.of("SID", granted.sid, "TIMEOUT", "Second-" + lease), "");
         }
@@ -349,15 +345,12 @@ final class World {
         switch (answer) {
             case TIMEOUT, TIMEOUT_TWICE -> throw fail(new HttpTimeoutException("silent"));
             case UNREACHABLE -> {
-                oracle.unreachable(s.number);
                 throw fail(new ConnectException("refused"));
             }
             case DISABLED -> {
-                oracle.answered(s.number, true);
                 return new FakeHttp.Answer(403, Map.of(), "");
             }
             case PRECONDITION -> {
-                oracle.answered(s.number, false);
                 return new FakeHttp.Answer(412, Map.of(), "");
             }
             default -> {
@@ -404,7 +397,6 @@ final class World {
         log("RENEW " + key + " " + sid + " -> " + answer + (granted ? " " + next : ""));
         if (granted) {
             renewTimeouts.remove(key);
-            oracle.answered(s.number, false);
             oracle.renewed(key, sid, next, lease, sentAt);
             return new FakeHttp.Answer(200, Map.of("SID", next, "TIMEOUT", "Second-" + lease), "");
         }
@@ -460,10 +452,6 @@ final class World {
         if (starts) {
             reading.put(key, oracle.readStarts(key));
         }
-        if (caller.equals("SpeakerCheck") && action.equals("GetTransportInfo")) {
-            checks.put(s.number, new ArrayList<>());
-            checkStarted.put(s.number, loop.nanos());
-        }
         if (main) {
             run.hook("sent " + action + " " + s.number);
         }
@@ -482,9 +470,6 @@ final class World {
             run.hook("answered " + action + " " + s.number);
         }
         log(action + " " + s.number + " " + (caller.isEmpty() ? "-" : caller) + (failed ? " FAILED " + mode : ""));
-        boolean changedMeanwhile = mode != (s.present ? s.mode : Mode.REFUSED);
-        noteAnswer(s, mode, failed, changedMeanwhile);
-        checked(s, caller, action, mode);
         if (said != null && full) {
             lastMedia.put(s.number, said);
         }
@@ -536,38 +521,9 @@ final class World {
         return false;
     }
 
-    private void noteAnswer(Speaker s, Mode mode, boolean failed, boolean changedMeanwhile) {
-        if (changedMeanwhile) {
-            return;
-        }
-        if (mode == Mode.REFUSED) {
-            oracle.unreachable(s.number);
-        } else if (mode != Mode.SILENT) {
-            oracle.answered(s.number, mode == Mode.DISABLED);
-        }
-    }
-
-    private void checked(Speaker s, String caller, String action, Mode mode) {
-        if (!caller.equals("SpeakerCheck")) {
-            return;
-        }
-        List<Boolean> results = checks.get(s.number);
-        if (results == null) {
-            return;
-        }
-        results.add(mode == Mode.SILENT);
-        if (results.size() == 3) {
-            checks.remove(s.number);
-            if (results.stream().allMatch(Boolean::booleanValue)) {
-                oracle.silentCheck(s.number, checkStarted.get(s.number));
-            }
-        }
-    }
-
     private void serve(Served next) {
         Served before = served;
         served = next;
-        oracle.topologyServed = true;
         for (Speaker x : speakers) {
             boolean here = next.boots().containsKey(x.number);
             if (!here && (before == null || before.boots().containsKey(x.number))) {

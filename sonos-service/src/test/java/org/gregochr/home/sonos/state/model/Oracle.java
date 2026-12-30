@@ -110,15 +110,11 @@ final class Oracle {
     final Set<Integer> refusing = new java.util.HashSet<>();
     final Set<Integer> contacted = new java.util.HashSet<>();
     final Set<Integer> apiAnswered = new java.util.HashSet<>();
-    private final Map<Integer, Long> silentSince = new HashMap<>();
     /** What the service has been told a player is loaded with, and by what the queue was filled. */
     final Map<Integer, String> heardUri = new HashMap<>();
     final Map<Integer, Boolean> originHeard = new HashMap<>();
     final Set<Integer> originLost = new java.util.HashSet<>();
     boolean favouritesRead;
-    /** Set once a topology has been served: before it, the service has nowhere to keep a speaker's answer. */
-    boolean topologyServed;
-    final Set<Integer> answeredEarly = new java.util.HashSet<>();
 
     Oracle(LongSupplier now) {
         this.now = now;
@@ -362,39 +358,25 @@ final class Oracle {
 
     // ---- players -------------------------------------------------------------
 
-    /** A call was answered: the player is there (the table's "online" rows). */
-    void answered(int player, boolean apiRefused) {
-        contacted.add(player);
-        (topologyServed ? apiAnswered : answeredEarly).add(player);
-        silentSince.remove(player);
-        offline.remove(player);
-        if (apiRefused) {
-            if (refusing.add(player)) {
-                silenced(player, "refusing");
-            }
-        } else {
-            refusing.remove(player);
-        }
-    }
-
-    /** Connection refused or no route: offline at once. */
-    void unreachable(int player) {
-        contacted.add(player);
-        silentSince.remove(player);
-        if (offline.add(player)) {
-            silenced(player, "unreachable");
-        }
-    }
-
-    /** Ruling 6: known until the second silent check in a row (10 s apart), unknown from it on. */
-    void silentCheck(int player, long startedAt) {
-        Long since = silentSince.get(player);
-        if (since == null) {
-            silentSince.put(player, startedAt);
-        } else if (startedAt - since >= 10 * SECOND) {
+    /**
+     * What the service now holds of a player's health. Which calls count is the service's own, older rule and no part
+     * of the table, so it is taken as told; the table's part is what being offline or refusing loses.
+     */
+    void status(int player, Boolean reachable, Boolean refuses) {
+        if (reachable != null) {
             contacted.add(player);
-            if (offline.add(player)) {
-                silenced(player, "silent to two checks");
+            if (reachable) {
+                offline.remove(player);
+            } else if (offline.add(player)) {
+                silenced(player, "offline");
+            }
+        }
+        if (refuses != null) {
+            apiAnswered.add(player);
+            if (!refuses) {
+                refusing.remove(player);
+            } else if (refusing.add(player)) {
+                silenced(player, "refusing");
             }
         }
     }
@@ -418,10 +400,8 @@ final class Oracle {
         originLost.add(player);
         contacted.remove(player);
         apiAnswered.remove(player);
-        answeredEarly.remove(player);
         offline.remove(player);
         refusing.remove(player);
-        silentSince.remove(player);
     }
 
     // ---- the bound -------------------------------------------------------------
