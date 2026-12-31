@@ -62,8 +62,6 @@ final class NobodyLeftRig implements AutoCloseable {
         .sorted(Comparator.comparing(number -> FakeIds.player(number).hashed())).toList();
     final SonosLink link;
     final RoomStates states;
-    /** Ports beside the speakers' own that the link may call: a script's, for a speaker that is not there. */
-    final List<Integer> admitted = new ArrayList<>();
     /** How long a connect may take, which a script may shorten. */
     Duration connectTimeout = TestPatience.SOCKET;
     private final boolean events;
@@ -105,8 +103,7 @@ final class NobodyLeftRig implements AutoCloseable {
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), timings,
             connectTimeout, Optional.empty());
         link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, gate, channel,
-            new SpeakerAddresses(),
-            address -> ports.contains(address.getPort()) || admitted.contains(address.getPort()));
+            new SpeakerAddresses(), address -> ports.contains(address.getPort()));
         states = new RoomStates(link.transport(), sink,
             TestSettings.pinned(Map.of(), Map.of()), StateLock.plain());
         link.transport().addListener(states);

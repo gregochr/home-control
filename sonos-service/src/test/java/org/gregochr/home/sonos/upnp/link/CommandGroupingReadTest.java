@@ -41,23 +41,21 @@ class CommandGroupingReadTest {
     @Test
     void aCommandsReadThatTimesOutConnectingIsSaidAndTheNewGroupingIsKnownAboutASecondLater() {
         rig.close();
-        try (UnansweredPort gone = UnansweredPort.open()) {
-            // not the speaker the household is found by, which is known at its own address as well
-            int joined = rig.numbers.stream().skip(1).filter(number -> number != 1).findFirst().orElseThrow();
-            rig = new NobodyLeftRig(built -> {
-                built.numbers.forEach(built::answers);
-                built.connectTimeout = Duration.ofSeconds(1);
-                built.admitted.add(gone.port());
-                built.numbers.forEach(n -> built.speaker(n).answer("GetZoneGroupState",
-                    ZoneXml.answer(ports(built, joined, gone.port()), 1, 2, 3)));
-            }, TestTimings.of(TestPatience.SOCKET, Duration.ofSeconds(2), Duration.ofSeconds(1),
-                Duration.ofMinutes(5)));
-            int anchor = rig.numbers.get(0);
-            assertThat(rig.named()).isEmpty();
-            List<Object> before = rig.values();
-            rig.numbers.forEach(n -> rig.speaker(n).answer("GetZoneGroupState",
-                grouped(ports(rig, joined, gone.port()), anchor, joined)));
-
+        rig = new NobodyLeftRig(built -> {
+            built.numbers.forEach(built::answers);
+            // a connect that is meant to time out takes this long, so it is shorter than the time a call has
+            built.connectTimeout = Duration.ofSeconds(1);
+        }, TestTimings.of(TestPatience.SOCKET, Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofMinutes(5)));
+        int anchor = rig.numbers.get(0);
+        // not the speaker the household is found by
+        int joined = rig.numbers.stream().skip(1).filter(number -> number != 1).findFirst().orElseThrow();
+        assertThat(rig.named()).isEmpty();
+        List<Object> before = rig.values();
+        String grouped = grouped(anchor, joined);
+        rig.numbers.forEach(n -> rig.speaker(n).answer("GetZoneGroupState", grouped));
+        int port = rig.speaker(joined).address().getPort();
+        rig.speaker(joined).close();
+        try (UnansweredPort gone = UnansweredPort.on(port)) {
             assertThat(read(joined)).isEqualTo(new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.READ_TOPOLOGY));
             rig.pass(Duration.ZERO);
 
@@ -78,7 +76,7 @@ class CommandGroupingReadTest {
         assertThat(rig.named()).isEmpty();
         List<Object> before = rig.values();
         // the join has worked: the speakers now name another coordinator, and the read that would confirm it fails
-        String grouped = grouped(ports(rig, joined, rig.speaker(joined).address().getPort()), anchor, joined);
+        String grouped = grouped(anchor, joined);
         rig.numbers.forEach(n -> rig.speaker(n).answer("GetZoneGroupState", grouped));
         rig.speaker(joined).once("GetZoneGroupState", new FakeSpeaker.Answer(500, ""));
         assertThat(read(joined)).isNotInstanceOf(CallResult.Ok.class);
@@ -123,14 +121,10 @@ class CommandGroupingReadTest {
         assertThat(rig.groupingAsks(rig.numbers.get(0))).isEqualTo(asked);
     }
 
-    /** Each speaker's port, with the one named for {@code joined} in place of its own. */
-    private static Map<Integer, Integer> ports(NobodyLeftRig of, int joined, int port) {
-        return IntStream.rangeClosed(1, 3).boxed()
-            .collect(Collectors.toMap(n -> n, n -> n == joined ? port : of.speaker(n).address().getPort()));
-    }
-
     /** The answer with {@code joined} in the group of {@code anchor}. */
-    private String grouped(Map<Integer, Integer> ports, int anchor, int joined) {
+    private String grouped(int anchor, int joined) {
+        Map<Integer, Integer> ports = IntStream.rangeClosed(1, 3).boxed()
+            .collect(Collectors.toMap(n -> n, n -> rig.speaker(n).address().getPort()));
         int third = rig.numbers.stream().filter(n -> n != anchor && n != joined).findFirst().orElseThrow();
         // the first two of the document share a group: the end of one and the start of the next are taken out
         return SoapAnswers.zoneGroupState(ZoneXml.document(ports, anchor, joined, third)

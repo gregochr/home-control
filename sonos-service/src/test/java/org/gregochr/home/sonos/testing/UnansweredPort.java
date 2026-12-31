@@ -26,9 +26,13 @@ public final class UnansweredPort implements AutoCloseable {
         this.server = server;
     }
 
-    public static UnansweredPort open() {
+    /** Opens it on {@code number}, as when the speaker that was there has gone. */
+    public static UnansweredPort on(int number) {
         try {
-            UnansweredPort port = new UnansweredPort(new ServerSocket(0, 1, InetAddress.getLoopbackAddress()));
+            ServerSocket server = new ServerSocket();
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), number), 1);
+            UnansweredPort port = new UnansweredPort(server);
             port.fill();
             return port;
         } catch (IOException e) {
