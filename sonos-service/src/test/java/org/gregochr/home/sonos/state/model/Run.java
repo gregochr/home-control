@@ -22,6 +22,7 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.room.FavouritesCache;
@@ -165,6 +166,7 @@ final class Run {
         if (hubCapacity > 0) {
             service.seams.hubCapacity(hubCapacity);
         }
+        service.seams.observeRetries(loop.clock.ticker(), LinkTimings.production().reconcilePeriod().toNanos());
         oracle.note = world::log;
         oracle.anchored = () -> service.seams.anchor().map(id -> FakeIds.PLAYERS.indexOf(id.uuid()) + 1).orElse(null);
         oracle.named = () -> service.link.transport().topology().map(t -> t.players().stream()
@@ -191,6 +193,13 @@ final class Run {
                     dropped(args[0]);
                 }
                 // a queue of a few calls never holds one round of reads: only once it is widened has it caught up
+                if (method.getName().equals("topologyChanged")) {
+                    // whom the service has forgotten and tracked afresh with this grouping is asked of it first
+                    for (int p = 1; p <= World.PLAYERS; p++) {
+                        tell(p, service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1))));
+                    }
+                    oracle.lastGone();
+                }
                 if (method.getName().equals("topologyChanged") && hubCapacity == 0) {
                     oracle.topologyDropped = false;
                 }
@@ -777,17 +786,15 @@ final class Run {
         if (!members.containsAll(unknown) || unknown.stream().distinct().count() != unknown.size()) {
             fail("ENVELOPE " + resource, "unknown names " + unknown);
         }
+        service.seams.retryTooLong().ifPresent(why -> fail("RETRY-TOO-LONG", why));
         expected.forEach((member, verdict) -> {
             boolean named = unknown.contains(member);
-            if (!named) {
-                unknownSince.remove(resource + "." + member);
-            }
             judged++;
             if (verdict.label() == Oracle.Label.EITHER) {
                 ambiguous.merge(verdict.why(), 1L, Long::sum);
-            } else if (verdict.label() == Oracle.Label.KNOWN && named && awaitingASweep(resource + "." + member,
-                    member)) {
-                ambiguous.merge("eventing off: unknown until the next sweep or check reads it", 1L, Long::sum);
+            } else if (verdict.label() == Oracle.Label.KNOWN && named && dueAnswer(member)) {
+                ambiguous.merge("eventing off: a failed read's retry is still to come, or nobody has answered", 1L,
+                    Long::sum);
             } else if (verdict.label() == Oracle.Label.KNOWN && named) {
                 fail("UNKNOWN-ON-HEALTHY " + member, resource + "." + member + " is named unknown; " + unknown
                     + why(resource));
@@ -797,20 +804,22 @@ final class Run {
         });
     }
 
-    /** The members that are read for the household, or said from who has answered. */
-    private static final java.util.Set<String> SWEPT =
-        java.util.Set.of("coordinator", "members", "playersFound", "unresolved", "favourite", "apiDisabled");
-
-    /** Since when each has been named unknown on a healthy source, so far as it has been looked at. */
-    private final Map<String, Long> unknownSince = new java.util.HashMap<>();
-
     /**
-     * "With eventing switched off the periodic read is the source: known from read to read, so a change is told up to
-     * one sweep late" (ADR-0045): a failed read is a loss that the next one makes up, a minute at most.
+     * With eventing off a failed read of the grouping or the list is a loss, made up by "the anchor of the time,
+     * asked after the usual wait"; with no anchor, by "a read begun afterwards, from whichever player answers first".
      */
-    private boolean awaitingASweep(String what, String member) {
-        return !oracle.eventing && SWEPT.contains(member)
-            && loop.nanos() - unknownSince.computeIfAbsent(what, key -> loop.nanos()) <= 60_000_000_000L;
+    private boolean dueAnswer(String member) {
+        if (oracle.eventing || !java.util.Set.of("coordinator", "members", "playersFound", "unresolved", "favourite")
+                .contains(member)) {
+            return false;
+        }
+        if (service.seams.anchor().isEmpty()) {
+            return oracle.nobodyUsable();
+        }
+        long timeout = LinkTimings.production().callTimeout().toNanos();
+        return service.seams.retryPending(EventService.ZONE_GROUP_TOPOLOGY, loop.nanos(), timeout)
+            || (member.equals("favourite") || member.equals("unresolved"))
+                && service.seams.retryPending(EventService.CONTENT_DIRECTORY, loop.nanos(), timeout);
     }
 
     private final Map<String, Record> last = new java.util.HashMap<>();

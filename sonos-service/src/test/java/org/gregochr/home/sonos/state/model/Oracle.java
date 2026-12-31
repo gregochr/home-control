@@ -241,7 +241,7 @@ final class Oracle {
 
     private Verdict liveHousehold(Svc svc) {
         if (!eventing) {
-            return nobodyUsable() ? Verdict.UNKNOWN : Verdict.KNOWN;
+            return somebodyToRead() ? Verdict.KNOWN : Verdict.UNKNOWN;
         }
         Integer anchor = anchor(svc);
         return anchor == null ? Verdict.UNKNOWN : live(new Key(anchor, svc));
@@ -251,11 +251,6 @@ final class Oracle {
     Verdict of(Svc svc, int player) {
         Verdict live = household(svc) ? liveHousehold(svc) : live(new Key(player, svc));
         Source source = source(svc, player);
-        // eventing off: a read answered since the player was last said offline restores by the table's "a successful
-        // read begun after the loss", before a check has said the player is back
-        if (!eventing && !household(svc) && offline.contains(player) && !refusing.contains(player) && source.heard()) {
-            return Verdict.either("read since it was said offline, which health has not caught up with");
-        }
         if (live.label() == Label.UNKNOWN) {
             return Verdict.UNKNOWN;
         }
@@ -477,6 +472,18 @@ final class Oracle {
             }
             return;
         }
+        // "no read of the grouping restores it while that lasts"
+        if (!eventing && household(read.key.svc()) && !somebodyToRead()) {
+            return;
+        }
+        // "nor is a player's own source restored by a read of it while that player is not usable once the read's
+        // answers are in": this is told before the service has taken the answers in, so one said unusable now may be
+        // usable by then, and the source is left open
+        if (!eventing && !household(read.key.svc())
+            && (offline.contains(read.key.player()) || refusing.contains(read.key.player()))) {
+            source.doubt = "a read answered while its player was said unusable";
+            return;
+        }
         // no subscription to be live: "restored by a read begun after that", whatever was thought of the player
         if (!eventing) {
             restore(source, read.startStamp);
@@ -506,6 +513,7 @@ final class Oracle {
      */
     void status(int player, Boolean reachable, Boolean refuses) {
         boolean somebody = !nobodyUsable();
+        lastGone();
         boolean settled = false;
         if (reachable != null) {
             settled = contacted.add(player);
@@ -519,12 +527,15 @@ final class Oracle {
                 silenced(player, "offline");
             }
         }
-        // the service forgets a speaker that drops out of a topology, and says so by saying nothing of it
+        // the service forgets a speaker that drops out of a topology, and says so by saying nothing of it: what it
+        // had said of it goes too, and one named again is one not yet checked
         if (reachable == null) {
             contacted.remove(player);
+            offline.remove(player);
         }
         if (refuses == null) {
             apiAnswered.remove(player);
+            refusing.remove(player);
         } else {
             apiAnswered.add(player);
             if (!refuses) {
@@ -533,7 +544,7 @@ final class Oracle {
                 silenced(player, "refusing");
             }
         }
-        lastGone(somebody, settled);
+        lastGone();
         if (!somebody && !nobodyUsable()) {
             somebodySince = now.getAsLong();
         }
@@ -560,18 +571,29 @@ final class Oracle {
     }
 
     /**
-     * "Both household sources are lost at that moment", when there was somebody until now; "and so they are when none
-     * was ever reached, once each has been checked": the last of those the grouping names, checked or leaving.
+     * "Somebody to read from: a player that is usable, or one not yet checked. When the last of them goes (offline,
+     * asleep, refusing, gone, or found never to have been there) the grouping and the favourites are lost."
      */
-    private void lastGone(boolean somebody, boolean settled) {
-        if (nobodyUsable() && (somebody || settled && !everReached && contacted.containsAll(named.get()))) {
+    boolean somebodyToRead() {
+        for (int p : named.get()) {
+            if (!contacted.contains(p) || !offline.contains(p) && !refusing.contains(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Looks whether the last has gone since it last looked; said too when the grouping the service holds changes. */
+    void lastGone() {
+        boolean now = somebodyToRead();
+        if (hadSomebody && !now && !eventing) {
             lose(source(Svc.ZGT, 1), "no usable player left");
             lose(source(Svc.CD, 1), "no usable player left");
         }
-        everReached |= !nobodyUsable();
+        hadSomebody = now;
     }
 
-    private boolean everReached;
+    private boolean hadSomebody;
 
     /** The players the service's grouping names now, as taken from it. */
     java.util.function.Supplier<Set<Integer>> named = Set::of;
@@ -598,8 +620,6 @@ final class Oracle {
 
     /** The player is no longer in the household's topology: "asleep or gone". */
     void gone(int player) {
-        boolean somebody = !nobodyUsable();
-        boolean unchecked = !contacted.contains(player) && !departed.contains(player);
         for (Svc svc : Svc.values()) {
             ended(new Key(player, svc), "player gone");
         }
@@ -611,7 +631,7 @@ final class Oracle {
         offline.remove(player);
         refusing.remove(player);
         departed.add(player);
-        lastGone(somebody, unchecked);
+        lastGone();
     }
 
     // ---- the bound -------------------------------------------------------------

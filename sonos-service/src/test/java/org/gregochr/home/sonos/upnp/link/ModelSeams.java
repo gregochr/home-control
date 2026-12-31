@@ -3,9 +3,12 @@ package org.gregochr.home.sonos.upnp.link;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.http.HttpClient;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -116,6 +119,72 @@ public final class ModelSeams {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static final long SECOND = 1_000_000_000L;
+
+    private final Map<Object, Integer> failures = new HashMap<>();
+    private final Map<Object, long[]> due = new HashMap<>();
+    private final Map<Object, Optional<PlayerId>> anchorThen = new HashMap<>();
+    private String tooLong;
+
+    /**
+     * Watches the link's retries of failed reads, through the two maps it holds them in. The wait is worked out here
+     * (ADR-0045: "1 s, then doubled for each failure in a row, up to the sweep; an answer starts it over"), not taken
+     * from the link.
+     */
+    public void observeRetries(LongSupplier nanos, long sweepNanos) {
+        Object again = get(get(link, "core"), "again");
+        set(again, "waits", new HashMap<Object, Object>() {
+            @Override
+            public Object put(Object source, Object wait) {
+                failures.merge(source, 1, Integer::sum);
+                anchorThen.put(source, anchor());
+                return super.put(source, wait);
+            }
+
+            @Override
+            public Object remove(Object source) {
+                failures.remove(source);
+                return super.remove(source);
+            }
+        });
+        set(again, "waiting", new HashMap<Object, Object>() {
+            @Override
+            public Object put(Object source, Object ask) {
+                long wait = ((java.time.Duration) ModelSeams.get(ask, "wait")).toNanos();
+                long bound = Math.min(sweepNanos, SECOND << Math.min(failures.getOrDefault(source, 1) - 1, 9));
+                if (wait > bound) {
+                    tooLong = source + " waits " + wait / SECOND + " s after " + failures.get(source) + " failures";
+                }
+                due.put(source, new long[] {nanos.getAsLong() + wait});
+                anchorThen.put(source, anchor());
+                return super.put(source, ask);
+            }
+
+            @Override
+            public boolean remove(Object source, Object ask) {
+                boolean removed = super.remove(source, ask);
+                if (removed) {
+                    due.remove(source);
+                }
+                return removed;
+            }
+        });
+    }
+
+    /** A retry that was asked for later than the failures in a row allow, if there has been one. */
+    public Optional<String> retryTooLong() {
+        return Optional.ofNullable(tooLong);
+    }
+
+    /**
+     * Whether a retry of the household source is still to come, asked while the anchor was the one it is now: one
+     * that moved since is asked at once, and that answer, not the retry, is what was due.
+     */
+    public boolean retryPending(EventService source, long now, long callTimeoutNanos) {
+        long[] at = due.get(source);
+        return at != null && now <= at[0] + callTimeoutNanos && anchor().equals(anchorThen.get(source));
     }
 
     /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */
