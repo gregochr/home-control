@@ -10,6 +10,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.room.HomeState;
 import org.gregochr.home.sonos.room.RoomState;
 import org.junit.jupiter.api.Test;
@@ -203,6 +207,34 @@ class LossStories {
             run.loop.wall.back();
             run.oracle.clocksPutBack();
             run.pass(10, false);
+        });
+    }
+
+    /**
+     * Known fault (q): with eventing off a join works and the command's read that confirms it fails. The grouping is
+     * not stood by. Red on 503e87e0.
+     */
+    @Test
+    void aFailedConfirmingReadWithEventingOffLeavesTheGroupingUnknown() {
+        Run run = aJoinWhoseConfirmingReadFails();
+        assertThat(run.fault).isNull();
+        assertThat(unknownMembers(run.published("rooms/lounge"))).contains("coordinator", "members");
+    }
+
+    static Run aJoinWhoseConfirmingReadFails() {
+        return Run.story(5, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            run.expect(!run.oracle.eventing, "eventing was off");
+            run.judge.judge(false);
+            world.log("story: a join works, and the read that is to confirm it fails");
+            world.speaker(2).leader = 1;
+            world.speaker(1).mode = World.Mode.REFUSED;
+            CallResult<Topology> read = run.service.link.transport().readTopology(Wiring.id(1),
+                Deadline.after(run.loop.clock.ticker(), TestPatience.NETWORK));
+            world.speaker(1).mode = World.Mode.OK;
+            run.expect(!(read instanceof CallResult.Ok<Topology>), "the confirming read failed");
+            run.drain();
         });
     }
 
