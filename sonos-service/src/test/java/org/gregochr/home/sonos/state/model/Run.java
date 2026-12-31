@@ -1046,7 +1046,7 @@ final class Run {
         Oracle.Verdict own = oracle.of(Oracle.Svc.AV, p);
         Oracle.Verdict led = oracle.of(Oracle.Svc.AV, c);
         // "a group's shared members while a change of grouping may have been"; a member takes the coordinator's, and
-        // needs its own transport only where that is heard and contradicts. A room that leads itself by its own
+        // needs its own transport only where its last word contradicts. A room that leads itself by its own
         // transport needs that alone
         Oracle.Verdict shared = c != p ? topology.and(led) : led;
         // "while the topology and a player's own transport disagree about who leads, or the coordinator itself says it
@@ -1055,10 +1055,10 @@ final class Run {
         String said = oracle.heardUri.get(p);
         String headSaid = oracle.heardUri.get(c);
         boolean contradicts = said != null && (follows == null ? said.startsWith("x-rincon:") : !follows.equals(said));
-        if (contradicts && (c == p || own.label() == Oracle.Label.KNOWN)) {
+        // the member's last word counts whether or not its transport has been lost since: two words differ and it
+        // cannot be asked again yet. One that agrees, or none, leaves the coordinator's to stand
+        if (contradicts) {
             shared = shared.and(Oracle.Verdict.UNKNOWN);
-        } else if (contradicts && own.label() != Oracle.Label.UNKNOWN) {
-            shared = shared.and(Oracle.Verdict.either("grouping contradicted by an unsure word"));
         }
         if (c != p && headSaid != null && headSaid.startsWith("x-rincon:")) {
             shared = shared.and(Oracle.Verdict.UNKNOWN);
