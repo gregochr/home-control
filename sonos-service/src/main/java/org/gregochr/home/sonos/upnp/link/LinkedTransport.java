@@ -194,6 +194,11 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
         return tracked(player, () -> calls.outputFixed(player, deadline));
     }
 
+    /** Whether there is an address to call the player at: without one a call of it is not made. */
+    boolean addressable(PlayerId player) {
+        return cache.addressOf(player).isPresent();
+    }
+
     /** Says how to ask whether a source is counted lost: from any thread, holding no lock. */
     void readsLossesFrom(Predicate<Object> lost) {
         this.countedLost = lost;

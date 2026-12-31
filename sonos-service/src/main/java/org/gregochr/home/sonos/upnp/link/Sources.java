@@ -199,6 +199,16 @@ final class Sources {
     }
 
     /**
+     * A read of the household's could not be made of the player it was for: the anchor of the time is asked in its
+     * place, if there is one.
+     */
+    boolean askedOfTheAnchor(LinkKey key) {
+        Optional<LinkKey> instead = anchor.get().map(now -> new LinkKey(now, key.service()));
+        instead.ifPresent(ask);
+        return instead.isPresent();
+    }
+
+    /**
      * These players cannot be heard at all. Without eventing, when that leaves no player to read from, the grouping
      * and the favourites are lost with them: a read begun from now on restores them.
      */
