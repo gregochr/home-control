@@ -103,7 +103,7 @@ class ProjectionKnownTest {
         Catalogue.RoomEntry room = new Catalogue.RoomEntry(ResourceKey.of("room_1"), "id", FakeIds.player(1),
             "Room 1", null, 50, false, false);
         RoomState state = StateProjector.room(room,
-            new StateProjector.View(Catalogue.EMPTY, null, Map.of(), Map.of(), Set.of(), true, false), USABLE,
+            new StateProjector.View(Catalogue.EMPTY, null, Map.of(), Map.of(), Set.of(), true, false), USABLE, USABLE,
             StateProjector.Lookups.with(ArtIds.random(TestSettings.defaults().artRules())));
 
         assertThat(state.unknown().names()).contains("coordinator", "members");
@@ -111,7 +111,7 @@ class ProjectionKnownTest {
 
     @Test
     void aRoomFollowingASpeakerWithNoRoomOfItsOwnDoesNotStandByWhatItPlaysWhileTheGroupingIsNotKnown() {
-        RoomState state = StateProjector.room(ROOM, followingUnkeyed(true), USABLE,
+        RoomState state = StateProjector.room(ROOM, followingUnkeyed(true), USABLE, USABLE,
             StateProjector.Lookups.with(new ArtIds(new byte[32])));
 
         assertThat(state.unknown().names()).contains("playback", "source");

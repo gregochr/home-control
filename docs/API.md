@@ -498,6 +498,8 @@ settling).
   nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
 - Everything a speaker that is offline, refusing, asleep or gone held or played, until it is heard whole again (a
   read, or the first event of a new subscription).
+- While `online` is `false`: every member above, in that same report. A group member also names everything its group
+  plays while the coordinator is offline or refusing. `coordinator` and `members` follow the grouping alone.
 - While events are on, what a speaker's subscription covers is named whenever that subscription is not live (not yet
   granted, refused, run out, or granted and sending nothing), whatever has been read: the values are the latest read,
   and the names stay until the subscription is live and the source has been heard whole again.
@@ -1181,7 +1183,7 @@ bridge has been read in full on a new connection.
 | Field | Meaning |
 |---|---|
 | `id` | The bridge's hashed id; named in `unknown` until the first full read. |
-| `online` | Commands can work: the event stream has caught up, a catalogue exists, the bridge's identity checked out and it accepts the app key. False until the first catalogue exists. |
+| `online` | Commands can work: the event stream has caught up, a catalogue exists, the bridge's identity checked out and it accepts the app key. False until the first catalogue exists. While it is `false`, `on` (and on a room or zone `on`, `brightness`, `mirek` and `activeScene`) is named in `unknown`. |
 | `tlsFailed` | The bridge's certificate, pin or identity did not verify. The service never connects unverified. |
 | `keyRejected` | The bridge refused the service's app key (HTTP 401 or 403), so the key may have been revoked. It clears on the next successful call, up to about 30 seconds after the key is fixed. |
 | `on` | Whether the whole home is on; null if the bridge has no whole-home group. Named in `unknown` until the first full read. |

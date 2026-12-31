@@ -2,6 +2,8 @@ package org.gregochr.home.hue.catalogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -83,6 +85,29 @@ class StreamHeardTest {
 
         assertThat(group().unknown().names()).isEmpty();
         assertThat(home().unknown().names()).isEmpty();
+    }
+
+    @Test
+    void aReportThatSaysARoomIsOfflineStandsByNoneOfItsLightsWhateverTheStreamHasSaid() {
+        GroupState before = group();
+        // each can be told while the stream is still held, or ahead of its loss
+        List<Consumer<Boolean>> ways = List.of(service::keyRejected, service::tlsFailed,
+            offline -> service.online(!offline));
+
+        for (Consumer<Boolean> way : ways) {
+            way.accept(true);
+
+            assertThat(group().online()).isFalse();
+            assertThat(group().unknown().names()).containsExactly(GROUP);
+            assertThat(group().on()).isEqualTo(before.on());
+            assertThat(group().brightness()).isEqualTo(before.brightness());
+            assertThat(home().unknown().names()).containsExactly("on");
+
+            way.accept(false);
+
+            assertThat(group().unknown().names()).isEmpty();
+            assertThat(home().unknown().names()).isEmpty();
+        }
     }
 
     @Test

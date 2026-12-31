@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -23,6 +24,8 @@ import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** The rows of ADR-0045's table as a room and the household show them. */
 class SourceRowsRoomTest {
@@ -322,5 +325,64 @@ class SourceRowsRoomTest {
             null, null, null, TrackState.CLEARED, null, null, null, null, null));
 
         assertThat(unknown(ROOM_1)).contains("item", "streamTitle");
+    }
+
+    private static String[] everythingOfItsOwnAndItsGroups() {
+        return Stream.concat(Stream.of(PLAYED), Stream.of(RENDERED)).sorted().toArray(String[]::new);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, true"})
+    void aMemberThatCannotBeUsedStandsByNothingItsGroupPlaysBeforeAnyLossIsTold(boolean online, boolean refuses) {
+        pair();
+
+        sonos.statusOf(2, online, refuses);
+        sonos.statusChanged(2);
+
+        assertThat(room(ROOM_2).online()).isFalse();
+        assertThat(unknown(ROOM_2)).containsExactly(everythingOfItsOwnAndItsGroups());
+        assertThat(unknown(ROOM_1)).as("its coordinator is heard as before").isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, true"})
+    void aCoordinatorThatCannotBeUsedSpeaksForNobodyInTheSameReport(boolean online, boolean refuses) {
+        pair();
+        int before = sink.reports().size();
+
+        sonos.statusOf(1, online, refuses);
+        sonos.statusChanged(1);
+
+        assertThat(unknown(ROOM_1)).containsExactly(everythingOfItsOwnAndItsGroups());
+        assertThat(unknown(ROOM_2)).containsExactly(PLAYED);
+        assertThat(sink.reports().subList(before, sink.reports().size())).extracting(report -> report.resource())
+            .contains(ROOM_2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1", "2"})
+    void aReportAnotherPublisherMakesBeforeThePlayersLossIsToldStandsByNothing(int gone) {
+        pair();
+
+        sonos.statusOf(gone, false, false);
+        // the favourites are read on a thread of their own, which reports health as it is
+        states.favouritesLoaded(List.of(
+            new Favourite("FV:1", "Morning", FavouriteType.INSTANT_PLAY, STATION, "", null)));
+
+        ResourceId room = gone == 1 ? ROOM_1 : ROOM_2;
+        assertThat(room(room).online()).isFalse();
+        assertThat(unknown(room)).containsExactly(everythingOfItsOwnAndItsGroups());
+        if (gone == 1) {
+            assertThat(unknown(ROOM_2)).containsExactly(PLAYED);
+        }
+    }
+
+    @Test
+    void whereWhetherAPlayerCanBeUsedIsUnknownItsSourcesAloneSayWhatIsKnown() {
+        pair();
+
+        sonos.status(2, PlayerStatus.UNCONTACTED);
+
+        assertThat(unknown(ROOM_2)).containsExactly("apiDisabled", "online");
     }
 }

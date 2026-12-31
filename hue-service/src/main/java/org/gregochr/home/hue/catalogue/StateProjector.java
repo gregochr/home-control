@@ -33,9 +33,11 @@ final class StateProjector {
         Boolean on = grouped == null || grouped.on() == null ? null : grouped.on().on();
         Double brightness = grouped == null || grouped.dimming() == null ? null
             : round(grouped.dimming().brightness());
-        return GroupState.of(new GroupState.Said(Known.of(group.id()), online, Known.of(on).onlyIf(heard),
-            Known.of(brightness).onlyIf(heard), Known.of(mirek(group, view)).onlyIf(heard),
-            Known.of(activeScene(group, catalogue, view)).onlyIf(heard), Known.of(snapshotAt)));
+        // a report that says offline stands by no light, whether or not the stream has been said to be lost
+        boolean stood = heard && !online.isKnown(false);
+        return GroupState.of(new GroupState.Said(Known.of(group.id()), online, Known.of(on).onlyIf(stood),
+            Known.of(brightness).onlyIf(stood), Known.of(mirek(group, view)).onlyIf(stood),
+            Known.of(activeScene(group, catalogue, view)).onlyIf(stood), Known.of(snapshotAt)));
     }
 
     /**
@@ -74,7 +76,8 @@ final class StateProjector {
         List<String> unresolved = read ? catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct()
             .sorted().toList() : List.of();
         return HomeState.of(new HomeState.Said(Known.of(id).onlyIf(read), online, tlsFailed, keyRejected,
-            Known.of(on).onlyIf(read && heard), Known.of(unresolved).onlyIf(read && heard)));
+            Known.of(on).onlyIf(read && heard && !online.isKnown(false)),
+            Known.of(unresolved).onlyIf(read && heard)));
     }
 
     /**

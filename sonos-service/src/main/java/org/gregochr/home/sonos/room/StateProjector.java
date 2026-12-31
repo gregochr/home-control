@@ -61,11 +61,13 @@ final class StateProjector {
      *
      * @param room the room
      * @param view what the speakers and this service said
-     * @param status whether the room's player is online
+     * @param status whether the room's player is online, as this report says it
+     * @param leader the same of the room's coordinator
      * @param lookups what else the state is worked out with
      * @return the state
      */
-    static RoomState room(Catalogue.RoomEntry room, View view, PlayerStatus status, Lookups lookups) {
+    static RoomState room(Catalogue.RoomEntry room, View view, PlayerStatus status, PlayerStatus leader,
+            Lookups lookups) {
         if (room.sleeping()) {
             return RoomState.asleep(room.id());
         }
@@ -73,15 +75,19 @@ final class StateProjector {
         GroupingValue grouping = GroupingValue.of(view.catalogue(), view.topology(), room.player());
         PlayerParts own = view.parts().getOrDefault(room.player(), PlayerParts.EMPTY);
         boolean grouped = view.topology() != null && !view.topologyLost();
+        // a player this report calls unusable is stood by in nothing, whether or not its loss has been told yet
+        boolean usable = !status.saidUsable().isKnown(false);
+        boolean renders = usable && !own.heard().rcLost();
         // while the topology and a speaker's own transport disagree about who leads, neither is believed
-        boolean settled = !Following.contradicts(own.source(), own.avTransportUri(), room.player(), coordinator)
+        boolean settled = usable && !leader.saidUsable().isKnown(false)
+            && !Following.contradicts(own.source(), own.avTransportUri(), room.player(), coordinator)
             && view.parts().getOrDefault(coordinator, PlayerParts.EMPTY).source() != SourceKind.MEMBER
             && (grouped || coordinator.equals(room.player()));
         Loaded loaded = Loaded.of(view, coordinator, settled, lookups);
         return RoomState.of(new RoomState.Said(Known.of(room.id()), status.saidUsable(), status.refuses(),
             Known.of(grouping.coordinator()).onlyIf(grouped), Known.of(grouping.members()).onlyIf(grouped),
-            loaded.playback(), said(own.volume()).onlyIf(!own.heard().rcLost()),
-            said(own.muted()).onlyIf(!own.heard().rcLost()), said(own.fixedVolume()).onlyIf(!own.heard().rcLost()),
+            loaded.playback(), said(own.volume()).onlyIf(renders), said(own.muted()).onlyIf(renders),
+            said(own.fixedVolume()).onlyIf(renders),
             loaded.track(),
             loaded.source(), loaded.favouriteKey(view), loaded.item(), loaded.streamTitle(view),
             loaded.art(lookups.artIds())), MediaUris.key(loaded.mediaUri()));
@@ -96,7 +102,8 @@ final class StateProjector {
      * What a room's coordinator is loaded with.
      *
      * @param shared the coordinator's reported parts
-     * @param settled whether the room's transport and the topology agree about who leads
+     * @param settled whether the coordinator's word is the room's: both can be used, and the room's transport and
+     *                the topology agree about who leads
      * @param mediaUri the address loaded, a relay's mapped back to the favourite's own
      * @param played what the service last played on the coordinator, or null
      * @param playedNow whether that is what is still loaded
