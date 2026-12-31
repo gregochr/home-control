@@ -213,7 +213,8 @@ final class World {
 
     /** A change on a service of a speaker: every subscriber is told. */
     void changed(Speaker s, Oracle.Svc svc, boolean whole) {
-        if (!s.present || s.mode != Mode.OK) {
+        // a player that refuses its API's calls still sends its events
+        if (!s.present || s.mode == Mode.REFUSED || s.mode == Mode.SILENT) {
             return;
         }
         for (SpeakerSub sub : s.subs) {
@@ -237,7 +238,8 @@ final class World {
         Notify next = wire.stream().filter(n -> n.sub() == sub).findFirst().orElseThrow();
         wire.remove(next);
         Speaker s = speaker(next.key().player());
-        if (lose || !s.present || s.mode != Mode.OK) {
+        // one already on its way arrives however the player answers calls: only one gone from the network sends none
+        if (lose || !s.present) {
             log("NOTIFY lost " + next.key() + " seq " + next.seq());
             return;
         }

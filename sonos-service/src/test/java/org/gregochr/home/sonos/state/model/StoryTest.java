@@ -25,6 +25,7 @@ class StoryTest {
         for (EventService source : new EventService[] {EventService.RENDERING_CONTROL, EventService.AV_TRANSPORT}) {
             show("g " + source, aReadOfAnOfflinePlayerEveryAnswerOlderThanAFailedCheck(1, source));
         }
+        show("h", aFirstEventThatArrivesAfterItsPlayerWentOffline(1));
         show("g grouping", aGroupingReadWithNobodyLeftToReadFrom(1));
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
@@ -188,6 +189,38 @@ class StoryTest {
             run.pass(1, false);
             world.log("story: then offline=" + !run.reachable(gone.number) + " calls held=" + next.get() + " "
                 + run.published("rooms/" + World.roomKey(gone.number)));
+        });
+    }
+
+    /** Known fault (h), red on 72eb4910 and 821d41a4: a first event of a player that is not usable restores. */
+    @Test
+    void aFirstEventOfAPlayerThatIsNotUsableRestoresNothing() {
+        assertThat(aFirstEventThatArrivesAfterItsPlayerWentOffline(1).fault).isNull();
+    }
+
+    static Run aFirstEventThatArrivesAfterItsPlayerWentOffline(long seed) {
+        return Run.story(seed, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker gone = world.speaker(run.anchor() == 3 ? 2 : 3);
+            gone.boot++;
+            gone.subs.clear();
+            world.topologyChanged();
+            run.deliverAll();
+            run.oneByOne(120, () -> world.wire.stream().filter(n -> n.seq() == 0 && n.key().player() == gone.number
+                && (n.key().svc() == Oracle.Svc.AV || n.key().svc() == Oracle.Svc.RC)).count() == 2);
+            // held on their way until the player is offline
+            List<World.Notify> held = List.copyOf(world.wire);
+            world.wire.clear();
+            world.log("story: p" + gone.number + " is subscribed afresh, its first events on their way: "
+                + held.size());
+            gone.mode = World.Mode.REFUSED;
+            run.pass(60, false);
+            world.log("story: offline=" + !run.reachable(gone.number));
+            world.wire.addAll(held);
+            run.deliverAll();
+            run.pass(0, false);
+            world.log("story: then " + run.published("rooms/" + World.roomKey(gone.number)));
         });
     }
 

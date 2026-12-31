@@ -385,7 +385,9 @@ final class Oracle {
             }
         }
         // "the first event of a new subscription (SEQ 0) that arrived after the loss; not an ordinary event"
-        if (seq == 0 && (key.svc() == Svc.AV || key.svc() == Svc.RC) && live(key).label() == Label.KNOWN) {
+        // a first event of a player that is not usable gives its values and restores nothing
+        if (seq == 0 && (key.svc() == Svc.AV || key.svc() == Svc.RC) && live(key).label() == Label.KNOWN
+            && usable(key.player())) {
             restore(source(key.svc(), key.player()), stamp());
         }
     }
