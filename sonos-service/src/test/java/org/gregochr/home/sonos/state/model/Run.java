@@ -942,7 +942,7 @@ final class Run {
         expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.UNKNOWN);
         // the topology the service holds is not the last one served: who it has to have reached is not this list
-        if (state.playersFound() != players.size()) {
+        if (state.playersFound() != players.size() || !oracle.named.get().equals(java.util.Set.copyOf(players))) {
             expected.put("online", Oracle.Verdict.either("an older or newer topology than the last served"));
         }
         expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);

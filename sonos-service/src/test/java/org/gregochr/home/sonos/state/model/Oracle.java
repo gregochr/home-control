@@ -251,6 +251,11 @@ final class Oracle {
     Verdict of(Svc svc, int player) {
         Verdict live = household(svc) ? liveHousehold(svc) : live(new Key(player, svc));
         Source source = source(svc, player);
+        // eventing off: a read answered since the player was last said offline restores by the table's "a successful
+        // read begun after the loss", before a check has said the player is back
+        if (!eventing && !household(svc) && offline.contains(player) && !refusing.contains(player) && source.heard()) {
+            return Verdict.either("read since it was said offline, which health has not caught up with");
+        }
         if (live.label() == Label.UNKNOWN) {
             return Verdict.UNKNOWN;
         }
@@ -378,6 +383,11 @@ final class Oracle {
         }
         if (key.svc() == Svc.AV) {
             loaded(key.player(), event);
+            // "an event names it only if nothing of what plays was lost from the event's arrival to its telling", and
+            // one that lands on a lost source may be told after a read has made up for that loss: then it does not
+            if (seq != 0 && event.enqueued() != null && !source(Svc.AV, key.player()).heard()) {
+                originDoubted.add(key.player());
+            }
         }
         // "the first event of a new subscription (SEQ 0) that arrived after the loss; not an ordinary event"
         if (seq == 0 && (key.svc() == Svc.AV || key.svc() == Svc.RC) && live(key).label() == Label.KNOWN) {
@@ -501,6 +511,9 @@ final class Oracle {
             settled = contacted.add(player);
             departed.remove(player);
             if (reachable) {
+                if (settled || offline.contains(player)) {
+                    answeringSince.put(player, now.getAsLong());
+                }
                 offline.remove(player);
             } else if (offline.add(player)) {
                 silenced(player, "offline");
@@ -525,6 +538,9 @@ final class Oracle {
             somebodySince = now.getAsLong();
         }
     }
+
+    /** Since when each player has last been there to ask: nothing is overdue for the time it was not. */
+    private final Map<Integer, Long> answeringSince = new HashMap<>();
 
     /** When there was last somebody to ask again after nobody. */
     private long somebodySince;
@@ -627,6 +643,9 @@ final class Oracle {
         // "restored by a read begun after that, from whichever player answers first": one that answers is read
         if (!eventing && household(svc) && source.lossWhy.equals("no usable player left")) {
             since = Math.max(since, somebodySince);
+        }
+        if (!household(svc)) {
+            since = Math.max(since, answeringSince.getOrDefault(player, 0L));
         }
         return now.getAsLong() - since > wait ? source.name + " lost by " + source.lossWhy + ", failures="
             + source.failures : null;
