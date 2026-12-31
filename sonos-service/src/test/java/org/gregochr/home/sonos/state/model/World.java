@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.upnp.link.LinkTimings;
 import org.gregochr.home.sonos.testing.SoapAnswers;
 
 /**
@@ -114,6 +115,7 @@ final class World {
     void restarted(Oracle fresh) {
         oracle = fresh;
         served = null;
+        listRead = -1;
         reading.clear();
         renewTimeouts.clear();
         broken.clear();
@@ -472,6 +474,7 @@ final class World {
             begun.periodic = full || action.equals("Browse");
             reading.put(key, begun);
         }
+        long sentNanos = loop.nanos();
         if (main) {
             run.hook("sent " + action + " " + s.number);
         }
@@ -498,6 +501,11 @@ final class World {
             serve(new Served(asked, boots, leaders));
         }
         readProgress(key, action, full, failed);
+        // the whole list was asked and answered inside the call's time, by the latest answer the household has given
+        if (full && action.equals("GetZoneGroupState") && !failed && served != null && asked == served.stamp()
+            && loop.nanos() - sentNanos < LinkTimings.production().callTimeout().toNanos()) {
+            listRead = asked;
+        }
         if (mode == Mode.SILENT) {
             throw fail(new HttpTimeoutException("silent"));
         }
@@ -512,6 +520,9 @@ final class World {
         }
         return ok(body);
     }
+
+    /** The stamp of the latest answer a full read of the grouping took in time. */
+    long listRead = -1;
 
     private final Map<Integer, Event> lastMedia = new HashMap<>();
     private final Map<Oracle.Key, Boolean> broken = new HashMap<>();

@@ -353,6 +353,7 @@ final class Oracle {
             return;
         }
         if (key.svc() == Svc.AV) {
+            originRaced.remove(key.player());
             // ADR-0045: any event of a player that is not usable gives its values and vouches for nothing, the
             // queue's source included: that waits for the next event a usable player names it by
             if (usable(key.player())) {
@@ -364,11 +365,6 @@ final class Oracle {
                 if (event.enqueued() != null) {
                     namedWhileUnusable.add(key.player());
                 }
-            }
-            // "an event names it only if nothing of what plays was lost from the event's arrival to its telling", and
-            // one that lands on a lost source may be told after a read has made up for that loss: then it does not
-            if (seq != 0 && event.enqueued() != null && !source(Svc.AV, key.player()).heard()) {
-                originDoubted.add(key.player());
             }
         }
         // "the first event of a new subscription (SEQ 0) that arrived after the loss; not an ordinary event"
@@ -396,6 +392,9 @@ final class Oracle {
 
     Read readStarts(Key key) {
         Source source = source(key.svc(), key.player());
+        if (key.svc() == Svc.AV) {
+            originRaced.remove(key.player());
+        }
         source.inFlight++;
         Verdict live = household(key.svc()) ? liveHousehold(key.svc()) : live(key);
         return new Read(key, stamp(), live, delivered.getOrDefault(key, 0L), anchor(key.svc()));
@@ -412,12 +411,6 @@ final class Oracle {
         note.accept("model: read end " + source.name + " ok=" + ok + " atStart=" + read.liveAtStart.label()
             + " offline=" + offline + (household(read.key.svc()) ? " asked=p" + read.key.player() + " anchor=p"
                 + anchor(read.key.svc()) : ""));
-        if (!ok && read.key.svc() == Svc.ZGT && !read.periodic) {
-            // the table loses on "a failed read of the topology": whether one that only chose a household, or
-            // checked a speaker, is such a read it does not say
-            source.doubt = "a failed read that is not the periodic one";
-            return;
-        }
         if (!ok) {
             source.failures++;
             if (household(read.key.svc())) {

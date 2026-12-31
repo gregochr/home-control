@@ -1001,6 +1001,12 @@ final class Run {
         expected.put("unresolved", topology.and(favouritesVerdict()));
         expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.UNKNOWN);
+        // the list the household is judged over must catch up: once a full read has taken the latest answer in and the
+        // grouping is vouched for, it names whom that answer named
+        if (topology == Oracle.Verdict.KNOWN && !oracle.topologyDropped && world.listRead == world.served.stamp()
+            && !oracle.named.get().equals(java.util.Set.copyOf(served))) {
+            fail("STALE-HOUSEHOLD", "the household holds " + oracle.named.get() + " though " + served + " were read");
+        }
         expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
