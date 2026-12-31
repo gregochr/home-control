@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import org.gregochr.home.hue.catalogue.Catalogue;
+import org.gregochr.home.hue.catalogue.Snapshot;
+
 /** A story told by hand: turns, one at each wait of the loop, in place of the script's steps; nothing is drawn. */
 final class HueStory {
 
@@ -63,6 +66,13 @@ final class HueStory {
 
     void toldOf(int value) {
         run.bridge.change(value, true);
+    }
+
+    /** A thread has counted a loss and not yet delivered it when a command's snapshot publishes. */
+    void publishBetweenCountAndTelling() {
+        run.life.seams.countALoss();
+        Catalogue.Group group = run.life.catalogue.catalogue().orElseThrow().rooms().getFirst();
+        run.life.catalogue.snapshotTaken(group, new Snapshot(run.clock.instant(), Map.of()));
     }
 
     void dropStream() {

@@ -27,9 +27,17 @@ final class HueService {
             }
         }));
         catalogue.start();
+        life.catalogue = catalogue;
         BridgeStatusListener listener = proxy(BridgeStatusListener.class, (method, args) -> {
+            // a loss is taken in once the listener has returned from being told of those counted when it was called
+            long counted = method.getName().equals("streamLost") ? life.seams.losses() : 0;
             method.invoke(catalogue, args);
+            life.takenIn = Math.max(life.takenIn, counted);
             String name = method.getName();
+            if (name.equals("lossesCountedBy")) {
+                // wiring, made while the service is built: nothing is told and nothing can fall in
+                return;
+            }
             boolean flag = args != null && args[0] instanceof Boolean;
             run.told(name, flag ? " " + args[0] : "");
         });

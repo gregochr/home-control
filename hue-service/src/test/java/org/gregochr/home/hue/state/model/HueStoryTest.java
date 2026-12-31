@@ -23,7 +23,8 @@ class HueStoryTest {
     public static void main(String[] args) {
         HueStoryTest stories = new HueStoryTest();
         for (Runnable story : List.<Runnable>of(stories::aCorrectionIsNotToldAsKnownWhileTheReadThatFoundItGoesOn,
-                stories::aReadWhoseCatchUpIsRefusedIsStillShown)) {
+                stories::aReadWhoseCatchUpIsRefusedIsStillShown,
+                stories::aReportMadeBeforeACountedLossIsToldStandsByNothing)) {
             try {
                 story.run();
                 System.out.println("STORY green");
@@ -109,6 +110,23 @@ class HueStoryTest {
 
         assertThat(shown).isNotEmpty();
         assertThat(values(shown)).isNotEqualTo(values(corrected));
+    }
+
+    /** Known fault (j)'s shape for the stream. Red on 64199f9b: a command's report stands by the lights. */
+    @Test
+    void aReportMadeBeforeACountedLossIsToldStandsByNothing() {
+        Map<String, String> before = new LinkedHashMap<>();
+        Map<String, String> told = new LinkedHashMap<>();
+        HueStory.tell(run -> {
+            run.turn(() -> before.putAll(run.said("on")));
+            run.turn(() -> {
+                run.publishBetweenCountAndTelling();
+                told.putAll(run.said("on"));
+            });
+        });
+
+        assertThat(before.values()).isNotEmpty().noneMatch(said -> said.endsWith("unknown"));
+        assertThat(told.values()).isNotEmpty().allMatch(said -> said.endsWith("unknown"));
     }
 
     private static List<String> values(Map<String, String> said) {

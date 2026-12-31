@@ -58,6 +58,7 @@ final class HueOracle {
      */
     void published(String resource, Record before, Record now) {
         offlineStandsByNothing(resource, now);
+        lossStandsByNothing(resource, now);
         if (before == null || toldSinceRead || !run.life.correcting()) {
             return;
         }
@@ -67,6 +68,20 @@ final class HueOracle {
             if (was != null && is != null && !was.equals(is) && !unknownOf(before).contains(member)
                     && !unknownOf(now).contains(member)) {
                 failNow("CORRECTION-TOLD-AS-KNOWN " + member, resource + "." + member + " " + was + " -> " + is);
+            }
+        }
+    }
+
+    /** No report stands by what the stream feeds while a loss of it is counted and not yet taken in (ADR-0045). */
+    private void lossStandsByNothing(String resource, Record state) {
+        if (Boolean.TRUE.equals(component(state, "gone")) || run.life.seams == null
+                || run.life.seams.losses() == run.life.takenIn) {
+            return;
+        }
+        for (String member : members(state).contains("tlsFailed") ? List.of("on", "unresolved")
+                : List.of("on", "brightness", "mirek", "activeScene")) {
+            if (!unknownOf(state).contains(member)) {
+                failNow("STOOD-BY-LOST " + member, resource + "." + member + " is stood by, a loss not yet taken in");
             }
         }
     }

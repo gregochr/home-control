@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.sonos.room.HomeState;
+import org.gregochr.home.sonos.room.RoomState;
 import org.junit.jupiter.api.Test;
 
 /** A loss counted and not yet told, or told late: nothing it covers may be stood by. */
@@ -121,6 +122,42 @@ class LossStories {
             world.changed(anchor, Oracle.Svc.CD, true);
             world.deliver(0, false, false);
             run.pass(60, false);
+        });
+    }
+
+    /**
+     * Known fault f98, eventing off: a read of the grouping asked of a player is still waiting when the player leaves;
+     * it then fails with no call made and counts the grouping as lost, though the anchor has just read it. Red on
+     * c7d332b0.
+     */
+    @Test
+    void aDepartedPlayersLateReadDoesNotLoseTheGrouping() {
+        AtomicReference<RoomState> said = new AtomicReference<>();
+        aDepartedPlayersRead(said);
+        assertThat(said.get().unknown().names()).doesNotContain("coordinator", "members");
+    }
+
+    static Run aDepartedPlayersRead(AtomicReference<RoomState> said) {
+        // seed 5: no address speakers can reach, so eventing is off and the reads are the source
+        return Run.story(5, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            int anchor = run.anchor();
+            World.Speaker goes = world.speaker(anchor == 1 ? 2 : 1);
+            run.drain();
+            run.call(goes.number);
+            world.log("story: p" + goes.number + " leaves before the read asked of it has run");
+            goes.listed = false;
+            run.call(anchor);
+            while (run.loop.ready() > 1) {
+                run.loop.run(1);
+            }
+            RoomState read = (RoomState) run.published("rooms/" + World.roomKey(anchor));
+            run.expect(!read.unknown().names().contains("coordinator"), "the anchor's read made the grouping known");
+            world.log("story: the grouping is read without it; now its own read runs");
+            run.drain();
+            said.set((RoomState) run.published("rooms/" + World.roomKey(anchor)));
+            run.expect(!goes.listed && said.get() != null, "the player left");
         });
     }
 }

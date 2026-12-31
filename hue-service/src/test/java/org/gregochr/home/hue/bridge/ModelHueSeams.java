@@ -64,6 +64,27 @@ public final class ModelHueSeams {
         }
     }
 
+    /** How often the stream has been counted lost, told to the listener or not. */
+    public long losses() {
+        return health.losses();
+    }
+
+    /**
+     * The first half of saying a loss, as a thread has made it when another publishes before it is delivered: the
+     * loss is counted and nothing is told.
+     */
+    public void countALoss() {
+        try {
+            Field notices = BridgeHealth.class.getDeclaredField("notices");
+            notices.setAccessible(true);
+            Method lost = BridgeNotices.class.getDeclaredMethod("lost");
+            lost.setAccessible(true);
+            lost.invoke(notices.get(health));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public void stop() {
         loop.close();
     }

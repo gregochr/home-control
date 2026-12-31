@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.state.model;
 
+import org.gregochr.home.hue.catalogue.CatalogueService;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +30,9 @@ final class Life {
     boolean keyAnswered;
     /** Whether a change of the connection has been told: caught up, lost, or online or not. */
     boolean connectionTold;
+    CatalogueService catalogue;
+    /** As many losses of the stream as the listener has taken in. */
+    long takenIn;
     boolean everRead;
 
     /** Starts one of the monitor's background reads, unless one of its name is still going. */
