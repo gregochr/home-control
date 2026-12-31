@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -36,6 +37,11 @@ final class Sources {
     /** Asked outside this object's lock; empty when no player is, so every loss counts. */
     private volatile Supplier<Optional<PlayerId>> anchor = Optional::empty;
 
+    /** Asked outside this object's lock: it takes the health's own. */
+    private volatile BooleanSupplier somebodyLeft = () -> true;
+    /** As {@link #somebodyLeft}: whether one player can be read from. */
+    private volatile Predicate<PlayerId> usable = player -> true;
+
     Sources(ListenerHub hub, TopologyCache cache) {
         this.hub = hub;
         this.cache = cache;
@@ -57,6 +63,25 @@ final class Sources {
     /** Says which player's subscriptions tell of the grouping and the favourites. */
     void anchor(Supplier<Optional<PlayerId>> current) {
         this.anchor = current;
+    }
+
+    /** Says how to tell whether there is still a player to read from, and whether one player can be read from. */
+    void readsFrom(BooleanSupplier players, Predicate<PlayerId> player) {
+        this.somebodyLeft = players;
+        this.usable = player;
+    }
+
+    /**
+     * Whether a read of the grouping can be stood by: with eventing its subscription says so, without it only while
+     * there is somebody left to read from.
+     */
+    boolean mayBeHeard() {
+        return eventing || somebodyLeft.getAsBoolean();
+    }
+
+    /** As {@link #mayBeHeard()}, for a read of one player's own source: without events only while it is usable. */
+    boolean mayBeHeard(PlayerId player) {
+        return eventing || usable.test(player);
     }
 
     /**

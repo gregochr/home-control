@@ -56,10 +56,10 @@ folder (docs/API.md, "External consumers' pacts").
 One job cannot hold the whole PIT run, so CI runs it as parallel shards (`PIT — <shard>`), each with the same
 `pit` profile (mutators, 85% threshold, exclusions, threads) and its own threshold check. A final job named exactly
 `Mutation testing (PIT)` (the required check) fails unless every shard succeeded, or the change was docs-only.
-Today there is one shard per module, except `hue-service` and `sonos-service`, which are split (hue in two, sonos in four):
+Today there is one shard per module, except `hue-service` and `sonos-service`, which are split (hue in two, sonos in five):
 `platform-core`, `platform-spring-boot-starter`, `deck-adapter` (one shard, since step 5a), `admin-app` (one shard, since 8a),
 `music-service` (one shard, since 12.3b.1), `history` (one shard, since 13b.1a), `hue-service-bridge`, `hue-service-rest`, `sonos-service-upnp`,
-`sonos-service-link`, `sonos-service-rest` and `sonos-service-command`. Each runs
+`sonos-service-link`, `sonos-service-rest`, `sonos-service-relay` and `sonos-service-command`. Each runs
 `./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
 `./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.
 
@@ -95,7 +95,8 @@ matrix entry in `ci.yml`.
 | hue-service-rest | `-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*` |
 | sonos-service-upnp | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*` |
 | sonos-service-link | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.*` |
-| sonos-service-rest | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.*` |
+| sonos-service-rest | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.* -Dpit.excludedClasses.extra3=org.gregochr.home.sonos.relay.* -Dpit.excludedClasses.extra4=org.gregochr.home.sonos.device.*` |
+| sonos-service-relay | `-Dpit.targetClasses=org.gregochr.home.sonos.relay.*,org.gregochr.home.sonos.device.*` |
 | sonos-service-command | `-Dpit.targetClasses=org.gregochr.home.sonos.command.*` |
 
 Excluding `bridge` (rather than listing the other packages) means a later package lands in "rest" by itself.
@@ -104,7 +105,9 @@ Excluding `bridge` (rather than listing the other packages) means a later packag
 seam first exist. `upnp.link` (SSDP and GENA, step 4b) is the slow, network-heavy part and has its own shard from
 then on, so `sonos-service-upnp` excludes it and `sonos-service-link` targets only it (added in 4b). `sonos-service-rest`
 excludes `upnp.*`, which includes `upnp.link`, and `command.*`, which has its own shard (`sonos-service-command`: with
-it, "rest" took 37 minutes and once hit the job's 45), so every class lands in exactly one shard. The `sonos-service` `pit` profile sets `home.test.patience=3` for the mutation runs.
+it, "rest" took 37 minutes and once hit the job's 45). It also excludes `relay.*` and `device.*`, which have their own
+shard (`sonos-service-relay`: with them, "rest" was 3205 mutations in 40 minutes and then hit the 45), so every class
+lands in exactly one shard, and a new package lands in "rest". The `sonos-service` `pit` profile sets `home.test.patience=3` for the mutation runs.
 
 ## How a change is made
 

@@ -78,7 +78,8 @@ final class FullReads {
                 return;
             }
             told.update(player, report.get());
-            apply(key, losses, certain && sources.live(key), report.get());
+            // looked at once the answers are noted, as for the grouping (readTopology)
+            apply(key, losses, certain && sources.live(key) && sources.mayBeHeard(player), report.get());
         }
     }
 
@@ -91,7 +92,8 @@ final class FullReads {
             return;
         }
         again.answered(key);
-        if (certain && sources.live(key)) {
+        // looked at once the answer is noted: a player that goes from here on is a loss counted since the read began
+        if (certain && sources.live(key) && sources.mayBeHeard()) {
             sources.topologyRead(key, losses, before);
         }
     }

@@ -49,19 +49,32 @@ class PlayerHealthUnusableTest {
     }
 
     @Test
+    void aPlayerGoingWhileAnotherIsUncheckedLeavesSomebodyUntilThatOneFails() {
+        online(ONE);
+        health.track(TWO);
+        List<String> told = toldUnusable();
+
+        health.hardFailure(ONE, health.mark(ONE));
+        assertThat(told).containsExactly("1");
+        health.hardFailure(TWO, health.mark(TWO));
+
+        assertThat(told).containsExactly("1", "1 last");
+    }
+
+    @Test
     void theLastUsablePlayerLeavingTheTopologyLeavesNobody() {
         online(ONE);
         health.track(TWO);
         List<String> told = toldUnusable();
 
-        health.retain(Set.of(ONE));
+        health.follow(Set.of(ONE));
         assertThat(told).as("one that nobody read from").containsExactly("1");
-        health.retain(Set.of());
+        health.follow(Set.of());
 
         assertThat(told).containsExactly("1", "1 last");
     }
 
-    /** The loss is said again, of what is lost already. */
+    /** The first loss there is: nothing was lost while the other was unchecked. */
     @Test
     void theLastUncheckedPlayerLeavingOnlyUnusableOnesLeavesNobody() {
         online(ONE);
@@ -69,7 +82,7 @@ class PlayerHealthUnusableTest {
         health.hardFailure(ONE, health.mark(ONE));
         List<String> told = toldUnusable();
 
-        health.retain(Set.of(ONE));
+        health.follow(Set.of(ONE));
 
         assertThat(told).containsExactly("1 last");
     }
@@ -81,7 +94,7 @@ class PlayerHealthUnusableTest {
         health.hardFailure(ONE, health.mark(ONE));
         List<String> told = toldUnusable();
 
-        health.retain(Set.of(ONE));
+        health.follow(Set.of(ONE));
 
         assertThat(told).containsExactly("1 last");
     }
@@ -94,7 +107,7 @@ class PlayerHealthUnusableTest {
         health.hardFailure(ONE, health.mark(ONE));
         List<String> told = toldUnusable();
 
-        health.retain(Set.of(ONE, TWO));
+        health.follow(Set.of(ONE, TWO));
 
         assertThat(told).containsExactly("1");
     }
@@ -105,7 +118,7 @@ class PlayerHealthUnusableTest {
         health.track(ONE);
         List<String> told = toldUnusable();
 
-        health.retain(Set.of(TWO));
+        health.follow(Set.of(TWO));
 
         assertThat(told).containsExactly("1");
     }
@@ -157,7 +170,7 @@ class PlayerHealthUnusableTest {
         online(TWO);
         List<String> told = toldUnusable();
 
-        health.retain(Set.of(ONE));
+        health.follow(Set.of(ONE));
 
         assertThat(told).containsExactly("1");
     }
@@ -195,7 +208,7 @@ class PlayerHealthUnusableTest {
         online(ONE);
         List<String> told = toldUnusable();
 
-        health.retain(Set.of(ONE));
+        health.follow(Set.of(ONE));
 
         assertThat(told).isEmpty();
     }

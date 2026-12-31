@@ -41,8 +41,8 @@ a loss of the sources it covers, and reads restore nothing until an event has be
 | Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by reconciliation, said before any corrected value; going offline, however it happens, which says the stream is lost ahead of saying offline, and which ends a caught-up stream that is still held | a full read finished on the present connection, still held and not told to reconnect, even if offline was said while it ran; one on a connection that going offline has ended restores nothing |
 | Sonos AVTransport of a player (what is played) | its subscription is live, same SID, `SEQ` without a gap | a `SEQ` gap (a wrap, a duplicate or an old one is none); a renewal given up (the retry timed out, refused, 412, unreachable, the API disabled) or granted after the lease ended, not a first try that times out; a new SID; an oversized or unreadable NOTIFY; a dropped, refused or silent subscription; the player silent to two checks in a row (one changes nothing), offline, refusing, asleep or gone; changes dropped because a listener queue overflowed | a successful read begun after the loss, with the subscription live before and after it, or the first event of a new subscription (`SEQ` 0) that arrived after the loss; not an ordinary event, which may hold only what changed |
 | Sonos RenderingControl of a player (`volume`, `muted`, `fixedVolume`) | as AVTransport | as AVTransport; it takes nothing from what is played | as AVTransport |
-| Sonos topology (`coordinator`, `members`, `playersFound`, which hangs on this alone, `unresolved`, which hangs on this and the favourites, and the shared members of a group) | the anchor's subscription is live and the read its last event asked for succeeded | as AVTransport, on the anchor's subscription; a failed read of the topology; with eventing off, the last usable player stopping being usable, or, where none was ever reached, the last of them being checked | a topology from a read begun after the loss, with the subscription live |
-| Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription is live and the last read of the list succeeded | as AVTransport, on the anchor's subscription; a failed read of the list; with eventing off, the last usable player stopping being usable, or, where none was ever reached, the last of them being checked | the list from a read begun after the loss, with the subscription live. A list read is always shown; only its certainty depends on this |
+| Sonos topology (`coordinator`, `members`, `playersFound`, which hangs on this alone, `unresolved`, which hangs on this and the favourites, and the shared members of a group) | the anchor's subscription is live and the read its last event asked for succeeded | as AVTransport, on the anchor's subscription; a failed read of the topology; with eventing off, the last player that was usable or not yet checked ceasing to be either | a topology from a read begun after the loss, with the subscription live |
+| Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription is live and the last read of the list succeeded | as AVTransport, on the anchor's subscription; a failed read of the list; with eventing off, the last player that was usable or not yet checked ceasing to be either | the list from a read begun after the loss, with the subscription live. A list read is always shown; only its certainty depends on this |
 | A Sonos household's or room's `online` and `apiDisabled` | enough players have answered a check to say it: one usable or refusing says it, "none" needs every player to have answered. A player no longer heard is known to be offline | a player that had answered leaving the topology and coming back | the next answer |
 | `relay` | the relay has given its status | (never lost) | the first status |
 | `eventsSilent` | at least one subscription is held, live or known to be silent | no subscription being left | the next subscription |
@@ -92,15 +92,18 @@ The tests of the rows:
   before the event was applied, the event's older words have gone over the read's: that is a loss like any other,
   counted and read afresh.
 - **With eventing switched off** the periodic read is the source: known from read to read, so a change is told up to one
-  sweep late. Only then is that enough, and only while there is somebody to read from: when the last usable player stops
-  being usable (offline, asleep, refusing or gone) the grouping and the favourites are lost at that moment, and so they
-  are when none was ever reached, once each has been checked. A read
+  sweep late. Only then is that enough, and only while there is somebody to read from: a player that is usable, or one
+  not yet checked. When the last of them goes (offline, asleep, refusing, gone, or found never to have been there) the
+  grouping and the favourites are lost at that moment, no read of the grouping restores it while that lasts, and a read
   begun afterwards, from whichever player answers first, restores them. While another player is usable nothing is lost:
-  the next sweep reads it there, and a failed read is a loss. Values never change.
+  the next sweep reads it there, and a failed read is a loss. Nor is a player's own
+  source restored by a read of it while that player is not usable once the read's answers are in. Values never change.
 - A player whose leader changed in the topology is asked once what it is loaded with, and the sweep asks any member whose
   own word contradicts the topology.
 - A search that has ended with no household to follow has found nothing, and knows it: `playersFound` 0 and `online`
   false are said.
+- A first topology that names no room is said as it was last read, `playersFound` 0, like a search that found nothing: there
+  is no player whose going could lose it.
 - The construction keeps the rule: each member is a `Known` (said or not, carrying the value shown either way), each
   state type has one builder that must be given every member, and `unknown` is derived from them, so the two cannot
   disagree.
