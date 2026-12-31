@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.sonos.upnp.link.LinkTimings;
+
 /**
  * The reference model, written from the table of ADR-0045 (and the planning rulings of 2026-12-29), not from the
  * code. It is fed only with what happens at the network and in the world, and answers, for a member of a resource,
@@ -48,6 +50,8 @@ final class Oracle {
         long restoredAt = -1;
         long lostNanos;
         String doubt;
+        /** When the doubt ends of itself. */
+        long doubtUntil = Long.MAX_VALUE;
         String lossWhy = "never heard";
         /** Failures in a row of full reads of it (ruling 5), and when the last read of it was answered. */
         int failures;
@@ -261,7 +265,7 @@ final class Oracle {
         if (live.label() == Label.UNKNOWN) {
             return Verdict.UNKNOWN;
         }
-        if (source.doubt != null) {
+        if (source.doubt != null && now.getAsLong() <= source.doubtUntil) {
             return Verdict.either(source.doubt);
         }
         if (!source.heard()) {
@@ -272,6 +276,9 @@ final class Oracle {
 
     // ---- subscriptions -------------------------------------------------------
 
+    /** The subscriptions whose last SUBSCRIBE was refused and which have had no grant since. */
+    final Set<Key> refusedSubscribe = new java.util.HashSet<>();
+
     /** A SUBSCRIBE's grant has reached the service. */
     void granted(Key key, String token, String sid, long leaseSeconds, long sentAt) {
         Sub sub = new Sub();
@@ -281,6 +288,7 @@ final class Oracle {
         sub.leaseEnd = sentAt + leaseSeconds * SECOND;
         subs.put(key, sub);
         sub.grantedStamp = stamp();
+        refusedSubscribe.remove(key);
         lose(key, "new subscription");
         replay(sid);
     }
@@ -468,6 +476,7 @@ final class Oracle {
         if (overtaken) {
             if (!source.heard()) {
                 source.doubt = "read overtaken by an event";
+                source.doubtUntil = Long.MAX_VALUE;
             }
             return;
         }
@@ -480,6 +489,7 @@ final class Oracle {
         if (!eventing && read.key.svc() == Svc.ZGT && !read.periodic) {
             if (!source.heard()) {
                 source.doubt = "a read that is not the periodic one";
+                source.doubtUntil = Long.MAX_VALUE;
             }
             return;
         }
@@ -505,6 +515,11 @@ final class Oracle {
         } else if (!source.heard() && read.liveAtStart.label() != Label.UNKNOWN
             && after.label() != Label.UNKNOWN) {
             source.doubt = "read while the subscription was not yet sure";
+            // no longer than the wait for the grant's first event: by then it has spoken or is silent
+            Integer owner = household(read.key.svc()) ? anchor(read.key.svc()) : Integer.valueOf(read.key.player());
+            Sub waited = owner == null ? null : subs.get(new Key(owner, read.key.svc()));
+            source.doubtUntil = (waited == null ? now.getAsLong() : waited.grantedAt)
+                + LinkTimings.production().initialEventWait().toNanos();
         }
     }
 
@@ -686,6 +701,7 @@ final class Oracle {
         offline.remove(player);
         refusing.remove(player);
         departed.add(player);
+        refusedSubscribe.removeIf(key -> key.player() == player);
         lastGone();
     }
 

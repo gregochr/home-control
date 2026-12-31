@@ -356,6 +356,9 @@ final class World {
             }
             return new FakeHttp.Answer(200, Map.of("SID", granted.sid, "TIMEOUT", "Second-" + lease), "");
         }
+        if (asked && run.service.seams.current(token)) {
+            oracle.refusedSubscribe.add(key);
+        }
         return refusal(s, answer);
     }
 

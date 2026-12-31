@@ -39,6 +39,12 @@ final class HueBridge implements HueNet.Server {
         }
     }
 
+    /** Has what that bridge has. */
+    void take(HueBridge other) {
+        resources.removeAll();
+        other.resources.forEach(r -> resources.add(r.deepCopy()));
+    }
+
     boolean healthy() {
         return mode == Mode.OK && failReads == 0 && !slowRead;
     }

@@ -61,7 +61,17 @@ final class HueRun implements Waiter, Scheduler {
     }
 
     static HueRun play(long seed, List<HueScript.Step> steps, boolean interleaved, boolean logging) {
-        HueRun run = new HueRun(seed, steps, interleaved, logging);
+        HueRun run = played(new HueRun(seed, steps, interleaved, logging));
+        if (interleaved && run.fault() == null) {
+            // what the bridge really has, as a service that never missed anything reports it
+            HueRun witness = new HueRun(seed, List.of(), false, false);
+            witness.bridge.take(run.bridge);
+            run.oracle.agrees(played(witness).life.reported);
+        }
+        return run;
+    }
+
+    private static HueRun played(HueRun run) {
         run.swallowed = Swallowed.watch();
         try {
             do {

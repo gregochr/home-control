@@ -140,6 +140,25 @@ final class HueOracle {
         overdue(heard, online);
     }
 
+    /** At the settled end every member a state stands by is what the bridge really has. */
+    void agrees(Map<String, Object> truth) {
+        for (Map.Entry<String, Object> entry : run.life.reported.entrySet()) {
+            Record state = (Record) entry.getValue();
+            Record real = (Record) truth.get(entry.getKey());
+            if (real == null || Boolean.TRUE.equals(component(state, "gone"))) {
+                continue;
+            }
+            for (String member : members(state)) {
+                if (!List.of("id", "unknown", "snapshotAt", "gone").contains(member)
+                        && !unknownOf(state).contains(member)
+                        && !java.util.Objects.equals(component(state, member), component(real, member))) {
+                    failNow("WRONG-AS-KNOWN " + member, entry.getKey() + "." + member + " is "
+                        + component(state, member) + " and the bridge has " + component(real, member));
+                }
+            }
+        }
+    }
+
     private void envelope(String resource, Record state) {
         List<String> unknown = unknownOf(state);
         if (!members(state).containsAll(unknown) || unknown.stream().distinct().count() != unknown.size()) {

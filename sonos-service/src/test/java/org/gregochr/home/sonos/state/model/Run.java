@@ -746,6 +746,55 @@ final class Run {
         judge(true);
         if (!judgedSettled) {
             fail("NEVER-QUIET", "the settled end was never judged");
+        } else if (interleaved && fault == null) {
+            compareWithSpeakers();
+        }
+    }
+
+    /** At the settled end every member a room stands by is what the speaker really has. */
+    private void compareWithSpeakers() {
+        for (World.Speaker speaker : world.speakers) {
+            Object published = service.reports.latest().get(SonosKinds.room(ResourceKey.of(
+                World.roomKey(speaker.number))));
+            if (!(published instanceof RoomState state)) {
+                continue;
+            }
+            World.Speaker leader = world.speaker(speaker.leader);
+            Map<String, Object> real = new LinkedHashMap<>();
+            real.put("coordinator", World.roomKey(leader.number));
+            real.put("members", world.speakers.stream().filter(x -> x.leader == leader.number)
+                .map(x -> World.roomKey(x.number)).collect(java.util.stream.Collectors.toSet()));
+            real.put("volume", speaker.volume);
+            real.put("muted", speaker.muted);
+            real.put("fixedVolume", false);
+            real.put("playback", leader.playing ? "PLAYING" : "PAUSED");
+            real.put("source", switch (leader.media) {
+                case RADIO_FAV -> "radio";
+                case HTTP_STREAM -> "stream";
+                case QUEUE_FAV, QUEUE_OWN -> "queue";
+                case EMPTY -> "none";
+            });
+            real.put("favourite", switch (leader.media) {
+                case RADIO_FAV -> "radio_one";
+                case QUEUE_FAV -> world.secondFavourite ? "playlist_two" : null;
+                default -> null;
+            });
+            Map<String, Object> said = new LinkedHashMap<>();
+            said.put("coordinator", state.coordinator());
+            said.put("members", state.members() == null ? null : java.util.Set.copyOf(state.members()));
+            said.put("volume", state.volume());
+            said.put("muted", state.muted());
+            said.put("fixedVolume", state.fixedVolume());
+            said.put("playback", state.playback());
+            said.put("source", state.source());
+            said.put("favourite", state.favourite());
+            List<String> unknown = state.unknown() == null ? List.of() : state.unknown().names();
+            real.forEach((member, value) -> {
+                if (!unknown.contains(member) && !java.util.Objects.equals(value, said.get(member))) {
+                    fail("WRONG-AS-KNOWN " + member, World.roomKey(speaker.number) + "." + member + " is "
+                        + said.get(member) + " and the speaker has " + value);
+                }
+            });
         }
     }
 
@@ -950,27 +999,23 @@ final class Run {
         Oracle.Verdict topology = oracle.of(Oracle.Svc.ZGT, p);
         Oracle.Verdict own = oracle.of(Oracle.Svc.AV, p);
         Oracle.Verdict led = oracle.of(Oracle.Svc.AV, c);
-        // "a group's shared members while a change of grouping may have been"; a member takes the coordinator's. A
-        // member that is not heard itself is open: it "takes the coordinator's members", and what it played is named
-        // a coordinator's own words are its own whatever the grouping: only a member takes another's
-        Oracle.Verdict shared = c != p ? topology.and(led)
-            : led.and(topology.label() == Oracle.Label.KNOWN ? Oracle.Verdict.KNOWN
-                : Oracle.Verdict.either("the coordinator's own room while the grouping is unsure"));
-        if (c != p && own.label() != Oracle.Label.KNOWN) {
-            shared = shared.and(Oracle.Verdict.either("member unheard of a heard group"));
-        }
+        // "a group's shared members while a change of grouping may have been"; a member takes the coordinator's, and
+        // needs its own transport only where that is heard and contradicts. A room that leads itself by its own
+        // transport needs that alone
+        Oracle.Verdict shared = c != p ? topology.and(led) : led;
         // "while the topology and a player's own transport disagree about who leads, or the coordinator itself says it
         // follows another, they are unknown"
         String follows = c == p ? null : "x-rincon:" + FakeIds.PLAYERS.get(c - 1);
         String said = oracle.heardUri.get(p);
         String headSaid = oracle.heardUri.get(c);
-        boolean disagrees = said != null && (follows == null ? said.startsWith("x-rincon:") : !follows.equals(said))
-            || headSaid != null && headSaid.startsWith("x-rincon:");
-        Oracle.Verdict settledGroup = Oracle.Verdict.KNOWN;
-        if (disagrees) {
-            settledGroup = own.label() == Oracle.Label.KNOWN && topology.label() == Oracle.Label.KNOWN
-                ? Oracle.Verdict.UNKNOWN : Oracle.Verdict.either("grouping contradicted by an unsure word");
-            shared = shared.and(settledGroup);
+        boolean contradicts = said != null && (follows == null ? said.startsWith("x-rincon:") : !follows.equals(said));
+        if (contradicts && (c == p || own.label() == Oracle.Label.KNOWN)) {
+            shared = shared.and(Oracle.Verdict.UNKNOWN);
+        } else if (contradicts && own.label() != Oracle.Label.UNKNOWN) {
+            shared = shared.and(Oracle.Verdict.either("grouping contradicted by an unsure word"));
+        }
+        if (c != p && headSaid != null && headSaid.startsWith("x-rincon:")) {
+            shared = shared.and(Oracle.Verdict.UNKNOWN);
         }
         Oracle.Verdict rendering = oracle.of(Oracle.Svc.RC, p);
         String uri = oracle.heardUri.get(c);
@@ -1048,13 +1093,13 @@ final class Run {
             expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
             expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
         }
-        boolean subscribed = oracle.subs.keySet().stream()
-            .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN && !oracle.offline.contains(key.player())
-                && !oracle.refusing.contains(key.player())
-                // "asleep or gone": nothing is held of a player that the grouping names no more
-                && oracle.named.get().contains(key.player()));
-        expected.put("eventsSilent", subscribed ? Oracle.Verdict.KNOWN
-            : Oracle.Verdict.either("no subscription heard, refused ones may still say silent"));
+        // "unknown until a subscription exists, and again when none is left"; one refused and to be tried again may
+        // still say silent. With eventing off there is none to wait for, and it is known
+        boolean held = oracle.subs.keySet().stream().anyMatch(key -> oracle.named.get().contains(key.player()));
+        boolean retrying = oracle.refusedSubscribe.stream().anyMatch(key -> oracle.named.get().contains(key.player()));
+        expected.put("eventsSilent", !oracle.eventing || held ? Oracle.Verdict.KNOWN
+            : retrying ? Oracle.Verdict.either("no subscription held, a refused one is to be tried again")
+            : Oracle.Verdict.UNKNOWN);
         expected.put("relay", Oracle.Verdict.UNKNOWN);
         expect(state, "household/home", expected);
     }
