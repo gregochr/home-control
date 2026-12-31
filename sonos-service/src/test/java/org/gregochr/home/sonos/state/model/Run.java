@@ -936,7 +936,10 @@ final class Run {
 
     private void judgeHome(HomeState state) {
         Oracle.Verdict topology = oracle.of(Oracle.Svc.ZGT, 1);
-        List<Integer> players = List.copyOf(world.served.boots().keySet());
+        List<Integer> served = List.copyOf(world.served.boots().keySet());
+        // the household's flags are said of the players the service has read of; a served one it has not is no
+        // player of its yet. That the list it holds catches up with the served one is checked on its own.
+        List<Integer> players = oracle.named.get().isEmpty() ? served : List.copyOf(oracle.named.get());
         boolean usable = players.stream().anyMatch(p -> oracle.contacted.contains(p) && !oracle.offline.contains(p)
             && !oracle.refusing.contains(p));
         boolean refusing = players.stream().anyMatch(oracle.refusing::contains);
@@ -950,10 +953,6 @@ final class Run {
         expected.put("unresolved", topology.and(favouritesVerdict()));
         expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.UNKNOWN);
-        // the topology the service holds is not the last one served: who it has to have reached is not this list
-        if (state.playersFound() != players.size() || !oracle.named.get().equals(java.util.Set.copyOf(players))) {
-            expected.put("online", Oracle.Verdict.either("an older or newer topology than the last served"));
-        }
         expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
