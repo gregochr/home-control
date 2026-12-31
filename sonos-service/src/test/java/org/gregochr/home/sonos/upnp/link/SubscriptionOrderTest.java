@@ -164,6 +164,11 @@ class SubscriptionOrderTest {
             }
 
             @Override
+            public long lost(LinkKey key) {
+                return Sources.NOT_COUNTED;
+            }
+
+            @Override
             public void silenceChanged() {
                 silences.incrementAndGet();
             }
