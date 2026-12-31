@@ -6,9 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +22,6 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.DeviceListener;
-import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Losses;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.FavouritesCache;
@@ -44,8 +41,8 @@ import org.gregochr.home.sonos.testing.ZoneXml;
 /**
  * The whole link over three fake speakers, with eventing off unless asked for, driven by what they answer and by the
  * clock. With eventing on each speaker grants every subscription and sends its first event, as a real one does. The
- * link handles an event on the listener's own thread, after the answer to it, so what follows from events is waited
- * for.
+ * listener has threads of its own, so the link's executor is then {@link LossRig.Gate}: nothing runs under a
+ * submitter's locks, and the test's thread drains it once the listener has handed over what it answered.
  */
 final class NobodyLeftRig implements AutoCloseable {
 
@@ -65,6 +62,7 @@ final class NobodyLeftRig implements AutoCloseable {
         .sorted(Comparator.comparing(number -> FakeIds.player(number).hashed())).toList();
     final SonosLink link;
     private final boolean events;
+    private final LossRig.Gate gate;
     /** The subscriptions whose first event has been sent, by callback. */
     private final Set<String> greeted = new HashSet<>();
 
@@ -75,14 +73,7 @@ final class NobodyLeftRig implements AutoCloseable {
     private NobodyLeftRig(boolean events) {
         this(rig -> rig.numbers.forEach(rig::answers), TestTimings.of(TestPatience.SOCKET, Duration.ofSeconds(2),
             Duration.ofSeconds(1), Duration.ofMinutes(5)), events);
-        if (events) {
-            awaitTheHousehold();
-        }
         assertThat(named()).isEmpty();
-    }
-
-    private void awaitTheHousehold() {
-        Eventually.await("the household to be heard", () -> named().isEmpty());
     }
 
     static NobodyLeftRig withEvents() {
@@ -96,6 +87,8 @@ final class NobodyLeftRig implements AutoCloseable {
 
     private NobodyLeftRig(Consumer<NobodyLeftRig> script, LinkTimings timings, boolean events) {
         this.events = events;
+        // with no listener threads, each task runs where it is submitted
+        gate = new LossRig.Gate(!events);
         script.accept(this);
         if (events) {
             numbers.forEach(number -> LossSpeaker.grants(speaker(number), "uuid:FAKE-SID-" + number));
@@ -106,7 +99,7 @@ final class NobodyLeftRig implements AutoCloseable {
             Optional.of(InetAddress.getLoopbackAddress()).filter(address -> events), target -> Optional.empty(),
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), List.of(), timings,
             TestPatience.SOCKET, Optional.empty());
-        link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, Runnable::run, channel,
+        link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, gate, channel,
             new SpeakerAddresses(), address -> ports.contains(address.getPort()));
         RoomStates states = new RoomStates(link.transport(), sink,
             TestSettings.pinned(Map.of(), Map.of()), StateLock.plain());
@@ -134,6 +127,7 @@ final class NobodyLeftRig implements AutoCloseable {
 
     @Override
     public void close() {
+        gate.open();
         link.close();
         speakers.forEach(FakeSpeaker::close);
     }
@@ -180,18 +174,17 @@ final class NobodyLeftRig implements AutoCloseable {
         pass(Duration.ofSeconds(30));
     }
 
-    /** The speaker answers again; with eventing on, this returns once the household is heard of it. */
     void comesBack(int number) {
         answers(number);
         pass(Duration.ofSeconds(30));
-        if (events) {
-            awaitTheHousehold();
-        }
     }
 
+    /** Passes the time a second at a time, leaving nothing waiting and no event half handled after each. */
     void pass(Duration time) {
+        gate.drain();
         for (long second = 0; second < time.toSeconds(); second++) {
             scheduler.advance(Duration.ofSeconds(1));
+            gate.drain();
             if (events) {
                 numbers.forEach(this::greets);
             }
@@ -200,16 +193,10 @@ final class NobodyLeftRig implements AutoCloseable {
 
     /** The speaker sends the first event of each subscription made of it since it was last looked at. */
     private void greets(int number) {
-        for (FakeSpeaker.Recorded request : speaker(number).requests()) {
-            String callback = request.headers().get("callback");
-            if (request.method().equals("SUBSCRIBE") && callback != null && greeted.add(callback)) {
-                Set<EventService> asked = EnumSet.noneOf(EventService.class);
-                Arrays.stream(EventService.values())
-                    .filter(service -> request.path().equals(GenaClient.path(service))).forEach(asked::add);
-                LossSpeaker.sendsFirstEvents(speaker(number), link.eventPort(), "uuid:FAKE-SID-" + number, "1", 20,
-                    asked);
-            }
-        }
+        LossSpeaker.greets(speaker(number), link.eventPort(), "uuid:FAKE-SID-" + number, greeted, () -> {
+            Eventually.await("the event to be handed over", link::listenerIdle);
+            gate.drain();
+        });
     }
 
     long asks(int number, String action) {

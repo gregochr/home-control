@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
@@ -97,6 +98,23 @@ public final class LossSpeaker {
             String body = bodies.get(service);
             assertThat(post(speaker, port, service, sid, 0, body.length(), body)).as("%s", service).isEqualTo(200);
         });
+    }
+
+    /**
+     * The speaker sends the first event of each subscription made of it since it was last looked at, one at a time,
+     * with {@code handled} run after each.
+     */
+    static void greets(FakeSpeaker speaker, int port, String sid, Set<String> greeted, Runnable handled) {
+        for (FakeSpeaker.Recorded request : speaker.requests()) {
+            String callback = request.headers().get("callback");
+            if (request.method().equals("SUBSCRIBE") && callback != null && greeted.add(callback)) {
+                Set<EventService> asked = EnumSet.noneOf(EventService.class);
+                Arrays.stream(EventService.values())
+                    .filter(service -> request.path().equals(GenaClient.path(service))).forEach(asked::add);
+                sendsFirstEvents(speaker, port, sid, "1", 20, asked);
+                handled.run();
+            }
+        }
     }
 
     /** An event of what plays, naming what the queue was filled from. */
