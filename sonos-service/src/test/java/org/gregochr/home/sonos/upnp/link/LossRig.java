@@ -162,6 +162,8 @@ final class LossRig implements AutoCloseable {
     final FakeSpeaker speaker = FakeSpeaker.start();
     final SonosLink link;
     final RoomStates states;
+    /** Reads on the thread that asks: the poll is not started, so a test asks for it. */
+    final FavouritesCache favourites;
     /** Art ids are keyed with a secret of the run, so they are numbered in the order they appear. */
     private final List<String> arts = new ArrayList<>();
 
@@ -197,11 +199,12 @@ final class LossRig implements AutoCloseable {
         states = new RoomStates(link.transport(), sink,
             TestSettings.pinned(Map.of(), Map.of("invented_pin", "0123456789abcdef")), StateLock.plain());
         link.transport().addListener(states);
-        link.transport().addListener(new FavouritesCache(Runnable::run, link.transport()::favourites,
+        favourites = new FavouritesCache(Runnable::run, link.transport()::favourites,
             clock.ticker(), TestPatience.SOCKET,
             () -> states.favourites().reading(link::favouritesLive,
                 link::favouritesLosses,
-                link::favouritesHeard, link::favouritesRead)));
+                link::favouritesHeard, link::favouritesRead));
+        link.transport().addListener(favourites);
         states.start();
         link.start();
         advance(Duration.ofSeconds(1));

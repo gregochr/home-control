@@ -68,8 +68,14 @@ final class LinkCore {
             .map(Player::id).toList());
     }
 
+    /** Asked by a browse as it begins and as it ends: a no counts the list lost if it was heard. */
     boolean favouritesLive() {
-        return anchorId().filter(id -> sources.live(new LinkKey(id, EventService.CONTENT_DIRECTORY))).isPresent();
+        boolean live = anchorId().filter(id -> sources.live(new LinkKey(id, EventService.CONTENT_DIRECTORY)))
+            .isPresent();
+        if (!live) {
+            sources.aListIsBrowsedUnheard();
+        }
+        return live;
     }
 
     /** A list not read while its subscription is live is asked for again, as any other source is. */

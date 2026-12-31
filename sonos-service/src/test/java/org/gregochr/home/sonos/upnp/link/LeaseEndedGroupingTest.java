@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -19,6 +20,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.Losses;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.HomeState;
@@ -241,6 +243,92 @@ class LeaseEndedGroupingTest {
 
         assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
         assertThat(rig.room().unknown().names()).doesNotContain("coordinator", "members");
+    }
+
+    /** A browse under no live subscription may rest on a look that is soon out of date: it asks, once. */
+    @Test
+    void aListLeftUncertainByALapseIsKnownAgainSoonAfterTheClockIsPutBack() {
+        knowsTheGrouping();
+        lapse();
+        browseForItsEvent();
+        assertThat(rig.home().unknown().names()).contains("unresolved");
+        rig.clock.jumpTo(rig.clock.instant().minus(Duration.ofHours(1)));
+
+        rig.advance(Duration.ofSeconds(2));
+
+        assertThat(rig.home().unknown().names()).doesNotContain("unresolved");
+        assertThat(rig.room().unknown().names()).doesNotContain("favourite");
+    }
+
+    @Test
+    void aLapseThatNoSubscriptionAnswersBrowsesAHandfulOfTimesAndThePollOnceEach() {
+        knowsTheGrouping();
+        LossSpeaker.subscriptions(rig.speaker, new FakeSpeaker.Answer(500, "", Map.of()));
+        long browses = requests("Browse");
+        lapse();
+
+        browseForItsEvent();
+        rig.advance(Duration.ofSeconds(30));
+
+        // the event's, the one the listeners make at the loss, and the one asked for
+        assertThat(requests("Browse")).isEqualTo(browses + 3);
+        rig.favourites.request();
+        rig.advance(Duration.ofSeconds(20));
+        assertThat(requests("Browse")).as("the poll, and nothing after it").isEqualTo(browses + 4);
+        assertThat(rig.home().unknown().names()).contains("unresolved");
+    }
+
+    @Test
+    void aBrowseWithSubscriptionsRefusedFromTheStartCountsNoLossAndAsksNothingMore() {
+        rig = coupled(speaker -> LossSpeaker.subscriptions(speaker, new FakeSpeaker.Answer(500, "", Map.of())));
+        rig.gate.drain();
+
+        browsedOnceWithNothingCounted();
+    }
+
+    @Test
+    void aBrowseOfASilentSubscriptionCountsNoLossAndAsksNothingMore() {
+        rig = coupled(speaker -> { });
+        rig.advance(Duration.ofSeconds(15));
+        assertThat(rig.home().eventsSilent()).isTrue();
+
+        browsedOnceWithNothingCounted();
+    }
+
+    private void browsedOnceWithNothingCounted() {
+        long browses = requests("Browse");
+        long losses = rig.link.favouritesLosses();
+
+        rig.favourites.request();
+        rig.advance(Duration.ofSeconds(20));
+
+        assertThat(rig.link.favouritesLosses()).isEqualTo(losses);
+        assertThat(requests("Browse")).isEqualTo(browses + 1);
+    }
+
+    private void browseForItsEvent() {
+        String body = Fixtures.text("propertyset/propertyset-contentdirectory.xml").strip();
+        assertThat(LossSpeaker.post(rig.speaker, rig.link.eventPort(), EventService.CONTENT_DIRECTORY, SID, 1,
+            body.length(), body)).isEqualTo(200);
+        Eventually.await("the event to be handed over", rig.link::listenerIdle);
+        rig.gate.drain();
+    }
+
+    /** With no anchor no subscription speaks for the list, as for the grouping. */
+    @Test
+    void aBrowseThatEndsWithNoAnchorCountsTheListLost() {
+        knowsTheGrouping();
+        Consumer<CallResult<List<Favourite>>> browse = rig.states.favourites().reading(rig.link::favouritesLive,
+            rig.link::favouritesLosses, rig.link::favouritesHeard, rig.link::favouritesRead);
+        long losses = rig.link.favouritesLosses();
+        rig.speaker.always("GetVolume", new FakeSpeaker.Reset());
+        assertThat(rig.link.transport().volume(FakeIds.player(1),
+            Deadline.after(rig.clock.ticker(), TestPatience.NETWORK))).isInstanceOf(CallResult.Unreachable.class);
+
+        browse.accept(new CallResult.Ok<>(List.of()));
+
+        assertThat(rig.link.favouritesLosses()).isEqualTo(losses + 1);
+        rig.speaker.always("GetVolume", new FakeSpeaker.Answer(200, Fixtures.text("soap/volume.xml")));
     }
 
     @Test
