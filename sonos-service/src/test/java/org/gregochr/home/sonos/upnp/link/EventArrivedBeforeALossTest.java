@@ -87,7 +87,7 @@ class EventArrivedBeforeALossTest {
     }
 
     private Lane.Event arrives(long seq) {
-        return sink.received(new Lane.Event("uuid:FAKE-SID-1", seq, LossSpeaker.playingFrom("x-fake:station")));
+        return new Lane.Event("uuid:FAKE-SID-1", seq, LossSpeaker.playingFrom("x-fake:station"), sink.losses());
     }
 
     private void told() {

@@ -233,11 +233,12 @@ final class SubscriptionBook {
             return Optional.empty();
         }
         Lane lane = entry.lane;
+        Lane.Event arrived = lane.stamped(event);
         Runnable deliver = switch (entry.state) {
-            case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
-            case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
-                : lane.hold(event) ? lane::gap : () -> { };
-            default -> () -> lane.offer(event);
+            case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(arrived) : null;
+            case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(arrived)
+                : held(lane, arrived);
+            default -> () -> lane.offer(arrived);
         };
         if (deliver == null) {
             return Optional.empty();
@@ -256,6 +257,14 @@ final class SubscriptionBook {
                 silenceChanged.run();
             }
         });
+    }
+
+    /** Holds an event of a SID a renewal may grant; one the held have no room for is a loss, counted at once. */
+    private static Runnable held(Lane lane, Lane.Event event) {
+        if (lane.hold(event)) {
+            lane.gap();
+        }
+        return () -> { };
     }
 
     /** The line for a silence that just ended (nothing to run if it did not), decided under the lock. */

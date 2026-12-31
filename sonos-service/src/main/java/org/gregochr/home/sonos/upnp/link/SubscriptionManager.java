@@ -242,7 +242,8 @@ final class SubscriptionManager {
                 Lane lane = book.absent(entry);
                 owner.lost(entry.key);
                 lane.discard();
-                after.add(lane::close);
+                // closed under the lock: what was decided before this cannot be applied after what replaces it
+                lane.close();
                 if (wasSilent) {
                     after.add(book.silence().ended(entry.key));
                     after.add(owner::silenceChanged);
@@ -396,7 +397,7 @@ final class SubscriptionManager {
         }
         // here, not with what runs later: a gap in what was held is a loss, of this subscription and not the next
         lane.discard();
-        after.add(lane::close);
+        lane.close();
         if (retry) {
             renewals.retryLater(entry, answer, after);
         } else if (book.removeSilent(entry.key)) {

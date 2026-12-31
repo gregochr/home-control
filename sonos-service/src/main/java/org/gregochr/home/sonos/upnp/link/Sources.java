@@ -114,15 +114,25 @@ final class Sources {
         return unheard.contains(source(key));
     }
 
-    /** A change on this source may have been missed. */
-    void lost(LinkKey key) {
+    /** What {@link #lost} says of a loss that did not count. */
+    static final long NOT_COUNTED = -1;
+
+    /**
+     * A change on this source may have been missed.
+     *
+     * @return how often the source has now been lost, or {@link #NOT_COUNTED}
+     */
+    long lost(LinkKey key) {
+        long now = NOT_COUNTED;
         if (counts(key)) {
             synchronized (this) {
                 count(source(key));
                 tell(key);
+                now = losses(key);
             }
             askTheNewAnchor(key);
         }
+        return now;
     }
 
     /**

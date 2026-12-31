@@ -33,8 +33,10 @@ interface SubscriptionOwner {
      * arrive between the two: it only marks, and asks for reads without making one.
      *
      * @param key the player and service
+     * @return how often its source has now been lost, or {@link Sources#NOT_COUNTED}
      */
-    default void lost(LinkKey key) {
+    default long lost(LinkKey key) {
+        return Sources.NOT_COUNTED;
     }
 
     /** A subscription became silent, or stopped being so. */

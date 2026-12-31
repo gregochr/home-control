@@ -109,8 +109,9 @@ final class SubHarness implements AutoCloseable {
             }
 
             @Override
-            public void lost(LinkKey key) {
+            public long lost(LinkKey key) {
                 lost.add(key);
+                return Sources.NOT_COUNTED;
             }
 
             @Override

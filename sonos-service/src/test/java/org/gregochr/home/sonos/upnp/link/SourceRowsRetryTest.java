@@ -65,7 +65,7 @@ class SourceRowsRetryTest {
             new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
         CompletableFuture<Void> running = CompletableFuture.runAsync(() -> reads.read(av));
         rig.speaker(1).awaitRequest();
-        lane.offer(event(0));
+        lane.offer(lane.stamped(event(0)));
         if (lostInBetween) {
             rig.sources.lost(av);
         }

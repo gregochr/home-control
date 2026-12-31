@@ -48,8 +48,8 @@ final class EventProcessor {
     Lane.Sink sinkFor(LinkKey key) {
         return new Lane.Sink() {
             @Override
-            public Lane.Event received(Lane.Event event) {
-                return new Lane.Event(event.sid(), event.seq(), event.body(), sources.losses(key));
+            public long losses() {
+                return sources.losses(key);
             }
 
             @Override

@@ -53,6 +53,8 @@ class SubscriptionLossOrderTest {
     private volatile Thread other;
     /** Whether {@link #meanwhile} waits for a gap, and not for the first loss. */
     private boolean atTheGap;
+    /** Run once, straight after the next loss is counted. */
+    private volatile Runnable afterLoss;
     /** Holds the lane at an event after its first, so that what follows waits in it. */
     private final CountDownLatch applying = new CountDownLatch(1);
     private volatile boolean holdApply;
@@ -89,28 +91,7 @@ class SubscriptionLossOrderTest {
 
             @Override
             public Lane.Sink sinkFor(LinkKey of) {
-                Lane.Sink real = processor.sinkFor(of);
-                return new Lane.Sink() {
-                    @Override
-                    public Lane.Event received(Lane.Event event) {
-                        return real.received(event);
-                    }
-
-                    @Override
-                    public void apply(Lane.Event event) {
-                        if (holdApply) {
-                            holdApply = false;
-                            awaitRelease();
-                        }
-                        real.apply(event);
-                    }
-
-                    @Override
-                    public void gap() {
-                        sendMeanwhile();
-                        real.gap();
-                    }
-                };
+                return heldSink(processor.sinkFor(of));
             }
 
             @Override
@@ -123,15 +104,46 @@ class SubscriptionLossOrderTest {
             }
 
             @Override
-            public void lost(LinkKey of) {
+            public long lost(LinkKey of) {
                 if (!atTheGap) {
                     sendMeanwhile();
                 }
-                rig.sources.lost(of);
+                long now = rig.sources.lost(of);
+                Runnable then = afterLoss;
+                afterLoss = null;
+                if (then != null) {
+                    then.run();
+                }
+                return now;
             }
 
             @Override
             public void silenceChanged() {
+            }
+        };
+    }
+
+    /** The processor's sink, held where a test asks, and sending what waits for a gap. */
+    private Lane.Sink heldSink(Lane.Sink real) {
+        return new Lane.Sink() {
+            @Override
+            public long losses() {
+                return real.losses();
+            }
+
+            @Override
+            public void apply(Lane.Event event) {
+                if (holdApply) {
+                    holdApply = false;
+                    awaitRelease();
+                }
+                real.apply(event);
+            }
+
+            @Override
+            public void gap() {
+                sendMeanwhile();
+                real.gap();
             }
         };
     }
@@ -186,11 +198,14 @@ class SubscriptionLossOrderTest {
         speaker.always(FakeSpeaker.subscribe(PATH), SubHarness.granted(sid, 1800));
     }
 
+    private RoomState room() {
+        return sink.latest().values().stream().filter(RoomState.class::isInstance).map(RoomState.class::cast)
+            .findFirst().orElseThrow();
+    }
+
     private void assertStoodBy() {
-        RoomState room = sink.latest().values().stream().filter(RoomState.class::isInstance)
-            .map(RoomState.class::cast).findFirst().orElseThrow();
         assertThat(rig.sources.unheard(key)).isFalse();
-        assertThat(room.unknown().names()).doesNotContain("item", "playback");
+        assertThat(room().unknown().names()).doesNotContain("item", "playback");
     }
 
     @Test
@@ -302,6 +317,118 @@ class SubscriptionLossOrderTest {
             LinkRig.atOnce(ignored -> { })).read(key);
 
         assertStoodBy();
+    }
+
+    @Test
+    void anotherSidsEventThrownAwayAtTheGrantIsNoLossOfThisSubscription() throws InterruptedException {
+        manager.sync(Map.of(), Set.of());
+        CountDownLatch gate = new CountDownLatch(1);
+        speaker.once(FakeSpeaker.subscribe(PATH), new FakeSpeaker.Held(gate, SubHarness.granted(SID, 1800)));
+        Thread asking = Thread.ofPlatform().start(() -> manager.ensure(key, speaker.address(), 1));
+        WatchingReports.awaitTrue("the SUBSCRIBE", () -> subscribes().size() == 2);
+        names(NEXT_SID, 0);
+        names(SID, 0);
+
+        gate.countDown();
+
+        joined(asking);
+        assertStoodBy();
+    }
+
+    /** Starts a renewal that the speaker does not answer until the gate is opened, when it grants a new SID. */
+    private Thread renewing(CountDownLatch gate) {
+        speaker.once(FakeSpeaker.subscribe(PATH), new FakeSpeaker.Held(gate, SubHarness.granted(NEXT_SID, 1800)));
+        long before = speaker.requests().stream().filter(request -> request.method().equals("SUBSCRIBE")).count();
+        Thread renewal = Thread.ofPlatform().start(() -> manager.renew(key, manager.generationOf(key)));
+        WatchingReports.awaitTrue("the renewal", () -> speaker.requests().stream()
+            .filter(request -> request.method().equals("SUBSCRIBE")).count() > before);
+        return renewal;
+    }
+
+    private void assertGivenButNotStoodBy() {
+        assertThat(room().playback()).as("the values are given").isNotNull();
+        assertThat(room().unknown().names()).contains("item").doesNotContain("playback");
+    }
+
+    /** The player answers again, and a read says all a read can. */
+    private void readAgain() {
+        new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker, TestPatience.SOCKET,
+            LinkRig.atOnce(ignored -> { })).read(key);
+    }
+
+    @Test
+    void anEventHeldForANewSidStillRestoresWhereNothingWasLostSinceItArrived() throws InterruptedException {
+        names(SID, 0);
+        CountDownLatch gate = new CountDownLatch(1);
+        Thread renewal = renewing(gate);
+        names(NEXT_SID, 0);
+
+        gate.countDown();
+
+        joined(renewal);
+        assertStoodBy();
+    }
+
+    @Test
+    void anEventHeldForALateRenewalStillRestores() throws InterruptedException {
+        names(SID, 0);
+        CountDownLatch gate = new CountDownLatch(1);
+        rig.clock.advance(Duration.ofSeconds(3600));
+        Thread renewal = renewing(gate);
+        names(NEXT_SID, 0);
+
+        gate.countDown();
+
+        joined(renewal);
+        assertStoodBy();
+    }
+
+    @Test
+    void anEventHeldThroughALossIsNotRestampedPastIt() throws InterruptedException {
+        names(SID, 0);
+        CountDownLatch gate = new CountDownLatch(1);
+        Thread renewal = renewing(gate);
+        names(NEXT_SID, 0);
+        rig.sources.silenced(List.of(key.player()), false);
+        readAgain();
+
+        gate.countDown();
+
+        joined(renewal);
+        readAgain();
+        assertGivenButNotStoodBy();
+    }
+
+    @Test
+    void anEventHeldBeforeTheHeldOnesOverflowedIsNotRestampedPastThatLoss() throws InterruptedException {
+        names(SID, 0);
+        CountDownLatch gate = new CountDownLatch(1);
+        Thread renewal = renewing(gate);
+        for (long seq = 0; seq <= TestTimings.normal().laneCapacity(); seq++) {
+            names(NEXT_SID, seq);
+        }
+
+        gate.countDown();
+
+        joined(renewal);
+        readAgain();
+        assertGivenButNotStoodBy();
+    }
+
+    @Test
+    void aLossBetweenALateRenewalsOwnLossesIsNotPassedOverEither() throws InterruptedException {
+        names(SID, 0);
+        CountDownLatch gate = new CountDownLatch(1);
+        rig.clock.advance(Duration.ofSeconds(3600));
+        Thread renewal = renewing(gate);
+        names(NEXT_SID, 0);
+        afterLoss = () -> rig.sources.silenced(List.of(key.player()), false);
+
+        gate.countDown();
+
+        joined(renewal);
+        readAgain();
+        assertGivenButNotStoodBy();
     }
 
     @Test
