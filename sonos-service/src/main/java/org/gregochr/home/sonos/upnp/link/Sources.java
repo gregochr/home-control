@@ -234,6 +234,16 @@ final class Sources {
     }
 
     /**
+     * A read of the grouping made for a command failed. Without events nothing else would say it, so the grouping is
+     * lost and the one ask follows; with them the live subscription speaks for it, and this says nothing against it.
+     */
+    void aCommandsGroupingReadFailed(PlayerId from) {
+        if (!eventing) {
+            lostIfHeard(new LinkKey(anchor.get().orElse(from), EventService.ZONE_GROUP_TOPOLOGY));
+        }
+    }
+
+    /**
      * A grouping is being read, by whoever: with events it may be stood by only as far as the anchor's subscription
      * speaks for it. With none live, the lease having ended with nothing yet to notice it, or with no anchor at all,
      * more may have been missed with what the read brings, so the grouping is lost if it was not already.

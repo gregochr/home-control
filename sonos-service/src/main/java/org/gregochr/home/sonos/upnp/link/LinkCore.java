@@ -53,6 +53,7 @@ final class LinkCore {
             this::anchorId, household, status);
         transport.readsLossesFrom(sources::doubted);
         transport.looksBeforeAGrouping(sources::aGroupingIsRead);
+        transport.looksAtAFailedGrouping(sources::aCommandsGroupingReadFailed);
         this.again = new ReadAgain(this::readAgain, scheduler::schedule, this::inTopology,
             settings.timings().subscribeBackoffMin(), settings.timings().reconcilePeriod());
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),

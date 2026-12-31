@@ -115,6 +115,10 @@ class SourceRowsAskAgainTest {
     void aMembersTransportLeftLostByAnOverflowIsReadOnceAtTheTick() {
         rig.close();
         rig = new LinkRig(true, 1, 2);
+        // the sources are asked in no set order: a topology read that answered would put another in this one's place
+        for (int number = 1; number <= 2; number++) {
+            rig.speaker(number).fail("GetZoneGroupState", 500, "");
+        }
         ManualClock clock = new ManualClock();
         LinkCore core = core(clock, new ManualScheduler(clock));
         core.cache.offer(rig.cache.current().orElseThrow());

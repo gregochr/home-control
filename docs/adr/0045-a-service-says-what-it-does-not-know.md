@@ -137,7 +137,8 @@ The tests of the rows of the first table:
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.
-- Without eventing a read of the grouping or the favourites that was made and failed is a loss always, also when the
+- Without eventing a read of the grouping or the favourites that was made and failed, by whoever made it (a command's
+  read of the grouping too), is a loss always, also when the
   player asked has gone meanwhile, and the anchor of the time is asked after the usual wait. A read that could not be
   made because its player had already left the topology says nothing: no loss is counted, and the anchor of the time
   is asked in its place at once. A topology read made for something else (a command, say) need not restore a lost

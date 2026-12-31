@@ -332,6 +332,21 @@ class LeaseEndedGroupingTest {
         rig.speaker.always("GetVolume", new FakeSpeaker.Answer(200, Fixtures.text("soap/volume.xml")));
     }
 
+    /** With events the live subscription speaks for the grouping: a command's failed read says nothing. */
+    @Test
+    void aCommandsFailedReadUnderALiveSubscriptionSaysNothing() {
+        knowsTheGrouping();
+        long reads = requests("GetZoneGroupState");
+        rig.speaker.once("GetZoneGroupState", new FakeSpeaker.Answer(500, ""));
+
+        command();
+        rig.advance(Duration.ofSeconds(2));
+
+        assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
+        assertThat(rig.room().unknown().names()).doesNotContain("coordinator", "members");
+        assertThat(requests("GetZoneGroupState")).isEqualTo(reads + 1);
+    }
+
     @Test
     void aReadBeforeTheFirstGrantCountsNoLossAndAsksNothingMore() {
         rig = coupled(speaker -> LossSpeaker.subscriptions(speaker,

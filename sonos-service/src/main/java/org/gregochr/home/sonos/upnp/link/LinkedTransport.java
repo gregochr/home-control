@@ -44,6 +44,7 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
     private final Supplier<DeviceStatus> status;
     private volatile Predicate<Object> countedLost = source -> false;
     private volatile Consumer<PlayerId> beforeAGrouping = from -> { };
+    private volatile Consumer<PlayerId> failedGrouping = from -> { };
 
     LinkedTransport(SonosCalls calls, PlayerHealth health, TopologyCache cache, ListenerHub hub,
                     Consumer<LinkKey> refresh, Runnable topologyTrigger, Supplier<Optional<PlayerId>> anchor,
@@ -73,9 +74,21 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
         this.beforeAGrouping = look;
     }
 
+    /** Says what to do when a command's read of the grouping is made and fails, on the command's thread. */
+    void looksAtAFailedGrouping(Consumer<PlayerId> look) {
+        this.failedGrouping = look;
+    }
+
+    /** The read a command makes. The link's own reads take a number and see to their failures themselves. */
     @Override
     public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
-        return readTopology(from, deadline, cache.startRead());
+        CallResult<Topology> result = readTopology(from, deadline, cache.startRead());
+        // NO_ROUTE: no address is known for the player, so nothing was asked and nothing is learnt
+        if (!(result instanceof CallResult.Ok<?>)
+            && !(result instanceof CallResult.Unreachable<?> unreachable && unreachable.reason() == Reason.NO_ROUTE)) {
+            failedGrouping.accept(from);
+        }
+        return result;
     }
 
     /**
