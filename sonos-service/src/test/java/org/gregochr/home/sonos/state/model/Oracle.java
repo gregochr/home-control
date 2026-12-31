@@ -74,7 +74,6 @@ final class Oracle {
         boolean heard;
         boolean readOk;
         /** A SUBSCRIBE afresh got nothing since: the service may have kept this grant or dropped it. */
-        boolean unsure;
     }
 
     /** One full read under way. */
@@ -236,9 +235,6 @@ final class Oracle {
             return time > sub.leaseEnd + EXPIRY_NOTICED ? Verdict.UNKNOWN
                 : Verdict.either("lease just run out, not yet noticed");
         }
-        if (sub.unsure) {
-            return Verdict.either("a subscribe afresh got nothing: the grant before it may stand");
-        }
         if (!sub.heard) {
             return time > sub.grantedAt + INITIAL_WAIT ? Verdict.UNKNOWN
                 : Verdict.either("granted, first event still due");
@@ -274,9 +270,6 @@ final class Oracle {
 
     /** A SUBSCRIBE's grant has reached the service. */
     void granted(Key key, String token, String sid, long leaseSeconds, long sentAt) {
-        if (subs.containsKey(key)) {
-            spare.computeIfAbsent(key, k -> new java.util.ArrayDeque<>()).push(subs.get(key));
-        }
         Sub sub = new Sub();
         sub.token = token;
         sub.sid = sid;
@@ -316,40 +309,16 @@ final class Oracle {
         }
     }
 
-    /** Grants a later one replaced: a second grant the service did not want is given back, and the first stands. */
-    private final Map<Key, java.util.Deque<Sub>> spare = new HashMap<>();
-
-    /** A SUBSCRIBE afresh is on its way: a grant held until now is lost, and comes back only if it is kept. */
+    /** A SUBSCRIBE afresh is on its way: a grant held until now is lost. */
     void subscribing(Key key) {
-        if (subs.containsKey(key)) {
-            spare.computeIfAbsent(key, k -> new java.util.ArrayDeque<>()).push(subs.get(key));
-            ended(key, "subscribes afresh");
-        }
-    }
-
-    /**
-     * The SUBSCRIBE afresh got nothing. Whether a grant held before it and not given up still stands, the table's
-     * "subscription is live", cannot be seen from outside, so both are taken; what was lost on the way stays lost.
-     */
-    void subscribeFailed(Key key) {
-        java.util.Deque<Sub> older = spare.get(key);
-        if (!subs.containsKey(key) && older != null && !older.isEmpty()) {
-            Sub before = older.pop();
-            before.unsure = true;
-            subs.put(key, before);
-        }
+        ended(key, "subscribes afresh");
     }
 
     /** The service gave a grant up again. */
     void unsubscribed(Key key, String sid) {
-        java.util.Deque<Sub> older = spare.getOrDefault(key, new java.util.ArrayDeque<>());
-        older.removeIf(sub -> sub.sid.equals(sid));
         Sub held = subs.get(key);
         if (held != null && held.sid.equals(sid)) {
             ended(key, "unsubscribed");
-            if (!older.isEmpty()) {
-                subs.put(key, older.pop());
-            }
         }
     }
 

@@ -320,8 +320,12 @@ final class World {
         Oracle.Key key = new Oracle.Key(s.number, svc);
         String callback = request.headers().firstValue("CALLBACK").orElseThrow();
         String token = callback.substring(callback.indexOf("/notify/") + "/notify/".length(), callback.length() - 1);
-        // it subscribes only where it holds none, so whatever stood for this source is gone
-        oracle.subscribing(key);
+        // it subscribes only where it holds none, so whatever stood for this source is gone; one whose entry was
+        // dropped before it got here says nothing of the source at all
+        boolean asked = run.service.seams.current(token);
+        if (asked) {
+            oracle.subscribing(key);
+        }
         run.hook("subscribe sent " + key);
         Gena answer = answerFor(s, svc);
         long sentAt = loop.nanos();
@@ -343,10 +347,11 @@ final class World {
         run.hook("subscribe answered " + key);
         log("SUBSCRIBE " + key + " -> " + answer + (granted == null ? "" : " " + granted.sid));
         if (granted != null) {
-            oracle.granted(key, token, granted.sid, lease, sentAt);
+            if (asked && run.service.seams.current(token)) {
+                oracle.granted(key, token, granted.sid, lease, sentAt);
+            }
             return new FakeHttp.Answer(200, Map.of("SID", granted.sid, "TIMEOUT", "Second-" + lease), "");
         }
-        oracle.subscribeFailed(key);
         return refusal(s, answer);
     }
 

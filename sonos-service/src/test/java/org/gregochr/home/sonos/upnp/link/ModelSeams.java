@@ -138,6 +138,14 @@ public final class ModelSeams {
         set(sources, "anchor", hooked);
     }
 
+    /**
+     * Whether the link still holds the entry a callback token was made for. A SUBSCRIBE can reach the network after
+     * its entry was dropped and another granted: what comes of it says nothing of the grant that is held.
+     */
+    public boolean current(String token) {
+        return ((SubscriptionManager) get(get(link, "eventing"), "subscriptions")).lookup(token).isPresent();
+    }
+
     /** The player the link takes the household's two sources from, by its own older rule. */
     @SuppressWarnings("unchecked")
     public Optional<PlayerId> anchor() {
