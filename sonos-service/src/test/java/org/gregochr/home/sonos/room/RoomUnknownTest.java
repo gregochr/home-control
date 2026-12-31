@@ -172,6 +172,18 @@ class RoomUnknownTest {
     }
 
     @Test
+    void aQueueFilledFromAContainerNamesNoFavouriteUntilTheListHasBeenRead() {
+        sonos.report(1, sound());
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, "x-rincon-cpcontainer:1006206cinvented"));
+
+        assertThat(room(ROOM_1).favourite()).isNull();
+        assertThat(unknown()).containsExactly("favourite");
+
+        states.favouritesLoaded(List.of());
+        assertThat(unknown()).isEmpty();
+    }
+
+    @Test
     void twoFavouritesAtOneAddressCannotBeToldApartWheneverTheStationBegan() {
         states.favouritesLoaded(List.of(favourite("FV:1", "Morning"), favourite("FV:2", "Evening")));
         sonos.report(1, sound());

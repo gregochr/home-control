@@ -90,7 +90,7 @@ class StreamHeardTest {
     @Test
     void aReportThatSaysARoomIsOfflineStandsByNoneOfItsLightsWhateverTheStreamHasSaid() {
         GroupState before = group();
-        // each can be told while the stream is still held, or ahead of its loss
+        // a refused key leaves the stream held; the others can be told ahead of its loss
         List<Consumer<Boolean>> ways = List.of(service::keyRejected, service::tlsFailed,
             offline -> service.online(!offline));
 

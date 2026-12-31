@@ -498,8 +498,9 @@ settling).
   nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
 - Everything a speaker that is offline, refusing, asleep or gone held or played, until it is heard whole again (a
   read, or the first event of a new subscription).
-- While `online` is `false`: every member above, in that same report. A group member also names everything its group
-  plays while the coordinator is offline or refusing. `coordinator` and `members` follow the grouping alone.
+- While `online` is `false`: `playback`, `source`, `track`, `favourite`, `item`, `streamTitle`, `art`, `volume`,
+  `muted` and `fixedVolume`, in that same report. A group member also names everything its group plays while the
+  coordinator is offline or refusing. `coordinator` and `members` follow the grouping alone.
 - While events are on, what a speaker's subscription covers is named whenever that subscription is not live (not yet
   granted, refused, run out, or granted and sending nothing), whatever has been read: the values are the latest read,
   and the names stay until the subscription is live and the source has been heard whole again.
