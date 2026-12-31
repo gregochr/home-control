@@ -124,14 +124,6 @@ final class Steps {
                 run.world.secondFavourite = !run.world.secondFavourite;
                 run.world.speakers.forEach(x -> run.world.changed(x, Oracle.Svc.CD, true));
             }
-            case SUSPEND -> {
-                run.loop.suspend(Loop.PAST_A_LEASE);
-                jumped();
-            }
-            case CLOCK_STEP -> {
-                run.loop.wall.step(Loop.PAST_A_LEASE);
-                jumped();
-            }
             default -> throw new IllegalStateException(kind.name());
         }
     }
@@ -195,6 +187,14 @@ final class Steps {
                     run.world.speaker(run.anchor()).failTopology = 1;
                     run.call(run.anchor());
                 }
+            }
+            case SUSPEND -> {
+                run.loop.suspend(Loop.PAST_A_LEASE);
+                jumped();
+            }
+            case CLOCK_STEP -> {
+                run.loop.wall.step(Loop.PAST_A_LEASE);
+                jumped();
             }
             case FAIL_READ -> speaker.failReads = 1 + value % 4;
             case RESTART -> {
