@@ -146,10 +146,14 @@ public final class ModelSeams {
             Optional<PlayerId> answer = original.get();
             boolean deciding = StackWalker.getInstance().walk(frames -> {
                 List<StackWalker.StackFrame> all = frames.toList();
-                return all.stream().anyMatch(frame -> frame.getMethodName().equals("counts"))
+                // asked by counts itself: a report's look at the leases asks who the anchor is too, and is no decision
+                return all.stream().filter(frame -> frame.getClassName().endsWith(".Sources")).findFirst()
+                    .filter(frame -> frame.getMethodName().equals("counts")).isPresent()
                     && all.stream().anyMatch(frame -> frame.getClassName().endsWith(".FullReads"));
             });
-            if (deciding && !Thread.holdsLock(sources)) {
+            // a sweep counts a loss under the lock of the subscriptions, which no other thread's work gets past
+            Object book = get(get(get(link, "eventing"), "subscriptions"), "book");
+            if (deciding && !Thread.holdsLock(sources) && !Thread.holdsLock(book)) {
                 between.run();
             }
             return answer;

@@ -81,6 +81,9 @@ final class Oracle {
         /** When it would have ended had the clocks not jumped, and whether an event arrived meanwhile. */
         long endBeforeTheJump;
         boolean toldMeanwhile;
+        /** How many steps forward the wall clock had taken at the grant, and whether the host has slept since. */
+        int level;
+        boolean slept;
         long grantedAt;
         long grantedStamp;
         long nextSeq;
@@ -380,6 +383,18 @@ final class Oracle {
      * The wall clock is put back: a lease not yet run out holds again. An event applied meanwhile may have cost a
      * loss, which a probe's time is allowed to make good.
      */
+    /** How many steps the wall clock is ahead: one step back revives only what was granted since it was taken. */
+    private int wallSteps;
+
+    void wallStepped() {
+        wallSteps++;
+    }
+
+    /** A sleeping host: the other clock has passed the leases too, so no step back revives them. */
+    void slept() {
+        subs.values().forEach(sub -> sub.slept = true);
+    }
+
     /** How often the clock has been put back, and when last. */
     int putBacks;
     long putBackNanos;
@@ -387,8 +402,9 @@ final class Oracle {
     void clocksPutBack() {
         putBacks++;
         putBackNanos = now.getAsLong();
+        wallSteps = Math.max(0, wallSteps - 1);
         subs.forEach((key, sub) -> {
-            if (!sub.jumped) {
+            if (!sub.jumped || sub.slept || sub.level < wallSteps) {
                 return;
             }
             sub.jumped = false;
@@ -410,6 +426,7 @@ final class Oracle {
         sub.token = token;
         sub.sid = sid;
         sub.grantedAt = now.getAsLong();
+        sub.level = wallSteps;
         sub.leaseEnd = sentAt + leaseSeconds * SECOND;
         subs.put(key, sub);
         sub.grantedStamp = stamp();
@@ -426,6 +443,8 @@ final class Oracle {
         }
         boolean late = now.getAsLong() > sub.leaseEnd;
         sub.jumped = false;
+        sub.level = wallSteps;
+        sub.slept = false;
         sub.leaseEnd = sentAt + leaseSeconds * SECOND;
         if (late) {
             lose(key, "renewed after the lease's end");

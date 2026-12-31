@@ -159,14 +159,13 @@ final class Loop implements Executor, Scheduler {
             ahead = ahead.plus(amount);
         }
 
-        /** Puts the last step back, if there is one; true where that leaves the clock where it was. */
+        /** Puts the last step back, if there is one; true where there was. */
         boolean back() {
             if (ahead.isZero()) {
                 return false;
             }
             ahead = ahead.minus(PAST_A_LEASE);
-            // stepped forward more than once, one step back leaves the leases still over
-            return ahead.isZero();
+            return true;
         }
 
         @Override

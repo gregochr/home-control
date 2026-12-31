@@ -204,6 +204,7 @@ final class Steps {
             case SUSPEND -> {
                 run.loop.suspend(Loop.PAST_A_LEASE);
                 jumped();
+                run.oracle.slept();
             }
             case CLOCK_BACK -> {
                 if (run.loop.wall.back()) {
@@ -213,6 +214,7 @@ final class Steps {
             case CLOCK_STEP -> {
                 run.loop.wall.step(Loop.PAST_A_LEASE);
                 jumped();
+                run.oracle.wallStepped();
             }
             default -> throw new IllegalStateException(kind.name());
         }
