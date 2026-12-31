@@ -48,7 +48,7 @@ final class RoomClaims {
         expected.put("fixedVolume", rendering);
         expected.put("favourite", favourite(c, uri, media));
         expected.put("item", media);
-        expected.put("streamTitle", title(c, uri, media));
+        expected.put("streamTitle", title(c, uri, media, state.mediaKey()));
         expected.put("art", shared);
         // one rule for every report: an offline or refusing room stands by nothing it plays, whoever leads it
         if (Judge.unusable(state)) {
@@ -122,13 +122,31 @@ final class RoomClaims {
         return oracle.favouritesRead ? oracle.of(Oracle.Svc.CD, 0) : Oracle.Verdict.UNKNOWN;
     }
 
-    private Oracle.Verdict title(int c, String uri, Oracle.Verdict media) {
+    private Oracle.Verdict title(int c, String uri, Oracle.Verdict media, String mediaKey) {
         boolean live = uri != null && (uri.startsWith("x-sonosapi-") || uri.startsWith("http"));
         Oracle.Verdict title = run.oracle.title(c);
         // only a queue of a few calls, this run's own, drops a report, and with it a player's first word
         if (run.droppedAt >= 0 && title.label() == Oracle.Label.KNOWN) {
             title = Oracle.Verdict.either("a dropped report may have been the player's first word");
         }
+        // "already loaded" is what the service's first word of a player found: words that reached it and were not taken
+        // (a read thrown away) are none, and the model cannot tell those from the rest
+        if (title.label() == Oracle.Label.KNOWN && mediaKey != null && foundByTheService().contains(mediaKey)) {
+            title = Oracle.Verdict.either("the service's first word of a player was this stream");
+        }
         return live ? media.and(title) : media;
+    }
+
+    private java.util.Set<?> foundByTheService() {
+        try {
+            java.lang.reflect.Field players = run.service.states.getClass().getDeclaredField("players");
+            players.setAccessible(true);
+            Object heard = players.get(run.service.states);
+            java.lang.reflect.Method found = heard.getClass().getDeclaredMethod("foundLoaded");
+            found.setAccessible(true);
+            return (java.util.Set<?>) found.invoke(heard);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }
