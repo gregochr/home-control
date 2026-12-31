@@ -125,10 +125,6 @@ final class RoomClaims {
     private Oracle.Verdict title(int c, String uri, Oracle.Verdict media, String mediaKey) {
         boolean live = uri != null && (uri.startsWith("x-sonosapi-") || uri.startsWith("http"));
         Oracle.Verdict title = run.oracle.title(c);
-        // only a queue of a few calls, this run's own, drops a report, and with it a player's first word
-        if (run.droppedAt >= 0 && title.label() == Oracle.Label.KNOWN) {
-            title = Oracle.Verdict.either("a dropped report may have been the player's first word");
-        }
         // "already loaded" is what the service's first word of a player found, and words that reached the model are not
         // always words it took: what it first REPORTED a player loaded with is what it found
         if (title.label() == Oracle.Label.KNOWN && mediaKey != null

@@ -92,23 +92,11 @@ final class Reads {
             && oracle.delivered.getOrDefault(read.key, 0L) == read.delivered;
     }
 
-    /** How an event overtook this read of a player's own source, or null where none did. */
-    private String overtaken(Oracle.Read read) {
-        if (Oracle.household(read.key.svc())) {
-            return null;
-        }
-        if (oracle.delivered.getOrDefault(read.key, 0L) != read.delivered) {
-            return "read overtaken by an event";
-        }
-        return oracle.appliedEvents.applyAsLong(read.key) == read.applied ? null
-            : "read overtaken by an event that had arrived before it and was applied during it";
-    }
-
     private void answered(Oracle.Read read, Oracle.Source source, World.Event said) {
         noteAnswer(read, source);
-        String overtaken = overtaken(read);
-        if (overtaken != null) {
-            doubt(source, overtaken);
+        if (!Oracle.household(read.key.svc())
+                && oracle.delivered.getOrDefault(read.key, 0L) != read.delivered) {
+            doubt(source, "read overtaken by an event");
             return;
         }
         if (olderEventOverRead(read)) {

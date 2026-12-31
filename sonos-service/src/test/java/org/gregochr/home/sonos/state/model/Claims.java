@@ -56,7 +56,9 @@ final class Claims {
         }
     }
 
-    /** The media key each room that led itself was first reported with. */
+    private static final String OVER = "over";
+
+    /** The media key each room that led itself was first reported with, until it has named another. */
     private final Map<String, Object> firstMedia = new java.util.HashMap<>();
 
     private void noteFirst(String resource, Record state) {
@@ -66,7 +68,11 @@ final class Claims {
         Object media = Judge.component(state, component(state, "mediaKey"));
         Object leader = Judge.component(state, component(state, "coordinator"));
         if (media != null && resource.equals("rooms/" + leader)) {
-            firstMedia.putIfAbsent(resource, media);
+            Object first = firstMedia.putIfAbsent(resource, media);
+            // once the room has named another stream, the one it was first reported with is over
+            if (first != null && !first.equals(media)) {
+                firstMedia.put(resource, OVER);
+            }
         }
     }
 

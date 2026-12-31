@@ -12,6 +12,7 @@ final class Media {
     private final Map<Integer, String> firstHeard = new HashMap<>();
     private final Set<Integer> movedOn = new java.util.HashSet<>();
     private final Set<Integer> olderOnTop = new java.util.HashSet<>();
+    private final Set<Integer> untaken = new java.util.HashSet<>();
     /** The addresses something was found already loaded with, while any player is still heard with one. */
     private final Set<String> foundLoaded = new java.util.HashSet<>();
 
@@ -38,6 +39,14 @@ final class Media {
         foundLoaded.removeIf(key -> !oracle.heardUri.containsValue(key));
     }
 
+    private String whyEither(int player) {
+        if (olderOnTop.contains(player)) {
+            return Reads.BACKLOG_APPLIED_NOT_ARRIVED;
+        }
+        return untaken.contains(player) ? "an event the model did not take may have moved the player on"
+            : "another player was found loaded with the stream";
+    }
+
     /** Whether the title of the stream this player is loaded with is known, as far as the run's start goes. */
     Oracle.Verdict title(int player) {
         String uri = oracle.heardUri.get(player);
@@ -45,8 +54,19 @@ final class Media {
             return Oracle.Verdict.KNOWN;
         }
         return !movedOn.contains(player) && uri.equals(firstHeard.get(player)) ? Oracle.Verdict.UNKNOWN
-            : Oracle.Verdict.either(olderOnTop.contains(player) ? Reads.BACKLOG_APPLIED_NOT_ARRIVED
-                : "another player was found loaded with the stream");
+            : Oracle.Verdict.either(whyEither(player));
+    }
+
+    /**
+     * An event the model does not take, of a subscription it holds no longer, may still be applied by the service,
+     * which then sees the player move on: once nobody has the stream, this ends with it.
+     */
+    void saidElsewhere(int player, String uri) {
+        String first = firstHeard.get(player);
+        if (first != null && !first.equals(uri)) {
+            movedOn.add(player);
+            untaken.add(player);
+        }
     }
 
     /**
