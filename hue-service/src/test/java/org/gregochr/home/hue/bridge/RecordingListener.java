@@ -40,8 +40,9 @@ final class RecordingListener implements BridgeStatusListener {
     }
 
     @Override
-    public void streamHeard() {
+    public void caughtUp(CacheView view) {
         stream.add("heard");
+        cacheChanged(view);
     }
 
     List<String> stream() {

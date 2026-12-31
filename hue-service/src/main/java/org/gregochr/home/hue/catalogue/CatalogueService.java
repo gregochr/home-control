@@ -133,13 +133,16 @@ public final class CatalogueService implements BridgeStatusListener {
     }
 
     @Override
-    public synchronized void streamHeard() {
-        // no publish: the view that was heard follows at once
-        unheard = false;
+    public synchronized void caughtUp(CacheView newView) {
+        show(newView, true);
     }
 
     @Override
     public synchronized void cacheChanged(CacheView newView) {
+        show(newView, false);
+    }
+
+    private void show(CacheView newView, boolean heardAgain) {
         Catalogue next = CatalogueBuilder.build(newView, pins);
         Catalogue previous = catalogue;
         next.groups().forEach(group -> {
@@ -150,6 +153,10 @@ public final class CatalogueService implements BridgeStatusListener {
             lastIds.put(group.resource(), group.id());
         });
         this.view = newView;
+        // only with the view in place: until then what is held is what was held over the gap
+        if (heardAgain) {
+            unheard = false;
+        }
         // A reader that finds a group in the catalogue must find its live state: the live groups' states first,
         // then the catalogue, then the gone states and the home, then the occurrence that tells clients to read it.
         boolean heard = heard();

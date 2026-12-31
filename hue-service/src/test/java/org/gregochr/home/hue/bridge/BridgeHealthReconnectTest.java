@@ -195,8 +195,9 @@ class BridgeHealthReconnectTest {
             }
 
             @Override
-            public void streamHeard() {
+            public void caughtUp(CacheView view) {
                 heard.add("heard");
+                cacheChanged(view);
             }
         }));
         BridgeHealth bridge = racing.get();
@@ -219,7 +220,6 @@ class BridgeHealthReconnectTest {
                 stale.run();
             }
         }
-
         assertThat(heard.stream().filter(entry -> !entry.startsWith("online")).reduce((first, last) -> last))
             .contains("heard");
         assertThat(heard.stream().filter(entry -> entry.startsWith("online")).reduce((first, last) -> last))
