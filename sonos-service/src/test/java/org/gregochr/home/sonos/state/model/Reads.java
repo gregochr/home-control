@@ -9,6 +9,8 @@ import org.gregochr.home.sonos.upnp.link.LinkTimings;
 /** A full read, from its start to what it restores. */
 final class Reads {
 
+    static final String BACKLOG_APPLIED_NOT_ARRIVED = "BACKLOG read-marked-by-applied-not-arrived";
+
     private record Waiting(Oracle.Source source, int player, long startStamp) {
     }
 
@@ -84,16 +86,27 @@ final class Reads {
         return sub != null && sub.readOk && oracle.live(key).label() == Oracle.Label.KNOWN;
     }
 
+    /** The one order: the event arrived before the read began, and still waits to be applied as the read ends. */
+    private boolean olderEventOverRead(Oracle.Read read) {
+        return !Oracle.household(read.key.svc()) && oracle.eventsWaiting.test(read.key)
+            && oracle.delivered.getOrDefault(read.key, 0L) == read.delivered;
+    }
+
     private void answered(Oracle.Read read, Oracle.Source source, World.Event said) {
         noteAnswer(read, source);
         boolean overtaken = !Oracle.household(read.key.svc())
             && (oracle.delivered.getOrDefault(read.key, 0L) != read.delivered
-                || oracle.appliedEvents.applyAsLong(read.key) != read.applied || oracle.eventsWaiting.test(read.key));
+                || oracle.appliedEvents.applyAsLong(read.key) != read.applied);
         if (overtaken) {
             doubt(source, "read overtaken by an event");
-            // the service applies the read and then the older event on top: it has seen the player move on and back
-            if (said != null && read.key.svc() == Oracle.Svc.AV && oracle.eventsWaiting.test(read.key)) {
-                oracle.media.movedOn(read.key.player(), said.uri());
+            return;
+        }
+        if (olderEventOverRead(read)) {
+            // docs/BACKLOG.md, "A read is marked by what has been applied": the service applies the read and then
+            // the older event on top, so it holds the event's word and has seen the player move on and back
+            doubt(source, BACKLOG_APPLIED_NOT_ARRIVED);
+            if (said != null && read.key.svc() == Oracle.Svc.AV) {
+                oracle.media.olderOnTop(read.key.player(), said.uri());
             }
             return;
         }

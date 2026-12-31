@@ -190,3 +190,10 @@ With eventing on, a subscription that is live, has delivered and then goes quiet
 sweep reads something else. When a sweep finds a change that no event told within a few seconds, count it as a loss and
 subscribe that source again. It helps the deck too. The milder Hue form is in `Reconciler`: a correction found by
 reconciliation that the stream never told. Its own PR, before the history goes live.
+
+## A read is marked by what has been applied, not by what has arrived
+
+A full read is discarded only if an event was applied while it ran. An event that arrived before the read began and is
+still waiting in its lane is applied after the read's answer, so the older value goes on top: a history shows new,
+old, new, and if the newer change's own event was lost, the old value stands as known until the next event shows the
+gap or a sweep reads. The read should be marked by what has arrived. Also on `main`; found by the model, seed 161.

@@ -11,6 +11,7 @@ final class Media {
     /** The address each player was first heard with, and who has been heard with another one since. */
     private final Map<Integer, String> firstHeard = new HashMap<>();
     private final Set<Integer> movedOn = new java.util.HashSet<>();
+    private final Set<Integer> olderOnTop = new java.util.HashSet<>();
     /** The addresses something was found already loaded with, while any player is still heard with one. */
     private final Set<String> foundLoaded = new java.util.HashSet<>();
 
@@ -44,13 +45,18 @@ final class Media {
             return Oracle.Verdict.KNOWN;
         }
         return !movedOn.contains(player) && uri.equals(firstHeard.get(player)) ? Oracle.Verdict.UNKNOWN
-            : Oracle.Verdict.either("another player was found loaded with the stream");
+            : Oracle.Verdict.either(olderOnTop.contains(player) ? Reads.BACKLOG_APPLIED_NOT_ARRIVED
+                : "another player was found loaded with the stream");
     }
 
-    /** A player that was said, for a moment, to be loaded with another address: its stream may look newly started. */
-    void movedOn(int player, String uri) {
+    /**
+     * A read said another address and an older event went on top of it (docs/BACKLOG.md): the service has seen the
+     * player move on and back, so the stream may look newly started to it.
+     */
+    void olderOnTop(int player, String uri) {
         if (uri != null && !uri.equals(oracle.heardUri.get(player))) {
             movedOn.add(player);
+            olderOnTop.add(player);
         }
     }
 
