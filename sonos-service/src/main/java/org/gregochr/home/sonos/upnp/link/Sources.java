@@ -32,12 +32,12 @@ final class Sources {
     private final Set<Object> unheard = new HashSet<>();
     /** Asked outside this object's lock: it takes the subscriptions' own. */
     private volatile Predicate<LinkKey> live = key -> true;
-    /** Without events the grouping and the favourites are heard only by reading them from a usable player. */
+    /** With events each source has a subscription; without them only reads say what it holds. */
     private volatile boolean eventing;
     /** Asked outside this object's lock; empty when no player is, so every loss counts. */
     private volatile Supplier<Optional<PlayerId>> anchor = Optional::empty;
 
-    /** Asked outside this object's lock: it takes the health's own. */
+    /** Asked outside this object's lock: it takes the health's own. True while there is somebody to read from. */
     private volatile BooleanSupplier somebodyLeft = () -> true;
     /** As {@link #somebodyLeft}: whether one player can be read from. */
     private volatile Predicate<PlayerId> usable = player -> true;
@@ -72,16 +72,16 @@ final class Sources {
     }
 
     /**
-     * Whether a read of the grouping can be stood by: with eventing its subscription says so, without it only while
-     * there is somebody left to read from.
+     * Whether health lets a read of the grouping be stood by: only while there is somebody left to read from, however
+     * late the answer. With events the subscription must be live as well ({@link #live}).
      */
     boolean mayBeHeard() {
-        return eventing || somebodyLeft.getAsBoolean();
+        return somebodyLeft.getAsBoolean();
     }
 
-    /** As {@link #mayBeHeard()}, for a read of one player's own source: without events only while it is usable. */
+    /** As {@link #mayBeHeard()}, for a read of one player's own source: only while that player is usable. */
     boolean mayBeHeard(PlayerId player) {
-        return eventing || usable.test(player);
+        return usable.test(player);
     }
 
     /**
@@ -182,9 +182,7 @@ final class Sources {
             count(EventService.ZONE_GROUP_TOPOLOGY);
             count(EventService.CONTENT_DIRECTORY);
         }
-        if (household || !lost.isEmpty()) {
-            hub.lost(new Losses(lost, household, household));
-        }
+        hub.lost(new Losses(lost, household, household));
     }
 
     /** The number to give {@link #topologyRead}: taken before the read, so that the read is numbered after it. */

@@ -301,4 +301,16 @@ class SourceRowsReadTest {
         }
         assertThat(again).isEmpty();
     }
+
+    @Test
+    void theTopologyIsNotRestoredOnceNobodyIsLeftThoughItsSubscriptionIsStillLive() {
+        // the subscription is dropped only when the listeners hear of the last player going, after health knows
+        rig.sources.liveness(key -> true);
+        rig.sources.readsFrom(() -> false, player -> false);
+
+        reads.read(new LinkKey(rig.player(1), EventService.ZONE_GROUP_TOPOLOGY));
+
+        assertThat(rig.count("GetZoneGroupState")).as("the grouping was read").isEqualTo(1);
+        assertThat(rig.heard.lostAt).isEmpty();
+    }
 }

@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.testing.WatchingReports;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.Test;
@@ -237,5 +238,28 @@ class PlayerHealthUnusableTest {
         health.follow(Set.of());
 
         assertThat(health.somebodyLeft()).isFalse();
+    }
+
+    @Test
+    void withEventsOnePlayerSilentToOneCheckIsStillReadFromAndNothingOfItsIsLost() {
+        Sources sources = new Sources(new ListenerHub(Runnable::run), new TopologyCache(topology -> { }));
+        sources.liveness(key -> true);
+        sources.readsFrom(health::somebodyLeft, health::usable);
+        health.onUnusable(sources::silenced);
+        online(ONE);
+        LinkKey sound = new LinkKey(ONE, EventService.RENDERING_CONTROL);
+
+        health.silent(ONE, health.mark(ONE));
+
+        assertThat(sources.mayBeHeard(ONE)).isTrue();
+        assertThat(sources.mayBeHeard()).isTrue();
+        assertThat(sources.losses(sound)).isZero();
+
+        clock.advance(PlayerHealth.SILENCE_APART);
+        health.silent(ONE, health.mark(ONE));
+
+        assertThat(sources.mayBeHeard(ONE)).isFalse();
+        assertThat(sources.mayBeHeard()).isFalse();
+        assertThat(sources.unheard(sound)).isTrue();
     }
 }

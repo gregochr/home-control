@@ -104,6 +104,11 @@ public final class FakeSpeaker implements AutoCloseable {
         queued.computeIfAbsent(key, k -> new ConcurrentLinkedQueue<>()).add(reply);
     }
 
+    /** What the key is answered with when nothing is queued for it. */
+    public Reply reply(String key) {
+        return defaults.get(key);
+    }
+
     public void answer(String key, String body) {
         always(key, new Answer(200, body));
     }
