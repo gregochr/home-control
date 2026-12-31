@@ -324,25 +324,36 @@ class StoryTest {
         });
     }
 
-    /** A room that is in another's group goes, while the coordinator plays on. */
+    /**
+     * A room in another's group goes, the household's two sources being read from a third player or from the
+     * coordinator, so that the grouping stays heard: the room stands by none of what the group plays.
+     */
+    @Test
+    void aRoomThatGoesStandsByNothingItsGroupPlays() {
+        assertThat(aMemberGoes(1).fault).isNull();
+        assertThat(aMemberGoes(NO_EVENTS).fault).isNull();
+    }
+
     static Run aMemberGoes(long seed) {
         return Run.story(seed, run -> {
             World world = run.world();
             run.pass(700, false);
-            World.Speaker coordinator = world.speaker(1);
-            World.Speaker member = world.speaker(3);
+            int anchor = run.anchor() == null ? 1 : run.anchor();
+            World.Speaker member = world.speaker(anchor == 3 ? 2 : 3);
+            World.Speaker coordinator = world.speaker(anchor);
             member.leader = coordinator.number;
             world.topologyChanged();
             world.changed(member, Oracle.Svc.AV, true);
-            run.pass(60, true);
-            world.log("story: grouped " + run.published("rooms/" + World.roomKey(3)));
+            run.pass(700, true);
+            String room = "rooms/" + World.roomKey(member.number);
+            world.log("story: anchor p" + run.anchor() + ", p" + member.number + " grouped " + run.published(room));
             member.mode = World.Mode.REFUSED;
-            run.checkAlone(3);
+            run.checkAlone(member.number);
             run.pass(1, false);
-            world.log("story: then " + run.published("rooms/" + World.roomKey(3)));
+            world.log("story: then " + run.published(room));
             run.pass(600, false);
-            world.log("story: later " + run.published("rooms/" + World.roomKey(3)));
-            run.expect(!run.reachable(3), "the member went");
+            world.log("story: later, anchor p" + run.anchor() + " " + run.published(room));
+            run.expect(!run.reachable(member.number), "the member went");
         });
     }
 

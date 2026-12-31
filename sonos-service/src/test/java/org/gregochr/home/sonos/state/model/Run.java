@@ -808,6 +808,17 @@ final class Run {
 
     // ---- judging ------------------------------------------------------------
 
+    /** What a room whose player is known not to be usable stands by none of, whoever leads its group. */
+    private static final List<String> STOOD_BY_BY_NOBODY = List.of("volume", "muted", "fixedVolume", "playback",
+        "source", "track", "favourite", "item", "streamTitle", "art");
+
+    /** Whether the report itself stands by its player being offline or refusing. */
+    private static boolean unusable(RoomState room) {
+        List<String> unknown = room.unknown() == null ? List.of() : room.unknown().names();
+        return !room.online() && !unknown.contains("online")
+            || room.apiDisabled() && !unknown.contains("apiDisabled");
+    }
+
     /** How many of this start's reports have been looked at. */
     private int reportsChecked;
 
@@ -815,13 +826,12 @@ final class Run {
     private void judgeReports() {
         List<RecordingReports.Report> reports = service.reports.reports();
         for (; reportsChecked < reports.size(); reportsChecked++) {
-            if (interleaved && reports.get(reportsChecked).state() instanceof RoomState room && !room.online()) {
+            if (interleaved && reports.get(reportsChecked).state() instanceof RoomState room && unusable(room)) {
                 List<String> unknown = room.unknown() == null ? List.of() : room.unknown().names();
-                for (String member : List.of("volume", "muted", "fixedVolume", "playback", "source", "track",
-                        "favourite", "item", "streamTitle", "art")) {
+                for (String member : STOOD_BY_BY_NOBODY) {
                     if (!unknown.contains(member)) {
-                        fail("OFFLINE-STOOD-BY " + member, room.id() + " was reported offline with " + member
-                            + " not named unknown: " + unknown + " " + room);
+                        fail("UNUSABLE-STOOD-BY " + member, "offline=" + !room.online() + " refusing="
+                            + room.apiDisabled() + " and " + member + " not named unknown: " + unknown + " " + room);
                     }
                 }
             }
@@ -1084,6 +1094,10 @@ final class Run {
         expected.put("item", media);
         expected.put("streamTitle", title);
         expected.put("art", shared);
+        // one rule for every report: an offline or refusing room stands by nothing it plays, whoever leads it
+        if (unusable(state)) {
+            STOOD_BY_BY_NOBODY.forEach(member -> expected.put(member, Oracle.Verdict.UNKNOWN));
+        }
         expect(state, "rooms/" + World.roomKey(p), expected);
     }
 
