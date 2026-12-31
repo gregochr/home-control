@@ -212,4 +212,30 @@ class PlayerHealthUnusableTest {
 
         assertThat(told).isEmpty();
     }
+
+    @Test
+    void aPlayerLeavingAfterNobodyWasLeftIsNotTheLossAgain() {
+        online(ONE);
+        online(TWO);
+        health.hardFailure(ONE, health.mark(ONE));
+        health.hardFailure(TWO, health.mark(TWO));
+        List<String> told = toldUnusable();
+
+        health.follow(Set.of(TWO));
+
+        assertThat(told).containsExactly("1");
+    }
+
+    /** A first topology may name no player: a read of the grouping then has nobody whose going could lose it. */
+    @Test
+    void beforeAnyPlayerIsTrackedThereIsSomebodyLeftToReadFrom() {
+        assertThat(health.somebodyLeft()).isTrue();
+        health.follow(Set.of());
+        assertThat(health.somebodyLeft()).isTrue();
+
+        online(ONE);
+        health.follow(Set.of());
+
+        assertThat(health.somebodyLeft()).isFalse();
+    }
 }

@@ -180,4 +180,17 @@ class SourcesTest {
 
         assertThat(lostSaid).containsExactly("sources=2 household=false");
     }
+
+    @Test
+    void withEventsALossOfOneSpeakersOwnSourceAsksNothingOfTheAnchor() {
+        List<LinkKey> asked = new ArrayList<>();
+        sources.asks(asked::add);
+        sources.anchor(() -> Optional.of(ONE));
+        sources.liveness(key -> true);
+
+        sources.lost(key(TWO, EventService.AV_TRANSPORT));
+        sources.lost(key(TWO, EventService.RENDERING_CONTROL));
+
+        assertThat(asked).isEmpty();
+    }
 }
