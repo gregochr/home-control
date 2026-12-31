@@ -39,15 +39,21 @@ final class Script {
 
     /**
      * {@code -Dmodel.aim=e}: a read under way while its player leaves. {@code -Dmodel.aim=f}: nobody to ask, then
-     * two back together. Short lists, without eventing; null for the general draws.
+     * two back together. Short lists, without eventing. {@code -Dmodel.aim=c}: the general draws with eventing, and
+     * the anchor's grouping read failed often. Null for the general draws.
      */
     static String aim = System.getProperty("model.aim");
 
     private static final Kind[] LEAVING = {Kind.LEAVE, Kind.LEAVE, Kind.RETURN, Kind.RETURN, Kind.ADVANCE,
         Kind.ADVANCE, Kind.ADVANCE, Kind.FAIL_READ, Kind.VOLUME, Kind.APP_MEDIA, Kind.RUN};
 
+    /** Whether the draws are one of the short eventing-off aims. */
+    static boolean narrow() {
+        return "e".equals(aim) || "f".equals(aim);
+    }
+
     static List<Step> of(long seed) {
-        if (aim != null) {
+        if (narrow()) {
             return aimed(seed);
         }
         Random random = new Random(seed * 0x9E3779B97F4A7C15L + 17);
@@ -62,6 +68,9 @@ final class Script {
             }
             Kind kind = Kind.values()[k];
             steps.add(step(random, kind));
+            if ("c".equals(aim) && random.nextInt(3) == 0) {
+                steps.add(step(random, Kind.FAIL_TOPOLOGY));
+            }
             // nobody to ask for a while, then two back together, and trouble before the queue has caught up
             if (kind == Kind.OUTAGE) {
                 steps.add(step(random, Kind.ADVANCE));

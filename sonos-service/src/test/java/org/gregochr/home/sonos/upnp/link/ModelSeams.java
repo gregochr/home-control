@@ -4,9 +4,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.http.HttpClient;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -110,20 +110,28 @@ public final class ModelSeams {
     }
 
     /**
-     * Runs {@code after} between the link's deciding that a household loss counts (it has just asked who the anchor
-     * is) and its counting it, as another thread could: the link holds no lock of its sources there.
+     * Runs {@code between} each time a full read's loss of a household source has been found to count (the link has
+     * just asked who the anchor is) and is not yet counted, as another thread could: the link holds no lock there. A
+     * head without that decision has no such place.
      */
     @SuppressWarnings("unchecked")
-    public void onceWhereALossIsDecided(Runnable after) {
+    public void whereALossIsDecided(Runnable between) {
         Object sources = get(get(link, "core"), "sources");
-        Supplier<Optional<PlayerId>> original = (Supplier<Optional<PlayerId>>) get(sources, "anchor");
-        AtomicBoolean done = new AtomicBoolean();
+        Supplier<Optional<PlayerId>> original;
+        try {
+            original = (Supplier<Optional<PlayerId>>) field(sources, "anchor").get(sources);
+        } catch (ReflectiveOperationException e) {
+            return;
+        }
         Supplier<Optional<PlayerId>> hooked = () -> {
             Optional<PlayerId> answer = original.get();
-            boolean deciding = StackWalker.getInstance()
-                .walk(frames -> frames.anyMatch(frame -> frame.getMethodName().equals("counts")));
-            if (deciding && !Thread.holdsLock(sources) && done.compareAndSet(false, true)) {
-                after.run();
+            boolean deciding = StackWalker.getInstance().walk(frames -> {
+                List<StackWalker.StackFrame> all = frames.toList();
+                return all.stream().anyMatch(frame -> frame.getMethodName().equals("counts"))
+                    && all.stream().anyMatch(frame -> frame.getClassName().endsWith(".FullReads"));
+            });
+            if (deciding && !Thread.holdsLock(sources)) {
+                between.run();
             }
             return answer;
         };

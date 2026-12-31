@@ -16,6 +16,8 @@ class StoryTest {
     public static void main(String[] args) {
         show("read", aReadAnsweredWhileEveryoneIsKnownToBeGone());
         show("late", theOldAnchorsLateFailure());
+        show("offline", aReadAnsweredAfterItsPlayerWentOffline(1));
+        show("offline, no events", aReadAnsweredAfterItsPlayerWentOffline(NO_EVENTS));
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
         for (How how : How.values()) {
@@ -65,7 +67,11 @@ class StoryTest {
             World world = run.world();
             run.pass(700, false);
             World.Speaker old = world.speaker(run.anchor());
-            run.seams().onceWhereALossIsDecided(() -> {
+            AtomicBoolean once = new AtomicBoolean();
+            run.seams().whereALossIsDecided(() -> {
+                if (!once.compareAndSet(false, true)) {
+                    return;
+                }
                 world.log("story: p" + old.number + "'s failure found to count; now it goes, and another is read");
                 old.mode = World.Mode.REFUSED;
                 run.checkAlone(old.number);
@@ -81,6 +87,37 @@ class StoryTest {
             world.log("story: after it " + run.published("household/home"));
             run.pass(60, false);
             world.log("story: a minute on " + run.published("household/home"));
+        });
+    }
+
+    /**
+     * A player goes offline while the answers of a read of it are on the way: the read restores nothing of it, with
+     * eventing on or off (a read restores a player's own source only if the player is usable once the answers are
+     * in). This order does not reach known fault (g); it is green on 72eb4910.
+     */
+    @Test
+    void aReadAnsweredAfterItsPlayerWentOfflineRestoresNothing() {
+        assertThat(aReadAnsweredAfterItsPlayerWentOffline(1).fault).isNull();
+        assertThat(aReadAnsweredAfterItsPlayerWentOffline(NO_EVENTS).fault).isNull();
+    }
+
+    static Run aReadAnsweredAfterItsPlayerWentOffline(long seed) {
+        return Run.story(seed, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker gone = world.speaker(run.anchor() == 3 ? 2 : 3);
+            AtomicBoolean once = new AtomicBoolean();
+            run.at(where -> {
+                if (where.equals("answered GetPositionInfo " + gone.number) && once.compareAndSet(false, true)) {
+                    world.log("story: p" + gone.number + " goes while its answer is on the way");
+                    gone.mode = World.Mode.REFUSED;
+                    run.checkAlone(gone.number);
+                    world.log("story: offline=" + !run.reachable(gone.number));
+                }
+            });
+            run.read(gone.number, org.gregochr.home.sonos.device.EventService.AV_TRANSPORT);
+            run.pass(1, false);
+            world.log("story: then " + run.published("rooms/" + World.roomKey(gone.number)));
         });
     }
 

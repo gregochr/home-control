@@ -476,17 +476,9 @@ final class Oracle {
         if (!eventing && household(read.key.svc()) && !somebodyToRead()) {
             return;
         }
-        // "nor is a player's own source restored by a read of it while that player is not usable once the read's
-        // answers are in": this is told before the service has taken the answers in, so one said unusable now may be
-        // usable by then, and the source is left open
-        if (!eventing && !household(read.key.svc())
-            && (offline.contains(read.key.player()) || refusing.contains(read.key.player()))) {
-            source.doubt = "a read answered while its player was said unusable";
-            return;
-        }
         // no subscription to be live: "restored by a read begun after that", whatever was thought of the player
         if (!eventing) {
-            restore(source, read.startStamp);
+            restoreIfUsable(source, read);
             return;
         }
         // the grouping and the favourites are "as AVTransport, on the anchor's subscription", which is lost when the
@@ -498,11 +490,41 @@ final class Oracle {
         if (read.liveAtStart.label() == Label.KNOWN && after.label() == Label.KNOWN
             && (!household(read.key.svc()) || !eventing
                 || java.util.Objects.equals(read.anchor, anchor(read.key.svc())))) {
-            restore(source, read.startStamp);
+            restoreIfUsable(source, read);
         } else if (!source.heard() && read.liveAtStart.label() != Label.UNKNOWN
             && after.label() != Label.UNKNOWN) {
             source.doubt = "read while the subscription was not yet sure";
         }
+    }
+
+    // "with events on or off, a read restores a player's own source only if the player is usable once the answers
+    // are in". A read ends here before the service has taken its answers in: one of a player said unusable waits for
+    // the answers, which make it usable (a status told) or do not (the step ends).
+    private void restoreIfUsable(Source source, Read read) {
+        if (household(read.key.svc()) || usable(read.key.player())) {
+            restore(source, read.startStamp);
+        } else {
+            waiting.add(new Waiting(source, read.key.player(), read.startStamp));
+        }
+    }
+
+    private record Waiting(Source source, int player, long startStamp) {
+    }
+
+    private final List<Waiting> waiting = new ArrayList<>();
+
+    private boolean usable(int player) {
+        return !offline.contains(player) && !refusing.contains(player);
+    }
+
+    /** The answers of every read ended so far are in. */
+    void answersAreIn() {
+        waiting.forEach(read -> {
+            if (usable(read.player())) {
+                restore(read.source(), read.startStamp());
+            }
+        });
+        waiting.clear();
     }
 
     // ---- players -------------------------------------------------------------
@@ -545,6 +567,11 @@ final class Oracle {
             }
         }
         lastGone();
+        if (usable(player) && waiting.stream().anyMatch(read -> read.player() == player)) {
+            List<Waiting> mine = waiting.stream().filter(read -> read.player() == player).toList();
+            waiting.removeAll(mine);
+            mine.forEach(read -> restore(read.source(), read.startStamp()));
+        }
         if (!somebody && !nobodyUsable()) {
             somebodySince = now.getAsLong();
         }

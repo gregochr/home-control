@@ -154,7 +154,7 @@ final class Run {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         List<InetSocketAddress> seeds = world.speakers.stream().map(s -> World.address(s.number)).toList();
         // one household in eight has no address speakers can reach, so eventing is off and the reads are the source
-        oracle.eventing = Script.aim == null && seed % 8 != 5;
+        oracle.eventing = !Script.narrow() && seed % 8 != 5;
         LinkSettings settings = new LinkSettings("", oracle.eventing ? Optional.of(loopback) : Optional.empty(),
             target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), seeds, LinkTimings.production(), Duration.ofSeconds(1),
@@ -207,6 +207,7 @@ final class Run {
                 hook("heard " + method.getName());
                 return null;
             }));
+        service.seams.whereALossIsDecided(() -> hook("deciding a loss"));
         service.states.start();
         service.link.start();
         service.favourites.start(loop, Duration.ofMinutes(10));
@@ -396,6 +397,11 @@ final class Run {
         return status.reachable().said() && status.reachable().value();
     }
 
+    /** A read of one of its sources, asked as a command asks it. */
+    void read(int player, org.gregochr.home.sonos.device.EventService source) {
+        service.link.transport().refresh(new PlayerId(FakeIds.PLAYERS.get(player - 1)), source);
+    }
+
     /** A read asked of it now, which is how the service learns it is gone. */
     void call(int player) {
         service.link.transport().refresh(new PlayerId(FakeIds.PLAYERS.get(player - 1)),
@@ -446,15 +452,28 @@ final class Run {
             story.accept(where);
             return;
         }
-        if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(Script.aim == null ? 9 : 3) != 0) {
+        if (!interleaved || !running || settling || depth >= 2 || loop.dead || random.nextInt(Script.narrow() ? 3 : 9) != 0) {
             return;
         }
         depth++;
         try {
+            if (where.equals("deciding a loss")) {
+                // the anchor may go, and another be subscribed, heard and read, before the loss is counted
+                if (anchor() != null && random.nextBoolean()) {
+                    int anchor = anchor();
+                    world.speaker(anchor).mode = World.Mode.REFUSED;
+                    checkAlone(anchor);
+                }
+                world.log("  [during " + where + "]");
+                ahead();
+                deliverAll();
+                ahead();
+                return;
+            }
             for (int i = random.nextInt(3); i >= 0; i--) {
                 // aimed: what a read is held across is the player going and coming, and the queue running
                 int[] aimed = {0, 0, 0, 7, 7, 13, 13, 14, 15, 15};
-                int what = Script.aim == null ? random.nextInt(18) : aimed[random.nextInt(aimed.length)];
+                int what = !Script.narrow() ? random.nextInt(18) : aimed[random.nextInt(aimed.length)];
                 // between two turns of the listeners, the anchor may be taken away by another thread
                 if (where.equals("heard statusChanged") && anchor() != null
                         && random.nextInt("f".equals(Script.aim) ? 2 : 6) == 0) {
@@ -586,7 +605,14 @@ final class Run {
                 world.topologyChanged();
             }
             case FAIL_BROWSE -> world.speakers.forEach(x -> x.failBrowse = 1 + value % 3);
-            case FAIL_TOPOLOGY -> speaker.failTopology = 1 + value % 3;
+            case FAIL_TOPOLOGY -> {
+                speaker.failTopology = 1 + value % 3;
+                // aimed at the old anchor's late failure: the failing read is made at once
+                if ("c".equals(Script.aim) && anchor() != null) {
+                    world.speaker(anchor()).failTopology = 1;
+                    call(anchor());
+                }
+            }
             case FAIL_READ -> speaker.failReads = 1 + value % 4;
             case RESTART -> {
                 if (depth == 0) {
@@ -633,7 +659,7 @@ final class Run {
     /** Time passes; the service's work is run as each timer falls due, unless it stalls meanwhile. */
     private void advance(int value) {
         // aimed runs keep within a sweep or two, so that a seed is cheap
-        Duration left = Duration.ofSeconds(SPANS[value % (Script.aim == null ? SPANS.length : SPANS.length - 3)]);
+        Duration left = Duration.ofSeconds(SPANS[value % (Script.narrow() ? SPANS.length - 3 : SPANS.length)]);
         if (value % 1000 >= 900) {
             loop.advance(left);
             return;
@@ -701,7 +727,7 @@ final class Run {
             world.changed(x, Oracle.Svc.AV, true);
             world.changed(x, Oracle.Svc.RC, false);
         });
-        for (int i = 0; i < (Script.aim == null ? 130 : 95) && fault == null; i++) {
+        for (int i = 0; i < (Script.narrow() ? 95 : 130) && fault == null; i++) {
             elapse(Duration.ofSeconds(i < 60 ? 2 : 10), true);
             deliverAll();
             drain();
@@ -719,6 +745,7 @@ final class Run {
         if (fault != null || loop.ready() > 0 || depth > 0) {
             return;
         }
+        oracle.answersAreIn();
         if (interleaved) {
             // what is held of each speaker's health is not always told: a first failed contact changes no value
             for (int p = 1; p <= World.PLAYERS; p++) {
