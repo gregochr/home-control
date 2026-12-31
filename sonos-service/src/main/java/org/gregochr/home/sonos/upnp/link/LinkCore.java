@@ -62,6 +62,11 @@ final class LinkCore {
         this.householdReads = new HouseholdReads(sources, again::waiting, reads::request);
     }
 
+    /** At each tick: see {@link Sources#askForWhatIsLeft}. */
+    void askForWhatIsLeft() {
+        sources.askForWhatIsLeft(key -> again.waiting(key) || reads.busy(key));
+    }
+
     /** Changes were dropped before the listeners heard them. */
     void lostAll() {
         sources.lostAll(cache.current().stream().flatMap(topology -> topology.players().stream())
@@ -69,7 +74,7 @@ final class LinkCore {
     }
 
     /** Asked by a browse as it begins and as it ends: a no counts the list lost if it was heard. */
-    boolean favouritesLive() {
+    boolean browsedUnderALiveSubscription() {
         boolean live = anchorId().filter(id -> sources.live(new LinkKey(id, EventService.CONTENT_DIRECTORY)))
             .isPresent();
         if (!live) {

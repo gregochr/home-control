@@ -190,7 +190,7 @@ class LinkRulesTest {
         assertThat(unknown()).doesNotContain("volume", "playback", "members");
         assertThat(home().unknown().names()).doesNotContain("eventsSilent");
         assertThat(home().eventsSilent()).isFalse();
-        assertThat(link.favouritesLive()).isTrue();
+        assertThat(link.browsedUnderALiveSubscription()).isTrue();
     }
 
     @Test
@@ -200,7 +200,7 @@ class LinkRulesTest {
         start();
 
         assertThat(home().unknown().names()).contains("eventsSilent");
-        assertThat(link.favouritesLive()).as("no speaker to hear them from").isFalse();
+        assertThat(link.browsedUnderALiveSubscription()).as("no speaker to hear them from").isFalse();
     }
 
     @Test
@@ -251,7 +251,7 @@ class LinkRulesTest {
         assertThat(turns("members", reported - 1)).isZero();
         assertThat(home().unknown().names()).as("silence is known with no subscription at all")
             .doesNotContain("eventsSilent");
-        assertThat(link.favouritesLive()).as("no subscription to hear them on").isFalse();
+        assertThat(link.browsedUnderALiveSubscription()).as("no subscription to hear them on").isFalse();
     }
 
     @Test

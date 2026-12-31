@@ -88,12 +88,19 @@ new one's grant and first event.
 | --- | --- | --- |
 | Eventing starts, a new subscription, one swept or dropped | its first event (grouping and favourites then read) | seconds after the grant; refused: retried up to every 5 min |
 | Lease ended, not yet swept | the sweep subscribes again | 60 s, then the next subscription |
+| Lost though its subscription is live, with no read waiting (the one ask spent while the lease looked ended, say) | the tick's net | 60 s |
 | Subscription or renewal failed | the retry, or the player's status when it was unreachable or had its API off | 5 min of back-off; about 60 s after the player is back |
 | A subscription that sends nothing (silent after 10 s) | its first event | no bound, by design: it ends with that event, or with a new subscription (a renewal granted on another SID, a new address or boot) |
 | Gap, unreadable or oversize NOTIFY, overflowing lane, late or moved renewal, event over a newer read | a full read at once | a failed read: 1 s, doubling to 5 min |
-| Not vouched for: no live subscription (a later event, a read, a browse), no anchor | one read after 1 s; else the sweep | as a lease not yet swept |
+| A read overtaken by an event, again and again | asked again 1 s after each | as long as events keep overtaking |
+| A grouping read that failed (a loss of its own) | a retry while the subscription is live; else the next subscription, or the net | 5 min |
+| What a queue was filled from (`favourite`, `item`, `streamTitle`) | only an event that names the queue's source; no read does | no bound, by design |
+| Not vouched for: no live subscription (a later event, a read, a browse) | one read after 1 s; else the sweep, or the net | as a lease not yet swept |
+| No anchor, because every player is unusable | nothing is asked; a player's return | about 60 s after it is back |
 | Player unusable, or nobody left | the player's return | about 60 s after it is back |
-| Listener queue overflow | a resynchronisation, favourites included | 5 s, then as a failed read |
+| The only player back at a new address | rediscovery finds it | 5 min |
+| A player that had left the topology | a topology that names it again | no bound, by design |
+| Listener queue overflow | a resynchronisation, favourites included; the transport of a member that is not a coordinator by the net | 5 s, then as a failed read; a member's transport 60 s |
 | A favourites browse that failed | a retry while the subscription is live; else the next subscription | 5 min |
 
 The tests of the rows of the first table:
@@ -120,7 +127,13 @@ The tests of the rows of the first table:
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
 - A source found not to be vouched for (no live subscription, a lease just ended, no anchor) is counted lost once, and
   a player that may be heard is asked for one read after 1 s: the look that found it may be out of date by then. With
-  no live subscription that read restores nothing and asks no more; the sweep or the first event does.
+  no live subscription that read restores nothing and asks no more; the sweep, the first event or the net does.
+- **A net under all of it.** At each probe tick (60 s), after the subscriptions' sweep, every source that is lost though
+  a read could restore it now is asked for once: its subscription live, its player to be heard, and no read of it
+  waiting or running. A silent, refused or dropped subscription is not live, so it stays quiet, and a read that keeps
+  failing has its retry waiting, so the net adds nothing to the back-off. The household's two are asked of the anchor of
+  the time. The same without eventing, where every subscription counts as live: the periodic read covers neither the
+  list nor the transport of a member that is not a coordinator.
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.
@@ -163,7 +176,9 @@ The tests of the rows of the first table:
   a new anchor when a household loss was found to count only after it was granted and read; the sweep's read
   of members that contradict the topology; one more read, after the shortest subscribe back-off, when an ordinary
   event overtook a full read of a source that was still lost; and, while a source is lost though its subscription is
-  live, a failed full read asked again, after that back-off and then twice as long each time, up to the sweep's period.
+  live, a failed full read asked again, after that back-off and then twice as long each time, up to the sweep's period;
+  one ask after that back-off when a source is found not to be vouched for; and the tick's one ask of a source still
+  lost that could be read.
   For a player never reached they are its second silent check and the topology read after it.
 - Commands, `desired` and settling do not read it.
 - A client that shows the current state may ignore it. A client that records or compares must not take a named

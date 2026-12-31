@@ -105,8 +105,8 @@ public final class SonosLink implements AutoCloseable {
      *
      * @return true with a live subscription, and always with eventing off
      */
-    public boolean favouritesLive() {
-        return core.favouritesLive();
+    public boolean browsedUnderALiveSubscription() {
+        return core.browsedUnderALiveSubscription();
     }
 
     /**
@@ -225,6 +225,7 @@ public final class SonosLink implements AutoCloseable {
         }
         liveness.tick();
         eventing.subscriptions().sweep();
+        core.askForWhatIsLeft();
         if (core.health.counts().online() == 0) {
             bootstrap.kick();
         }

@@ -318,7 +318,8 @@ class LeaseEndedGroupingTest {
     @Test
     void aBrowseThatEndsWithNoAnchorCountsTheListLost() {
         knowsTheGrouping();
-        Consumer<CallResult<List<Favourite>>> browse = rig.states.favourites().reading(rig.link::favouritesLive,
+        Consumer<CallResult<List<Favourite>>> browse = rig.states.favourites().reading(
+            rig.link::browsedUnderALiveSubscription,
             rig.link::favouritesLosses, rig.link::favouritesHeard, rig.link::favouritesRead);
         long losses = rig.link.favouritesLosses();
         rig.speaker.always("GetVolume", new FakeSpeaker.Reset());

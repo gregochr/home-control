@@ -202,6 +202,24 @@ final class Sources {
     }
 
     /**
+     * At each tick, a net under every path's own ask: whatever is still lost though a read could restore it now, and
+     * has nothing on its way, is asked for once. A look can be out of date by the time its one ask runs, a wall clock
+     * put forward and back most of all. A source whose subscription is not live, or whose player is not to be heard,
+     * stays quiet; a household source is asked of the anchor of the time, and of nobody while there is none.
+     *
+     * @param onItsWay whether a read of a source is waiting or running already
+     */
+    void askForWhatIsLeft(Predicate<LinkKey> onItsWay) {
+        unheard.stream()
+            .map(source -> source instanceof LinkKey key ? Optional.of(key)
+                : anchor.get().map(now -> new LinkKey(now, (EventService) source)))
+            .flatMap(Optional::stream)
+            .filter(key -> live(key) && (household(key) ? mayBeHeard() : mayBeHeard(key.player()))
+                && !onItsWay.test(key))
+            .forEach(ask);
+    }
+
+    /**
      * A browse of the favourites is under no live subscription, as it begins or as it ends: with events the list it
      * brings is not stood by, so it is lost if it was not already, and the same one ask follows. With no anchor the
      * loss is put to any player of the household; with no topology yet there is nothing to have heard.
