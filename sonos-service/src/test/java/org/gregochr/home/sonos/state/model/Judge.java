@@ -35,6 +35,11 @@ final class Judge {
         return claims.firstReported(resource, leader, mediaKey);
     }
 
+    /** A player the service forgets is tracked anew when it is back: its bound starts again. */
+    void forgotten(int player) {
+        heldSince.remove(player);
+    }
+
     void restarted() {
         claims.restarted();
     }

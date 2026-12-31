@@ -186,6 +186,7 @@ final class Soap {
             boolean here = next.boots().containsKey(x.number);
             if (!here && (before == null || before.boots().containsKey(x.number))) {
                 world.oracle.gone(x.number);
+                run.judge.forgotten(x.number);
             } else if (here && before != null && before.boots().containsKey(x.number)
                     && !before.boots().get(x.number).equals(next.boots().get(x.number))) {
                 for (Oracle.Svc svc : Oracle.Svc.values()) {
