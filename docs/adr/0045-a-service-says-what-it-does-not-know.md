@@ -40,6 +40,9 @@ Only the service knows which it is.
 was granted and then sent nothing. Refused, expired or not yet granted is unknown, steadily: a read still brings the
 value, but restores nothing, so nothing alternates between known and unknown. When `eventsSilent` becomes true, that is
 a loss of the sources it covers, and reads restore nothing until an event has been heard.
+A lease that has just ended is noticed by the next probe tick, 60 s at most, or by the next read: until one of them, a
+value rightly known before it ended, and unchanged, stays known. A grouping or a list of favourites read in that time,
+by anyone, is not stood by.
 
 **Nothing restores what health no longer stands for**, with eventing on or off, no read and no first event: a
 player's own source only while that player is usable once a read's answers are in, or as an event is applied, the
