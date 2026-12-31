@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
+import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
@@ -113,6 +114,39 @@ class ExecutorStreamDoubtTest {
 
             assertThat(reported(rig, 1).unknown().names()).contains("streamTitle");
             assertThat(reported(rig, 1).streamTitle()).isEqualTo("one");
+        }
+    }
+
+    /** A member says what it is loaded with only once it leads: what this run sent before is not found there. */
+    @Test
+    void aMemberThatTakesOverAStreamThisRunSentHasNotFoundIt() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            String uri = radio("one").stream().uri();
+            rig.sonos.report(2, playing("x-rincon:" + FakeIds.PLAYER_1));
+            rig.run(1, radio("one"));
+            rig.sonos.publish(Topologies.of(2, 1, 2));
+            rig.sonos.report(2, playing(uri));
+            assertThat(reported(rig, 2).unknown().names()).contains("streamTitle");
+
+            rig.run(2, radio("one"));
+
+            assertThat(reported(rig, 2).unknown().names()).doesNotContain("streamTitle");
+            assertThat(reported(rig, 2).streamTitle()).isEqualTo("one");
+        }
+    }
+
+    /** Taken out of its group and played in one command, its first word is the stream of that command. */
+    @Test
+    void aMemberPlayedOutOfItsGroupKnowsTheTitleItWasGiven() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            StreamSpec alone = new StreamSpec(radio("one").stream(), List.of(), null);
+            rig.sonos.report(2, playing("x-rincon:" + FakeIds.PLAYER_1));
+
+            assertThat(rig.run(2, alone)).isEqualTo(new Outcome.Succeeded(false, null));
+            rig.sonos.report(2, playing(alone.stream().uri()));
+
+            assertThat(reported(rig, 2).unknown().names()).doesNotContain("streamTitle");
+            assertThat(reported(rig, 2).streamTitle()).isEqualTo("one");
         }
     }
 

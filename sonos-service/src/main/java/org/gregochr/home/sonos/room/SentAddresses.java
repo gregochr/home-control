@@ -50,9 +50,13 @@ final class SentAddresses {
         }
     }
 
-    /** A player's first word was that it is loaded with this. */
+    /**
+     * A player's first word was that it is loaded with this. It is not found if this run had noted it as sent before
+     * that word: a member says what it is loaded with only once it leads, and a sent title keeps it in doubt anyway.
+     */
     void found(String key) {
-        address(key).found = true;
+        Address address = address(key);
+        address.found = address.found || address.titles.isEmpty();
     }
 
     boolean wasFound(String key) {
