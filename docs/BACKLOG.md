@@ -226,4 +226,4 @@ Hard failures, the only ones that cycle: a connection refused, no route, and a r
 that may be repeated, tried twice). Not hard: an HTTP 500 and other bad statuses, a UPnP fault and a timeout. Not
 tested: 401 or 403 to one action only, which by the code could flip `apiDisabled` the same way. A refused connection
 cannot hit one action only, so in practice this needs a speaker that resets one action. The box's log from 27 December
-shows nine speakers going offline and coming back, never enough at once to be such a burst.
+shows a speaker going offline nine times and coming back, never enough at once to be such a burst.

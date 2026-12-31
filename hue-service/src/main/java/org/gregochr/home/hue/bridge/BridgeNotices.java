@@ -68,9 +68,10 @@ final class BridgeNotices {
             return l -> {
                 // if lost since, the flag has been told ahead of this
                 if (lossesTold == lostBefore) {
-                    l.streamHeard();
+                    l.caughtUp(view);
+                } else {
+                    l.cacheChanged(view);
                 }
-                l.cacheChanged(view);
             };
         });
     }

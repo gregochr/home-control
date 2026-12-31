@@ -21,8 +21,7 @@ class StreamHeardTest {
         service.start();
         service.tlsAnswered();
         service.keyAnswered();
-        service.streamHeard();
-        service.cacheChanged(Fx.view());
+        service.caughtUp(Fx.view());
         service.online(true);
         service.attempted();
     }
@@ -83,8 +82,7 @@ class StreamHeardTest {
         service.cacheChanged(Fx.view());
         assertThat(group().unknown().names()).as("online, but not read in full").containsExactly(GROUP);
 
-        service.streamHeard();
-        service.cacheChanged(Fx.view());
+        service.caughtUp(Fx.view());
         assertThat(group().unknown().names()).isEmpty();
         assertThat(home().unknown().names()).isEmpty();
     }
@@ -96,8 +94,7 @@ class StreamHeardTest {
         // the stale-stream timer goes just before the stream catches up: what it said is told first
         service.streamLost();
         service.online(false);
-        service.streamHeard();
-        service.cacheChanged(Fx.view());
+        service.caughtUp(Fx.view());
         service.online(true);
 
         assertThat(group().unknown().names()).isEmpty();

@@ -101,7 +101,7 @@ public final class SonosLink implements AutoCloseable {
 
     /**
      * Whether a change of the favourites would be heard now, as a browse of them asks when it begins and when it ends.
-     * With eventing on, a no counts the list lost if it was heard, so that one read of it is asked for.
+     * A no counts the list lost if it was heard, so that one read of it is asked for.
      *
      * @return true with a live subscription, and always with eventing off
      */

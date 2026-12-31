@@ -54,16 +54,20 @@ public interface BridgeStatusListener {
 
     /**
      * The cache is no longer fed: the event stream that would have told of a change is gone or is being given up.
-     * What the cache holds is the last heard, until {@link #streamHeard()}.
+     * What the cache holds is the last heard, until {@link #caughtUp}.
      */
     default void streamLost() {
     }
 
     /**
-     * A full read made on the present stream connection has filled the cache, and the stream feeds it. Always
-     * followed at once by {@link #cacheChanged}.
+     * A full read made on the present stream connection has filled the cache, and the stream feeds it. The view and
+     * the fact that it is heard come in one call: told apart, a report made between them would say what was held
+     * over the gap as heard.
+     *
+     * @param view what was read
      */
-    default void streamHeard() {
+    default void caughtUp(CacheView view) {
+        cacheChanged(view);
     }
 
     /**

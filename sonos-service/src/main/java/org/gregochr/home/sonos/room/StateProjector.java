@@ -50,9 +50,11 @@ final class StateProjector {
      * @param foundLoaded the media keys of what players were already loaded with when first read
      * @param favouritesKnown whether the favourites have been read, and no change to them missed since
      * @param topologyLost whether a change of grouping may have been missed
+     * @param sent the streams sent to a player with no play answered Ok since
      */
     record View(Catalogue catalogue, Topology topology, Map<PlayerId, PlayerParts> parts,
-                Map<PlayerId, Played> played, Set<String> foundLoaded, boolean favouritesKnown, boolean topologyLost) {
+                Map<PlayerId, Played> played, Set<String> foundLoaded, boolean favouritesKnown, boolean topologyLost,
+                SentStreams sent) {
     }
 
     /**
@@ -107,15 +109,18 @@ final class StateProjector {
      * @param mediaUri the address loaded, a relay's mapped back to the favourite's own
      * @param played what the service last played on the coordinator, or null
      * @param playedNow whether that is what is still loaded
+     * @param unanswered whether what is loaded was sent to the coordinator with no play answered Ok since
      */
-    private record Loaded(PlayerParts shared, boolean settled, String mediaUri, Played played, boolean playedNow) {
+    private record Loaded(PlayerParts shared, boolean settled, String mediaUri, Played played, boolean playedNow,
+            boolean unanswered) {
 
         static Loaded of(View view, PlayerId coordinator, boolean settled, Lookups lookups) {
             PlayerParts shared = view.parts().getOrDefault(coordinator, PlayerParts.EMPTY);
             Played mark = view.played().get(coordinator);
             String mediaUri = RelayUris.unmapped(shared.mediaUri(), view.catalogue(), lookups.relayHeld());
             return new Loaded(shared, settled, mediaUri, mark,
-                mark != null && MediaUris.same(mark.uri(), mediaUri));
+                mark != null && MediaUris.same(mark.uri(), mediaUri),
+                view.sent().holds(coordinator, MediaUris.key(shared.mediaUri())));
         }
 
         private boolean heard() {
@@ -159,7 +164,7 @@ final class StateProjector {
 
         Known<String> streamTitle(View view) {
             return Known.of(playedNow ? played.streamTitle() : null)
-                .onlyIf(media() && (playedNow || !inherited(view, shared)));
+                .onlyIf(media() && (playedNow || !unanswered && !inherited(view, shared)));
         }
 
         Known<String> art(ArtIds artIds) {

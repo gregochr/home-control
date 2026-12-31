@@ -492,8 +492,10 @@ settling).
   from has been said.
 - `favourite` until the favourites have been read, unless nothing is loaded or this service loaded it; and while two
   favourites share the address and this service played neither.
-- `streamTitle` for a station or stream that was already loaded when the service started: whether this service
-  started it is not known.
+- `streamTitle` for a station or stream that was already loaded when the service first heard what the speaker plays:
+  whether this service started it is not known.
+- `streamTitle` for a stream this service sent to the speaker without the play succeeding, while the speaker is loaded
+  with it: it may have been taken all the same.
 - `online` until a first contact with the speaker has succeeded or failed (one that accepts connections and says
   nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
 - Everything a speaker that is offline, refusing, asleep or gone held or played, until it is heard whole again (a

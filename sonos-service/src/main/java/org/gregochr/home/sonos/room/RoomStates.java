@@ -245,6 +245,30 @@ public final class RoomStates implements DeviceListener {
         });
     }
 
+    /**
+     * Records that a stream is about to be sent to a coordinator: until a play to it answers Ok, its rooms loaded
+     * with that URI may or may not have a title.
+     *
+     * @param coordinator the coordinator
+     * @param uri the stream's URI, of which only a digest is kept
+     */
+    public void sendingStream(PlayerId coordinator, String uri) {
+        lock.run(() -> {
+            players.sending(coordinator, uri);
+            publish();
+        });
+    }
+
+    /**
+     * Records that a play to a coordinator answered Ok, so nothing sent to it before is in doubt. What it says is
+     * reported with what the play records next.
+     *
+     * @param coordinator the coordinator
+     */
+    public void playTaken(PlayerId coordinator) {
+        lock.run(() -> players.sent().taken(coordinator));
+    }
+
     @Override
     public void topologyChanged(Topology newTopology) {
         lock.run(() -> {
@@ -435,7 +459,7 @@ public final class RoomStates implements DeviceListener {
             var parts = players.partsNow(transport::countedLost, room.player(), coordinator);
             reports.report(room.resource(), StateProjector.room(room,
                 new StateProjector.View(current, topology, parts, played, players.foundLoaded(),
-                    listStoodBy(), groupingUncertain()), status, leader,
+                    listStoodBy(), groupingUncertain(), players.sent()), status, leader,
                 lookups));
         }
     }

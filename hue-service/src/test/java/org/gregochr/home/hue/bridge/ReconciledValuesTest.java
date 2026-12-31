@@ -59,8 +59,9 @@ class ReconciledValuesTest {
         }
 
         @Override
-        public void streamHeard() {
+        public void caughtUp(CacheView view) {
             lost = false;
+            cacheChanged(view);
         }
 
         @Override

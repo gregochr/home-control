@@ -56,9 +56,10 @@ class LossAheadOfViewsTest {
         }
 
         @Override
-        public void streamHeard() {
+        public void caughtUp(CacheView view) {
             told.add("heard");
             lost = false;
+            cacheChanged(view);
         }
 
         @Override

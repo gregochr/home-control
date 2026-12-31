@@ -255,9 +255,9 @@ final class SubscriptionManager {
         restarts.forEach(this::restart);
     }
 
-    /** Whether the last lease granted for a key has ended with no other granted since. It takes no lock. */
-    boolean leaseOver(LinkKey key) {
-        return book.leaseOver(key, clocks);
+    /** Whether the last lease granted for a source has ended with no other granted since. It takes no lock. */
+    boolean leaseOver(Object source) {
+        return book.leaseOver(source, clocks);
     }
 
     /** Whether a subscription is held, its lease has not run out and its events arrive. */

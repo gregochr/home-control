@@ -63,9 +63,13 @@ final class LinkCore {
         this.householdReads = new HouseholdReads(sources, again::waiting, reads::request);
     }
 
-    /** At each tick: see {@link Sources#askForWhatIsLeft}. */
+    /**
+     * At each tick: see {@link Sources#askForWhatIsLeft}. Then what is held is reported once more, since what a
+     * report stands by goes by a lease's end too, which only the clocks say: a clock put back is published by this.
+     */
     void askForWhatIsLeft() {
         sources.askForWhatIsLeft(key -> again.waiting(key) || reads.busy(key));
+        hub.reportAgain();
     }
 
     /** Changes were dropped before the listeners heard them. */
@@ -86,13 +90,13 @@ final class LinkCore {
 
     /** A list not read while its subscription is live is asked for again, as any other source is. */
     void favouritesRead(boolean answered) {
-        anchorId().map(id -> new LinkKey(id, EventService.CONTENT_DIRECTORY)).ifPresent(key -> {
-            if (answered) {
-                again.answered(key);
-            } else if (sources.live(key)) {
-                again.failed(key);
-            }
-        });
+        Optional<LinkKey> key = anchorId().map(id -> new LinkKey(id, EventService.CONTENT_DIRECTORY));
+        if (answered) {
+            key.ifPresent(again::answered);
+        } else {
+            // a list that is not current is counted lost, or has an ask waiting: without one of them nothing asks
+            key.filter(sources::live).ifPresentOrElse(again::failed, sources::aListIsBrowsedUnheard);
+        }
     }
 
     /** The grouping and the favourites are the household's: they are asked of whoever is the anchor by then. */

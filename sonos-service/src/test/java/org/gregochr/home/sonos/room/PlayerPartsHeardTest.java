@@ -98,15 +98,18 @@ class PlayerPartsHeardTest {
         assertThat(parts.mediaHeard()).isEqualTo(heard);
     }
 
+    /** A queue's source said later is not the first word of what is loaded, so it finds nothing. */
     @Test
-    void onlyTheFirstReadThatSaysWhatIsLoadedFindsIt() {
+    void onlyTheFirstWordOfWhatIsLoadedFindsItAndOnlyIfThatNamesTheMedia() {
         PlayerParts silent = PlayerParts.EMPTY.merge(loaded(QUEUE, null));
         PlayerParts first = silent.merge(loaded(QUEUE, STATION));
         PlayerParts again = first.merge(loaded(QUEUE, STATION));
 
         assertThat(silent.foundSince(PlayerParts.EMPTY)).isEmpty();
-        assertThat(first.foundSince(silent)).contains(MediaUris.key(STATION));
+        assertThat(first.foundSince(silent)).isEmpty();
         assertThat(again.foundSince(first)).isEmpty();
+        assertThat(PlayerParts.EMPTY.merge(loaded(QUEUE, STATION)).foundSince(PlayerParts.EMPTY))
+            .contains(MediaUris.key(STATION));
     }
     @Test
     void whatAPlayerPlayedFromStaysEverKnownWhenAQueueItCannotNameFollows() {

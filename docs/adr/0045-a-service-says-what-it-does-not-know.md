@@ -39,10 +39,10 @@ Only the service knows which it is.
 **With eventing on, a source is known only while its subscription is live**: granted, renewed in time, and not one that
 was granted and then sent nothing. Refused, expired or not yet granted is unknown, steadily: a read still brings the
 value, but restores nothing, so nothing alternates between known and unknown. When `eventsSilent` becomes true, that is
-a loss of the sources it covers, and reads restore nothing until an event has been heard.
-A lease that has just ended stands by nothing from the next report, whatever set it off: until then a value rightly
-known before it ended, and unchanged, stays as it was last reported. It is counted lost, and asked for, by the next
-event or read that looks, or by the tick's sweep, 60 s at most.
+a loss of the sources it covers, and reads restore nothing until an event has been heard. A lease that has just ended
+stands by nothing from the next report, whatever set it off: until then a value rightly known before it ended, and
+unchanged, stays as it was last reported. It is counted lost, and asked for, by the next event or read that looks, or by
+the tick's sweep, 60 s at most.
 
 **Nothing restores what health no longer stands for**, with eventing on or off, no read and no first event: a
 player's own source only while that player is usable once a read's answers are in, or as an event is applied, the
@@ -59,24 +59,24 @@ known, the sources alone decide.
 
 **A report stands by nothing whose loss has been counted, told or not, or whose subscription's lease is over.** The
 second counts nothing: a report reads, without any lock of the subscriptions, the last lease granted for each source it
-stands on (the anchor's, for the household's two), so what is worked out from two sources needs no look of its own for
-the pair. A lease is renewed at four fifths of its time, so neither a normal renewal nor a wall clock that moves by a
-second reaches an end; a renewal that answers after it has is a loss already. With the clock put back the next report
-says the value known again. The sweep is left to the tick: asking for it from under a report's lock is not needed for
-what is shown.
+stands on (the household's two keep theirs whoever the anchor has become since), so what is worked out from two sources
+needs no look of its own for the pair. A lease is renewed at four fifths of its time, so neither a normal renewal nor a
+wall clock that moves by a second reaches an end; a renewal that answers after it has is a loss already. With the clock
+put back the next report says the value known again, and each tick has what is held reported again, so that it is said
+within 60 s though nothing else happens; an unchanged report is not published, and this asks no device anything. The
+sweep is left to the tick: asking for it from under a report's lock is not needed for what is shown.
 
-A loss is counted in one step and told to the
-listeners in a later one, and a report can be made between the two: by a command's read, a browse of the favourites,
-or anything else off the hub's thread. So a report looks, as it is made, at what is counted lost of the sources it
-speaks of, and names their members unknown. A source stays doubted from the count until it is both made up for and
-every loss counted of it has been taken in by the listeners, so a read that makes up for a loss before it is told
-shows its values as unknown until then; what a report reads live, it reads before this look. Only what has been told
-makes a member known again, so this look never makes anything known sooner. A read makes up for a counted loss only if
-nothing has been counted since it began, the browse of the favourites included.
+A loss is counted in one step and told to the listeners in a later one, and a report can be made between the two: by a
+command's read, a browse of the favourites, or anything else off the hub's thread. So a report looks, as it is made, at
+what is counted lost of the sources it speaks of, and names their members unknown. A source stays doubted from the count
+until it is both made up for and every loss counted of it has been taken in by the listeners, so a read that makes up
+for a loss before it is told shows its values as unknown until then; what a report reads live, it reads before this
+look. Only what has been told makes a member known again, so this look never makes anything known sooner. A read makes
+up for a counted loss only if nothing has been counted since it began, the browse of the favourites included.
 
 | Source | Certain while | Lost by | Restored by |
 | --- | --- | --- | --- |
-| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by reconciliation, said before any corrected value; going offline, however it happens, which says the stream is lost ahead of saying offline, and which ends a caught-up stream that is still held | a full read finished on the present connection, still held and not told to reconnect, even if offline was said while it ran; one on a connection that going offline has ended restores nothing; while the bridge is not usable no light's state is stood by (`unresolved` still is, while the stream is held). Only a refused key leaves the stream held, so its being accepted again is enough then |
+| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by reconciliation, said before any corrected value; going offline, however it happens, which says the stream is lost ahead of saying offline, and which ends a caught-up stream that is still held | a full read finished on the present connection, still held and not told to reconnect, even if offline was said while it ran, its values and the fact that they are heard reaching the service in one step; one on a connection that going offline has ended restores nothing; while the bridge is not usable no light's state is stood by (`unresolved` still is, while the stream is held). Only a refused key leaves the stream held, so its being accepted again is enough then |
 | Sonos AVTransport of a player (what is played) | its subscription is live, same SID, `SEQ` without a gap | a `SEQ` gap (a wrap, a duplicate or an old one is none); a renewal given up (the retry timed out, refused, 412, unreachable, the API disabled) or granted after the lease ended, not a first try that times out; a new SID; an oversized or unreadable NOTIFY; a dropped, refused or silent subscription; the player silent to two checks in a row (one changes nothing), offline, refusing, asleep or gone; changes dropped because a listener queue overflowed | a successful read begun after the loss, with the subscription live before and after it and the player usable once its answers are in, however late they are; or the first event of a new subscription (`SEQ` 0) that arrived after the loss, with the player usable when it is applied; not an ordinary event, which may hold only what changed |
 | Sonos RenderingControl of a player (`volume`, `muted`, `fixedVolume`) | as AVTransport | as AVTransport; it takes nothing from what is played | as AVTransport |
 | Sonos topology (`coordinator`, `members`, `playersFound`, which hangs on this alone, `unresolved`, which hangs on this and the favourites, and the shared members of a group) | the anchor's subscription is live and the read its last event asked for succeeded | as AVTransport, on the anchor's subscription; a failed read of the topology; with eventing off, the last player that was usable or not yet checked ceasing to be either | a topology from a read begun after the loss, with the subscription live and, once it is answered, a player usable or not yet checked |
@@ -96,6 +96,7 @@ new one's grant and first event.
 | --- | --- | --- |
 | Eventing starts, a new subscription, one swept or dropped | its first event (grouping and favourites then read) | seconds after the grant; refused: retried up to every 5 min |
 | Lease ended, not yet swept (unknown from the next report) | the sweep subscribes again | 60 s, then the next subscription |
+| A report made while a lease was over, the clock since put back | the tick's report of what is held | 60 s |
 | Lost though its subscription is live, with no read waiting (the one ask spent while the lease looked ended, say) | the tick's net | 60 s |
 | Subscription or renewal failed | the retry, or the player's status when it was unreachable or had its API off | 5 min of back-off; about 60 s after the player is back |
 | A subscription that sends nothing (silent after 10 s) | its first event | no bound, by design: it ends with that event, or with a new subscription (a renewal granted on another SID, a new address or boot) |
@@ -109,12 +110,13 @@ new one's grant and first event.
 | The only player back at a new address | rediscovery finds it | 5 min |
 | A player that had left the topology | a topology that names it again | no bound, by design |
 | Listener queue overflow | a resynchronisation, favourites included; the transport of a member that is not a coordinator by the net | 5 s, then as a failed read; a member's transport 60 s |
-| A favourites browse that failed | a retry while the subscription is live; else the next subscription | 5 min |
+| A favourites browse that failed | a retry while the subscription is live; else it is counted lost: the next subscription, or the net | 5 min |
 
 The tests of the rows of the first table:
 
 - Hue bridge: `StreamHeardTest`, `EventStreamLoopEdgesTest.theCacheIsLostWhenTheStreamDropsAndHeardAgain...`,
-  `BridgeHealthDeliveryTest`, `ReconcilerReconnectLogTest.theStreamIsSaidToBeLostBeforeTheCorrectedValuesAreTold`.
+  `BridgeHealthDeliveryTest`, `ReconcilerReconnectLogTest.theStreamIsSaidToBeLostBeforeTheCorrectedValuesAreTold`,
+  `CatchUpToldOnceTest`.
 - The eventing rule, end to end over one speaker: `LinkRulesTest` (refused, silent, a topology read that fails, an hour
   of renewals that sends nothing).
 - Sonos AVTransport and RenderingControl: `SourceRowsSubscriptionTest` (subscriptions), `SourceRowsReadTest` (gaps,
@@ -202,3 +204,5 @@ The tests of the rows of the first table:
 - A service written without the member is taken at its word: everything it shows is said.
 - Some answers depend on what the service itself did before a restart (the title of a stream it started). Those are
   unknown, not empty, while what was there before the restart is still there.
+- A stream sent to a speaker by a play that did not succeed may be loaded all the same, so its title is unknown while
+  it is: only a digest of its address is kept, until a later play succeeds or the speaker is heard to leave it.
