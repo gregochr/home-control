@@ -34,7 +34,7 @@ final class Grants {
             return World.Gena.UNREACHABLE;
         }
         return switch (s.mode) {
-            case SILENT -> World.Gena.TIMEOUT;
+            case SILENT, CONNECT_TIMEOUT -> World.Gena.TIMEOUT;
             case REFUSED -> World.Gena.UNREACHABLE;
             case DISABLED -> World.Gena.DISABLED;
             case OK -> {

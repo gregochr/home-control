@@ -164,7 +164,8 @@ final class FakeHttp extends HttpClient {
 
     @Override
     public Optional<Duration> connectTimeout() {
-        return Optional.empty();
+        // shorter than any call's budget, so that a connect that times out is the speaker's and not the deadline's
+        return Optional.of(Duration.ofMillis(100));
     }
 
     @Override

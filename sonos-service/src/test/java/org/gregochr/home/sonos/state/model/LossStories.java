@@ -217,12 +217,12 @@ class LossStories {
      */
     @Test
     void aFailedConfirmingReadWithEventingOffLeavesTheGroupingUnknown() {
-        Run run = aJoinWhoseConfirmingReadFails();
+        Run run = aJoinWhoseConfirmingReadFails(World.Mode.REFUSED);
         assertThat(run.fault).isNull();
         assertThat(unknownMembers(run.published("rooms/lounge"))).contains("coordinator", "members");
     }
 
-    static Run aJoinWhoseConfirmingReadFails() {
+    static Run aJoinWhoseConfirmingReadFails(World.Mode how) {
         return Run.story(5, run -> {
             World world = run.world();
             run.pass(700, false);
@@ -230,12 +230,13 @@ class LossStories {
             run.judge.judge(false);
             world.log("story: a join works, and the read that is to confirm it fails");
             world.speaker(2).leader = 1;
-            world.speaker(1).mode = World.Mode.REFUSED;
+            world.speaker(1).mode = how;
             CallResult<Topology> read = run.service.link.transport().readTopology(Wiring.id(1),
                 Deadline.after(run.loop.clock.ticker(), TestPatience.NETWORK));
             world.speaker(1).mode = World.Mode.OK;
             run.expect(!(read instanceof CallResult.Ok<Topology>), "the confirming read failed");
             run.drain();
+            run.judge.judge(false);
         });
     }
 
@@ -334,6 +335,46 @@ class LossStories {
             run.play(player.number, "http://192.0.2.9/other.mp3");
             run.pass(10, false);
         });
+    }
+
+    /**
+     * New review finding v: what was published as unknown while the clock was ahead stands after it is put back,
+     * until something else publishes. A tick is that something. Red on 45631ed8.
+     */
+    @Test
+    void anUnknownPublishedWhileTheClockWasAheadEndsWithATick() {
+        assertThat(aClockPutBackWithNothingToPublish().fault).isNull();
+    }
+
+    static Run aClockPutBackWithNothingToPublish() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker anchor = world.speaker(run.anchor());
+            run.loop.wall.step(Loop.PAST_A_LEASE);
+            run.judge.clocksJumped();
+            run.oracle.wallStepped();
+            world.log("story: the clock is ahead; the player says it is paused; the clock is put back");
+            anchor.playing = false;
+            world.changed(anchor, Oracle.Svc.AV, true);
+            run.deliverAll();
+            run.drain();
+            run.judge.judge(false);
+            run.expect(run.loop.wall.back(), "the step is put back");
+            run.oracle.clocksPutBack();
+            run.pass(70, true);
+        });
+    }
+
+    /**
+     * New review finding s: with eventing off, a command's grouping read that times out connecting is a failed read
+     * like any other. Red on 45631ed8.
+     */
+    @Test
+    void aConfirmingReadThatNeverConnectsLeavesTheGroupingUnknown() {
+        Run run = aJoinWhoseConfirmingReadFails(World.Mode.CONNECT_TIMEOUT);
+        assertThat(run.fault).isNull();
+        assertThat(unknownMembers(run.published("rooms/lounge"))).contains("coordinator", "members");
     }
 
     private static List<String> unknownMembers(Record state) {

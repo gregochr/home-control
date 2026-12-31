@@ -77,7 +77,7 @@ final class Wire {
             return;
         }
         // one that cannot be called may still send; where it does not, its SEQ goes on all the same
-        if ((s.mode == World.Mode.REFUSED || s.mode == World.Mode.SILENT) && !stillSends(s)) {
+        if (!(s.mode == World.Mode.OK || s.mode == World.Mode.DISABLED) && !stillSends(s)) {
             s.subs.stream().filter(sub -> sub.svc == svc && sub.seq > 0).forEach(sub -> sub.seq++);
             return;
         }

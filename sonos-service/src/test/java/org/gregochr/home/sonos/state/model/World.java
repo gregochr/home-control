@@ -28,13 +28,15 @@ final class World {
 
     enum Media { RADIO_FAV, HTTP_STREAM, QUEUE_FAV, QUEUE_OWN, EMPTY }
 
-    enum Mode { OK, SILENT, REFUSED, DISABLED }
+    /** SILENT takes the call and says nothing; CONNECT_TIMEOUT never takes the connection, and no more says why. */
+    enum Mode { OK, SILENT, REFUSED, DISABLED, CONNECT_TIMEOUT }
 
     /** How a play of this service's ends: answered, or one of its two calls times out though the speaker took it. */
     enum Play { OK, SET_TIMED_OUT_THOUGH_TAKEN, PLAY_TIMED_OUT, REFUSED }
 
     /** The address of the stream this service is asked to play. */
     static final String PLAYED = "http://192.0.2.9/played.mp3";
+
 
     /** How the next SUBSCRIBE or renewal of a service is answered. */
     enum Gena { OK, REFUSE, TIMEOUT, TIMEOUT_TWICE, UNREACHABLE, DISABLED, PRECONDITION, NEW_SID, MUTE, SHORT, LATE }
@@ -227,7 +229,7 @@ final class World {
     private final Map<Integer, Streak> streaks = new HashMap<>();
 
     void called(int player, Mode mode) {
-        Calls how = mode == Mode.SILENT || mode == Mode.REFUSED ? Calls.FAILED
+        Calls how = mode == Mode.SILENT || mode == Mode.REFUSED || mode == Mode.CONNECT_TIMEOUT ? Calls.FAILED
             : mode == Mode.DISABLED ? Calls.DISABLED : Calls.ANSWERED;
         Streak streak = streaks.get(player);
         streaks.put(player, new Streak(how, streak != null && streak.how() == how ? streak.from() : loop.nanos(),

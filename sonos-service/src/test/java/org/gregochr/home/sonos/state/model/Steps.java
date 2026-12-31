@@ -158,7 +158,10 @@ final class Steps {
             case SPEAKER -> {
                 World.Mode[] modes = {World.Mode.OK, World.Mode.OK, World.Mode.SILENT, World.Mode.SILENT,
                     World.Mode.REFUSED, World.Mode.DISABLED};
-                speaker.mode = modes[value % modes.length];
+                // half the silences are of a connection never taken, with the draws left where they were
+                World.Mode drawn = modes[value % modes.length];
+                speaker.mode = drawn == World.Mode.SILENT && value / modes.length % 2 == 1 ? World.Mode.CONNECT_TIMEOUT
+                    : drawn;
             }
             case OUTAGE -> {
                 World.Mode[] gone = {World.Mode.SILENT, World.Mode.REFUSED, World.Mode.DISABLED};

@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.state.model;
 
 import java.net.ConnectException;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.util.HashMap;
@@ -170,6 +171,9 @@ final class Soap {
     private static FakeHttp.Answer respond(World.Mode mode, Taken taken) {
         if (mode == World.Mode.SILENT) {
             throw World.fail(new HttpTimeoutException("silent"));
+        }
+        if (mode == World.Mode.CONNECT_TIMEOUT) {
+            throw World.fail(new HttpConnectTimeoutException("no connection"));
         }
         if (mode == World.Mode.REFUSED) {
             throw World.fail(new ConnectException("refused"));
