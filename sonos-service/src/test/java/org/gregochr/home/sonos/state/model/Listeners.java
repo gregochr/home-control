@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
@@ -97,6 +98,8 @@ final class Listeners {
                     };
                 }
                 if (method.getName().equals("topologyChanged")) {
+                    run.oracle.toldPlayers = ((Topology) args[0]).players().stream()
+                        .map(player -> Wiring.number(player.id())).collect(java.util.stream.Collectors.toSet());
                     topologyTold(run);
                 }
                 run.hook("heard " + method.getName());

@@ -38,8 +38,9 @@ final class HomeClaims {
         expected.put("apiDisabled", everyApi(players) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
-        // "only if a player has left": the list the service counts from may still hold one the household no longer has
-        if (oracle.topologyDropped && served.size() < World.PLAYERS) {
+        // only from a drop that dropped a change of the list, only while the list the states count from holds a player
+        // that has left since, and only until a topology read after the drop is told
+        if (oracle.topologyDropped && !served.containsAll(oracle.toldPlayers)) {
             expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
             expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
         }
@@ -69,28 +70,31 @@ final class HomeClaims {
     }
 
     /**
-     * "Unknown until a subscription exists, and again when none is left"; one refused and to be tried again may still
-     * say silent. With eventing off there is none to wait for, and it is known.
+     * "At least one subscription is held, live or known to be silent". Held is the service's: a player's own are
+     * held while their lease runs, offline and refusing or not; the household's two only by the anchor, the link
+     * giving them up without a word to a player the anchor has left. With eventing off there is none to wait for.
      */
     private Oracle.Verdict eventsSilent() {
         Oracle oracle = run.oracle;
-        List<Integer> holders = oracle.subs.keySet().stream().map(Oracle.Key::player)
-            .filter(oracle.named.get()::contains).toList();
-        if (!oracle.eventing || holders.stream().anyMatch(this::usable)) {
+        if (!oracle.eventing) {
             return Oracle.Verdict.KNOWN;
         }
-        // the link drops an unusable player's subscriptions without a word to it, so the speaker still holds them
-        if (!holders.isEmpty()) {
-            return Oracle.Verdict.either("held, as far as the speakers know, only by offline or refusing players");
+        Integer anchor = oracle.anchored.get();
+        long now = run.loop.nanos();
+        long latest = oracle.subs.entrySet().stream()
+            .filter(e -> oracle.named.get().contains(e.getKey().player()))
+            .filter(e -> !Oracle.household(e.getKey().svc()) || Integer.valueOf(e.getKey().player()).equals(anchor))
+            .mapToLong(e -> e.getValue().leaseEnd).max().orElse(Long.MIN_VALUE);
+        if (latest >= now) {
+            return Oracle.Verdict.KNOWN;
+        }
+        if (latest != Long.MIN_VALUE && now <= latest + Oracle.EXPIRY_NOTICED) {
+            return Oracle.Verdict.either("lease just run out, not yet noticed");
         }
         boolean retrying = oracle.refusedSubscribe.stream()
             .anyMatch(key -> oracle.named.get().contains(key.player()));
         return retrying ? Oracle.Verdict.either("no subscription held, a refused one is to be tried again")
             : Oracle.Verdict.UNKNOWN;
-    }
-
-    private boolean usable(int player) {
-        return !run.oracle.offline.contains(player) && !run.oracle.refusing.contains(player);
     }
 
     /** Each player of the grouping the service holds, and who leads it. */

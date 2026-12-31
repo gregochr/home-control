@@ -99,7 +99,7 @@ final class Oracle {
 
     static final long SECOND = 1_000_000_000L;
     /** Row "Sonos AVTransport": a run-out lease is not live; it is noticed by the next probe (60 s) at the latest. */
-    private static final long EXPIRY_NOTICED = 61 * SECOND;
+    static final long EXPIRY_NOTICED = 61 * SECOND;
     /** How long a granted subscription may send nothing before it is silent. */
     private static final long INITIAL_WAIT = 10 * SECOND;
 
@@ -127,6 +127,8 @@ final class Oracle {
      * The link's own book of who is in the household hears it from that queue, so it may count players that have left.
      */
     boolean topologyDropped;
+    /** The players of the last topology the listeners were told: the list the states count from. */
+    java.util.Set<Integer> toldPlayers = java.util.Set.of();
 
     final Media media = new Media(this);
     final Players players;
