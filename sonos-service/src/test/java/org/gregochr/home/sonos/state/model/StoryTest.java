@@ -15,6 +15,7 @@ class StoryTest {
 
     public static void main(String[] args) {
         show("read", aReadAnsweredWhileEveryoneIsKnownToBeGone());
+        show("late", theOldAnchorsLateFailure());
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
         for (How how : How.values()) {
@@ -48,6 +49,39 @@ class StoryTest {
         for (How how : How.values()) {
             assertThat(anchorFailsBeforeItsTurn(how).fault).as("%s", how).isNull();
         }
+    }
+
+    /**
+     * Known fault (c): the old anchor's failed read is found to count, the new anchor is read, and only then is the
+     * loss counted. Red on 8a8fdaa5, where nothing asks the new anchor again.
+     */
+    @Test
+    void aLateFailureOfTheOldAnchorIsMadeUpFor() {
+        assertThat(theOldAnchorsLateFailure().fault).isNull();
+    }
+
+    static Run theOldAnchorsLateFailure() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker old = world.speaker(run.anchor());
+            run.seams().onceWhereALossIsDecided(() -> {
+                world.log("story: p" + old.number + "'s failure found to count; now it goes, and another is read");
+                old.mode = World.Mode.REFUSED;
+                run.checkAlone(old.number);
+                run.pass(5, false);
+                // the new anchor's first event is in, and the read it asks for is done, before the loss is counted
+                run.deliverAll();
+                run.pass(5, false);
+                world.log("story: the anchor is p" + run.anchor() + ", " + run.published("household/home"));
+            });
+            old.failTopology = 1;
+            run.call(old.number);
+            run.pass(1, false);
+            world.log("story: after it " + run.published("household/home"));
+            run.pass(60, false);
+            world.log("story: a minute on " + run.published("household/home"));
+        });
     }
 
     static Run everyoneRefusesAfterTheFirstRead() {

@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -106,6 +107,27 @@ public final class ModelSeams {
             original.accept(player);
         };
         set(players, "changed", observed);
+    }
+
+    /**
+     * Runs {@code after} between the link's deciding that a household loss counts (it has just asked who the anchor
+     * is) and its counting it, as another thread could: the link holds no lock of its sources there.
+     */
+    @SuppressWarnings("unchecked")
+    public void onceWhereALossIsDecided(Runnable after) {
+        Object sources = get(get(link, "core"), "sources");
+        Supplier<Optional<PlayerId>> original = (Supplier<Optional<PlayerId>>) get(sources, "anchor");
+        AtomicBoolean done = new AtomicBoolean();
+        Supplier<Optional<PlayerId>> hooked = () -> {
+            Optional<PlayerId> answer = original.get();
+            boolean deciding = StackWalker.getInstance()
+                .walk(frames -> frames.anyMatch(frame -> frame.getMethodName().equals("counts")));
+            if (deciding && !Thread.holdsLock(sources) && done.compareAndSet(false, true)) {
+                after.run();
+            }
+            return answer;
+        };
+        set(sources, "anchor", hooked);
     }
 
     /** The player the link takes the household's two sources from, by its own older rule. */

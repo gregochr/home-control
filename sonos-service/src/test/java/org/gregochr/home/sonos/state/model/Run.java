@@ -349,6 +349,10 @@ final class Run {
         return world;
     }
 
+    ModelSeams seams() {
+        return service.seams;
+    }
+
     /** Runs one task or timer at a time, so that a story can look at what is said between them. */
     void oneByOne(int seconds, java.util.function.BooleanSupplier look) {
         long end = loop.nanos() + Duration.ofSeconds(seconds).toNanos();
@@ -654,7 +658,7 @@ final class Run {
         }
     }
 
-    private void deliverAll() {
+    void deliverAll() {
         for (int i = 0; i < 400 && !world.wire.isEmpty(); i++) {
             world.deliver(random.nextInt(1000), false, false);
             if (interleaved && random.nextInt(3) == 0) {
