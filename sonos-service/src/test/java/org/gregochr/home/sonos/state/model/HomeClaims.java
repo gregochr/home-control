@@ -38,7 +38,8 @@ final class HomeClaims {
         expected.put("apiDisabled", everyApi(players) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
-        if (oracle.topologyDropped && !served.containsAll(oracle.named.get())) {
+        // "only if a player has left": the list the service counts from may still hold one the household no longer has
+        if (oracle.topologyDropped && served.size() < World.PLAYERS) {
             expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
             expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
         }
