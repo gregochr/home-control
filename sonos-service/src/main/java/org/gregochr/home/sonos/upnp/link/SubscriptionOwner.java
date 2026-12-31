@@ -35,9 +35,7 @@ interface SubscriptionOwner {
      * @param key the player and service
      * @return how often its source has now been lost, or {@link Sources#NOT_COUNTED}
      */
-    default long lost(LinkKey key) {
-        return Sources.NOT_COUNTED;
-    }
+    long lost(LinkKey key);
 
     /** A subscription became silent, or stopped being so. */
     void silenceChanged();

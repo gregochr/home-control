@@ -11,6 +11,7 @@ import org.gregochr.home.sonos.device.Losses;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,6 +20,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 /** What counts as lost, and which read can make it up (ADR-0045). */
 class SourcesTest {
 
+    private static final PlayerReport REPORT = new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT,
+        20, false, false);
     private static final PlayerId ONE = FakeIds.player(1);
     private static final PlayerId TWO = FakeIds.player(2);
 
@@ -90,6 +93,18 @@ class SourcesTest {
 
         assertThat(sources.unheard(key(ONE, EventService.AV_TRANSPORT))).isTrue();
         assertThat(sources.losses(key(ONE, EventService.AV_TRANSPORT))).isEqualTo(1);
+    }
+
+    @Test
+    void aRestoreRefusedForAPlayerHealthNeverCalledUsableLosesTheSource() {
+        // never contacted: no loss was counted for it, as none of health's changes made it unusable
+        sources.readsFrom(() -> true, player -> false);
+        LinkKey transport = key(ONE, EventService.AV_TRANSPORT);
+
+        assertThat(sources.restore(transport, sources.losses(transport), REPORT)).isFalse();
+
+        assertThat(sources.unheard(transport)).isTrue();
+        assertThat(sources.losses(transport)).isEqualTo(1);
     }
 
     @Test

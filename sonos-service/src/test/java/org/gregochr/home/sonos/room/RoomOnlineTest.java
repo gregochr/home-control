@@ -16,8 +16,12 @@ import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
-import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.RecordingReports;
@@ -100,6 +104,19 @@ class RoomOnlineTest {
         HomeState home = (HomeState) sink.latest().get(SonosKinds.HOME);
         assertThat(home.online()).isFalse();
         assertThat(home.apiDisabled()).isTrue();
+    }
+
+    @Test
+    void aRoomThatLeadsItselfIsReadOnceForAReportSoItsMembersAgreeWithItsOnline() {
+        sonos.publish(Topologies.of(1, 1));
+        sonos.statusAfterOneRead(1, false, false);
+
+        sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-rincon-queue:" + FakeIds.PLAYER_1 + "#0",
+            SourceKind.QUEUE, "", null, null, TrackState.CLEARED, null, null, null));
+
+        assertThat(room(ROOM_1).online()).isTrue();
+        assertThat(room(ROOM_1).playback()).isEqualTo("PLAYING");
+        assertThat(room(ROOM_1).unknown().names()).doesNotContain("playback", "source");
     }
 
     @ParameterizedTest

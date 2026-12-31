@@ -40,6 +40,16 @@ class PlayerPartsHeardTest {
             .isEqualTo(new PlayerParts.Heard(av, rc, origin, false));
     }
 
+    @Test
+    void aSecondLossForgetsNothingTheFirstLost() {
+        PlayerParts.Heard both = new PlayerParts.Heard(true, true, true, false);
+
+        assertThat(PlayerParts.EMPTY.lost(EventService.AV_TRANSPORT).lost(EventService.RENDERING_CONTROL).heard())
+            .isEqualTo(both);
+        assertThat(PlayerParts.EMPTY.lost(EventService.RENDERING_CONTROL).lost(EventService.AV_TRANSPORT).heard())
+            .isEqualTo(both);
+    }
+
     private static Stream<Arguments> recoveries() {
         return Stream.of(
             Arguments.of(EventService.AV_TRANSPORT, false, true),

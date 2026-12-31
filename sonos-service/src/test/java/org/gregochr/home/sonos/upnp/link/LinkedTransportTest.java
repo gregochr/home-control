@@ -202,6 +202,11 @@ class LinkedTransportTest {
                     }
 
                     @Override
+                    public long lost(LinkKey key) {
+                        return Sources.NOT_COUNTED;
+                    }
+
+                    @Override
                     public void silenceChanged() {
                         // not of interest
                     }
