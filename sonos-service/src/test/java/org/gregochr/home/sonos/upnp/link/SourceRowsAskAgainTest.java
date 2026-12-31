@@ -81,7 +81,7 @@ class SourceRowsAskAgainTest {
         answers.add(new CallResult.Ok<>(List.of(radio)));
         core.hub.add(states);
         core.hub.add(new FavouritesCache(Runnable::run, deadline -> answers.remove(), clock.ticker(),
-            TestPatience.SOCKET, () -> states.favourites().reading(core::favouritesLive,
+            TestPatience.SOCKET, () -> states.favourites().reading(core::browsedUnderALiveSubscription,
                 core.sources::favouritesLosses,
                 core.sources::favouritesHeard, core::favouritesRead)));
         states.start();
@@ -110,6 +110,29 @@ class SourceRowsAskAgainTest {
             .count();
     }
 
+    /** The resync after an overflow reads coordinators only: the net reads a member's transport, once. */
+    @Test
+    void aMembersTransportLeftLostByAnOverflowIsReadOnceAtTheTick() {
+        rig.close();
+        rig = new LinkRig(true, 1, 2);
+        // the sources are asked in no set order: a topology read that answered would put another in this one's place
+        for (int number = 1; number <= 2; number++) {
+            rig.speaker(number).fail("GetZoneGroupState", 500, "");
+        }
+        ManualClock clock = new ManualClock();
+        LinkCore core = core(clock, new ManualScheduler(clock));
+        core.cache.offer(rig.cache.current().orElseThrow());
+        core.lostAll();
+
+        core.askForWhatIsLeft();
+        core.askForWhatIsLeft();
+
+        for (int number = 1; number <= 2; number++) {
+            assertThat(calls(number, "GetTransportInfo")).isEqualTo(1);
+            assertThat(calls(number, "GetVolume")).isEqualTo(1);
+        }
+    }
+
     /** A topology read after the link's, that no longer names the speaker. */
     private static Topology without(Topology before, PlayerId left) {
         return new Topology(before.players().stream().filter(player -> !player.id().equals(left)).toList(),
@@ -128,7 +151,7 @@ class SourceRowsAskAgainTest {
         RoomStates states = new RoomStates(new FakeSonos(), new RecordingReports(), TestSettings.defaults(),
             StateLock.plain());
         core.hub.add(new FavouritesCache(Runnable::run, core.transport::favourites, clock.ticker(),
-            TestPatience.SOCKET, () -> states.favourites().reading(core::favouritesLive,
+            TestPatience.SOCKET, () -> states.favourites().reading(core::browsedUnderALiveSubscription,
                 core.sources::favouritesLosses,
                 core.sources::favouritesHeard, core::favouritesRead)));
         Topology before = rig.cache.current().orElseThrow();

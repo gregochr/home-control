@@ -78,7 +78,7 @@ class LossCountedNotToldTest {
         assertThat(rig.room().unknown().names()).doesNotContain("favourite");
         assertThat(rig.home().unknown().names()).doesNotContain("unresolved");
         Consumer<CallResult<List<Favourite>>> browse =
-            rig.states.favourites().reading(rig.link::favouritesLive,
+            rig.states.favourites().reading(rig.link::browsedUnderALiveSubscription,
             rig.link::favouritesLosses,
                 rig.link::favouritesHeard, rig.link::favouritesRead);
         holdTheHub();
@@ -101,7 +101,7 @@ class LossCountedNotToldTest {
         holdTheHub();
         gap(EventService.CONTENT_DIRECTORY, "propertyset/propertyset-contentdirectory.xml");
         Consumer<CallResult<List<Favourite>>> browse =
-            rig.states.favourites().reading(rig.link::favouritesLive, rig.link::favouritesLosses,
+            rig.states.favourites().reading(rig.link::browsedUnderALiveSubscription, rig.link::favouritesLosses,
                 rig.link::favouritesHeard, rig.link::favouritesRead);
 
         browse.accept(new CallResult.Ok<>(CHANGED));

@@ -318,7 +318,8 @@ class LeaseEndedGroupingTest {
     @Test
     void aBrowseThatEndsWithNoAnchorCountsTheListLost() {
         knowsTheGrouping();
-        Consumer<CallResult<List<Favourite>>> browse = rig.states.favourites().reading(rig.link::favouritesLive,
+        Consumer<CallResult<List<Favourite>>> browse = rig.states.favourites().reading(
+            rig.link::browsedUnderALiveSubscription,
             rig.link::favouritesLosses, rig.link::favouritesHeard, rig.link::favouritesRead);
         long losses = rig.link.favouritesLosses();
         rig.speaker.always("GetVolume", new FakeSpeaker.Reset());
@@ -329,6 +330,21 @@ class LeaseEndedGroupingTest {
 
         assertThat(rig.link.favouritesLosses()).isEqualTo(losses + 1);
         rig.speaker.always("GetVolume", new FakeSpeaker.Answer(200, Fixtures.text("soap/volume.xml")));
+    }
+
+    /** With events the live subscription speaks for the grouping: a command's failed read says nothing. */
+    @Test
+    void aCommandsFailedReadUnderALiveSubscriptionSaysNothing() {
+        knowsTheGrouping();
+        long reads = requests("GetZoneGroupState");
+        rig.speaker.once("GetZoneGroupState", new FakeSpeaker.Answer(500, ""));
+
+        command();
+        rig.advance(Duration.ofSeconds(2));
+
+        assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
+        assertThat(rig.room().unknown().names()).doesNotContain("coordinator", "members");
+        assertThat(requests("GetZoneGroupState")).isEqualTo(reads + 1);
     }
 
     @Test

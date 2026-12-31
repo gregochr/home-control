@@ -40,9 +40,9 @@ Only the service knows which it is.
 was granted and then sent nothing. Refused, expired or not yet granted is unknown, steadily: a read still brings the
 value, but restores nothing, so nothing alternates between known and unknown. When `eventsSilent` becomes true, that is
 a loss of the sources it covers, and reads restore nothing until an event has been heard.
-A lease that has just ended is noticed by the next probe tick, 60 s at most, or by the next read: until one of them, a
-value rightly known before it ended, and unchanged, stays known. A grouping or a list of favourites read in that time,
-by anyone, is not stood by.
+A lease that has just ended stands by nothing from the next report, whatever set it off: until then a value rightly
+known before it ended, and unchanged, stays as it was last reported. It is counted lost, and asked for, by the next
+event or read that looks, or by the tick's sweep, 60 s at most.
 
 **Nothing restores what health no longer stands for**, with eventing on or off, no read and no first event: a
 player's own source only while that player is usable once a read's answers are in, or as an event is applied, the
@@ -57,7 +57,15 @@ room, zone or whole home that says offline names its lights. This is derived fro
 not from the loss of a source, which may be told after it: any publisher reads health as it is. Where `online` is not
 known, the sources alone decide.
 
-**A report stands by nothing whose loss has been counted, told or not.** A loss is counted in one step and told to the
+**A report stands by nothing whose loss has been counted, told or not, or whose subscription's lease is over.** The
+second counts nothing: a report reads, without any lock of the subscriptions, the last lease granted for each source it
+stands on (the anchor's, for the household's two), so what is worked out from two sources needs no look of its own for
+the pair. A lease is renewed at four fifths of its time, so neither a normal renewal nor a wall clock that moves by a
+second reaches an end; a renewal that answers after it has is a loss already. With the clock put back the next report
+says the value known again. The sweep is left to the tick: asking for it from under a report's lock is not needed for
+what is shown.
+
+A loss is counted in one step and told to the
 listeners in a later one, and a report can be made between the two: by a command's read, a browse of the favourites,
 or anything else off the hub's thread. So a report looks, as it is made, at what is counted lost of the sources it
 speaks of, and names their members unknown. A source stays doubted from the count until it is both made up for and
@@ -65,16 +73,6 @@ every loss counted of it has been taken in by the listeners, so a read that make
 shows its values as unknown until then; what a report reads live, it reads before this look. Only what has been told
 makes a member known again, so this look never makes anything known sooner. A read makes up for a counted loss only if
 nothing has been counted since it began, the browse of the favourites included.
-
-A subscription is held by the service, not by the speaker's lease: a player's own until given up or lapsed, and the
-household's two by the anchor alone.
-
-A source is lost by a failed read of its own only (one its events, its retries or the sweep ask for), never by one a
-household search makes, with eventing on or off.
-
-A second case is accepted: from a topology change dropped by a full queue until the read that recovers from it, the
-household's `online` and `apiDisabled` may be said from players that have left, or without players the dropped change
-had named.
 
 | Source | Certain while | Lost by | Restored by |
 | --- | --- | --- | --- |
@@ -97,13 +95,20 @@ new one's grant and first event.
 | Loss | Restored by | Longest |
 | --- | --- | --- |
 | Eventing starts, a new subscription, one swept or dropped | its first event (grouping and favourites then read) | seconds after the grant; refused: retried up to every 5 min |
-| Lease ended, not yet swept | the sweep subscribes again | 60 s, then the next subscription |
+| Lease ended, not yet swept (unknown from the next report) | the sweep subscribes again | 60 s, then the next subscription |
+| Lost though its subscription is live, with no read waiting (the one ask spent while the lease looked ended, say) | the tick's net | 60 s |
 | Subscription or renewal failed | the retry, or the player's status when it was unreachable or had its API off | 5 min of back-off; about 60 s after the player is back |
 | A subscription that sends nothing (silent after 10 s) | its first event | no bound, by design: it ends with that event, or with a new subscription (a renewal granted on another SID, a new address or boot) |
 | Gap, unreadable or oversize NOTIFY, overflowing lane, late or moved renewal, event over a newer read | a full read at once | a failed read: 1 s, doubling to 5 min |
-| Not vouched for: no live subscription (a later event, a read, a browse), no anchor | one read after 1 s; else the sweep | as a lease not yet swept |
+| A read overtaken by an event, again and again | asked again 1 s after each | as long as events keep overtaking |
+| A grouping read that failed (a loss of its own) | a retry while the subscription is live; else the next subscription, or the net | 5 min |
+| What a queue was filled from (`favourite`, `item`, `streamTitle`) | only an event that names the queue's source; no read does | no bound, by design |
+| Not vouched for: no live subscription (a later event, a read, a browse) | one read after 1 s; else the sweep, or the net | as a lease not yet swept |
+| No anchor, because every player is unusable | nothing is asked; a player's return | about 60 s after it is back |
 | Player unusable, or nobody left | the player's return | about 60 s after it is back |
-| Listener queue overflow | a resynchronisation, favourites included | 5 s, then as a failed read |
+| The only player back at a new address | rediscovery finds it | 5 min |
+| A player that had left the topology | a topology that names it again | no bound, by design |
+| Listener queue overflow | a resynchronisation, favourites included; the transport of a member that is not a coordinator by the net | 5 s, then as a failed read; a member's transport 60 s |
 | A favourites browse that failed | a retry while the subscription is live; else the next subscription | 5 min |
 
 The tests of the rows of the first table:
@@ -130,23 +135,25 @@ The tests of the rows of the first table:
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
 - A source found not to be vouched for (no live subscription, a lease just ended, no anchor) is counted lost once, and
   a player that may be heard is asked for one read after 1 s: the look that found it may be out of date by then. With
-  no live subscription that read restores nothing and asks no more; the sweep or the first event does.
+  no live subscription that read restores nothing and asks no more; the sweep, the first event or the net does.
+- **A net under all of it.** At each probe tick (60 s), after the subscriptions' sweep, every source that is lost though
+  a read could restore it now is asked for once: its subscription live, its player to be heard, and no read of it
+  waiting or running. A silent, refused or dropped subscription is not live, so it stays quiet, and a read that keeps
+  failing has its retry waiting, so the net adds nothing to the back-off. The household's two are asked of the anchor of
+  the time. The same without eventing, where every subscription counts as live: the periodic read covers neither the
+  list nor the transport of a member that is not a coordinator.
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.
-- Without eventing a read of the grouping or the favourites that was made and failed is a loss always, also when the
-  player asked has gone meanwhile, and the anchor of the time is asked after the usual wait. A read of the grouping
-  whose player is found to have left before it is made says nothing: no loss is counted, and the anchor of the time
-  is asked in its place at once. A browse of the favourites that finds no address is a failed read, a loss with its
-  retry. A topology read made for something else (a command, say) need not restore a lost
+- Without eventing a read of the grouping or the favourites that was made and failed, by whoever made it (a command's
+  read of the grouping too), is a loss always, also when the
+  player asked has gone meanwhile, and the anchor of the time is asked after the usual wait. A read that could not be
+  made because its player had already left the topology says nothing: no loss is counted, and the anchor of the time
+  is asked in its place at once. A topology read made for something else (a command, say) need not restore a lost
   grouping: the source's own next read, due within that wait, does.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.
-- A change of the topology that a full listener queue dropped reaches the players' health only with the read that
-  recovers from it. Until then the household's `online` and `apiDisabled` may be said from players that have left. They
-  do not hang on the topology on purpose: a household that is switched off has lost its topology as well, and is known
-  to be off.
 - A subscription that is live, has delivered once and then goes quiet stays known until a sweep finds what it did not
   say (see the backlog).
 - What a queue was filled from (`favourite`, `item`, `streamTitle`) only an event says. After a loss they stay
@@ -178,7 +185,9 @@ The tests of the rows of the first table:
   a new anchor when a household loss was found to count only after it was granted and read; the sweep's read
   of members that contradict the topology; one more read, after the shortest subscribe back-off, when an ordinary
   event overtook a full read of a source that was still lost; and, while a source is lost though its subscription is
-  live, a failed full read asked again, after that back-off and then twice as long each time, up to the sweep's period.
+  live, a failed full read asked again, after that back-off and then twice as long each time, up to the sweep's period;
+  one ask after that back-off when a source is found not to be vouched for; and the tick's one ask of a source still
+  lost that could be read.
   For a player never reached they are its second silent check and the topology read after it.
 - Commands, `desired` and settling do not read it.
 - A client that shows the current state may ignore it. A client that records or compares must not take a named

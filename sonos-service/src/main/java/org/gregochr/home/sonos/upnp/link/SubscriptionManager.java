@@ -255,6 +255,11 @@ final class SubscriptionManager {
         restarts.forEach(this::restart);
     }
 
+    /** Whether the last lease granted for a key has ended with no other granted since. It takes no lock. */
+    boolean leaseOver(LinkKey key) {
+        return book.leaseOver(key, clocks);
+    }
+
     /** Whether a subscription is held, its lease has not run out and its events arrive. */
     boolean live(LinkKey key) {
         synchronized (book) {
@@ -373,7 +378,7 @@ final class SubscriptionManager {
     private void activate(Entry entry, String token, GenaResult.Granted granted, Sent sent) {
         Duration lease = Duration.ofSeconds(granted.timeoutSeconds());
         Duration renewAfter = Duration.ofMillis((long) (lease.toMillis() * timings.renewFraction()));
-        entry.state = new SubState.Active(granted.sid(), token, sent.lease(lease));
+        entry.state = new SubState.Active(granted.sid(), token, book.granted(entry.key, sent.lease(lease)));
         entry.backoff = timings.subscribeBackoffMin();
         LinkKey key = entry.key;
         long generation = entry.generation;

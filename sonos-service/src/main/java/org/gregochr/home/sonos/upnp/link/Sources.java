@@ -35,6 +35,7 @@ final class Sources {
     private volatile Predicate<LinkKey> live = key -> true;
     /** With events each source has a subscription; without them only reads say what it holds. */
     private volatile boolean eventing;
+    private volatile Predicate<LinkKey> leaseOver = key -> false;
     /** Asked outside this object's lock; empty when no player is, so every loss counts. */
     private volatile Supplier<Optional<PlayerId>> anchor = Optional::empty;
 
@@ -68,6 +69,11 @@ final class Sources {
     }
 
     /** Says which player's subscriptions tell of the grouping and the favourites. */
+    /** Says which subscriptions' leases have ended; asked as a report is made, so it takes no lock. */
+    void leases(Predicate<LinkKey> ended) {
+        this.leaseOver = ended;
+    }
+
     void anchor(Supplier<Optional<PlayerId>> current) {
         this.anchor = current;
     }
@@ -131,7 +137,13 @@ final class Sources {
      * comes between; the two are asked in that order.
      */
     boolean doubted(Object source) {
-        return unheard.contains(source) || hub.untold(source);
+        return unheard.contains(source) || hub.untold(source) || keyNow(source).filter(leaseOver).isPresent();
+    }
+
+    /** A source as it is asked for and subscribed to now: the household's two are the anchor's, when there is one. */
+    private Optional<LinkKey> keyNow(Object source) {
+        return source instanceof LinkKey key ? Optional.of(key)
+            : anchor.get().map(now -> new LinkKey(now, (EventService) source));
     }
 
     /**
@@ -202,6 +214,23 @@ final class Sources {
     }
 
     /**
+     * At each tick, a net under every path's own ask: whatever is still lost though a read could restore it now, and
+     * has nothing on its way, is asked for once. A look can be out of date by the time its one ask runs, a wall clock
+     * put forward and back most of all. A source whose subscription is not live, or whose player is not to be heard,
+     * stays quiet; a household source is asked of the anchor of the time, and of nobody while there is none.
+     *
+     * @param onItsWay whether a read of a source is waiting or running already
+     */
+    void askForWhatIsLeft(Predicate<LinkKey> onItsWay) {
+        unheard.stream()
+            .map(this::keyNow)
+            .flatMap(Optional::stream)
+            .filter(key -> live(key) && (household(key) ? mayBeHeard() : mayBeHeard(key.player()))
+                && !onItsWay.test(key))
+            .forEach(ask);
+    }
+
+    /**
      * A browse of the favourites is under no live subscription, as it begins or as it ends: with events the list it
      * brings is not stood by, so it is lost if it was not already, and the same one ask follows. With no anchor the
      * loss is put to any player of the household; with no topology yet there is nothing to have heard.
@@ -213,6 +242,16 @@ final class Sources {
         anchor.get()
             .or(() -> cache.current().flatMap(topology -> topology.players().stream().map(Player::id).findFirst()))
             .ifPresent(player -> lostIfHeard(new LinkKey(player, EventService.CONTENT_DIRECTORY)));
+    }
+
+    /**
+     * A read of the grouping made for a command failed. Without events nothing else would say it, so the grouping is
+     * lost and the one ask follows; with them the live subscription speaks for it, and this says nothing against it.
+     */
+    void aCommandsGroupingReadFailed(PlayerId from) {
+        if (!eventing) {
+            lostIfHeard(new LinkKey(anchor.get().orElse(from), EventService.ZONE_GROUP_TOPOLOGY));
+        }
     }
 
     /**

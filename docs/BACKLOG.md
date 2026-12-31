@@ -197,3 +197,33 @@ A full read is discarded only if an event was applied while it ran. An event tha
 still waiting in its lane is applied after the read's answer, so the older value goes on top: a history shows new,
 old, new, and if the newer change's own event was lost, the old value stands as known until the next event shows the
 gap or a sweep reads. The read should be marked by what has arrived. Also on `main`; found by the model, seed 161.
+
+## Sonos link: a speaker that fails one action flaps in bursts
+
+**Fix before any release that contains `reported.unknown`.** Found 2026-12-31 while reviewing PR 221. It is a fault of
+the health rules as released (also in `79c7a3cf`), and PR 221's read retries make it worse. It needs a design of its
+own: what a change of a player's status may set off, and how often.
+
+The cycle: one action fails hard, so the player is offline; the next call of the same read or check answers, so it is
+online again; that change of status asks for the full reads; the action fails again. A burst ends when another answer
+lands between the failing call's start and its failure, since the failure is then only a reason to ask. So a burst dies
+by chance. It is started again by the 10 s checks after a change (each change opens their 2 minute window anew, so by
+the code they need never stop) and, with PR 221, by the retries of a failed read. `online` flaps in the room reports.
+
+Measured with the whole link, a real clock and virtual threads over one fake speaker: the failing action reset at once,
+the others answering after 30 ms, 40 s each. A healthy speaker got 21 requests on both.
+
+| Failing action | Requests, PR 221 at `790538a8` / `main` | Changes of `online`, 221 / `main` |
+| --- | --- | --- |
+| GetVolume | 172 / 146 | 23 / 23 |
+| GetTransportInfo | 1146 / 420 (about 120 a second for 5 s) | 243 / 141 |
+| GetMute | 169 / 139 | 23 / 21 |
+| GetOutputFixed | 95 / 35 | 9 / 1 |
+
+Between bursts it is about 15 requests in 10 s, against 3 when healthy. With no timers there is one burst of 14.
+
+Hard failures, the only ones that cycle: a connection refused, no route, and a reset before any answer byte (of a call
+that may be repeated, tried twice). Not hard: an HTTP 500 and other bad statuses, a UPnP fault and a timeout. Not
+tested: 401 or 403 to one action only, which by the code could flip `apiDisabled` the same way. A refused connection
+cannot hit one action only, so in practice this needs a speaker that resets one action. The box's log from 27 December
+shows nine speakers going offline and coming back, never enough at once to be such a burst.

@@ -93,7 +93,7 @@ final class FullReads {
             return;
         }
         long before = sources.readMark();
-        if (!(transport.readTopology(key.player(), deadline) instanceof CallResult.Ok<?>)) {
+        if (!(transport.readTopology(key.player(), deadline, sources.readMark()) instanceof CallResult.Ok<?>)) {
             sources.lost(key);
             failed(key);
             return;
