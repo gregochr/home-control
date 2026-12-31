@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.http.HttpClient;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -281,6 +282,15 @@ public final class ModelSeams {
     /** How many events of a player's source the link has applied. */
     public long applied(PlayerId player, EventService service) {
         return ((LinkCore) get(link, "core")).applied.get(new LinkKey(player, service));
+    }
+
+    /** Whether an event of this token's subscription has arrived and waits to be applied. */
+    public boolean waiting(String token) {
+        Object book = get(get(get(link, "eventing"), "subscriptions"), "book");
+        Object entry = ((Map<?, ?>) get(book, "byToken")).get(token);
+        Object lane = entry == null ? null : get(entry, "lane");
+        return lane != null && (!((Deque<?>) get(lane, "queue")).isEmpty()
+            || !((Deque<?>) get(lane, "held")).isEmpty());
     }
 
     /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */

@@ -160,6 +160,8 @@ final class Oracle {
     java.util.function.Supplier<Set<Integer>> named = Set::of;
     /** How many events of a player's source the service has applied, as taken from it. */
     java.util.function.ToLongFunction<Key> appliedEvents = key -> 0;
+    /** Whether an event that has arrived waits to be applied: it may land on top of what a read ending now says. */
+    java.util.function.Predicate<Key> eventsWaiting = key -> false;
 
     void notified(Key key, String token, String sid, long seq, World.Event event) {
         notifies.notified(key, token, sid, seq, event);

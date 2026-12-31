@@ -29,6 +29,10 @@ final class Listeners {
         run.oracle.note = run.world::log;
         run.oracle.appliedEvents = key -> service.seams.applied(Wiring.id(key.player()),
             key.svc() == Oracle.Svc.AV ? EventService.AV_TRANSPORT : EventService.RENDERING_CONTROL);
+        run.oracle.eventsWaiting = key -> {
+            Oracle.Sub sub = run.oracle.subs.get(key);
+            return sub != null && service.seams.waiting(sub.token);
+        };
         run.loop.taskEnded = run.oracle::answersAreIn;
         run.oracle.anchored = () -> service.seams.anchor().map(Wiring::number).orElse(null);
         run.oracle.named = () -> service.link.transport().topology().map(t -> t.players().stream()

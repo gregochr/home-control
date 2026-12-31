@@ -88,7 +88,7 @@ final class Reads {
         noteAnswer(read, source);
         boolean overtaken = !Oracle.household(read.key.svc())
             && (oracle.delivered.getOrDefault(read.key, 0L) != read.delivered
-                || oracle.appliedEvents.applyAsLong(read.key) != read.applied);
+                || oracle.appliedEvents.applyAsLong(read.key) != read.applied || oracle.eventsWaiting.test(read.key));
         if (overtaken) {
             doubt(source, "read overtaken by an event");
             return;
