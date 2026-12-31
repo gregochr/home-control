@@ -141,7 +141,7 @@ class SonosUnknownModelTest {
         }
 
         private void play(long seed) {
-            Run run = Run.play(seed, Script.of(seed), true, false);
+            Run run = Run.play(seed, Script.of(seed), true, Reds.wanted());
             if (Boolean.getBoolean("model.each")) {
                 System.out.println("each " + seed + " " + run.judged + " "
                     + (run.fault == null ? "-" : run.fault.kind() + " " + run.fault.step()));
@@ -149,6 +149,7 @@ class SonosUnknownModelTest {
             judged += run.judged;
             run.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
             if (run.fault != null) {
+                Reds.keep("sonos-" + Script.aim + "-seed" + seed, run.log());
                 broken.computeIfAbsent(run.fault.kind(), k -> new ArrayList<>()).add(seed);
             }
             if ((seed - base) % 100 == 99) {

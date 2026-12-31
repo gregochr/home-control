@@ -63,7 +63,7 @@ class HueUnknownModelTest {
         long judged = 0;
         long started = System.nanoTime();
         for (long seed = base; seed < base + seeds; seed++) {
-            HueRun run = HueRun.play(seed, HueScript.of(seed), true, false);
+            HueRun run = HueRun.play(seed, HueScript.of(seed), true, Reds.wanted());
             if (Boolean.getBoolean("model.each")) {
                 System.out.println("each " + seed + " " + run.judged() + " "
                     + (run.fault() == null ? "-" : run.fault().kind() + " " + run.fault().step()));
@@ -71,6 +71,7 @@ class HueUnknownModelTest {
             judged += run.judged();
             run.oracle.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
             if (run.fault() != null) {
+                Reds.keep("hue-seed" + seed, run.log());
                 broken.computeIfAbsent(run.fault().kind(), k -> new ArrayList<>()).add(seed);
             }
             if ((seed - base) % 1000 == 999) {
