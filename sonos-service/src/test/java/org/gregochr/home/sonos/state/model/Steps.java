@@ -192,6 +192,11 @@ final class Steps {
                 run.loop.suspend(Loop.PAST_A_LEASE);
                 jumped();
             }
+            case CLOCK_BACK -> {
+                if (run.loop.wall.back()) {
+                    run.oracle.clocksPutBack();
+                }
+            }
             case CLOCK_STEP -> {
                 run.loop.wall.step(Loop.PAST_A_LEASE);
                 jumped();

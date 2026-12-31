@@ -78,6 +78,9 @@ final class Oracle {
         long leaseEnd;
         /** The clocks went past this lease: it vouches for nothing, whether or not that has been noticed. */
         boolean jumped;
+        /** When it would have ended had the clocks not jumped, and whether an event arrived meanwhile. */
+        long endBeforeTheJump;
+        boolean toldMeanwhile;
         long grantedAt;
         long grantedStamp;
         long nextSeq;
@@ -358,9 +361,32 @@ final class Oracle {
         jumpedNanos = now.getAsLong();
         // all have ended, and are noticed from now: the probe could not run while the host slept
         subs.values().forEach(sub -> {
+            if (!sub.jumped) {
+                sub.endBeforeTheJump = sub.leaseEnd;
+                sub.toldMeanwhile = false;
+            }
             sub.leaseEnd = jumpedNanos - 1;
             // what was stood by before may stay until a probe (Claims); nothing read or heard since vouches
             sub.jumped = true;
+        });
+    }
+
+    /**
+     * The wall clock is put back: a lease not yet run out holds again. An event applied meanwhile may have cost a
+     * loss, which a probe's time is allowed to make good.
+     */
+    void clocksPutBack() {
+        subs.forEach((key, sub) -> {
+            if (!sub.jumped) {
+                return;
+            }
+            sub.jumped = false;
+            sub.leaseEnd = sub.endBeforeTheJump;
+            if (sub.toldMeanwhile) {
+                Source source = source(key.svc(), key.player());
+                source.doubt = "an event arrived while the wall clock was put forward";
+                source.doubtUntil = now.getAsLong() + EXPIRY_NOTICED;
+            }
         });
     }
 

@@ -159,6 +159,15 @@ final class Loop implements Executor, Scheduler {
             ahead = ahead.plus(amount);
         }
 
+        /** Puts the last step back, if there is one to put back. */
+        boolean back() {
+            if (ahead.isZero()) {
+                return false;
+            }
+            ahead = ahead.minus(PAST_A_LEASE);
+            return true;
+        }
+
         @Override
         public Instant instant() {
             return clock.instant().plus(ahead);

@@ -37,6 +37,7 @@ final class Notifies {
             return;
         }
         sub.heard = true;
+        sub.toldMeanwhile |= sub.jumped;
         // a gap still waiting in the lane is counted only as it is applied: what arrives behind it arrived before
         // that loss, and "does not say where a queue was filled from" (EventProcessor: losses == event.losses())
         boolean behind = gapWaiting.contains(key) && oracle.eventsWaiting.test(key);

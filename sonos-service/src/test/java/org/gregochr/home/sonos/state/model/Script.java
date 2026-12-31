@@ -17,7 +17,9 @@ final class Script {
         /** Both clocks go on by more than a lease with nothing run: a host that slept. */
         SUSPEND,
         /** The wall clock alone is put forward by more than a lease. */
-        CLOCK_STEP
+        CLOCK_STEP,
+        /** The wall clock, put forward, is put back again. */
+        CLOCK_BACK
     }
 
     private static final int[] WEIGHTS = {
@@ -28,7 +30,7 @@ final class Script {
         3, 4, 3, 1,
         3, 3,
         // the two that move the clocks are drawn apart, so that they leave every other draw of a seed as it was
-        0, 0
+        0, 0, 0
     };
 
     /** {@code drain}: whether what is queued is run before the next step, or left for it to fall among. */
@@ -89,13 +91,24 @@ final class Script {
         return steps;
     }
 
-    /** One draw in twenty moves the clocks past every lease, often with events still on their way. */
+    /**
+     * One draw in twenty moves the clocks past every lease: often with events still on their way, or a change the app
+     * makes and tells before any probe, and sometimes with the wall clock put back again before one.
+     */
     private static void jump(Random jumps, List<Step> steps) {
-        if (jumps.nextInt(20) == 0) {
-            steps.add(step(jumps, jumps.nextBoolean() ? Kind.SUSPEND : Kind.CLOCK_STEP));
-            if (jumps.nextBoolean()) {
-                steps.add(step(jumps, Kind.DELIVER_ALL));
-            }
+        if (jumps.nextInt(20) != 0) {
+            return;
+        }
+        boolean wallAlone = jumps.nextBoolean();
+        steps.add(step(jumps, wallAlone ? Kind.CLOCK_STEP : Kind.SUSPEND));
+        if (jumps.nextBoolean()) {
+            steps.add(step(jumps, jumps.nextBoolean() ? Kind.VOLUME : Kind.APP_MEDIA));
+        }
+        if (jumps.nextInt(3) != 0) {
+            steps.add(step(jumps, Kind.DELIVER_ALL));
+        }
+        if (wallAlone && jumps.nextInt(3) == 0) {
+            steps.add(step(jumps, Kind.CLOCK_BACK));
         }
     }
 
