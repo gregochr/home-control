@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.testing;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
@@ -9,6 +10,7 @@ import java.util.function.Supplier;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
@@ -23,6 +25,28 @@ import org.gregochr.home.sonos.device.TransportState;
 
 /** The radio relay's calls of {@link FakeSonos}, and what each fake player is loaded with. */
 abstract class FakeRelayCalls implements SonosTransport {
+
+    private final Set<String> countedLost = ConcurrentHashMap.newKeySet();
+
+    /** Counts a player's source lost, or a household's one for player 0, and tells nobody. */
+    public void countLost(int player, EventService service) {
+        countedLost.add(player == 0 ? service.name() : player + ":" + service.name());
+    }
+
+    /** Takes the counted losses as made up for. */
+    public void madeUp() {
+        countedLost.clear();
+    }
+
+    @Override
+    public boolean countedLost(PlayerId player, EventService service) {
+        return countedLost.contains(FakeSonos.number(player) + ":" + service.name());
+    }
+
+    @Override
+    public boolean countedLost(EventService service) {
+        return countedLost.contains(service.name());
+    }
 
     final Map<PlayerId, TransportState> transports = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> media = new ConcurrentHashMap<>();

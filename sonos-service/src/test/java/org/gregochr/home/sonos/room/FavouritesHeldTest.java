@@ -25,6 +25,8 @@ class FavouritesHeldTest {
     private final AtomicInteger refreshed = new AtomicInteger();
     private final AtomicInteger published = new AtomicInteger();
     private final AtomicBoolean live = new AtomicBoolean(true);
+    /** How often the favourites have been counted lost by whoever tells of it, told here or not. */
+    private final AtomicInteger counted = new AtomicInteger();
     private final FavouritesHeld held = new FavouritesHeld(StateLock.plain(), refreshed::incrementAndGet,
         published::incrementAndGet);
 
@@ -33,7 +35,7 @@ class FavouritesHeldTest {
     }
 
     private Consumer<CallResult<List<Favourite>>> reading() {
-        return held.reading(live::get);
+        return held.reading(live::get, counted::get, since -> counted.get() == since);
     }
 
     private static CallResult<List<Favourite>> ok(List<Favourite> list) {
@@ -54,6 +56,20 @@ class FavouritesHeldTest {
         assertThat(held.list()).isEqualTo(ONE);
         assertThat(held.current()).isTrue();
         assertThat(refreshed).hasValue(1);
+    }
+
+    @Test
+    void aListReadAcrossALossThatIsCountedAndNotToldIsShownAndNotStoodBy() {
+        reading().accept(ok(ONE));
+        Consumer<CallResult<List<Favourite>>> into = reading();
+        counted.incrementAndGet();
+
+        into.accept(ok(TWO));
+
+        assertThat(held.list()).isEqualTo(TWO);
+        assertThat(held.current()).isFalse();
+        reading().accept(ok(TWO));
+        assertThat(held.current()).isTrue();
     }
 
     @Test
@@ -120,7 +136,7 @@ class FavouritesHeldTest {
     void anUncertainListThatOvertakesACertainReadDoesNotStopItRestoring() {
         held.lost();
         Consumer<CallResult<List<Favourite>>> certain = reading();
-        held.reading(() -> false).accept(ok(TWO));
+        held.reading(() -> false, () -> 0L, since -> true).accept(ok(TWO));
 
         certain.accept(ok(ONE));
 

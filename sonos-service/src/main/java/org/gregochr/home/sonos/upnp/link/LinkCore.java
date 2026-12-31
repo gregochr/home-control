@@ -51,6 +51,7 @@ final class LinkCore {
         this.reads = new CoalescedReads<>(executor, this::readFull);
         this.transport = new LinkedTransport(calls, health, cache, hub, reads::request, this::triggerTopology,
             this::anchorId, household, status);
+        transport.readsLossesFrom(sources.lost());
         this.again = new ReadAgain(this::readAgain, scheduler::schedule, this::inTopology,
             settings.timings().subscribeBackoffMin(), settings.timings().reconcilePeriod());
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),

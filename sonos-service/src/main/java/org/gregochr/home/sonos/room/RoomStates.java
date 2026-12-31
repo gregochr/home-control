@@ -391,9 +391,11 @@ public final class RoomStates implements DeviceListener {
         // A reader that finds a room in the catalogue must find its live state, and one that no longer finds a room
         // there must not still be told it is live: the live rooms' states first, then the catalogue, then the gone
         // states and the household, then the occurrence that tells clients to read the catalogue.
-        publishRooms(next);
+        boolean favourites = listStoodBy();
+        boolean unsure = groupingUncertain();
+        publishRooms(next, favourites, unsure);
         built = new Published(next, topology);
-        publishGoneAndHome(next);
+        publishGoneAndHome(next, favourites, unsure);
         log.unresolved(next);
         if (!next.equals(published)) {
             published = next;
@@ -403,24 +405,41 @@ public final class RoomStates implements DeviceListener {
 
     private void publish() {
         Catalogue current = built.catalogue();
-        publishRooms(current);
-        publishGoneAndHome(current);
+        boolean favourites = listStoodBy();
+        boolean unsure = groupingUncertain();
+        publishRooms(current, favourites, unsure);
+        publishGoneAndHome(current, favourites, unsure);
     }
 
-    private void publishRooms(Catalogue current) {
+    /**
+     * Whether the list held may be stood by: what has been told says so, and no loss of it is counted as the report
+     * is made (ADR-0045).
+     */
+    private boolean listStoodBy() {
+        return held.current() && !transport.countedLost(EventService.CONTENT_DIRECTORY);
+    }
+
+    /** As {@link #listStoodBy}, the other way about, for the grouping. */
+    private boolean groupingUncertain() {
+        return lastReadSeq < topologyLostAt || transport.countedLost(EventService.ZONE_GROUP_TOPOLOGY);
+    }
+
+    private void publishRooms(Catalogue current, boolean favourites, boolean unsure) {
         for (Catalogue.RoomEntry room : current.rooms()) {
             // read once each, so what a report says of them and what it stands by cannot disagree
             var status = transport.status(room.player());
             PlayerId coordinator = StateProjector.coordinatorOf(room, topology);
             var leader = coordinator.equals(room.player()) ? status : transport.status(coordinator);
+            // as the status, looked at once for this report: what is counted lost and not yet told is not stood by
+            var parts = players.partsNow(transport::countedLost, room.player(), coordinator);
             reports.report(room.resource(), StateProjector.room(room,
-                new StateProjector.View(current, topology, players.parts(), played, players.foundLoaded(),
-                    held.current(), lastReadSeq < topologyLostAt), status, leader,
+                new StateProjector.View(current, topology, parts, played, players.foundLoaded(),
+                    favourites, unsure), status, leader,
                 lookups));
         }
     }
 
-    private void publishGoneAndHome(Catalogue current) {
+    private void publishGoneAndHome(Catalogue current, boolean favourites, boolean unsure) {
         Set<ResourceId> live = new HashSet<>();
         current.rooms().forEach(room -> live.add(room.resource()));
         for (ResourceId resource : registered) {
@@ -432,6 +451,6 @@ public final class RoomStates implements DeviceListener {
             : topology.players().stream().map(player -> transport.status(player.id())).toList();
         reports.report(SonosKinds.HOME,
             StateProjector.home(current, transport.household(), players, relay,
-                held.current(), lastReadSeq < topologyLostAt));
+                favourites, unsure));
     }
 }

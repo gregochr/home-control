@@ -61,6 +61,7 @@ public final class BridgeHealth {
      */
     public BridgeHealth(BridgeStatusListener listener) {
         this.notices = new BridgeNotices(Objects.requireNonNull(listener, "listener"));
+        listener.lossesCountedBy(notices::untold);
     }
 
     /**

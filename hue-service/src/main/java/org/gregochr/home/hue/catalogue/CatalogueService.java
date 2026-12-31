@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import org.gregochr.home.hue.bridge.BridgeStatusListener;
 import org.gregochr.home.hue.bridge.CacheView;
@@ -54,6 +55,8 @@ public final class CatalogueService implements BridgeStatusListener {
     private boolean keyAnswered;
     /** The cache has stopped being fed since it was last read in full. */
     private boolean unheard;
+    /** Whether a loss of the stream is counted and not yet told here. */
+    private volatile BooleanSupplier lossUntold = () -> false;
 
     /**
      * Creates the service. It does nothing until {@link #start()}.
@@ -117,6 +120,11 @@ public final class CatalogueService implements BridgeStatusListener {
     }
 
     @Override
+    public void lossesCountedBy(BooleanSupplier untold) {
+        this.lossUntold = untold;
+    }
+
+    @Override
     public synchronized void streamLost() {
         if (!unheard) {
             unheard = true;
@@ -144,9 +152,10 @@ public final class CatalogueService implements BridgeStatusListener {
         this.view = newView;
         // A reader that finds a group in the catalogue must find its live state: the live groups' states first,
         // then the catalogue, then the gone states and the home, then the occurrence that tells clients to read it.
-        publishGroups(next);
+        boolean heard = heard();
+        publishGroups(next, heard);
         this.catalogue = next;
-        publishGoneAndHome(next);
+        publishGoneAndHome(next, heard);
         warnAboutUnresolved(next);
         if (!next.equals(previous)) {
             if (previous != null) {
@@ -243,19 +252,25 @@ public final class CatalogueService implements BridgeStatusListener {
 
     private void publish() {
         Catalogue current = catalogue == null ? Catalogue.EMPTY : catalogue;
-        publishGroups(current);
-        publishGoneAndHome(current);
+        boolean heard = heard();
+        publishGroups(current, heard);
+        publishGoneAndHome(current, heard);
     }
 
-    private void publishGroups(Catalogue current) {
+    /** Whether the cache may be stood by as this report is made: no loss told, and none counted and still to come. */
+    private boolean heard() {
+        return !unheard && !lossUntold.getAsBoolean();
+    }
+
+    private void publishGroups(Catalogue current, boolean heard) {
         for (Catalogue.Group group : current.groups()) {
             // until a first attempt has ended, the service has not found out whether the bridge is usable
             reports.report(group.resource(), StateProjector.group(group, current, view,
-                Known.of(usable()).onlyIf(attempted), !unheard, snapshots.at(group.hueId())));
+                Known.of(usable()).onlyIf(attempted), heard, snapshots.at(group.hueId())));
         }
     }
 
-    private void publishGoneAndHome(Catalogue current) {
+    private void publishGoneAndHome(Catalogue current, boolean heard) {
         Set<ResourceId> live = new HashSet<>();
         current.groups().forEach(group -> live.add(group.resource()));
         for (ResourceId resource : registered) {
@@ -266,7 +281,7 @@ public final class CatalogueService implements BridgeStatusListener {
         // a bridge that is usable but not yet read is neither ready nor offline
         reports.report(HueKinds.HOME, StateProjector.home(catalogue, view,
             Known.of(ready()).onlyIf(attempted && !(usable() && catalogue == null)),
-            Known.of(tlsFailed).onlyIf(tlsAnswered), Known.of(keyRejected).onlyIf(keyAnswered), !unheard));
+            Known.of(tlsFailed).onlyIf(tlsAnswered), Known.of(keyRejected).onlyIf(keyAnswered), heard));
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

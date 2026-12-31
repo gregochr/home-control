@@ -404,7 +404,8 @@ class RoomUnknownTest {
                 cache.get().request();
             }
             return answers.removeFirst();
-        }, () -> 0L, Duration.ofSeconds(5), () -> states.favourites().reading(() -> true)));
+        }, () -> 0L, Duration.ofSeconds(5), () -> states.favourites()
+            .reading(() -> true, () -> 0L, since -> true)));
 
         cache.get().request();
 

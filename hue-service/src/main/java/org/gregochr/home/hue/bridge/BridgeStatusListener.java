@@ -1,5 +1,7 @@
 package org.gregochr.home.hue.bridge;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * How the bridge client reports its status (STEP-3, "Status seam"). Step 3b implements it. The calls come from
  * the event-stream thread, the scheduler's threads and whichever thread records a command's result, so an
@@ -62,6 +64,16 @@ public interface BridgeStatusListener {
      * followed at once by {@link #cacheChanged}.
      */
     default void streamHeard() {
+    }
+
+    /**
+     * Given once, before anything is told: how to ask whether a loss of the stream has been counted that this
+     * listener has not been told of yet, so that nothing it reports meanwhile is stood by (ADR-0045).
+     *
+     * @param untold true from the moment a loss is counted until {@link #streamLost()} has returned; it takes no lock
+     *     and never blocks
+     */
+    default void lossesCountedBy(BooleanSupplier untold) {
     }
 
     /**

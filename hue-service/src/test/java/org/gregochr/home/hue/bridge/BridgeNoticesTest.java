@@ -53,6 +53,20 @@ class BridgeNoticesTest {
     }
 
     @Test
+    void aLossStaysUntoldUntilTheListenerHasTakenItIn() {
+        List<Boolean> during = new ArrayList<>();
+        atTheLoss.add(() -> during.add(notices.untold()));
+        assertThat(notices.untold()).isFalse();
+
+        notices.lost();
+        assertThat(notices.untold()).isTrue();
+        notices.deliver();
+
+        assertThat(during).containsExactly(true);
+        assertThat(notices.untold()).isFalse();
+    }
+
+    @Test
     void aViewThatCannotBeReadIsLoggedByClassAndTheLossAndWhatFollowsAreStillTold() {
         try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
             notices.changed(BridgeNoticesTest::unreadable);

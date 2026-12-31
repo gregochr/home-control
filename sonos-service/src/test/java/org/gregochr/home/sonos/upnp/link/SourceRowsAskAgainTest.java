@@ -81,7 +81,9 @@ class SourceRowsAskAgainTest {
         answers.add(new CallResult.Ok<>(List.of(radio)));
         core.hub.add(states);
         core.hub.add(new FavouritesCache(Runnable::run, deadline -> answers.remove(), clock.ticker(),
-            TestPatience.SOCKET, () -> states.favourites().reading(core::favouritesLive, core::favouritesRead)));
+            TestPatience.SOCKET, () -> states.favourites().reading(core::favouritesLive,
+                core.sources::favouritesLosses,
+                core.sources::favouritesHeard, core::favouritesRead)));
         states.start();
         core.cache.offer(rig.cache.current().orElseThrow());
         assertThat(answers).as("the first read, at the first topology, failed").hasSize(1);
@@ -126,7 +128,9 @@ class SourceRowsAskAgainTest {
         RoomStates states = new RoomStates(new FakeSonos(), new RecordingReports(), TestSettings.defaults(),
             StateLock.plain());
         core.hub.add(new FavouritesCache(Runnable::run, core.transport::favourites, clock.ticker(),
-            TestPatience.SOCKET, () -> states.favourites().reading(core::favouritesLive, core::favouritesRead)));
+            TestPatience.SOCKET, () -> states.favourites().reading(core::favouritesLive,
+                core.sources::favouritesLosses,
+                core.sources::favouritesHeard, core::favouritesRead)));
         Topology before = rig.cache.current().orElseThrow();
         core.cache.offer(before);
         assertThat(calls(speakers[0], "Browse")).isPositive();
