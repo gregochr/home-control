@@ -61,14 +61,23 @@ final class Listeners {
 
     static FavouritesCache favourites(Run run) {
         return new FavouritesCache(run.loop, run.service.link.transport()::favourites, run.loop.clock.ticker(),
-            Duration.ofSeconds(15), () -> reading(run.service));
+            Duration.ofSeconds(15), () -> reading(run));
     }
 
     /** What takes a read of the favourites, wired as the service wires it. */
-    private static Consumer<CallResult<List<Favourite>>> reading(Run.Service service) {
-        SonosLink link = service.link;
-        return service.states.favourites().reading(link::favouritesLive, link::favouritesLosses,
-            link::favouritesHeard, link::favouritesRead);
+    private static Consumer<CallResult<List<Favourite>>> reading(Run run) {
+        SonosLink link = run.service.link;
+        Consumer<CallResult<List<Favourite>>> into = run.service.states.favourites().reading(link::favouritesLive,
+            link::favouritesLosses, link::favouritesHeard, link::favouritesRead);
+        return result -> {
+            // "A browse of the favourites that finds no address is a failed read, a loss" (ADR-0045): no call reaches
+            // the world, so the model hears of it here
+            if (result instanceof CallResult.Unreachable<List<Favourite>> none
+                    && "NO_ROUTE".equals(none.reason().name())) {
+                run.oracle.lose(new Oracle.Key(1, Oracle.Svc.CD), "no address to browse");
+            }
+            into.accept(result);
+        };
     }
 
     /** The listener that comes after the service's own: what it is told of, a step may fall behind. */

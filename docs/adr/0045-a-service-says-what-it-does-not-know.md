@@ -114,9 +114,10 @@ The tests of the rows:
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.
 - Without eventing a read of the grouping or the favourites that was made and failed is a loss always, also when the
-  player asked has gone meanwhile, and the anchor of the time is asked after the usual wait. A read that could not be
-  made because its player had already left the topology says nothing: no loss is counted, and the anchor of the time
-  is asked in its place at once. A topology read made for something else (a command, say) need not restore a lost
+  player asked has gone meanwhile, and the anchor of the time is asked after the usual wait. A read of the grouping
+  whose player is found to have left before it is made says nothing: no loss is counted, and the anchor of the time
+  is asked in its place at once. A browse of the favourites that finds no address is a failed read, a loss with its
+  retry. A topology read made for something else (a command, say) need not restore a lost
   grouping: the source's own next read, due within that wait, does.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
