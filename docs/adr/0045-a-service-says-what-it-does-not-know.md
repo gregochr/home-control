@@ -204,3 +204,5 @@ The tests of the rows of the first table:
 - A service written without the member is taken at its word: everything it shows is said.
 - Some answers depend on what the service itself did before a restart (the title of a stream it started). Those are
   unknown, not empty, while what was there before the restart is still there.
+- A stream sent to a speaker by a play that did not succeed may be loaded all the same, so its title is unknown while
+  it is: only a digest of its address is kept, until a later play succeeds or the speaker is heard to leave it.

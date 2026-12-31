@@ -103,7 +103,8 @@ class ProjectionKnownTest {
         Catalogue.RoomEntry room = new Catalogue.RoomEntry(ResourceKey.of("room_1"), "id", FakeIds.player(1),
             "Room 1", null, 50, false, false);
         RoomState state = StateProjector.room(room,
-            new StateProjector.View(Catalogue.EMPTY, null, Map.of(), Map.of(), Set.of(), true, false), USABLE, USABLE,
+            new StateProjector.View(Catalogue.EMPTY, null, Map.of(), Map.of(), Set.of(), true, false,
+                new SentStreams()), USABLE, USABLE,
             StateProjector.Lookups.with(ArtIds.random(TestSettings.defaults().artRules())));
 
         assertThat(state.unknown().names()).contains("coordinator", "members");
@@ -126,6 +127,6 @@ class ProjectionKnownTest {
         PlayerParts playing = new PlayerParts(TransportState.PLAYING, "x-rincon-mp3radio://radio.invalid/one",
             SourceKind.RADIO, null, null, null, null, null, null, null, false, false, PlayerParts.EMPTY.heard());
         return new StateProjector.View(catalogue, Topologies.grouped(1, 1, 2),
-            Map.of(FakeIds.player(1), playing), Map.of(), Set.of(), true, topologyLost);
+            Map.of(FakeIds.player(1), playing), Map.of(), Set.of(), true, topologyLost, new SentStreams());
     }
 }

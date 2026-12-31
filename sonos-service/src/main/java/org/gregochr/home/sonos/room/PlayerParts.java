@@ -39,7 +39,7 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
      * @param avLost changes to the transport may have been missed
      * @param rcLost changes to the volume, mute or fixed output may have been missed
      * @param originLost what the queue was filled from may have changed unheard: only an event says it
-     * @param loadedOnce whether it has ever been known what this player plays from
+     * @param loadedOnce whether what this player is loaded with has ever been said, a queue's source or no
      */
     record Heard(boolean avLost, boolean rcLost, boolean originLost, boolean loadedOnce) {
 
@@ -67,7 +67,8 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             metadataSaid || report.avTransportMetadata() != null,
             heard);
         return merged.with(new Heard(heard.avLost(), heard.rcLost(),
-            heard.originLost() && report.enqueuedUri() == null, heard.loadedOnce() || merged.mediaSaid()));
+            heard.originLost() && report.enqueuedUri() == null,
+            heard.loadedOnce() || merged.avTransportUri() != null));
     }
 
     private static <T> T newest(T reported, T before) {
@@ -156,11 +157,12 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
     }
 
     /**
-     * The media key of what the player was already loaded with, when this is the first read to say what that is:
-     * whether this service had started it cannot be told.
+     * The media key of what the player was already loaded with, when this is the first word of what it is loaded with
+     * and names the media: whether this service had started it cannot be told. A queue whose source is said only
+     * later was seen first, so nothing loaded after it was there before.
      *
      * @param before the parts as they were
-     * @return the key, or empty if this is not the first such read or nothing is loaded
+     * @return the key, or empty if this is not the first word or it names no media
      */
     Optional<String> foundSince(PlayerParts before) {
         return before.heard().loadedOnce() || !mediaSaid() ? Optional.empty()

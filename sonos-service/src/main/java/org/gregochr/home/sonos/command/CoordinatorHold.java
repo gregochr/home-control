@@ -113,6 +113,9 @@ final class CoordinatorHold {
 
         void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
 
+        /** A stream is about to be sent: it may be loaded though the play never answers Ok. */
+        void sending(PlayerId coordinator, StreamSpec stream);
+
         /** The relay address to play instead of the favourite's own, or null. */
         RelaySource relay();
 
@@ -383,9 +386,12 @@ final class CoordinatorHold {
                     () -> noted(mark, coordinator, spec,
                         transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline)));
             }
-            case StreamSpec stream -> noted(mark, coordinator, spec,
-                transport.playStream(coordinator, stream.stream(), run::callDeadline)
-                    .map(started -> FavouritePlay.played(stream.stream().uri())));
+            case StreamSpec stream -> {
+                mark.sending(coordinator, stream);
+                yield noted(mark, coordinator, spec,
+                    transport.playStream(coordinator, stream.stream(), run::callDeadline)
+                        .map(started -> FavouritePlay.played(stream.stream().uri())));
+            }
             case ItemSpec item -> noted(mark, coordinator, spec,
                 transport.playItem(coordinator, item.target(), run::addDeadline, run::callDeadline)
                     .map(started -> FavouritePlay.played(item.uri())));

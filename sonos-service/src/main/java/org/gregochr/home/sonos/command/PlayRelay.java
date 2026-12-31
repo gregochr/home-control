@@ -41,7 +41,13 @@ final class PlayRelay {
             }
 
             @Override
+            public void sending(PlayerId coordinator, StreamSpec stream) {
+                states.sendingStream(coordinator, stream.stream().uri());
+            }
+
+            @Override
             public void played(PlayerId coordinator, PlaySpec played, FavouritePlay result) {
+                states.playTaken(coordinator);
                 switch (played) {
                     case FavouriteSpec favourite ->
                         states.playedFavourite(coordinator, favourite.alias(), result.uri());

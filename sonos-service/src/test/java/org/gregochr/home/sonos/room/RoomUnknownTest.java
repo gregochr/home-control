@@ -28,6 +28,9 @@ import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.ParameterizedTest;
 
 /** What the service does not know yet, it says in {@code unknown}; a null member not named there is empty. */
 class RoomUnknownTest {
@@ -140,6 +143,21 @@ class RoomUnknownTest {
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
 
         assertThat(unknown()).as("it had stopped everywhere, so this start was seen").isEmpty();
+    }
+
+    /** This run saw something else loaded first, so it knows it did not start the stream: it has no title. */
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "")
+    void aStreamBegunAfterAQueueWasSeenIsNotOneFoundLoadedWhetherOrNotTheQueuesSourceWasSaid(String enqueued) {
+        states.favouritesLoaded(List.of());
+        sonos.report(1, sound());
+        sonos.report(1, playing(QUEUE, SourceKind.QUEUE, enqueued));
+
+        sonos.report(1, playing(STATION, SourceKind.RADIO, null));
+
+        assertThat(unknown()).isEmpty();
+        assertThat(room(ROOM_1).streamTitle()).isNull();
     }
 
     @Test

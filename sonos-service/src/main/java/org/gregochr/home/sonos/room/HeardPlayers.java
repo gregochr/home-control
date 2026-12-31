@@ -25,6 +25,17 @@ final class HeardPlayers {
     /** The media keys of what players were already loaded with when first read. */
     private final Set<String> foundLoaded = new HashSet<>();
 
+    private final SentStreams sent = new SentStreams();
+
+    SentStreams sent() {
+        return sent;
+    }
+
+    /** A stream is about to be sent to this player. */
+    void sending(PlayerId player, String uri) {
+        sent.sending(player, MediaUris.key(uri), MediaUris.key(of(player).mediaUri()));
+    }
+
     PlayerParts of(PlayerId player) {
         return parts.getOrDefault(player, PlayerParts.EMPTY);
     }
@@ -58,6 +69,9 @@ final class HeardPlayers {
         PlayerParts after = then.apply(before.merge(report));
         parts.put(player, after);
         after.foundSince(before).ifPresent(foundLoaded::add);
+        if (after.avTransportUri() != null) {
+            sent.heard(player, MediaUris.key(after.mediaUri()));
+        }
         // what no player is loaded with any more has stopped, so its next start is one this run sees
         foundLoaded.removeIf(key -> parts.values().stream()
             .noneMatch(other -> key.equals(MediaUris.key(other.mediaUri()))));
