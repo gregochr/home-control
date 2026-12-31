@@ -91,7 +91,8 @@ final class FullReads {
             return;
         }
         again.answered(key);
-        if (certain && sources.live(key)) {
+        // looked at once the answer is noted: a player that goes from here on is a loss counted since the read began
+        if (certain && sources.live(key) && sources.mayBeHeard()) {
             sources.topologyRead(key, losses, before);
         }
     }

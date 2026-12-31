@@ -43,6 +43,7 @@ final class LinkCore {
         this.sources = new Sources(hub, cache);
         this.health = new PlayerHealth(hub::statusChanged, clocks.ticker());
         health.onUnusable(sources::silenced);
+        sources.readsFrom(health::somebodyLeft);
         sources.anchor(this::anchorId);
         this.speaker = new SpeakerClient(clocks.ticker(), settings.connectTimeout(),
             settings.timings().callTimeout(), MAX_BODY);

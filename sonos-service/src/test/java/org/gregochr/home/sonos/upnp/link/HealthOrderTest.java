@@ -129,7 +129,7 @@ class HealthOrderTest extends HealthRig {
     void anAnswerFromBeforeAPlayerWasForgottenDoesNotSetItOnline() {
         unwired();
         PlayerHealth.Mark old = health.mark(ONE);
-        health.retain(Set.of());
+        health.follow(Set.of());
         health.track(ONE);
         health.record(ONE, old, new CallResult.Ok<>("x"));
         assertThat(online()).isFalse();
@@ -210,7 +210,7 @@ class HealthOrderTest extends HealthRig {
         health.signOfLife(ONE);
         health.located(ONE, address(1401), 1);
         health.reachable(ONE, mark);
-        health.retain(Set.of());
+        health.follow(Set.of());
         assertThat(asked).contains("ask", "askAtOnce", "turned", "forgotten");
         assertThat(locked).isEmpty();
     }

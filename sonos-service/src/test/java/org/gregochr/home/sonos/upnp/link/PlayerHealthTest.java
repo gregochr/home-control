@@ -215,7 +215,7 @@ class PlayerHealthTest {
         health.track(ONE);
         health.track(TWO);
         RecordedAsks asked = watched();
-        health.retain(Set.of(TWO));
+        health.follow(Set.of(TWO));
         assertThat(asked.calls).containsExactly("forgotten " + ONE.hashed());
         assertThat(health.tracks(ONE)).isFalse();
         assertThat(health.tracks(TWO)).isTrue();
@@ -271,7 +271,7 @@ class PlayerHealthTest {
         health.track(TWO);
         health.reachable(ONE, health.mark(ONE));
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(2, 1, 0));
-        health.retain(Set.of(TWO));
+        health.follow(Set.of(TWO));
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(1, 0, 0));
         assertThat(health.status(ONE).online()).isFalse();
     }

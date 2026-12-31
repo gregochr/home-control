@@ -30,25 +30,31 @@ class NeverReachedHouseholdTest {
         rig.close();
     }
 
-    /** What two of the three say, and the third; only one is silent, since each silent check takes real time. */
+    /**
+     * What two of the three say, the third, and the deadline of a check. Only one is silent: a silent check costs its
+     * deadline in real time, so that case has a short one. A refusal too slow for it is one more silence, and two
+     * silences settle a player as a refusal does.
+     */
     private static Stream<Arguments> failures() {
         FakeSpeaker.Reply refused = new FakeSpeaker.Reset();
         FakeSpeaker.Reply disabled = new FakeSpeaker.Answer(401, "");
+        Duration usual = Duration.ofMillis(500);
         return Stream.of(
-            Arguments.of(Named.of("refused connections", refused), refused),
-            Arguments.of(Named.of("401", disabled), disabled),
+            Arguments.of(Named.of("refused connections", refused), refused, usual),
+            Arguments.of(Named.of("401", disabled), disabled, usual),
             Arguments.of(Named.of("two silences for the last", refused),
-                new FakeSpeaker.Held(new CountDownLatch(1), refused)));
+                new FakeSpeaker.Held(new CountDownLatch(1), refused), Duration.ofMillis(40)));
     }
 
     @ParameterizedTest
     @MethodSource("failures")
-    void theGroupingIsNotStoodByOnceEveryCheckHasFailed(FakeSpeaker.Reply two, FakeSpeaker.Reply third) {
+    void theGroupingIsNotStoodByOnceEveryCheckHasFailed(FakeSpeaker.Reply two, FakeSpeaker.Reply third,
+                                                        Duration deadline) {
         rig = new NobodyLeftRig(found -> {
             found.onlyFound(found.numbers.get(0), two);
             found.onlyFound(found.numbers.get(1), two);
             found.onlyFound(found.numbers.get(2), third);
-        }, TestTimings.checking(Duration.ofMillis(500)));
+        }, TestTimings.checking(deadline));
 
         // no longer than it takes: each silent check costs its deadline
         for (int step = 0; step < 12 && rig.household.isEmpty(); step++) {

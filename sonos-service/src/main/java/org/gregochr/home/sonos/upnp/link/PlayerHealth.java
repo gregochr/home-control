@@ -2,9 +2,9 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -90,6 +90,8 @@ final class PlayerHealth {
     private final Map<PlayerId, PlayerState> players = new ConcurrentHashMap<>();
     private final Consumer<PlayerId> changed;
     private final LongSupplier ticker;
+    /** Whether any player has ever been tracked. */
+    private boolean trackedAny;
     private volatile HealthWatcher watcher = HealthWatcher.NONE;
     private volatile BiConsumer<List<PlayerId>, Boolean> unusable = (players, nobodyLeft) -> { };
 
@@ -106,7 +108,9 @@ final class PlayerHealth {
      */
     boolean track(PlayerId player) {
         synchronized (this) {
-            return players.putIfAbsent(player, new PlayerState()) == null;
+            boolean added = players.putIfAbsent(player, new PlayerState()) == null;
+            trackedAny |= added;
+            return added;
         }
     }
 
@@ -121,8 +125,7 @@ final class PlayerHealth {
 
     /**
      * Who is told of a change that left a player unusable, before the listener is: what was decided with the change,
-     * however soon the player is back. With that change none is usable any more if it took the last usable one, or if
-     * it was the last word there was to have of a player never heard from and none is usable. It is told under this
+     * however soon the player is back, and whether with it {@link #somebodyLeft} ended. It is told under this
      * object's lock, so that no player can be heard to be back before it has returned: it must only take note, and
      * never call back here from another thread.
      *
@@ -134,23 +137,26 @@ final class PlayerHealth {
     }
 
     /**
-     * Forgets the players that are not in the set.
+     * Takes the players a topology names, in one step: those it no longer names are forgotten and those it names for
+     * the first time are tracked, so that no result of a check comes between the two.
      *
-     * @param visible the players the topology names
+     * @param named the players the topology names
+     * @return those not known before, in the order given
      */
-    void retain(Set<PlayerId> visible) {
+    List<PlayerId> follow(Collection<PlayerId> named) {
         List<PlayerId> gone;
+        List<PlayerId> appeared;
         synchronized (this) {
-            gone = players.keySet().stream().filter(player -> !visible.contains(player)).toList();
-            boolean wasRead = gone.stream().anyMatch(this::usable);
-            boolean unchecked = gone.stream().anyMatch(player -> !players.get(player).contacted);
+            boolean before = somebodyLeft();
+            gone = players.keySet().stream().filter(player -> !named.contains(player)).toList();
             gone.forEach(players::remove);
+            appeared = named.stream().filter(this::track).toList();
             if (!gone.isEmpty()) {
-                // one named and not yet tracked is as unchecked as one tracked and not yet contacted
-                unusable.accept(gone, nobodyLeft(wasRead, unchecked && players.keySet().containsAll(visible)));
+                unusable.accept(gone, before && !somebodyLeft());
             }
         }
         gone.forEach(watcher::forgotten);
+        return appeared;
     }
 
     /**
@@ -429,13 +435,13 @@ final class PlayerHealth {
             boolean wasOnline = state.online;
             boolean wasDisabled = state.apiDisabled;
             boolean wasContacted = state.contacted;
-            boolean wasUsable = usable(player);
+            boolean before = somebodyLeft();
             rule.accept(state);
             turned = wasOnline != state.online;
             notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
             line = logLine(state, wasOnline);
             if (notify && !usable(player)) {
-                unusable.accept(List.of(player), nobodyLeft(wasUsable, !wasContacted && state.contacted));
+                unusable.accept(List.of(player), before && !somebodyLeft());
             }
         }
         if (line != null) {
@@ -450,12 +456,16 @@ final class PlayerHealth {
     }
 
     /**
-     * Whether a change has left nobody to read from (ADR-0045): none is usable, and either the change took one that
-     * was, or it settled the last player there was no word of. While one is still unchecked, nothing is lost.
+     * Whether there is still somebody to read the household from (ADR-0045): a player that is usable, or one there is
+     * no word of yet, or none has been tracked at all. Nobody is left by the change that ends it.
+     *
+     * @return false once every player is known to be of no use
      */
-    private boolean nobodyLeft(boolean tookAUsableOne, boolean settledOne) {
-        return players.keySet().stream().noneMatch(this::usable)
-            && (tookAUsableOne || settledOne && players.values().stream().allMatch(state -> state.contacted));
+    boolean somebodyLeft() {
+        synchronized (this) {
+            return !trackedAny || players.values().stream().anyMatch(state -> !state.contacted)
+                || players.keySet().stream().anyMatch(this::usable);
+        }
     }
 
     /** What to log about a player after an update, and the bookkeeping that goes with it (the lock is held). */

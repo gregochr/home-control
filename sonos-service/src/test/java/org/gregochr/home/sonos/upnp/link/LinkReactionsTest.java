@@ -263,4 +263,41 @@ class LinkReactionsTest {
 
         assertThat(trackedAtEachProbe).containsExactly(2, 2);
     }
+
+    /** A probe runs on a thread of its own: what it finds of one player must not come between the others. */
+    @Test
+    void aCheckThatEndsAsAPlayerIsForgottenFindsTheNewOnesTracked() {
+        PlayerId gone = FakeIds.player(3);
+        PlayerId settled = FakeIds.player(4);
+        PlayerId added = FakeIds.player(5);
+        h.health.track(gone);
+        h.health.track(settled);
+        List<Boolean> nobodyLeft = new ArrayList<>();
+        h.health.onUnusable((players, nobody) -> nobodyLeft.add(nobody));
+        h.health.watch(new HealthWatcher() {
+            @Override
+            public void ask(PlayerId player) {
+            }
+
+            @Override
+            public void askAtOnce(PlayerId player) {
+            }
+
+            @Override
+            public void turned(PlayerId player) {
+            }
+
+            @Override
+            public void forgotten(PlayerId player) {
+                h.health.hardFailure(settled, h.health.mark(settled));
+            }
+        });
+        Topology others = Topologies.of(2, Map.of(4, h.address().getPort(), 5, h.address().getPort()), 4, 5);
+        cache.offer(others);
+
+        reactions.topologyChanged(others);
+
+        assertThat(h.health.tracks(added)).isTrue();
+        assertThat(nobodyLeft).doesNotContain(true);
+    }
 }

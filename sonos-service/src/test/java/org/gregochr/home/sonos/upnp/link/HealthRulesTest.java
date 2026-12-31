@@ -111,7 +111,7 @@ class HealthRulesTest extends HealthRig {
         speaker = Speaker.SILENT;
         health.record(ONE, health.mark(ONE), timedOut());
         during = () -> {
-            health.retain(Set.of());
+            health.follow(Set.of());
             health.track(ONE);
             health.reachable(ONE, health.mark(ONE));
         };
@@ -125,7 +125,7 @@ class HealthRulesTest extends HealthRig {
     void aMarkFromBeforeAPlayerWasForgottenCountsForNothingThoughItsCountsAgree() {
         unwired();
         PlayerHealth.Mark old = health.mark(ONE);
-        health.retain(Set.of());
+        health.follow(Set.of());
         unwired();
         assertThat(health.hardFailure(ONE, old)).isFalse();
         assertThat(online()).isTrue();

@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -106,5 +107,45 @@ class NobodyLeftToReadTest {
         assertThat(rig.home().unknown().names()).contains("playersFound", "unresolved");
         assertThat(rig.room(List.of("lounge", "kitchen", "office").get(last - 1)).unknown().names())
             .contains("coordinator", "members");
+    }
+
+    /**
+     * The read's answer is out of date by the time it comes: the speaker has refused a check claimed after it was
+     * asked, and was offline already, so no loss is counted.
+     */
+    @Test
+    void aReadAnsweredAfterALaterCheckWasRefusedRestoresNothing() throws Exception {
+        aLateAnswerRestoresNothing(1, 2, 3);
+    }
+
+    @Test
+    void aReadAnsweredByAPlayerThatNamesOnlyOfflineOnesRestoresNothing() throws Exception {
+        aLateAnswerRestoresNothing(2, 3);
+    }
+
+    private void aLateAnswerRestoresNothing(int... naming) throws Exception {
+        rig.numbers.forEach(rig::goes);
+        assertThat(rig.named()).containsExactlyElementsOf(ALL);
+        CountDownLatch gate = new CountDownLatch(1);
+        long asked = rig.groupingAsks(1);
+        Map<Integer, Integer> ports = Map.of(1, rig.speaker(1).address().getPort(), 2,
+            rig.speaker(2).address().getPort(), 3, rig.speaker(3).address().getPort());
+        rig.speaker(1).once("GetZoneGroupState",
+            new FakeSpeaker.Held(gate, new FakeSpeaker.Answer(200, ZoneXml.answer(ports, naming))));
+        Thread reading = Thread.ofPlatform().start(() -> rig.link.transport()
+            .refresh(FakeIds.player(1), EventService.ZONE_GROUP_TOPOLOGY));
+        WatchingReports.awaitTrue("the read is at the speaker", () -> rig.groupingAsks(1) > asked);
+
+        rig.pass(Duration.ofSeconds(90));
+        gate.countDown();
+        reading.join(TestPatience.NETWORK.toMillis());
+
+        assertThat(reading.isAlive()).isFalse();
+        assertThat(rig.home().playersFound()).as("the late answer was taken").isEqualTo(naming.length);
+        assertThat(rig.home().unknown().names()).contains("playersFound", "unresolved");
+
+        // one that the topology still names, whose own answer names all three again
+        rig.comesBack(naming[0]);
+        assertThat(rig.named()).isEmpty();
     }
 }

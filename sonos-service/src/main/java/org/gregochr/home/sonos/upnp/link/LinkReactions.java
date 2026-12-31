@@ -51,9 +51,8 @@ final class LinkReactions implements DeviceListener {
 
     @Override
     public void topologyChanged(Topology topology) {
-        health.retain(topology.players().stream().map(Player::id).collect(Collectors.toSet()));
-        // every named player is tracked before any is checked: nobody is left only once each has been (ADR-0045)
-        List<PlayerId> appeared = topology.players().stream().map(Player::id).filter(health::track).toList();
+        // one step, so that a check ending now finds every named player: nobody is left only once each is known of
+        List<PlayerId> appeared = health.follow(topology.players().stream().map(Player::id).toList());
         topology.players().forEach(player -> health.located(player.id(), player.address(), player.bootSeq()));
         appeared.forEach(probeNew);
         household.of(resync().map(Player::id));

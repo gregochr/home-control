@@ -57,6 +57,8 @@ class HouseholdAskedOfTheAnchorTest {
         run();
         health.reachable(first, health.mark(first));
         run();
+        // the other has been checked and is of no use, so that the first going leaves nobody
+        health.hardFailure(other, health.mark(other));
         health.hardFailure(first, health.mark(first));
         run();
         LinkKey zones = new LinkKey(other, EventService.ZONE_GROUP_TOPOLOGY);
