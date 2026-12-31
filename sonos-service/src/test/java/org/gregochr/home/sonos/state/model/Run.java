@@ -1037,8 +1037,8 @@ final class Run {
             .ifPresent(what -> fail("OVERDUE " + what.substring(0, what.indexOf(' ')).replaceAll("\\d", ""), what));
         if (settled) {
             for (World.Speaker speaker : world.speakers) {
-                // a story may leave a speaker broken on purpose: nothing of it can be heard
-                if (speaker.mode != World.Mode.OK) {
+                // a story may leave a speaker broken, or out of the grouping, on purpose: nothing of it can be heard
+                if (speaker.mode != World.Mode.OK || !speaker.listed || !speaker.present) {
                     continue;
                 }
                 for (Oracle.Svc svc : Oracle.Svc.values()) {

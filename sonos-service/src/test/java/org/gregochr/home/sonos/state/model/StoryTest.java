@@ -26,7 +26,8 @@ class StoryTest {
             show("g " + source, aReadOfAnOfflinePlayerEveryAnswerOlderThanAFailedCheck(1, source));
         }
         show("h", aFirstEventThatArrivesAfterItsPlayerWentOffline(1));
-        show("d", theAnchorChangesWhileTheFavouritesRetryWaits());
+        show("d", theAnchorChangesWhileTheFavouritesRetryWaits(false));
+        show("d dropped", theAnchorChangesWhileTheFavouritesRetryWaits(true));
         show("g grouping", aGroupingReadWithNobodyLeftToReadFrom(1));
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
@@ -228,10 +229,11 @@ class StoryTest {
     /** Known fault (d): without events, the favourites' retry is lost when the anchor changes. Red on ccffd87f. */
     @Test
     void theFavouritesAreAskedOfTheNewAnchorWhenTheOldOneGoesWhileARetryWaits() {
-        assertThat(theAnchorChangesWhileTheFavouritesRetryWaits().fault).isNull();
+        assertThat(theAnchorChangesWhileTheFavouritesRetryWaits(false).fault).isNull();
+        assertThat(theAnchorChangesWhileTheFavouritesRetryWaits(true).fault).isNull();
     }
 
-    static Run theAnchorChangesWhileTheFavouritesRetryWaits() {
+    static Run theAnchorChangesWhileTheFavouritesRetryWaits(boolean leaves) {
         return Run.story(NO_EVENTS, run -> {
             World world = run.world();
             run.pass(700, false);
@@ -240,8 +242,12 @@ class StoryTest {
             run.oneByOne(700, () -> old.failBrowse == 0);
             run.ahead();
             world.log("story: p" + old.number + "'s browse failed; before it is asked again the player goes");
-            old.mode = World.Mode.REFUSED;
-            run.checkAlone(old.number);
+            if (leaves) {
+                run.dropFromTopology(old.number);
+            } else {
+                old.mode = World.Mode.REFUSED;
+                run.checkAlone(old.number);
+            }
             run.pass(1, false);
             world.log("story: the anchor is p" + run.anchor() + ", " + run.published("household/home"));
             for (int seconds : new int[] {5, 30, 60}) {

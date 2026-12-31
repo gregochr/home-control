@@ -481,7 +481,7 @@ final class Oracle {
             return;
         }
         // "no read of the grouping restores it while that lasts"
-        if (!eventing && household(read.key.svc()) && !somebodyToRead()) {
+        if (household(read.key.svc()) && !somebodyToRead()) {
             return;
         }
         // no subscription to be live: "restored by a read begun after that", whatever was thought of the player
