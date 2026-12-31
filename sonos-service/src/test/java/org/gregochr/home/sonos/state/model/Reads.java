@@ -94,6 +94,7 @@ final class Reads {
 
     private void answered(Oracle.Read read, Oracle.Source source, World.Event said) {
         noteAnswer(read, source);
+        oracle.arrivedUnderAnEndedLease(read.key);
         if (!Oracle.household(read.key.svc())
                 && oracle.delivered.getOrDefault(read.key, 0L) != read.delivered) {
             doubtWhileLost(source, "read overtaken by an event");

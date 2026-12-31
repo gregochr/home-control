@@ -339,7 +339,8 @@ class LossStories {
 
     /**
      * New review finding v: what was published as unknown while the clock was ahead stands after it is put back,
-     * until something else publishes. A tick is that something. Red on 45631ed8.
+     * until something else publishes. A tick is that something. Red on 45631ed8. The event that arrived meanwhile
+     * counted a loss, so the queue's source stays unknown until a live event names it (ADR-0045).
      */
     @Test
     void anUnknownPublishedWhileTheClockWasAheadEndsWithATick() {
@@ -353,6 +354,7 @@ class LossStories {
             World.Speaker anchor = world.speaker(run.anchor());
             run.loop.wall.step(Loop.PAST_A_LEASE);
             run.judge.clocksJumped();
+            run.oracle.clocksJumped();
             run.oracle.wallStepped();
             world.log("story: the clock is ahead; the player says it is paused; the clock is put back");
             anchor.playing = false;
@@ -363,6 +365,16 @@ class LossStories {
             run.expect(run.loop.wall.back(), "the step is put back");
             run.oracle.clocksPutBack();
             run.pass(70, true);
+            run.expect(unknownMembers(run.published("rooms/" + World.roomKey(anchor.number))).contains("favourite"),
+                "what the queue was filled from is not known again with the clock");
+            world.log("story: a live event names the queue's source");
+            anchor.playing = true;
+            world.changed(anchor, Oracle.Svc.AV, true);
+            run.deliverAll();
+            run.drain();
+            run.judge.judge(false);
+            run.expect(!unknownMembers(run.published("rooms/" + World.roomKey(anchor.number))).contains("favourite"),
+                "a live event that names the source ends it");
         });
     }
 

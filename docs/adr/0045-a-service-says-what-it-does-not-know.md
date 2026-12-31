@@ -62,7 +62,8 @@ second counts nothing: a report reads, without any lock of the subscriptions, th
 stands on (the household's two keep theirs whoever the anchor has become since), so what is worked out from two sources
 needs no look of its own for the pair. A lease is renewed at four fifths of its time, so neither a normal renewal nor a
 wall clock that moves by a second reaches an end; a renewal that answers after it has is a loss already. With the clock
-put back the next report says the value known again, and each tick has what is held reported again, so that it is said
+put back the next report says the value known again (an event or a read that arrives meanwhile does count the loss:
+see the table, "no live subscription"), and each tick has what is held reported again, so that it is said
 within 60 s though nothing else happens; an unchanged report is not published, and this asks no device anything. The
 sweep is left to the tick: asking for it from under a report's lock is not needed for what is shown.
 

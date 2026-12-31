@@ -234,11 +234,13 @@ final class Run {
     /** This service plays a stream on a player, and records it as started only if the play was answered. */
     void play(int player, String stream) {
         oracle.media.playSent(player, stream);
+        service.states.sendingStream(Wiring.id(player), stream);
         CallResult<Void> result = service.link.transport().playStream(Wiring.id(player),
             new StreamTarget(stream, "Played here"),
             () -> Deadline.after(loop.clock.ticker(), TestPatience.NETWORK));
         if (result instanceof CallResult.Ok<Void>) {
             oracle.media.playOk(player);
+            service.states.playTaken(Wiring.id(player));
             service.states.playedStream(Wiring.id(player), "Played here", stream);
         }
         deliverAll();

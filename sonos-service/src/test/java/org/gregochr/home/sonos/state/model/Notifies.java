@@ -45,11 +45,13 @@ final class Notifies {
         if (!behind) {
             gapWaiting.remove(key);
         }
+        boolean lapsed = oracle.arrivedUnderAnEndedLease(key);
         if (taken(key, sub, seq, event)) {
             if (key.svc() == Oracle.Svc.AV) {
                 boolean originLost = oracle.originLost.contains(key.player());
                 transport(key, event);
-                if (behind && originLost) {
+                // under an ended lease the event's own name of the queue's source does not end the loss
+                if (behind && originLost || lapsed) {
                     oracle.originLost.add(key.player());
                 }
             }

@@ -274,6 +274,21 @@ final class Oracle {
         }
     }
 
+    /**
+     * ADR-0045: an event or a read that arrives under a subscription whose lease has ended counts the loss ahead of its
+     * own words ("no live subscription (a later event, a read, a browse)"): the speaker may have dropped events before
+     * it. A report's look alone counts nothing.
+     */
+    boolean arrivedUnderAnEndedLease(Key key) {
+        Integer at = household(key.svc()) ? anchor(key.svc()) : Integer.valueOf(key.player());
+        Sub sub = !eventing || at == null ? null : subs.get(new Key(at, key.svc()));
+        if (sub == null || now.getAsLong() <= sub.leaseEnd) {
+            return false;
+        }
+        lose(key, "arrived under an ended lease");
+        return true;
+    }
+
     void lose(Source source, String why) {
         note.accept("model: lose " + source.name + " " + why);
         source.lostAt = stamp();
