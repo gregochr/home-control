@@ -42,15 +42,31 @@ final class Claims {
         run.judged++;
         if (verdict.label() == Oracle.Label.EITHER) {
             run.ambiguous.merge(verdict.why(), 1L, Long::sum);
-        } else if (verdict.label() == Oracle.Label.KNOWN && named && dueAnswer(member)) {
+        } else if (verdict.label() == Oracle.Label.KNOWN && named) {
+            named(resource, unknown, member);
+        } else if (verdict.label() == Oracle.Label.UNKNOWN && !named) {
+            stoodBy(resource, unknown, member);
+        }
+    }
+
+    /** A member named unknown that the table has as known. */
+    private void named(String resource, List<String> unknown, String member) {
+        if (dueAnswer(member)) {
             run.ambiguous.merge("eventing off: a failed read's retry is still to come, or nobody has answered", 1L,
                 Long::sum);
-        } else if (verdict.label() == Oracle.Label.KNOWN && named) {
+        } else if (notYetPublishedAgain(resource)) {
+            run.ambiguous.merge("not yet published since the clock went back", 1L, Long::sum);
+        } else {
             run.fail("UNKNOWN-ON-HEALTHY " + member, resource + "." + member + " is named unknown; " + unknown
                 + why(resource));
-        } else if (verdict.label() == Oracle.Label.UNKNOWN && !named && notYetNoticed(resource, member)) {
+        }
+    }
+
+    /** A member stood by that the table has as unknown. */
+    private void stoodBy(String resource, List<String> unknown, String member) {
+        if (notYetNoticed(resource, member)) {
             run.ambiguous.merge(STOOD_BY_BEFORE_THE_JUMP, 1L, Long::sum);
-        } else if (verdict.label() == Oracle.Label.UNKNOWN && !named) {
+        } else {
             run.fail("KNOWN-ON-DEAD " + member, resource + "." + member + " is stood by; " + unknown + why(resource));
         }
     }
@@ -66,6 +82,8 @@ final class Claims {
 
     /** Told of every report as it is made, not only of those judged after a step. */
     void noteFirst(String resource, Record state) {
+        reportedSinceJump.add(resource);
+        reportedAfterPutBack.put(resource, run.oracle.putBacks);
         if (!(state instanceof org.gregochr.home.sonos.room.RoomState)) {
             return;
         }
@@ -98,12 +116,25 @@ final class Claims {
         beforeTheJump.clear();
     }
 
+    private final java.util.Set<String> reportedSinceJump = new java.util.HashSet<>();
+    private final Map<String, Integer> reportedAfterPutBack = new java.util.HashMap<>();
+
+    /**
+     * ADR-0045: "With the clock put back the next report says the value known again", and the tick publishes: what was
+     * said unknown may stand until the next report of the resource or the next tick, whichever comes first.
+     */
+    private boolean notYetPublishedAgain(String resource) {
+        return run.oracle.putBacks > 0 && reportedAfterPutBack.getOrDefault(resource, 0) < run.oracle.putBacks
+            && run.loop.nanos() - run.oracle.putBackNanos <= Oracle.EXPIRY_NOTICED;
+    }
+
     /** What each resource said as the clocks jumped. */
     private final Map<String, Record> beforeTheJump = new java.util.HashMap<>();
 
     void clocksJumped() {
         beforeTheJump.clear();
         beforeTheJump.putAll(last);
+        reportedSinceJump.clear();
     }
 
     /**
@@ -113,7 +144,9 @@ final class Claims {
     private boolean notYetNoticed(String resource, String member) {
         Record before = beforeTheJump.get(resource);
         Record now = last.get(resource);
-        return before != null && now != null && run.loop.nanos() - run.oracle.jumpedNanos <= Oracle.EXPIRY_NOTICED
+        // ADR-0045: "a value rightly known before it ended, and unchanged, stays as it was last reported"
+        return before != null && now != null && !reportedSinceJump.contains(resource)
+            && run.loop.nanos() - run.oracle.jumpedNanos <= Oracle.EXPIRY_NOTICED
             && !unknownOf(before).contains(member)
             && java.util.Objects.equals(Judge.component(before, component(before, member)),
                 Judge.component(now, component(now, member)));

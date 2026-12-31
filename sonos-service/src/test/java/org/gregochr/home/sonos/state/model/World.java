@@ -97,6 +97,40 @@ final class World {
     final List<String> log = new ArrayList<>();
     boolean logging;
 
+    /** What each speaker was last seen loaded with, and when that began: 0 for what it began with. */
+    private final Map<Integer, String> loadedUri = new HashMap<>();
+    private final Map<Integer, Long> loadedSince = new HashMap<>();
+    /** When the service first had a word of what each speaker is loaded with. */
+    private final Map<Integer, Long> firstWord = new HashMap<>();
+    private long moments;
+
+    private void observe() {
+        for (Speaker s : speakers) {
+            String now = uri(s);
+            String before = loadedUri.put(s.number, now);
+            if (before != null && !before.equals(now)) {
+                loadedSince.put(s.number, ++moments);
+            }
+        }
+    }
+
+    /** A read's answer or an event has told the service what this speaker is loaded with. */
+    void toldOfMedia(int player) {
+        observe();
+        firstWord.putIfAbsent(player, ++moments);
+    }
+
+    /** The service forgets a player that has left: its next word of it is a first one again. */
+    void forgottenMedia(int player) {
+        firstWord.remove(player);
+    }
+
+    /** Whether what it is loaded with now was loaded before the service's first word of it. */
+    boolean loadedBeforeFirstWord(int player) {
+        observe();
+        return loadedSince.getOrDefault(player, 0L) < firstWord.getOrDefault(player, Long.MAX_VALUE);
+    }
+
     World(Loop loop, Oracle oracle, Run run, long seed) {
         this.loop = loop;
         this.oracle = oracle;
@@ -107,6 +141,7 @@ final class World {
         for (int n = 1; n <= PLAYERS; n++) {
             speakers.add(new Speaker(n, all[(int) Math.floorMod((seed >> (n * 3)) + n, (long) all.length)]));
         }
+        observe();
     }
 
     /** The service starts again: the speakers stay as they were, the model begins anew. */
@@ -116,6 +151,7 @@ final class World {
         listRead = -1;
         listReadSent = -1;
         streaks.clear();
+        firstWord.clear();
         grants.forget();
         soap.forget();
     }
@@ -154,6 +190,7 @@ final class World {
 
     /** A change on a service of a speaker: every subscriber is told. */
     void changed(Speaker s, Oracle.Svc svc, boolean whole) {
+        observe();
         sending.changed(s, svc, whole);
     }
 

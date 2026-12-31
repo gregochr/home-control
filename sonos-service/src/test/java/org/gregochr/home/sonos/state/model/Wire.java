@@ -110,6 +110,9 @@ final class Wire {
         }
         world.log("NOTIFY " + next.key() + " " + next.sid() + " seq " + next.seq() + (garble ? " garbled" : ""));
         World.Event event = garble ? new World.Event(null, null, true) : next.event();
+        if (event.uri() != null) {
+            world.toldOfMedia(next.key().player());
+        }
         world.oracle.notified(next.key(), sub.token, next.sid(), next.seq(), event);
         run.service.seams.deliver(sub.token, next.sid(), next.seq(), garble ? "<e:propertyset" : next.body());
     }

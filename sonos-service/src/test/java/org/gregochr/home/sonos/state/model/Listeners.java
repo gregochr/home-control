@@ -67,8 +67,8 @@ final class Listeners {
     /** What takes a read of the favourites, wired as the service wires it. */
     private static Consumer<CallResult<List<Favourite>>> reading(Run run) {
         SonosLink link = run.service.link;
-        Consumer<CallResult<List<Favourite>>> into = run.service.states.favourites().reading(link::favouritesLive,
-            link::favouritesLosses, link::favouritesHeard, link::favouritesRead);
+        Consumer<CallResult<List<Favourite>>> into = run.service.states.favourites().reading(
+            link::browsedUnderALiveSubscription, link::favouritesLosses, link::favouritesHeard, link::favouritesRead);
         return result -> {
             // "A browse of the favourites that finds no address is a failed read, a loss" (ADR-0045): no call reaches
             // the world, so the model hears of it here

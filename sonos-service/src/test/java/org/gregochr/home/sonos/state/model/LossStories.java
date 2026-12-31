@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.state.model;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -235,6 +236,49 @@ class LossStories {
             world.speaker(1).mode = World.Mode.OK;
             run.expect(!(read instanceof CallResult.Ok<Topology>), "the confirming read failed");
             run.drain();
+        });
+    }
+
+    /**
+     * Known fault (r): the list's lease is over, its sweep has not run, and the player's own event names a favourite
+     * from it: the name is not stood by. Red on 503e87e0.
+     */
+    @Test
+    void aFavouriteOfAListWhoseLeaseIsOverIsNotStoodBy() {
+        Run run = anEventWhileTheListsLeaseIsOver();
+        assertThat(run.fault).isNull();
+        assertThat(unknownMembers(run.published("rooms/" + World.roomKey(run.anchor())))).contains("favourite");
+    }
+
+    static Run anEventWhileTheListsLeaseIsOver() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker anchor = world.speaker(run.anchor());
+            anchor.media = World.Media.RADIO_FAV;
+            world.log("story: restarted; the list's lease is a short one");
+            anchor.answers.computeIfAbsent(Oracle.Svc.CD, svc -> new ArrayDeque<>()).add(World.Gena.SHORT);
+            run.restart();
+            for (int i = 0; i < 5; i++) {
+                run.elapse(Duration.ofSeconds(1), false);
+                run.drain();
+            }
+            run.deliverAll();
+            run.drain();
+            run.judge.judge(false);
+            RoomState named = (RoomState) run.published("rooms/" + World.roomKey(anchor.number));
+            run.expect(named.favourite() != null && !named.unknown().names().contains("favourite"),
+                "the favourite is named and stood by");
+            run.loop.wall.step(Duration.ofSeconds(200));
+            run.judge.clocksJumped();
+            run.oracle.clocksJumped(Duration.ofSeconds(200).toNanos());
+            world.streaks().clear();
+            world.log("story: the list's lease is over, no other; the player says it is paused");
+            anchor.playing = false;
+            world.changed(anchor, Oracle.Svc.AV, true);
+            run.deliverAll();
+            run.drain();
+            run.judge.judge(false);
         });
     }
 

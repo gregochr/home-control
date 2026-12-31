@@ -358,9 +358,14 @@ final class Oracle {
      * and an event applied after it restores nothing.
      */
     void clocksJumped() {
+        clocksJumped(Long.MAX_VALUE);
+    }
+
+    /** The wall clock went on by this much: the leases with no more than that left have ended. */
+    void clocksJumped(long by) {
         jumpedNanos = now.getAsLong();
         // all have ended, and are noticed from now: the probe could not run while the host slept
-        subs.values().forEach(sub -> {
+        subs.values().stream().filter(sub -> by == Long.MAX_VALUE || sub.leaseEnd - jumpedNanos <= by).forEach(sub -> {
             if (!sub.jumped) {
                 sub.endBeforeTheJump = sub.leaseEnd;
                 sub.toldMeanwhile = false;
@@ -375,7 +380,13 @@ final class Oracle {
      * The wall clock is put back: a lease not yet run out holds again. An event applied meanwhile may have cost a
      * loss, which a probe's time is allowed to make good.
      */
+    /** How often the clock has been put back, and when last. */
+    int putBacks;
+    long putBackNanos;
+
     void clocksPutBack() {
+        putBacks++;
+        putBackNanos = now.getAsLong();
         subs.forEach((key, sub) -> {
             if (!sub.jumped) {
                 return;

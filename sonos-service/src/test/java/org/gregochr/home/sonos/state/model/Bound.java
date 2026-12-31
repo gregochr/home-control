@@ -4,6 +4,8 @@ package org.gregochr.home.sonos.state.model;
 final class Bound {
 
     private static final long SWEEP = 300 * Oracle.SECOND;
+    /** The net at the probe tick asks for what is lost and could be read; then the read. */
+    private static final long TICK_AND_A_READ = 66 * Oracle.SECOND;
 
     private final Oracle oracle;
     private final LongClock now;
@@ -56,10 +58,13 @@ final class Bound {
     // the anchor of the time, after the usual wait" (1 s doubling)
     private long wait(Oracle.Svc svc, Oracle.Source source) {
         boolean asked = oracle.eventing || Oracle.household(svc);
-        if (source.failures > 0 && asked) {
-            return Math.min(SWEEP, Oracle.SECOND << Math.min(source.failures - 1, 9)) + 6 * Oracle.SECOND;
+        long retry = Math.min(SWEEP, Oracle.SECOND << Math.min(source.failures - 1, 9)) + 6 * Oracle.SECOND;
+        if (source.failures > 0) {
+            // without eventing a retry may be waiting, which the net leaves be, or none, and the net asks
+            return asked ? retry : Math.max(retry, TICK_AND_A_READ);
         }
-        // without events: whoever becomes the anchor is asked at once, and a loss asks the anchor once
-        return asked ? 15 * Oracle.SECOND : SWEEP + 30 * Oracle.SECOND;
+        // ADR-0045, "A net under all of it": every source that is lost though a read could restore it now is asked
+        // for at the next tick, "the same without eventing"
+        return TICK_AND_A_READ;
     }
 }

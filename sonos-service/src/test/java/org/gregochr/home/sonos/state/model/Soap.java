@@ -117,6 +117,9 @@ final class Soap {
     }
 
     private void heard(World.Speaker s, Oracle.Key key, String action, boolean full, Taken taken) {
+        if (taken.said() != null) {
+            world.toldOfMedia(s.number);
+        }
         if (taken.said() != null && full) {
             lastMedia.put(s.number, taken.said());
         }
@@ -186,6 +189,7 @@ final class Soap {
             boolean here = next.boots().containsKey(x.number);
             if (!here && (before == null || before.boots().containsKey(x.number))) {
                 world.oracle.gone(x.number);
+                world.forgottenMedia(x.number);
                 run.judge.forgotten(x.number);
             } else if (here && before != null && before.boots().containsKey(x.number)
                     && !before.boots().get(x.number).equals(next.boots().get(x.number))) {
