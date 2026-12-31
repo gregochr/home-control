@@ -176,47 +176,33 @@ class LossStories {
     }
 
     /**
-     * Known fault (n): the one usable player fails a call while a read of the grouping is under way, so there is no
-     * anchor when the read brings a changed grouping. No report says it as known. Red on 7aec21e4.
+     * Known fault (o): the lease has ended, an event of the favourites arrives, and the wall clock is put back before
+     * any sweep. The list is known again within seconds. Red on 790538a8.
      */
     @Test
-    void aGroupingReadThatOutlivesTheLastAnchorStandsByNothing() {
-        Run run = aReadThatOutlivesTheLastAnchor();
+    void aListEventAfterTheLeaseWithTheClockPutBackLeavesNoLossStanding() {
+        Run run = aListEventWithTheClockPutForwardAndBack();
         assertThat(run.fault).isNull();
-        assertThat(run.history).filteredOn(said -> said.getValue() instanceof RoomState room
-                && "lounge".equals(room.coordinator()) && room.members().contains("kitchen")
-                && !room.unknown().names().contains("members"))
-            .isEmpty();
+        assertThat(((HomeState) run.published("household/home")).unknown().names()).doesNotContain("unresolved");
+        assertThat(unknownMembers(run.published("rooms/lounge"))).doesNotContain("favourite");
     }
 
-    static Run aReadThatOutlivesTheLastAnchor() {
+    static Run aListEventWithTheClockPutForwardAndBack() {
         return Run.story(1, run -> {
             World world = run.world();
             run.pass(700, false);
-            world.speaker(2).mode = World.Mode.REFUSED;
-            world.speaker(3).mode = World.Mode.REFUSED;
-            run.pass(700, false);
-            run.expect(run.reachable(1) && !run.reachable(2) && !run.reachable(3), "one player was usable");
-            AtomicBoolean failed = new AtomicBoolean();
-            AtomicBoolean answered = new AtomicBoolean();
-            run.at(where -> {
-                if (where.equals("sent GetZoneGroupState 1") && failed.compareAndSet(false, true)) {
-                    world.log("story: the grouping's read is under way, and another call to its player fails");
-                    world.speaker(2).leader = 1;
-                    world.speaker(1).mode = World.Mode.REFUSED;
-                    run.checkAlone(1);
-                    // the read itself is still answered
-                    world.speaker(1).mode = World.Mode.OK;
-                } else if (where.equals("answered GetZoneGroupState 1") && failed.get()
-                        && answered.compareAndSet(false, true)) {
-                    // and it is the last thing the player answers
-                    world.speaker(1).mode = World.Mode.REFUSED;
-                }
-            });
-            run.call(1);
-            run.drain();
-            run.expect(answered.get(), "a call failed while the grouping was read");
             run.judge.judge(false);
+            world.log("story: the wall clock past every lease, an event of the list, and the clock back again");
+            run.loop.wall.step(Loop.PAST_A_LEASE);
+            run.judge.clocksJumped();
+            run.oracle.clocksJumped();
+            world.secondFavourite = !world.secondFavourite;
+            world.speakers.forEach(speaker -> world.changed(speaker, Oracle.Svc.CD, true));
+            run.deliverAll();
+            run.drain();
+            run.loop.wall.back();
+            run.oracle.clocksPutBack();
+            run.pass(10, false);
         });
     }
 
