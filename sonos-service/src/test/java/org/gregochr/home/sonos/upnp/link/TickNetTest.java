@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -81,6 +83,61 @@ class TickNetTest {
         assertThat(rig.room().unknown().names()).doesNotContain("favourite");
     }
 
+    /** The browse fails under no live subscription: nothing retries it, so the loss has to be counted. */
+    @Test
+    void aListWhoseBrowseFailedAsTheLeaseEndedIsKnownAtTheTickAfterTheClockIsPutBack() throws InterruptedException {
+        heard();
+        CountDownLatch answer = new CountDownLatch(1);
+        rig.speaker.once("Browse", new FakeSpeaker.Held(answer, new FakeSpeaker.Answer(500, "")));
+        long asked = requests("Browse");
+        Thread browse = Thread.ofPlatform().start(rig.favourites::request);
+        Eventually.await("the browse to reach the speaker", () -> requests("Browse") > asked);
+        rig.clock.jumpTo(rig.clock.instant().plus(Duration.ofHours(1)));
+        answer.countDown();
+        browse.join(TestPatience.NETWORK);
+        assertThat(browse.isAlive()).isFalse();
+        rig.advance(Duration.ofSeconds(2));
+        assertThat(rig.home().unknown().names()).contains("unresolved");
+
+        putTheClockBackPastATick();
+
+        assertThat(rig.home().unknown().names()).doesNotContain("unresolved");
+        assertThat(rig.room().unknown().names()).doesNotContain("favourite");
+    }
+
+    /** What the tick has reported again is what was reported before, which the platform does not publish. */
+    @Test
+    void aHealthyHomesTicksReportNothingThatHasChanged() {
+        heardAndAnsweredAlike();
+        // past the first polls, which bring what only a read says
+        rig.advance(Duration.ofMinutes(16));
+        Map<ResourceId, Object> before = rig.sink.latest();
+        int reports = rig.sink.reports().size();
+        int occurrences = rig.sink.occurrences().size();
+
+        rig.advance(Duration.ofMinutes(10));
+
+        assertThat(rig.sink.reports()).hasSizeGreaterThan(reports);
+        assertThat(rig.sink.reports().subList(reports, rig.sink.reports().size()))
+            .allSatisfy(report -> assertThat(report.state()).isEqualTo(before.get(report.resource())));
+        assertThat(rig.sink.occurrences()).hasSize(occurrences);
+    }
+
+    /** A report made while a lease was over says unknown; only the tick reports again once the clock is put back. */
+    @Test
+    void whatWasSaidUnknownForALeaseAloneIsKnownAtTheTickAfterTheClockIsPutBack() {
+        heardAndAnsweredAlike();
+        rig.clock.jumpTo(rig.clock.instant().plus(Duration.ofHours(1)));
+        rig.states.lossesTakenIn();
+        assertThat(rig.home().unknown().names()).contains("playersFound");
+        rig.clock.jumpTo(rig.clock.instant().minus(Duration.ofHours(1)));
+
+        rig.advance(PAST_A_TICK);
+
+        assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
+        assertThat(rig.room().unknown().names()).doesNotContain("coordinator", "members", "volume", "playback");
+    }
+
     @Test
     void aHealthyHomeIsAskedNothingMoreByTheNet() {
         heard();
@@ -123,6 +180,12 @@ class TickNetTest {
         Eventually.await("the first events to be handed over", rig.link::listenerIdle);
         rig.gate.drain();
         assertThat(rig.home().unknown().names()).doesNotContain("playersFound", "unresolved");
+    }
+
+    /** Healthy as a real home is: every read says what the events said, so no check finds a thing to read again. */
+    private void heardAndAnsweredAlike() {
+        heard();
+        LossSpeaker.answers(rig.speaker, "2", 33);
     }
 
     private static LossRig coupled(Consumer<FakeSpeaker> script) {

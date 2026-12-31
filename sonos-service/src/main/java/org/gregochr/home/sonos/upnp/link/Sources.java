@@ -35,7 +35,7 @@ final class Sources {
     private volatile Predicate<LinkKey> live = key -> true;
     /** With events each source has a subscription; without them only reads say what it holds. */
     private volatile boolean eventing;
-    private volatile Predicate<LinkKey> leaseOver = key -> false;
+    private volatile Predicate<Object> leaseOver = source -> false;
     /** Asked outside this object's lock; empty when no player is, so every loss counts. */
     private volatile Supplier<Optional<PlayerId>> anchor = Optional::empty;
 
@@ -68,8 +68,8 @@ final class Sources {
         this.eventing = true;
     }
 
-    /** Says which subscriptions' leases have ended; asked as a report is made, so it takes no lock. */
-    void leases(Predicate<LinkKey> ended) {
+    /** Says which sources' last leases have ended; asked as a report is made, so it takes no lock. */
+    void leases(Predicate<Object> ended) {
         this.leaseOver = ended;
     }
 
@@ -137,7 +137,7 @@ final class Sources {
      * comes between; the two are asked in that order.
      */
     boolean doubted(Object source) {
-        return unheard.contains(source) || hub.untold(source) || keyNow(source).filter(leaseOver).isPresent();
+        return unheard.contains(source) || hub.untold(source) || leaseOver.test(source);
     }
 
     /** A source as it is asked for and subscribed to now: the household's two are the anchor's, when there is one. */
@@ -231,14 +231,11 @@ final class Sources {
     }
 
     /**
-     * A browse of the favourites is under no live subscription, as it begins or as it ends: with events the list it
-     * brings is not stood by, so it is lost if it was not already, and the same one ask follows. With no anchor the
-     * loss is put to any player of the household; with no topology yet there is nothing to have heard.
+     * The list of favourites is not stood by: a browse of it was under no live subscription, as it began or as it
+     * ended, or failed with none to retry under. It is lost if it was not already, and the same one ask follows. With
+     * no anchor the loss is put to any player of the household; with no topology yet there is nothing to have heard.
      */
     void aListIsBrowsedUnheard() {
-        if (!eventing) {
-            return;
-        }
         anchor.get()
             .or(() -> cache.current().flatMap(topology -> topology.players().stream().map(Player::id).findFirst()))
             .ifPresent(player -> lostIfHeard(new LinkKey(player, EventService.CONTENT_DIRECTORY)));

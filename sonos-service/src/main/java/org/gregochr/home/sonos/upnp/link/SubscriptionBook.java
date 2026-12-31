@@ -91,7 +91,7 @@ final class SubscriptionBook {
 
     private final Map<LinkKey, Entry> entries = new HashMap<>();
     private final Map<String, Entry> byToken = new HashMap<>();
-    private final Map<LinkKey, Lease> leases = new ConcurrentHashMap<>();
+    private final Map<Object, Lease> leases = new ConcurrentHashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
     private final SilenceLog silence = new SilenceLog();
@@ -99,15 +99,20 @@ final class SubscriptionBook {
     private boolean closed;
     private Deadline shutdownEnd;
 
-    /** Keeps the lease where a report can read it without this lock; only a later grant replaces it. */
+    /**
+     * Keeps the lease where a report can read it without this lock; only a later grant replaces it. It is kept by the
+     * source as {@link Sources} names it, so the household's two hold the last lease granted, whoever the anchor was.
+     * An old anchor's grant cannot follow a new one's: a grant is taken only for an entry the book holds, under this
+     * lock, and the old anchor's entry is dropped before the new one's is begun.
+     */
     Lease granted(LinkKey key, Lease lease) {
-        leases.put(key, lease);
+        leases.put(Sources.source(key), lease);
         return lease;
     }
 
-    /** Whether the last lease granted for a key has ended. */
-    boolean leaseOver(LinkKey key, LinkClocks clocks) {
-        Lease last = leases.get(key);
+    /** Whether the last lease granted for a source has ended. */
+    boolean leaseOver(Object source, LinkClocks clocks) {
+        Lease last = leases.get(source);
         return last != null && last.ended(clocks);
     }
 

@@ -86,7 +86,8 @@ public interface DeviceListener {
 
     /**
      * Every listener has returned from being told of the losses told last: what a report doubted only because they
-     * were still to be taken in, it need not any more.
+     * were still to be taken in, it need not any more. Said at each tick too, for a report that stood by nothing
+     * only because a lease was over by a clock since put back.
      */
     default void lossesTakenIn() {
         // Ignored unless the listener reports what it holds.

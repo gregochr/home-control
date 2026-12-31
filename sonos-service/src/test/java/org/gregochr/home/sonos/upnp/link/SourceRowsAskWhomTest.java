@@ -118,8 +118,9 @@ class SourceRowsAskWhomTest {
         assertThat(asked).hasValue(2);
     }
 
+    /** Nothing retries it: the loss is counted, so the one ask follows and no more, and the net sees it. */
     @Test
-    void aFavouritesReadThatFailsWhileItsSubscriptionIsNotLiveIsLeftToTheSubscription() {
+    void aFavouritesReadThatFailsWhileItsSubscriptionIsNotLiveIsCountedLostAndAskedForOnce() {
         ManualClock clock = new ManualClock();
         ManualScheduler waits = new ManualScheduler(clock);
         AtomicInteger asked = new AtomicInteger();
@@ -129,7 +130,8 @@ class SourceRowsAskWhomTest {
         core.favouritesRead(false);
         waits.advance(TestTimings.normal().reconcilePeriod());
 
-        assertThat(asked).hasValue(0);
+        assertThat(core.sources.favouritesLosses()).isEqualTo(1);
+        assertThat(asked).hasValue(1);
     }
 
     @Test

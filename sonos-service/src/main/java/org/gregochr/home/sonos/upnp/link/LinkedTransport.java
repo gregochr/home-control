@@ -82,10 +82,10 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
     /** The read a command makes. The link's own reads take a number and see to their failures themselves. */
     @Override
     public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
+        // with no address no call is made and nothing is learnt; a connect that times out is a call that failed
+        boolean asked = addressable(from);
         CallResult<Topology> result = readTopology(from, deadline, cache.startRead());
-        // NO_ROUTE: no address is known for the player, so nothing was asked and nothing is learnt
-        if (!(result instanceof CallResult.Ok<?>)
-            && !(result instanceof CallResult.Unreachable<?> unreachable && unreachable.reason() == Reason.NO_ROUTE)) {
+        if (asked && !(result instanceof CallResult.Ok<?>)) {
             failedGrouping.accept(from);
         }
         return result;

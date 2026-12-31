@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -50,6 +51,17 @@ class SourcesAsksTest {
 
         assertThat(asked).isEmpty();
         assertThat(sources.unheard(key(EventService.AV_TRANSPORT))).isTrue();
+    }
+
+    /** Without events nothing else would count it: a browse that failed with nobody to retry it under. */
+    @Test
+    void aListThatIsNotStoodByIsCountedWithoutEventingToo() {
+        Sources withoutEvents = new Sources(new ListenerHub(Runnable::run), new TopologyCache(topology -> { }));
+        withoutEvents.anchor(() -> Optional.of(FakeIds.player(1)));
+
+        withoutEvents.aListIsBrowsedUnheard();
+
+        assertThat(withoutEvents.favouritesLosses()).isEqualTo(1);
     }
 
     @Test
