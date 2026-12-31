@@ -1,8 +1,10 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -31,7 +33,9 @@ import org.slf4j.LoggerFactory;
  * are told together before the next queued call: so whatever was queued after a loss is heard after it, a thousand
  * drops cost the listeners one telling, and the telling of a loss can never fill the queue (ADR-0045). So a loss can
  * overtake what was queued before it: what restores a source, and what an event said, are queued with a check that it
- * has not been lost since, and are told as old words if it has.
+ * has not been lost since, and are told as old words if it has. From the moment a loss is flagged until every listener
+ * has returned from being told of it, the source is {@link #untold}: a read may have made up for it already, and a
+ * report made meanwhile still stands by nothing of it.
  */
 final class ListenerHub implements DeviceListener {
 
@@ -50,6 +54,8 @@ final class ListenerHub implements DeviceListener {
     private final Set<Losses.Source> lostPlayers = new LinkedHashSet<>();
     private boolean lostTopology;
     private boolean lostFavourites;
+    /** What is flagged and not yet taken in by every listener; changed under the flags' lock, read under none. */
+    private final Set<Object> untold = ConcurrentHashMap.newKeySet();
 
     ListenerHub(Executor backing) {
         this(backing, QUEUE_CAPACITY);
@@ -158,6 +164,7 @@ final class ListenerHub implements DeviceListener {
             lostPlayers.addAll(losses.players());
             lostTopology |= losses.topology();
             lostFavourites |= losses.favourites();
+            untold.addAll(sources(losses));
         }
         queue.first(this::tellLosses);
     }
@@ -173,7 +180,36 @@ final class ListenerHub implements DeviceListener {
         // asked for again while the one before was still taking the flags
         if (!losses.players().isEmpty() || losses.topology() || losses.favourites()) {
             tell(listener -> listener.lost(losses));
+            takenIn(losses);
+            tell(DeviceListener::lossesTakenIn);
         }
+    }
+
+    /** The listeners have these: what has been lost again meanwhile is still to be told. */
+    private void takenIn(Losses told) {
+        synchronized (flags) {
+            Set<Object> done = sources(told);
+            done.removeAll(sources(new Losses(lostPlayers, lostTopology, lostFavourites)));
+            untold.removeAll(done);
+        }
+    }
+
+    /** The sources that losses are of, each as {@link Sources} names it. */
+    private static Set<Object> sources(Losses losses) {
+        Set<Object> named = new HashSet<>();
+        losses.players().forEach(lost -> named.add(new LinkKey(lost.player(), lost.service())));
+        if (losses.topology()) {
+            named.add(EventService.ZONE_GROUP_TOPOLOGY);
+        }
+        if (losses.favourites()) {
+            named.add(EventService.CONTENT_DIRECTORY);
+        }
+        return named;
+    }
+
+    /** Whether a loss of this source is flagged and not yet taken in. It takes no lock. */
+    boolean untold(Object source) {
+        return untold.contains(source);
     }
 
     @Override

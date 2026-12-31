@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.util.Collection;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
@@ -119,11 +118,13 @@ final class Sources {
     }
 
     /**
-     * The sources counted lost and not made up for, told or not: a view that reads with no lock, so that a report can
-     * look as it is made.
+     * Whether a report may not stand by this source: it was counted lost, and either nothing has made up for that or
+     * the listeners have not taken in every loss counted. It takes no lock, so that a report can look as it is made.
+     * A loss is unheard from its count, and untold in the hub before this object's lock is given up, so no restore
+     * comes between; the two are asked in that order.
      */
-    Set<Object> lost() {
-        return Collections.unmodifiableSet(unheard);
+    boolean doubted(Object source) {
+        return unheard.contains(source) || hub.untold(source);
     }
 
     /**

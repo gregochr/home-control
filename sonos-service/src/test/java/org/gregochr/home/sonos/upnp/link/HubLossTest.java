@@ -308,4 +308,66 @@ class HubLossTest {
 
         assertThat(heard).containsExactly("lost 2");
     }
+
+    private void runAll() {
+        while (!tasks.isEmpty()) {
+            tasks.remove().run();
+        }
+    }
+
+    @Test
+    void aLossIsUntoldFromItsFlagUntilEveryListenerHasReturned() {
+        List<Boolean> during = new ArrayList<>();
+        whileTellingLosses = () -> during.add(hub.untold(AV) && hub.untold(EventService.CONTENT_DIRECTORY));
+
+        hub.add(new DeviceListener() {
+            @Override
+            public void topologyChanged(Topology topology) {
+            }
+
+            @Override
+            public void lossesTakenIn() {
+                during.add(!hub.untold(AV));
+            }
+        });
+
+        hub.lost(new Losses(Set.of(new Losses.Source(ONE, EventService.AV_TRANSPORT)), false, true));
+
+        assertThat(hub.untold(AV)).isTrue();
+        assertThat(hub.untold(RC)).isFalse();
+        assertThat(hub.untold(EventService.ZONE_GROUP_TOPOLOGY)).isFalse();
+        runAll();
+        assertThat(during).as("while told, and then that it has been").containsExactly(true, true);
+        assertThat(hub.untold(AV)).isFalse();
+        assertThat(hub.untold(EventService.CONTENT_DIRECTORY)).isFalse();
+    }
+
+    @Test
+    void aSourceLostAgainWhileItsLossIsToldStaysUntoldUntilThatIsToldToo() {
+        List<Boolean> during = new ArrayList<>();
+        whileTellingLosses = () -> {
+            during.add(hub.untold(EventService.ZONE_GROUP_TOPOLOGY));
+            if (during.size() == 1) {
+                hub.topologyLost(Long.MAX_VALUE);
+            }
+        };
+
+        hub.topologyLost(Long.MAX_VALUE);
+        runAll();
+
+        assertThat(during).containsExactly(true, true);
+        assertThat(hub.untold(EventService.ZONE_GROUP_TOPOLOGY)).isFalse();
+    }
+
+    @Test
+    void aListenerThatThrowsLeavesNothingUntold() {
+        whileTellingLosses = () -> {
+            throw new IllegalStateException("invented");
+        };
+
+        hub.sourceLost(ONE, EventService.RENDERING_CONTROL);
+        runAll();
+
+        assertThat(hub.untold(RC)).isFalse();
+    }
 }

@@ -84,6 +84,14 @@ public interface DeviceListener {
         // Ignored unless the listener keeps the topology.
     }
 
+    /**
+     * Every listener has returned from being told of the losses told last: what a report doubted only because they
+     * were still to be taken in, it need not any more.
+     */
+    default void lossesTakenIn() {
+        // Ignored unless the listener reports what it holds.
+    }
+
     /** Changes of the favourites may have been missed, until they are read again. */
     default void favouritesLost() {
         // Ignored unless the listener holds favourites.

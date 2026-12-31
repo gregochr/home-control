@@ -57,8 +57,10 @@ known, the sources alone decide.
 **A report stands by nothing whose loss has been counted, told or not.** A loss is counted in one step and told to
 the listeners in a later one, and a report can be made between the two: by a command's read, a browse of the
 favourites, or anything else off the hub's thread. So a report looks, as it is made, at what is counted lost of the
-sources it speaks of, and names their members unknown. Only what has been told makes a member known again, so this
-look never makes anything known sooner. A read makes up for a counted loss only if nothing has been counted since it
+sources it speaks of, and names their members unknown. A source stays doubted from the count until it is both made
+up for and every loss counted of it has been taken in by the listeners, so a read that makes up for a loss before it is
+told shows its values as unknown until then; what a report reads live, it reads before this look. Only what has been
+told makes a member known again, so this look never makes anything known sooner. A read makes up for a counted loss only if nothing has been counted since it
 began, the browse of the favourites included.
 
 | Source | Certain while | Lost by | Restored by |

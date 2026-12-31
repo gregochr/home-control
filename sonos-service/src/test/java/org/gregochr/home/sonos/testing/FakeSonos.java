@@ -469,6 +469,7 @@ public final class FakeSonos extends FakeRelayCalls {
 
     @Override
     public HouseholdStatus household() {
+        householdRead.run();
         return household;
     }
 

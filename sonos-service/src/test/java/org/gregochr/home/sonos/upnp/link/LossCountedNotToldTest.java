@@ -97,6 +97,66 @@ class LossCountedNotToldTest {
     }
 
     @Test
+    void aBrowseBegunAfterALossThatIsNotToldYetIsNotStoodByUntilItIsTold() {
+        holdTheHub();
+        gap(EventService.CONTENT_DIRECTORY, "propertyset/propertyset-contentdirectory.xml");
+        Consumer<CallResult<List<Favourite>>> browse =
+            rig.states.favourites().reading(rig.link::favouritesLive, rig.link::favouritesLosses,
+                rig.link::favouritesHeard, rig.link::favouritesRead);
+
+        browse.accept(new CallResult.Ok<>(CHANGED));
+
+        assertThat(rig.room().unknown().names()).contains("favourite");
+        assertThat(rig.home().unknown().names()).contains("unresolved");
+        rig.gate.runNext();
+        assertThat(rig.room().unknown().names()).doesNotContain("favourite");
+        assertThat(rig.home().unknown().names()).doesNotContain("unresolved");
+    }
+
+    @Test
+    void aGroupingReadAgainBeforeItsLossIsToldIsNotStoodByUntilItIs() {
+        int port = rig.speaker.address().getPort();
+        rig.speaker.answer("GetZoneGroupState", ZoneXml.answer(Map.of(1, port, 2, port), 1, 2));
+        holdTheHub();
+        // the full read the loss asks for finds the second player, and makes up for the loss before it is told
+        gap(EventService.ZONE_GROUP_TOPOLOGY, "propertyset/propertyset-zonegroup.xml");
+
+        rig.states.statusChanged(FakeIds.player(1));
+
+        assertThat(rig.home().playersFound()).isEqualTo(2);
+        assertThat(rig.home().unknown().names()).contains("playersFound");
+        assertThat(rig.room().unknown().names()).contains("coordinator", "members");
+        rig.gate.runNext();
+        assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
+        assertThat(rig.room().unknown().names()).doesNotContain("coordinator", "members");
+    }
+
+    @Test
+    void aPlayerReadAgainBeforeItsLossIsToldShowsOnlyWhatWasHeldAndStandsByNoneOfIt() {
+        String shown = rig.roomShown();
+        long reads = transportReads();
+        rig.speaker.answer("GetTransportInfo", Fixtures.text("soap/transport-info.xml")
+            .replace(">PLAYING<", ">STOPPED<"));
+        holdTheHub();
+        gap(EventService.AV_TRANSPORT, "propertyset/propertyset-lastchange.xml");
+
+        rig.states.statusChanged(FakeIds.player(1));
+
+        assertThat(transportReads()).as("read again since the loss").isGreaterThan(reads);
+        assertThat(rig.roomShown()).isEqualTo(shown);
+        assertThat(rig.room().unknown().names()).contains("playback", "source", "track");
+        rig.gate.runNext();
+        assertThat(rig.roomShown()).isNotEqualTo(shown);
+        assertThat(rig.room().unknown().names()).doesNotContain("playback");
+    }
+
+    private long transportReads() {
+        return rig.speaker.requests().stream()
+            .filter(request -> request.headers().getOrDefault("soapaction", "").contains("#GetTransportInfo"))
+            .count();
+    }
+
+    @Test
     void aCommandsReadOfTheGroupingPublishedAcrossALossThatIsNotToldYetIsNotStoodBy() {
         assertThat(rig.room().unknown().names()).doesNotContain("members");
         int port = rig.speaker.address().getPort();
