@@ -248,14 +248,24 @@ final class Claims {
         List<String> late = new ArrayList<>();
         for (World.Speaker speaker : run.world.speakers) {
             if (run.world.served.boots().containsKey(speaker.number)) {
-                late.add(run.oracle.overdue(Oracle.Svc.AV, speaker.number));
-                late.add(run.oracle.overdue(Oracle.Svc.RC, speaker.number));
+                late.add(overdue(Oracle.Svc.AV, speaker.number, "rooms/" + World.roomKey(speaker.number), "source"));
+                late.add(overdue(Oracle.Svc.RC, speaker.number, "rooms/" + World.roomKey(speaker.number), "volume"));
             }
         }
-        late.add(run.oracle.overdue(Oracle.Svc.ZGT, 1));
-        late.add(run.oracle.overdue(Oracle.Svc.CD, 1));
+        late.add(overdue(Oracle.Svc.ZGT, 1, "rooms/" + World.roomKey(1), "coordinator"));
+        late.add(overdue(Oracle.Svc.CD, 1, "household/home", "unresolved"));
         late.stream().filter(java.util.Objects::nonNull).findFirst().ifPresent(
             what -> run.fail("OVERDUE " + what.substring(0, what.indexOf(' ')).replaceAll("\\d", ""), what));
+    }
+
+    /**
+     * The bound is on what the service says: a source it restored by a word the model did not count is not one it
+     * names unknown for good. A room that follows another says nothing of its own transport.
+     */
+    private String overdue(Oracle.Svc svc, int player, String resource, String member) {
+        Record said = run.published(resource);
+        boolean named = said == null || unknownOf(said).contains(member);
+        return named ? run.oracle.overdue(svc, player) : null;
     }
 
     private void unknownAfterSettle(World.Speaker speaker) {
