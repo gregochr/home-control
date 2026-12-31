@@ -1,7 +1,9 @@
 package org.gregochr.home.sonos.state.model;
 
 import java.time.Duration;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -37,7 +39,11 @@ final class Loop implements Executor, Scheduler {
         }
     }
 
+    static final Duration PAST_A_LEASE = Duration.ofSeconds(1900);
+
     final ManualClock clock = new ManualClock();
+    /** The wall clock the service reads, which may be put forward while the monotonic one is not. */
+    final Wall wall = new Wall();
     private final List<Runnable> ready = new ArrayList<>();
     private final List<Timer> timers = new ArrayList<>();
     private long order;
@@ -146,6 +152,34 @@ final class Loop implements Executor, Scheduler {
         return timer;
     }
 
+    final class Wall extends Clock {
+        private Duration ahead = Duration.ZERO;
+
+        void step(Duration amount) {
+            ahead = ahead.plus(amount);
+        }
+
+        @Override
+        public Instant instant() {
+            return clock.instant().plus(ahead);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return clock.getZone();
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+    }
+
+    /** The host sleeps: both clocks go on and nothing runs; what fell due runs late, at the next advance. */
+    void suspend(Duration amount) {
+        clock.advance(amount);
+    }
+
     /** Moves the clock, firing what falls due, in time order. What the timers hand on is left waiting. */
     void advance(Duration amount) {
         Instant target = clock.instant().plus(amount);
@@ -157,6 +191,10 @@ final class Loop implements Executor, Scheduler {
                 timers.remove(next);
             } else {
                 next.due = next.due.plus(next.period);
+                // after a sleep the periods slept through are not all made up
+                if (next.due.isBefore(clock.instant())) {
+                    next.due = clock.instant().plus(next.period);
+                }
             }
             if (!dead) {
                 next.task.run();

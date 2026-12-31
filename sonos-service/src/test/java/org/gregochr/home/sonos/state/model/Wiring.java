@@ -49,7 +49,7 @@ final class Wiring {
             target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), seeds, timings(), Duration.ofSeconds(1),
             Optional.empty());
-        service.link = SonosLink.create(settings, new LinkClocks(loop.clock, loop.clock.ticker()), loop, loop,
+        service.link = SonosLink.create(settings, new LinkClocks(loop.wall, loop.clock.ticker()), loop, loop,
             new FakeSsdpChannel(loop.clock), new SpeakerAddresses(),
             address -> address.getPort() > 1400 && address.getPort() <= 1400 + World.PLAYERS);
         service.seams = ModelSeams.over(service.link, () -> new FakeHttp(run.world::handle));

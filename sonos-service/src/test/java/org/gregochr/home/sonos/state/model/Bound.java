@@ -39,6 +39,8 @@ final class Bound {
         Integer owner = Oracle.household(svc) ? oracle.anchor(svc) : Integer.valueOf(player);
         long since = Math.max(source.lostNanos, Math.max(source.lastReadNanos,
             oracle.eventing ? oracle.subs.get(new Oracle.Key(owner, svc)).grantedAt : 0));
+        // nothing is run while the host sleeps, and a lease the clocks jumped past is found at the next probe
+        since = Math.max(since, oracle.jumpedNanos);
         if (!Oracle.household(svc)) {
             return Math.max(since, oracle.players.answeringSince(player));
         }

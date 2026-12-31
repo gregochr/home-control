@@ -225,6 +225,11 @@ final class World {
             loop.nanos()));
     }
 
+    /** Every run of calls, to be forgotten when the clocks jump: nothing was called meanwhile. */
+    Map<Integer, Streak> streaks() {
+        return streaks;
+    }
+
     Streak streak(int player) {
         return streaks.get(player);
     }

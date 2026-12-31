@@ -124,6 +124,14 @@ final class Steps {
                 run.world.secondFavourite = !run.world.secondFavourite;
                 run.world.speakers.forEach(x -> run.world.changed(x, Oracle.Svc.CD, true));
             }
+            case SUSPEND -> {
+                run.loop.suspend(Loop.PAST_A_LEASE);
+                jumped();
+            }
+            case CLOCK_STEP -> {
+                run.loop.wall.step(Loop.PAST_A_LEASE);
+                jumped();
+            }
             default -> throw new IllegalStateException(kind.name());
         }
     }
@@ -274,6 +282,11 @@ final class Steps {
     }
 
     /** Time passes; the service's work is run as each timer falls due, unless it stalls meanwhile. */
+    private void jumped() {
+        run.world.streaks().clear();
+        run.oracle.clocksJumped();
+    }
+
     private void advance(int value) {
         // aimed runs keep within a sweep or two, so that a seed is cheap
         Duration left = Duration.ofSeconds(SPANS[value % (Script.narrow() ? SPANS.length - 3 : SPANS.length)]);

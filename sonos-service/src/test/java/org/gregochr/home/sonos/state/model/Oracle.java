@@ -342,6 +342,19 @@ final class Oracle {
 
     // ---- subscriptions -------------------------------------------------------
 
+    /** When the clocks last went past every lease. */
+    long jumpedNanos;
+
+    /**
+     * Every lease held has ended. "A run-out lease is not live; it is noticed by the next probe (60 s) at the latest",
+     * and an event applied after it restores nothing.
+     */
+    void clocksJumped() {
+        jumpedNanos = now.getAsLong();
+        // all have ended, and are noticed from now: the probe could not run while the host slept
+        subs.values().forEach(sub -> sub.leaseEnd = jumpedNanos - 1);
+    }
+
     /** The subscriptions whose last SUBSCRIBE was refused and which have had no grant since. */
     final Set<Key> refusedSubscribe = new java.util.HashSet<>();
 

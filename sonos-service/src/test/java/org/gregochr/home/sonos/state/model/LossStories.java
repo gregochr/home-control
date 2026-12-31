@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.state.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -79,6 +80,37 @@ class LossStories {
             aheadOfTheListeners(run);
             said.set((HomeState) run.published("household/home"));
             run.pass(60, false);
+        });
+    }
+
+    /**
+     * Known fault (k): a first event is applied after its subscription's lease has ended and before the sweep notices
+     * (the host slept, or the wall clock was put forward). It restores nothing. Red on bc7e4915.
+     */
+    @Test
+    void aFirstEventAppliedAfterItsLeaseHasEndedRestoresNothing() {
+        assertThat(aFirstEventAfterTheLease(true).fault).isNull();
+        assertThat(aFirstEventAfterTheLease(false).fault).isNull();
+    }
+
+    static Run aFirstEventAfterTheLease(boolean slept) {
+        return Run.story(1, run -> {
+            run.pass(700, false);
+            World world = run.world();
+            world.log("story: restarted, subscribed, and the first events still on their way");
+            run.restart();
+            run.elapse(Duration.ofSeconds(3), false);
+            if (slept) {
+                run.loop.suspend(Loop.PAST_A_LEASE);
+            } else {
+                run.loop.wall.step(Loop.PAST_A_LEASE);
+            }
+            world.streaks().clear();
+            run.oracle.clocksJumped();
+            world.log("story: the leases have ended, and the first events arrive before the next probe");
+            run.deliverAll();
+            run.drain();
+            run.judge.judge(false);
         });
     }
 

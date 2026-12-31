@@ -13,7 +13,11 @@ final class Script {
         ADVANCE, RUN, DRAIN,
         ANSWER, SPEAKER, GROUP, UNGROUP, LEAVE, RETURN, REBOOT,
         FAIL_BROWSE, FAIL_TOPOLOGY, FAIL_READ, RESTART,
-        OUTAGE, RECOVER
+        OUTAGE, RECOVER,
+        /** Both clocks go on by more than a lease with nothing run: a host that slept. */
+        SUSPEND,
+        /** The wall clock alone is put forward by more than a lease. */
+        CLOCK_STEP
     }
 
     private static final int[] WEIGHTS = {
@@ -22,7 +26,9 @@ final class Script {
         14, 3, 4,
         12, 9, 4, 3, 2, 3, 3,
         3, 4, 3, 1,
-        3, 3
+        3, 3,
+        // the two that move the clocks are drawn apart, so that they leave every other draw of a seed as it was
+        0, 0
     };
 
     /** {@code drain}: whether what is queued is run before the next step, or left for it to fall among. */
@@ -62,6 +68,7 @@ final class Script {
         Random random = new Random(seed * 0x9E3779B97F4A7C15L + 17);
         int length = 8 + random.nextInt(40);
         List<Step> steps = new ArrayList<>();
+        Random jumps = new Random(seed * 0x9E3779B97F4A7C15L + 7);
         int sum = java.util.Arrays.stream(WEIGHTS).sum();
         while (steps.size() < length) {
             int pick = random.nextInt(sum);
@@ -77,8 +84,19 @@ final class Script {
             afterOutage(random, kind, steps);
             afterFailedRead(random, kind, steps);
             afterChange(random, kind, steps);
+            jump(jumps, steps);
         }
         return steps;
+    }
+
+    /** One draw in twenty moves the clocks past every lease, often with events still on their way. */
+    private static void jump(Random jumps, List<Step> steps) {
+        if (jumps.nextInt(20) == 0) {
+            steps.add(step(jumps, jumps.nextBoolean() ? Kind.SUSPEND : Kind.CLOCK_STEP));
+            if (jumps.nextBoolean()) {
+                steps.add(step(jumps, Kind.DELIVER_ALL));
+            }
+        }
     }
 
     /** Nobody to ask for a while, then two back together, and trouble before the queue has caught up. */

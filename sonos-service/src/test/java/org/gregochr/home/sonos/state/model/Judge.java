@@ -182,7 +182,7 @@ final class Judge {
                 heldSince.remove(p);
                 continue;
             }
-            long held = heldSince.computeIfAbsent(p, key -> run.loop.nanos());
+            long held = Math.max(heldSince.computeIfAbsent(p, key -> run.loop.nanos()), run.oracle.jumpedNanos);
             World.Streak calls = run.world.streak(p);
             if (calls != null && calls.until() - Math.max(held, calls.from()) >= bound) {
                 withinTheBound(p, calls);
