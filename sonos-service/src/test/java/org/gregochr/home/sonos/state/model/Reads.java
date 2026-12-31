@@ -61,7 +61,7 @@ final class Reads {
         // ruled: "A FAILED read of a household source is a loss, always, whoever was asked and whatever became of
         // them" with eventing off. With it on, "another player's failed read says nothing once a new anchor's own
         // live subscription tells it", and its own first read has succeeded
-        if (Oracle.household(read.key.svc()) && !(oracle.eventing && toldElsewhere(read.key))) {
+        if (Oracle.household(read.key.svc()) && !read.search && !(oracle.eventing && toldElsewhere(read.key))) {
             oracle.lose(source, "read failed");
         }
     }

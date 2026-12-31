@@ -38,9 +38,9 @@ final class HomeClaims {
         expected.put("apiDisabled", everyApi(players) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
-        // only from a drop that dropped a change of the list, only while the list the states count from holds a player
-        // that has left since, and only until a topology read after the drop is told
-        if (oracle.topologyDropped && !served.containsAll(oracle.toldPlayers)) {
+        // ADR-0045: from a dropped change until the read that recovers from it, said from players that have left, or
+        // without players the dropped change had named: only while the list the states count from is not the served one
+        if (oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))) {
             expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
             expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
         }

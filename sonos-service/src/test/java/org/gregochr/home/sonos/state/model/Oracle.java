@@ -85,6 +85,8 @@ final class Oracle {
         final long delivered;
         /** Whether it is one of the link's own full reads, which the periodic sweep's are. */
         boolean periodic = true;
+        /** One a household search makes, which is not the source's own. */
+        boolean search;
         final Integer anchor;
         boolean failed;
 

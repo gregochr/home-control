@@ -55,7 +55,7 @@ final class Soap {
         boolean full = caller.equals("FullReads");
         Oracle.Key key = readKey(s, action, full);
         if (starts(action, full)) {
-            begin(key, full || action.equals("Browse"));
+            begin(key, full || action.equals("Browse"), caller.isEmpty() && action.equals("GetZoneGroupState"));
         }
         long sentNanos = loop.nanos();
         if (main) {
@@ -88,7 +88,7 @@ final class Soap {
             || full && (action.equals("GetTransportInfo") || action.equals("GetVolume"));
     }
 
-    private void begin(Oracle.Key key, boolean periodic) {
+    private void begin(Oracle.Key key, boolean periodic, boolean search) {
         // a read whose first call failed may have asked no more: it ended there
         Oracle.Read left = reading.remove(key);
         if (left != null) {
@@ -97,6 +97,7 @@ final class Soap {
         broken.remove(key);
         Oracle.Read begun = world.oracle.readStarts(key);
         begun.periodic = periodic;
+        begun.search = search;
         reading.put(key, begun);
     }
 
