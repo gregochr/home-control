@@ -15,6 +15,7 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -160,8 +161,14 @@ final class LossRig implements AutoCloseable {
 
     /** A rig whose calls wait this long by its clock: longer, where an answer is held while time passes. */
     LossRig(Duration callTimeout) {
+        this(callTimeout, speaker -> { });
+    }
+
+    /** The same over a speaker that says from the start what {@code script} then gives it to say. */
+    LossRig(Duration callTimeout, Consumer<FakeSpeaker> script) {
         LossSpeaker.answers(speaker, "1", 20);
         LossSpeaker.grants(speaker, "uuid:FAKE-SID-1");
+        script.accept(speaker);
         LossSpeaker.found(speaker, channel);
         InetAddress loopback = InetAddress.getLoopbackAddress();
         int port = speaker.address().getPort();

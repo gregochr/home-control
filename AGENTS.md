@@ -909,8 +909,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   included. **A named member's value is what it would be without `unknown`**, and **a member is known only while its
   source is heard without a break** (ADR-0045's table says, per source, what loses and restores it; only something
   complete restores a lost Sonos source, and with eventing on only while its subscription is live; with eventing
-  on or off no read restores a source of a player that is not usable, or the grouping once nobody is left to read
-  from). One place marks a source lost (`Sources`; `CatalogueService` for Hue). Every new `reported` member says when
+  on or off nothing, read or first event, restores a source of a player that is not usable, and no read the grouping
+  once nobody is left to read from). One place marks a source lost (`Sources`; `CatalogueService` for Hue). Every new `reported` member says when
   it is unknown, with tests for unread, read as empty and read as a value, and every future device service follows it with `platform-core`'s `Known` and `Unknown`:
   each member is a `Known`, one builder per state type takes them all, and `unknown` is derived from them. It is
   additive: it changes no other member, costs only the device reads ADR-0045 lists, and commands, `desired`, the deck

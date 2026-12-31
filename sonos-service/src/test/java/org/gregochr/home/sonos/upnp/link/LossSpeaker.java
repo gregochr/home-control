@@ -111,6 +111,10 @@ public final class LossSpeaker {
             + SoapAnswers.escape(change) + "</LastChange></e:property></e:propertyset>";
     }
 
+    /**
+     * Sends one NOTIFY and returns the listener's status. The listener answers before it hands the event to the link,
+     * on its own thread: a test waits for what the event does before it says anything of what it did or did not do.
+     */
     static int post(FakeSpeaker speaker, int port, EventService service, String sid, long seq, int length,
             String body) {
         String callback = speaker.requests().stream()
