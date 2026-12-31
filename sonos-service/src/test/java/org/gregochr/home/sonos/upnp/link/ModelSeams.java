@@ -60,6 +60,16 @@ public final class ModelSeams {
         set(client, "exchange", new DeadlineExchange(network, MAX_BODY));
     }
 
+    /** Tells of every call the listener hub's queue drops, as it is dropped and ahead of what the hub does. */
+    public void observeDrops(Runnable drop) {
+        Object queue = get(get(get(link, "core"), "hub"), "queue");
+        Runnable overflow = (Runnable) get(queue, "overflow");
+        set(queue, "overflow", (Runnable) () -> {
+            drop.run();
+            overflow.run();
+        });
+    }
+
     /** A sweep's check of one player, asked as the sweep's thread would between two turns of the listeners. */
     public void check(PlayerId player) {
         Object checks = get(get(link, "recovery"), "checks");

@@ -116,9 +116,13 @@ final class Oracle {
     final Set<Integer> apiAnswered = new java.util.HashSet<>();
     /** What the service has been told a player is loaded with, and by what the queue was filled. */
     final Map<Integer, String> heardUri = new HashMap<>();
-    final Map<Integer, Boolean> originHeard = new HashMap<>();
+    final Map<Integer, String> originHeard = new HashMap<>();
+    /** The address each player was first heard with, and who has been heard with another one since. */
+    private final Map<Integer, String> firstHeard = new HashMap<>();
+    private final Set<Integer> movedOn = new java.util.HashSet<>();
+    /** The addresses something was found already loaded with, while any player is still heard with one. */
+    private final Set<String> foundLoaded = new java.util.HashSet<>();
     final Set<Integer> originLost = new java.util.HashSet<>();
-    final Set<Integer> originDoubted = new java.util.HashSet<>();
     /**
      * A NOTIFY named the queue's source while its player was not usable, and the player was usable once the NOTIFY had
      * been dealt with: the table asks "as an event is applied", which falls between the two and is not seen here.
@@ -360,7 +364,7 @@ final class Oracle {
                 loaded(key.player(), event);
             } else {
                 if (event.uri() != null) {
-                    heardUri.put(key.player(), event.uri());
+                    heard(key.player(), event.uri());
                 }
                 if (event.enqueued() != null) {
                     namedWhileUnusable.add(key.player());
@@ -375,15 +379,39 @@ final class Oracle {
         }
     }
 
+    /**
+     * API.md: "streamTitle for a station or stream that was already loaded when the service started" is unknown:
+     * whether this service started it is not known. It has stopped, and its next start is seen, once nobody has it.
+     */
+    private void heard(int player, String uri) {
+        String first = firstHeard.putIfAbsent(player, uri);
+        if (first == null) {
+            foundLoaded.add(uri);
+        } else if (!first.equals(uri)) {
+            movedOn.add(player);
+        }
+        heardUri.put(player, uri);
+        foundLoaded.removeIf(key -> !heardUri.containsValue(key));
+    }
+
+    /** Whether the title of the stream this player is loaded with is known, as far as the run's start goes. */
+    Verdict title(int player) {
+        String uri = heardUri.get(player);
+        if (!foundLoaded.contains(uri)) {
+            return Verdict.KNOWN;
+        }
+        return !movedOn.contains(player) && uri.equals(firstHeard.get(player)) ? Verdict.UNKNOWN
+            : Verdict.either("another player was found loaded with the stream");
+    }
+
     /** What an event or a read says a player is loaded with. */
     private void loaded(int player, World.Event event) {
         if (event.uri() != null) {
-            heardUri.put(player, event.uri());
+            heard(player, event.uri());
         }
         if (event.enqueued() != null) {
-            originHeard.put(player, true);
+            originHeard.put(player, event.enqueued());
             originLost.remove(player);
-            originDoubted.remove(player);
             originRaced.remove(player);
         }
     }

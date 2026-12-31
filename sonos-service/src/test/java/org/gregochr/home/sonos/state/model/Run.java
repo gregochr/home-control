@@ -171,6 +171,7 @@ final class Run {
         if (hubCapacity > 0) {
             service.seams.hubCapacity(hubCapacity);
         }
+        service.seams.observeDrops(this::dropped);
         service.seams.observeRetries(loop.clock.ticker(), LinkTimings.production().reconcilePeriod().toNanos());
         oracle.note = world::log;
         oracle.anchored = () -> service.seams.anchor().map(id -> FakeIds.PLAYERS.indexOf(id.uuid()) + 1).orElse(null);
@@ -193,10 +194,6 @@ final class Run {
                         default -> "hook";
                     };
                 }
-                if (hubCapacity > 0 && method.getName().equals("lost")) {
-                    // a change dropped by a full queue cannot be seen from outside: taken as the link tells it
-                    dropped(args[0]);
-                }
                 // a queue of a few calls never holds one round of reads: only once it is widened has it caught up
                 if (method.getName().equals("topologyChanged")) {
                     // whom the service has forgotten and tracked afresh with this grouping is asked of it first
@@ -206,7 +203,8 @@ final class Run {
                     oracle.lastGone();
                     oracle.namedNow();
                 }
-                if (method.getName().equals("topologyChanged") && hubCapacity == 0) {
+                // the grouping told from a read begun after the last drop: the hub's own book has caught up
+                if (method.getName().equals("topologyChanged") && world.listReadSent > droppedAt) {
                     oracle.topologyDropped = false;
                 }
                 hook("heard " + method.getName());
@@ -246,33 +244,20 @@ final class Run {
         return service.states.favourites().reading(link::favouritesLive);
     }
 
-    @SuppressWarnings("unchecked")
-    private void dropped(Object losses) {
-        Record told = (Record) losses;
-        for (RecordComponent component : told.getClass().getRecordComponents()) {
-            Object part = component(told, component);
-            if (part instanceof java.util.Collection<?> sources) {
-                for (Object source : sources) {
-                    Record one = (Record) source;
-                    PlayerId player = (PlayerId) component(one, one.getClass().getRecordComponents()[0]);
-                    String service = component(one, one.getClass().getRecordComponents()[1]).toString();
-                    Oracle.Svc svc = service.startsWith("AV") ? Oracle.Svc.AV : Oracle.Svc.RC;
-                    doubt(svc, FakeIds.PLAYERS.indexOf(player.uuid()) + 1);
-                }
-            } else if (part instanceof Boolean lost && lost) {
-                Oracle.Svc svc = component.getName().equals("topology") ? Oracle.Svc.ZGT : Oracle.Svc.CD;
-                oracle.topologyDropped |= svc == Oracle.Svc.ZGT;
-                doubt(svc, 0);
-            }
-        }
-    }
+    /** When a full queue last dropped a change. */
+    private long droppedAt = -1;
 
-    /** The link says it dropped something, later than it did: what was read in between may or may not stand. */
-    private void doubt(Oracle.Svc svc, int player) {
-        if (svc == Oracle.Svc.AV) {
-            oracle.originDoubted.add(player);
+    /** A full queue drops a change: whatever it was of, every source is lost there and then. */
+    private void dropped() {
+        world.log("model: a full queue drops a change");
+        droppedAt = loop.nanos();
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            oracle.lose(new Oracle.Key(p, Oracle.Svc.AV), "dropped by a full queue");
+            oracle.lose(new Oracle.Key(p, Oracle.Svc.RC), "dropped by a full queue");
         }
-        oracle.source(svc, player).doubt = "told of a dropped change, which may be older than the last read";
+        oracle.lose(oracle.source(Oracle.Svc.ZGT, 0), "dropped by a full queue");
+        oracle.lose(oracle.source(Oracle.Svc.CD, 0), "dropped by a full queue");
+        oracle.topologyDropped = true;
     }
 
     private void tell(int player, PlayerStatus status) {
@@ -775,7 +760,6 @@ final class Run {
         }
         judgedSettled |= settled;
         oracle.answersAreIn();
-        world.sample();
         if (interleaved) {
             judgeHealth();
             // what is held of each speaker's health is not always told: a first failed contact changes no value
@@ -825,20 +809,21 @@ final class Run {
                 heldSince.remove(p);
                 continue;
             }
-            long since = Math.max(heldSince.computeIfAbsent(p, key -> loop.nanos()), world.callsSince(p));
-            if (loop.nanos() - since < bound) {
+            long held = heldSince.computeIfAbsent(p, key -> loop.nanos());
+            World.Streak calls = world.streak(p);
+            if (calls == null || calls.until() - Math.max(held, calls.from()) < bound) {
                 continue;
             }
             PlayerStatus status = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1)));
             boolean offline = status.reachable().said() && !status.reachable().value();
             boolean refusing = status.refuses().said() && status.refuses().value();
-            boolean within = switch (world.calls(p)) {
+            boolean within = switch (calls.how()) {
                 case FAILED, DISABLED -> offline || refusing;
                 case ANSWERED -> status.reachable().said() && status.reachable().value() && !refusing;
             };
             if (!within) {
-                fail("HEALTH " + world.calls(p), "player " + p + " has had its calls " + world.calls(p) + " for "
-                    + (loop.nanos() - since) / 1_000_000_000L + " s and is held to be " + status);
+                fail("HEALTH " + calls.how(), "player " + p + " has had its calls " + calls.how() + " for "
+                    + (calls.until() - calls.from()) / 1_000_000_000L + " s and is held to be " + status);
             }
         }
     }
@@ -995,25 +980,13 @@ final class Run {
         if (queue && oracle.originRaced.contains(c)) {
             media = shared.and(Oracle.Verdict.either("queue named as its player became usable"));
         }
-        if (queue && oracle.originDoubted.contains(c)) {
-            media = media.and(Oracle.Verdict.either("queue's origin after a dropped change"));
-        }
         boolean nothing = uri != null && uri.isEmpty();
-        Oracle.Verdict favourite = media.and(nothing ? Oracle.Verdict.KNOWN : favouritesVerdict());
-        if (queue && media.label() != Oracle.Label.UNKNOWN && favourite.label() != Oracle.Label.KNOWN) {
-            // a queue filled from nothing has no favourite whatever the list holds
-            favourite = state.favourite() == null ? Oracle.Verdict.either("queue that may be filled from nothing")
-                : favourite;
-        }
-        // API.md: favourite is unknown until the favourites have been read "unless nothing is loaded", as far as
-        // the values go: a change of what is loaded that was lost is the media's to say
-        if (media.label() == Oracle.Label.KNOWN && favourite.label() != Oracle.Label.KNOWN && state.favourite() == null
-                && state.source() != null && "none".equalsIgnoreCase(state.source().toString())) {
-            favourite = Oracle.Verdict.either("nothing loaded, as far as the values go");
-        }
+        // a queue filled from nothing has no favourite whatever the list holds; one filled from a container has
+        // the one the list says, so it needs the list
+        boolean blank = nothing || queue && "".equals(oracle.originHeard.get(c));
+        Oracle.Verdict favourite = media.and(blank ? Oracle.Verdict.KNOWN : favouritesVerdict());
         boolean live = uri != null && (uri.startsWith("x-sonosapi-") || uri.startsWith("http"));
-        Oracle.Verdict title = live || queue ? media.and(Oracle.Verdict.either("stream that may be older than the run"))
-            : media;
+        Oracle.Verdict title = live ? media.and(oracle.title(c)) : media;
         Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
         expected.put("id", Oracle.Verdict.KNOWN);
         expected.put("online", oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
@@ -1031,6 +1004,15 @@ final class Run {
         expected.put("streamTitle", title);
         expected.put("art", shared);
         expect(state, "rooms/" + World.roomKey(p), expected);
+    }
+
+    /** Each player of the grouping the service holds, and who leads it. */
+    private Map<Integer, Integer> groupingHeld() {
+        Map<Integer, Integer> leaders = new java.util.TreeMap<>();
+        service.link.transport().topology().ifPresent(t -> t.groups().forEach(group -> group.members().forEach(
+            member -> leaders.put(FakeIds.PLAYERS.indexOf(member.uuid()) + 1,
+                FakeIds.PLAYERS.indexOf(group.coordinator().uuid()) + 1))));
+        return leaders;
     }
 
     private void judgeHome(HomeState state) {
@@ -1052,16 +1034,17 @@ final class Run {
         expected.put("unresolved", topology.and(favouritesVerdict()));
         expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.UNKNOWN);
-        // the list the household is judged over must catch up: once a full read has taken the latest answer in and the
-        // grouping is vouched for, it names whom that answer named
-        if (topology == Oracle.Verdict.KNOWN && !oracle.topologyDropped && world.listRead == world.served.stamp()
-            && !oracle.named.get().equals(java.util.Set.copyOf(served))) {
-            fail("STALE-HOUSEHOLD", "the household holds " + oracle.named.get() + " though " + served + " were read");
+        // the grouping held must be the one served: once a full read has taken the latest answer in and the grouping
+        // is vouched for, its players and who leads them are that answer's
+        if (topology == Oracle.Verdict.KNOWN && world.listRead == world.served.stamp()
+            && !groupingHeld().equals(world.served.leaders())) {
+            fail("STALE-GROUPING", "the grouping held is " + groupingHeld() + " though " + world.served.leaders()
+                + " was read");
         }
         expected.put("apiDisabled", refusing || everyApi ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
         // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
-        if (oracle.topologyDropped) {
+        if (oracle.topologyDropped && !served.containsAll(oracle.named.get())) {
             expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
             expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
         }

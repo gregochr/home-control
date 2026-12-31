@@ -116,8 +116,8 @@ final class World {
         oracle = fresh;
         served = null;
         listRead = -1;
-        calls.clear();
-        callsSince.clear();
+        listReadSent = -1;
+        streaks.clear();
         reading.clear();
         renewTimeouts.clear();
         broken.clear();
@@ -452,7 +452,6 @@ final class World {
     private FakeHttp.Answer soap(Speaker s, HttpRequest request, boolean main) {
         String header = request.headers().firstValue("SOAPACTION").orElse("#?");
         String action = header.substring(header.indexOf('#') + 1).replace("\"", "");
-        sample();
         if (action.equals("GetHouseholdID")) {
             log("GetHouseholdID " + s.number);
             if (!s.present || s.mode != Mode.OK) {
@@ -482,6 +481,7 @@ final class World {
             run.hook("sent " + action + " " + s.number);
         }
         Mode mode = s.present ? s.mode : Mode.REFUSED;
+        called(s.number, mode);
         boolean failed = mode != Mode.OK || injected(s, action, full);
         Map<Integer, Integer> boots = new HashMap<>();
         Map<Integer, Integer> leaders = new HashMap<>();
@@ -508,6 +508,7 @@ final class World {
         if (full && action.equals("GetZoneGroupState") && !failed && served != null && asked == served.stamp()
             && loop.nanos() - sentNanos < LinkTimings.production().callTimeout().toNanos()) {
             listRead = asked;
+            listReadSent = sentNanos;
         }
         if (mode == Mode.SILENT) {
             throw fail(new HttpTimeoutException("silent"));
@@ -524,33 +525,31 @@ final class World {
         return ok(body);
     }
 
-    /** How a player answers calls, as far as its health goes, and since when. */
+    /** How a call of a player ended, as far as its health goes. */
     enum Calls { ANSWERED, DISABLED, FAILED }
 
-    private final Map<Integer, Calls> calls = new HashMap<>();
-    private final Map<Integer, Long> callsSince = new HashMap<>();
-
-    /** Looks at how each player answers now: at every call of it, and at every judgement. */
-    void sample() {
-        for (Speaker s : speakers) {
-            Calls now = !s.present || s.mode == Mode.SILENT || s.mode == Mode.REFUSED ? Calls.FAILED
-                : s.mode == Mode.DISABLED ? Calls.DISABLED : Calls.ANSWERED;
-            if (calls.put(s.number, now) != now) {
-                callsSince.put(s.number, loop.nanos());
-            }
-        }
+    /** The calls of each player since the last one that ended otherwise: how, and from the first to the latest. */
+    record Streak(Calls how, long from, long until) {
     }
 
-    Calls calls(int player) {
-        return calls.get(player);
+    private final Map<Integer, Streak> streaks = new HashMap<>();
+
+    private void called(int player, Mode mode) {
+        Calls how = mode == Mode.SILENT || mode == Mode.REFUSED ? Calls.FAILED
+            : mode == Mode.DISABLED ? Calls.DISABLED : Calls.ANSWERED;
+        Streak streak = streaks.get(player);
+        streaks.put(player, new Streak(how, streak != null && streak.how() == how ? streak.from() : loop.nanos(),
+            loop.nanos()));
     }
 
-    long callsSince(int player) {
-        return callsSince.getOrDefault(player, 0L);
+    Streak streak(int player) {
+        return streaks.get(player);
     }
 
     /** The stamp of the latest answer a full read of the grouping took in time. */
     long listRead = -1;
+    /** When the request of the last read the service took in was sent. */
+    long listReadSent = -1;
 
     private final Map<Integer, Event> lastMedia = new HashMap<>();
     private final Map<Oracle.Key, Boolean> broken = new HashMap<>();
