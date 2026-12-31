@@ -7,6 +7,8 @@ import java.util.TreeMap;
 
 import org.gregochr.home.sonos.room.HomeState;
 
+import org.gregochr.home.sonos.upnp.link.LinkTimings;
+
 /** The table's rows for the household. */
 final class HomeClaims {
 
@@ -70,6 +72,17 @@ final class HomeClaims {
     }
 
     /**
+     * The household's report of a new subscription waits for its first event, or for the time allowed for one: until
+     * then, with no other subscription heard, it may still say what it said with none.
+     */
+    private boolean justGranted() {
+        long now = run.loop.nanos();
+        long wait = LinkTimings.production().initialEventWait().toNanos();
+        return run.oracle.subs.values().stream()
+            .noneMatch(sub -> sub.heard || now - sub.grantedAt > wait);
+    }
+
+    /**
      * "At least one subscription is held, live or known to be silent". Held is the service's: a player's own are
      * held while their lease runs, offline and refusing or not; the household's two only by the anchor, the link
      * giving them up without a word to a player the anchor has left. With eventing off there is none to wait for.
@@ -88,7 +101,8 @@ final class HomeClaims {
             .filter(e -> !Oracle.household(e.getKey().svc()) || Integer.valueOf(e.getKey().player()).equals(anchor))
             .mapToLong(e -> e.getValue().leaseEnd).max().orElse(Long.MIN_VALUE);
         if (latest >= now) {
-            return Oracle.Verdict.KNOWN;
+            return justGranted() ? Oracle.Verdict.either("subscriptions just granted and unheard: not yet told of")
+                : Oracle.Verdict.KNOWN;
         }
         if (latest != Long.MIN_VALUE && now <= latest + Oracle.EXPIRY_NOTICED) {
             return Oracle.Verdict.either("lease just run out, not yet noticed");
