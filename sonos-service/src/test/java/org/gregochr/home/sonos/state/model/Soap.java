@@ -70,7 +70,8 @@ final class Soap {
         }
         World.Mode mode = s.present ? s.mode : World.Mode.REFUSED;
         world.called(s.number, mode);
-        Taken taken = take(s, action, asked, mode != World.Mode.OK || injected(s, action, full));
+        Taken taken = take(s, action, asked, mode != World.Mode.OK || searchFails(caller, action)
+            || injected(s, action, full));
         if (main) {
             run.hook("answered " + action + " " + s.number);
         }
@@ -195,6 +196,14 @@ final class Soap {
             case "GetTransportInfo", "GetMediaInfo", "GetPositionInfo" -> new Oracle.Key(s.number, Oracle.Svc.AV);
             default -> new Oracle.Key(s.number, Oracle.Svc.RC);
         };
+    }
+
+    private boolean searchFails(String caller, String action) {
+        boolean fails = world.searchesFail && caller.isEmpty() && action.equals("GetZoneGroupState");
+        if (fails) {
+            world.searchesFailed++;
+        }
+        return fails;
     }
 
     /** A failure asked for by the script: a read that answers 500. */

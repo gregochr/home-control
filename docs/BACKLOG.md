@@ -241,8 +241,11 @@ its queue is full. In this order a speaker is never said to be reachable or offl
 4. Before the next grouping is read, no speaker answers.
 
 The grouping held names it and player health does not, so what its checks find is thrown away and a command for it is
-not refused at once. Its room stays published as gone, and the household says its grouping is not known. It heals by
-itself: once it answers, discovery reads the grouping from it and health follows.
+not refused at once. **This is not only an honest "unknown": a stale value is said as known.** The speaker's room stays
+published as `gone: true, online: false`, as it was last heard, though the grouping names it again; a gone room carries
+no `unknown` list, so a reader of the room alone cannot tell. Only the household says its grouping is not known
+(`playersFound` in its `unknown`). It lasts while a full queue and nobody answering have come together, and heals by
+itself: once the speaker answers, discovery reads the grouping from it and health follows.
 
 It takes a full queue on that one publication and then nobody at all answering. The likely mend: at each tick, have
 health `follow` the held grouping when the two name different players.

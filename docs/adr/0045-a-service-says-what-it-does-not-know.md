@@ -148,12 +148,15 @@ The tests of the rows of the first table:
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.
-- Without eventing a read of the grouping or the favourites that was made and failed, by whoever made it (a command's
-  read of the grouping too), is a loss always, also when the
-  player asked has gone meanwhile, and the anchor of the time is asked after the usual wait. A read that could not be
-  made because its player had already left the topology says nothing: no loss is counted, and the anchor of the time
-  is asked in its place at once. A topology read made for something else (a command, say) need not restore a lost
-  grouping: the source's own next read, due within that wait, does.
+- Without eventing a read of the grouping or the favourites that was made and failed, by a command or a periodic read,
+  is a loss always, also when the player asked has gone meanwhile, and the anchor of the time is asked after the usual
+  wait. A search's failed read says nothing. A command's read follows a change the service made, and the periodic read
+  is the only clock there is without events, so their failure leaves the grouping older than promised. A search asks
+  whoever it finds, so its failure says nothing of the grouping, whose age stays bounded by the periodic read. A read
+  that could not be made because its player had already left the topology says nothing: no loss is counted, and the
+  anchor of the time is asked in its place at once.
+- With eventing on or off, a topology read made for something else (a command or a search, say) need not restore a
+  lost grouping: the source's own next read, due within its wait, does.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.

@@ -38,6 +38,9 @@ final class World {
     static final String PLAYED = "http://192.0.2.9/played.mp3";
 
     /** A story's events arrive as sent: which one would be repeated or misnumbered hangs on the order of the work. */
+    /** Stories only: a search's read of the grouping is answered 500, and no other; and how many were. */
+    boolean searchesFail;
+    int searchesFailed;
     boolean undisturbed;
 
 

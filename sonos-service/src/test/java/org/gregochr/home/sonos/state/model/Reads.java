@@ -65,10 +65,10 @@ final class Reads {
 
     private void failed(Oracle.Read read, Oracle.Source source) {
         source.failures++;
-        // ADR-0045: "Without eventing a read of the grouping or the favourites that was made and failed, by whoever
-        // made it ..., is a loss always". With it on, "another player's failed read says nothing once a new anchor's
-        // own live subscription tells it", and a search's says nothing
-        if (Oracle.household(read.key.svc()) && (!oracle.eventing || !read.search && !toldElsewhere(read.key))) {
+        // ADR-0045: "Without eventing a read of the grouping or the favourites that was made and failed, by a command
+        // or a periodic read, is a loss always". With it on, "another player's failed read says nothing once a new
+        // anchor's own live subscription tells it". "A search's failed read says nothing", with eventing or without
+        if (Oracle.household(read.key.svc()) && !read.search && (!oracle.eventing || !toldElsewhere(read.key))) {
             oracle.lose(source, "read failed");
         }
     }
