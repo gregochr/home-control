@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -37,5 +38,22 @@ class HouseholdReadsTest {
         household.of(Optional.of(ONE), Set.of(ZONES));
 
         assertThat(reads).containsExactly(FAVOURITES);
+    }
+
+    /** A change that asks for a read itself has asked for what was lost by then, a retry still waiting or not. */
+    @Test
+    void whatTheSameChangeHasAskedForIsNotAskedAgainOnceARetryIsDone() {
+        AtomicBoolean retryWaiting = new AtomicBoolean();
+        HouseholdReads retrying = new HouseholdReads(sources, key -> retryWaiting.get(), reads::add);
+        retrying.of(Optional.of(ONE));
+        sources.lost(ZONES);
+        retryWaiting.set(true);
+        retrying.of(Optional.of(ONE), Set.of(ZONES));
+        retryWaiting.set(false);
+        reads.clear();
+
+        retrying.of(Optional.of(ONE));
+
+        assertThat(reads).isEmpty();
     }
 }

@@ -155,13 +155,18 @@ final class LossRig implements AutoCloseable {
     private final List<String> arts = new ArrayList<>();
 
     LossRig() {
+        this(Duration.ofSeconds(3));
+    }
+
+    /** A rig whose calls wait this long by its clock: longer, where an answer is held while time passes. */
+    LossRig(Duration callTimeout) {
         LossSpeaker.answers(speaker, "1", 20);
         LossSpeaker.grants(speaker, "uuid:FAKE-SID-1");
         LossSpeaker.found(speaker, channel);
         InetAddress loopback = InetAddress.getLoopbackAddress();
         int port = speaker.address().getPort();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.of(Duration.ofSeconds(3),
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.of(callTimeout,
                 Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofMinutes(5)), TestPatience.SOCKET,
             Optional.empty());
         link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, gate, channel,

@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -70,6 +72,12 @@ public final class LossSpeaker {
      * volume given.
      */
     static void sendsFirstEvents(FakeSpeaker speaker, int port, String sid, String track, int volume) {
+        sendsFirstEvents(speaker, port, sid, track, volume, EnumSet.allOf(EventService.class));
+    }
+
+    /** As the other, for only the services given: a speaker that is not the anchor was asked for only its own. */
+    static void sendsFirstEvents(FakeSpeaker speaker, int port, String sid, String track, int volume,
+            Set<EventService> services) {
         String album = "x-rincon-cpcontainer:1004206calbum%3a123456789" + track + "?sid=204&amp;flags=1&amp;sn=1";
         String played = Fixtures.text("lastchange/avtransport-queue.xml").strip()
             .replace("x-rincon-queue:RINCON_00000000000101400#0", album)
@@ -85,8 +93,10 @@ public final class LossSpeaker {
             EventService.RENDERING_CONTROL, lastChange(sound),
             EventService.ZONE_GROUP_TOPOLOGY, Fixtures.text("propertyset/propertyset-zonegroup.xml").strip(),
             EventService.CONTENT_DIRECTORY, Fixtures.text("propertyset/propertyset-contentdirectory.xml").strip());
-        bodies.forEach((service, body) -> assertThat(post(speaker, port, service, sid, 0, body.length(), body))
-            .as("%s", service).isEqualTo(200));
+        services.forEach(service -> {
+            String body = bodies.get(service);
+            assertThat(post(speaker, port, service, sid, 0, body.length(), body)).as("%s", service).isEqualTo(200);
+        });
     }
 
     /** An event of what plays, naming what the queue was filled from. */
