@@ -188,6 +188,18 @@ final class Steps {
                     run.call(run.anchor());
                 }
             }
+            case SUSPEND, CLOCK_STEP, CLOCK_BACK -> clocks(kind);
+            case RESTART -> {
+                if (run.depth == 0) {
+                    run.restart();
+                }
+            }
+            default -> throw new IllegalStateException(kind.name());
+        }
+    }
+
+    private void clocks(Script.Kind kind) {
+        switch (kind) {
             case SUSPEND -> {
                 run.loop.suspend(Loop.PAST_A_LEASE);
                 jumped();
@@ -202,11 +214,6 @@ final class Steps {
                 jumped();
             }
             case FAIL_READ -> speaker.failReads = 1 + value % 4;
-            case RESTART -> {
-                if (run.depth == 0) {
-                    run.restart();
-                }
-            }
             default -> throw new IllegalStateException(kind.name());
         }
     }
