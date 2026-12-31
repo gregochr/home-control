@@ -30,9 +30,6 @@ final class HueService {
         BridgeStatusListener listener = proxy(BridgeStatusListener.class, (method, args) -> {
             method.invoke(catalogue, args);
             String name = method.getName();
-            if (name.equals("attempted")) {
-                life.attemptEnded = true;
-            }
             boolean flag = args != null && args[0] instanceof Boolean;
             run.told(name, flag ? " " + args[0] : "");
         });

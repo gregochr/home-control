@@ -72,6 +72,7 @@ final class HueBridge implements HueNet.Server {
     void endStream(HueNet.Stream stream, IOException failure) {
         if (stream.open()) {
             run.oracle.healthyFrom(run.now());
+            run.life.attemptEnded = true;
             stream.end(failure);
         }
     }
@@ -142,6 +143,10 @@ final class HueBridge implements HueNet.Server {
         standBeside();
         run.hook("answered " + path);
         run.log("request " + path + " -> " + answered + (failed ? " failed" : ""));
+        boolean stream = path.startsWith("/eventstream");
+        if (Side.ON.get() == null && (full || stream && (answered != Mode.OK || failed))) {
+            asked.attemptEnded = true;
+        }
         if (answered != Mode.OK) {
             run.oracle.healthyFrom(run.now());
         }

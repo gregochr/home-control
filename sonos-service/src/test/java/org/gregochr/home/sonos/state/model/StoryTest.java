@@ -29,6 +29,8 @@ class StoryTest {
         show("d", theAnchorChangesWhileTheFavouritesRetryWaits(false));
         show("d dropped", theAnchorChangesWhileTheFavouritesRetryWaits(true));
         show("g grouping", aGroupingReadWithNobodyLeftToReadFrom(1));
+        show("m1", aPlayerStopsAnswering(1));
+        show("m1 no events", aPlayerStopsAnswering(NO_EVENTS));
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
         for (How how : How.values()) {
@@ -279,6 +281,24 @@ class StoryTest {
             world.speaker(asked).mode = World.Mode.REFUSED;
             run.pass(1, false);
             world.log("story: then offline=" + !run.reachable(asked) + " " + run.published("household/home"));
+        });
+    }
+
+    /** The review's M1: the model holds the service to the world's word on a player's health, not to its own. */
+    @Test
+    void aPlayerThatStopsAnsweringIsHeldToBeGoneInTime() {
+        for (long seed : new long[] {1, NO_EVENTS}) {
+            assertThat(aPlayerStopsAnswering(seed).fault).as("seed %d", seed).isNull();
+        }
+    }
+
+    static Run aPlayerStopsAnswering(long seed) {
+        return Run.story(seed, run -> {
+            run.pass(700, false);
+            run.world().speaker(2).mode = World.Mode.REFUSED;
+            run.pass(1, false);
+            run.world().log("story: told, offline=" + !run.reachable(2));
+            run.pass(600, true);
         });
     }
 

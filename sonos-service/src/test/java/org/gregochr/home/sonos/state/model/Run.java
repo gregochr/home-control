@@ -148,7 +148,12 @@ final class Run {
 
     private int hubCapacity;
 
+    /** What the service caught and only logged, since this start. */
+    private Swallowed swallowed;
+    private boolean judgedSettled;
+
     private void start() {
+        swallowed = Swallowed.watch();
         loop.revive();
         service = new Service();
         InetAddress loopback = InetAddress.getLoopbackAddress();
@@ -284,6 +289,7 @@ final class Run {
     }
 
     private void stop() {
+        swallowed.unwatch();
         running = false;
         loop.kill();
         if (service != null && service.link != null) {
@@ -682,7 +688,7 @@ final class Run {
 
     private void elapse(Duration amount, boolean delivering) {
         Duration left = amount;
-        while (!left.isZero() && !left.isNegative()) {
+        while (!left.isZero() && !left.isNegative() && fault == null) {
             Duration next = loop.untilNext();
             Duration piece = next == null || next.compareTo(left) > 0 ? left : next;
             if (piece.isZero() || piece.isNegative()) {
@@ -709,6 +715,9 @@ final class Run {
     private void drain() {
         for (int i = 0; i < 5000 && loop.ready() > 0; i++) {
             loop.run(interleaved ? random.nextInt(1000) : 0);
+        }
+        if (loop.ready() > 0) {
+            fail("NEVER-QUIET", "work is still ready after 5000 tasks and no time has passed");
         }
     }
 
@@ -750,16 +759,25 @@ final class Run {
             }
         }
         judge(true);
+        if (!judgedSettled) {
+            fail("NEVER-QUIET", "the settled end was never judged");
+        }
     }
 
     // ---- judging ------------------------------------------------------------
 
     private void judge(boolean settled) {
+        if (swallowed.first() != null) {
+            fail("SWALLOWED", swallowed.first());
+        }
         if (fault != null || loop.ready() > 0 || depth > 0) {
             return;
         }
+        judgedSettled |= settled;
         oracle.answersAreIn();
+        world.sample();
         if (interleaved) {
+            judgeHealth();
             // what is held of each speaker's health is not always told: a first failed contact changes no value
             for (int p = 1; p <= World.PLAYERS; p++) {
                 if (world.served != null) {
@@ -789,6 +807,39 @@ final class Run {
         values.add(step + " " + snapshot);
         if (interleaved && fault == null) {
             judgeBound(settled);
+        }
+    }
+
+    /** Since when each player has been, without a break, one the household served and the service holds. */
+    private final Map<Integer, Long> heldSince = new java.util.HashMap<>();
+
+    /**
+     * The service's word on a player's health is bounded by the world's, not taken: one whose calls have all failed
+     * for two probe periods is offline or refusing, and one that has answered them that long is usable. Inside the
+     * bound it may say either.
+     */
+    private void judgeHealth() {
+        long bound = 2 * LinkTimings.production().probePeriod().toNanos();
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            if (world.served == null || !world.served.boots().containsKey(p) || !oracle.named.get().contains(p)) {
+                heldSince.remove(p);
+                continue;
+            }
+            long since = Math.max(heldSince.computeIfAbsent(p, key -> loop.nanos()), world.callsSince(p));
+            if (loop.nanos() - since < bound) {
+                continue;
+            }
+            PlayerStatus status = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1)));
+            boolean offline = status.reachable().said() && !status.reachable().value();
+            boolean refusing = status.refuses().said() && status.refuses().value();
+            boolean within = switch (world.calls(p)) {
+                case FAILED, DISABLED -> offline || refusing;
+                case ANSWERED -> status.reachable().said() && status.reachable().value() && !refusing;
+            };
+            if (!within) {
+                fail("HEALTH " + world.calls(p), "player " + p + " has had its calls " + world.calls(p) + " for "
+                    + (loop.nanos() - since) / 1_000_000_000L + " s and is held to be " + status);
+            }
         }
     }
 

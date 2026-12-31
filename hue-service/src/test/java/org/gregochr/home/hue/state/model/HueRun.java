@@ -43,6 +43,10 @@ final class HueRun implements Waiter, Scheduler {
     private final List<String> log = new ArrayList<>();
     private int next;
     private int settling;
+    private long settledFrom;
+    private long lastJudged;
+    /** What the service caught and only logged. */
+    private Swallowed swallowed;
     private long advanceLeft;
     private int depth;
     private boolean restart;
@@ -58,6 +62,7 @@ final class HueRun implements Waiter, Scheduler {
 
     static HueRun play(long seed, List<HueScript.Step> steps, boolean interleaved, boolean logging) {
         HueRun run = new HueRun(seed, steps, interleaved, logging);
+        run.swallowed = Swallowed.watch();
         try {
             do {
                 run.restart = false;
@@ -71,6 +76,11 @@ final class HueRun implements Waiter, Scheduler {
                 }
             }
             run.oracle.fault = new Fault("CRASH " + e.getClass().getSimpleName(), e + at.toString(), run.next);
+        } finally {
+            run.swallowed.unwatch();
+        }
+        if (run.swallowed.first() != null) {
+            run.oracle.failNow("SWALLOWED", run.swallowed.first());
         }
         return run;
     }
@@ -200,6 +210,7 @@ final class HueRun implements Waiter, Scheduler {
         }
         oracle.snapshot();
         if (interleaved) {
+            lastJudged = now();
             oracle.judge();
         }
     }
@@ -254,10 +265,21 @@ final class HueRun implements Waiter, Scheduler {
     private void settle(Deadline deadline) {
         if (settling == 0) {
             log("== SETTLE");
+            settledFrom = now();
             bridge.heal();
             oracle.healthyFrom(now());
         }
-        if (++settling > 600 || oracle.healthyFor(HueOracle.BOUND + 40 * SECOND)) {
+        if (settling == 1) {
+            // something fell into the first pass of the settling and may have broken the bridge again
+            bridge.heal();
+        }
+        boolean done = oracle.healthyFor(HueOracle.BOUND + 40 * SECOND);
+        if (++settling > 600 || done) {
+            // a run that never came to rest, or was not judged after its long healthy spell, has proved nothing
+            if (interleaved && (!done || lastJudged < settledFrom + HueOracle.BOUND)) {
+                oracle.failNow("NEVER-QUIET", "settling ended with no judgement of the healthy end; started="
+                    + life.started.size() + " sides=" + life.sides.size());
+            }
             life.seams.stop();
             return;
         }

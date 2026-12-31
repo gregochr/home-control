@@ -116,6 +116,8 @@ final class World {
         oracle = fresh;
         served = null;
         listRead = -1;
+        calls.clear();
+        callsSince.clear();
         reading.clear();
         renewTimeouts.clear();
         broken.clear();
@@ -450,6 +452,7 @@ final class World {
     private FakeHttp.Answer soap(Speaker s, HttpRequest request, boolean main) {
         String header = request.headers().firstValue("SOAPACTION").orElse("#?");
         String action = header.substring(header.indexOf('#') + 1).replace("\"", "");
+        sample();
         if (action.equals("GetHouseholdID")) {
             log("GetHouseholdID " + s.number);
             if (!s.present || s.mode != Mode.OK) {
@@ -519,6 +522,31 @@ final class World {
             return new FakeHttp.Answer(500, Map.of(), "");
         }
         return ok(body);
+    }
+
+    /** How a player answers calls, as far as its health goes, and since when. */
+    enum Calls { ANSWERED, DISABLED, FAILED }
+
+    private final Map<Integer, Calls> calls = new HashMap<>();
+    private final Map<Integer, Long> callsSince = new HashMap<>();
+
+    /** Looks at how each player answers now: at every call of it, and at every judgement. */
+    void sample() {
+        for (Speaker s : speakers) {
+            Calls now = !s.present || s.mode == Mode.SILENT || s.mode == Mode.REFUSED ? Calls.FAILED
+                : s.mode == Mode.DISABLED ? Calls.DISABLED : Calls.ANSWERED;
+            if (calls.put(s.number, now) != now) {
+                callsSince.put(s.number, loop.nanos());
+            }
+        }
+    }
+
+    Calls calls(int player) {
+        return calls.get(player);
+    }
+
+    long callsSince(int player) {
+        return callsSince.getOrDefault(player, 0L);
     }
 
     /** The stamp of the latest answer a full read of the grouping took in time. */
