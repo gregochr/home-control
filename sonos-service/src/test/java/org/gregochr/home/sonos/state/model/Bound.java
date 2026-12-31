@@ -31,7 +31,7 @@ final class Bound {
             : oracle.live(new Oracle.Key(player, svc));
         // only a player there is to ask can be expected to have been asked
         boolean unanswering = Oracle.household(svc) ? oracle.players.nobodyUsable()
-            : oracle.offline.contains(player) || oracle.refusing.contains(player);
+            : !oracle.players.usable(player);
         return live.label() == Oracle.Label.KNOWN && !unanswering && !source.heard() && source.inFlight == 0;
     }
 

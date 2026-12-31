@@ -87,6 +87,7 @@ final class Grants {
             if (told) {
                 world.oracle.refusedSubscribe.add(key);
             }
+            failedCall(s, answer);
             return refusal(answer);
         }
         if (told) {
@@ -105,6 +106,13 @@ final class Grants {
             wire.notify(s, granted, true);
         }
         return granted;
+    }
+
+    /** A subscription the speaker did not answer is a failed call too: the run of answered ones ends with it. */
+    private void failedCall(World.Speaker s, World.Gena answer) {
+        if (answer == World.Gena.UNREACHABLE || answer == World.Gena.TIMEOUT) {
+            world.called(s.number, answer == World.Gena.UNREACHABLE ? World.Mode.REFUSED : World.Mode.SILENT);
+        }
     }
 
     private static FakeHttp.Answer refusal(World.Gena answer) {
@@ -166,6 +174,7 @@ final class Grants {
             return held(next, lease);
         }
         notRenewed(key, sid, answer);
+        failedCall(s, answer);
         return refusal(answer);
     }
 

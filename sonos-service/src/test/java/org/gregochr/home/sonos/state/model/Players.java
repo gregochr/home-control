@@ -63,7 +63,10 @@ final class Players {
         // the service forgets a speaker that drops out of a topology, and says so by saying nothing of it: what it
         // had said of it goes too, and one named again is one not yet checked
         if (reachable == null) {
-            oracle.contacted.remove(player);
+            // forgotten after it was heard: it left a grouping this model was not told of, between two that named it
+            if (oracle.contacted.remove(player) && !oracle.named.get().contains(player)) {
+                departed.add(player);
+            }
             oracle.offline.remove(player);
             return;
         }
