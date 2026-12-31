@@ -129,7 +129,7 @@ class LossStories {
             world.streaks().clear();
             run.judge.clocksJumped();
             run.oracle.clocksJumped();
-            world.log("story: the leases have ended; the events arrive before the next probe, the grouping's among them");
+            world.log("story: the leases have ended; the events arrive before the next probe, the grouping's first");
             if (regrouped) {
                 World.Speaker member = world.speaker(2);
                 member.leader = 1;
