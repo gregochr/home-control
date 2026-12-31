@@ -448,6 +448,12 @@ final class Oracle {
             restore(source, read.startStamp);
             return;
         }
+        // the grouping and the favourites are "as AVTransport, on the anchor's subscription", which is lost when the
+        // anchor is "offline, refusing, asleep or gone": a read from another player then has no live subscription
+        Integer told = household(read.key.svc()) ? anchor(read.key.svc()) : null;
+        if (told != null && (offline.contains(told) || refusing.contains(told))) {
+            return;
+        }
         if (read.liveAtStart.label() == Label.KNOWN && after.label() == Label.KNOWN
             && (!household(read.key.svc()) || !eventing
                 || java.util.Objects.equals(read.anchor, anchor(read.key.svc())))) {
@@ -466,8 +472,9 @@ final class Oracle {
      */
     void status(int player, Boolean reachable, Boolean refuses) {
         boolean somebody = !nobodyUsable();
+        boolean settled = false;
         if (reachable != null) {
-            contacted.add(player);
+            settled = contacted.add(player);
             departed.remove(player);
             if (reachable) {
                 offline.remove(player);
@@ -489,7 +496,7 @@ final class Oracle {
                 silenced(player, "refusing");
             }
         }
-        lastGone(somebody);
+        lastGone(somebody, settled);
         if (!somebody && !nobodyUsable()) {
             somebodySince = now.getAsLong();
         }
@@ -512,13 +519,22 @@ final class Oracle {
         return true;
     }
 
-    /** "Both household sources are lost at that moment", when there was somebody until now. */
-    private void lastGone(boolean somebody) {
-        if (somebody && nobodyUsable()) {
+    /**
+     * "Both household sources are lost at that moment", when there was somebody until now; "and so they are when none
+     * was ever reached, once each has been checked": the last of those the grouping names, checked or leaving.
+     */
+    private void lastGone(boolean somebody, boolean settled) {
+        if (nobodyUsable() && (somebody || settled && !everReached && contacted.containsAll(named.get()))) {
             lose(source(Svc.ZGT, 1), "no usable player left");
             lose(source(Svc.CD, 1), "no usable player left");
         }
+        everReached |= !nobodyUsable();
     }
+
+    private boolean everReached;
+
+    /** The players the service's grouping names now, as taken from it. */
+    java.util.function.Supplier<Set<Integer>> named = Set::of;
 
     /** Whether an anchor other than the one asked tells the source on a subscription of its own, read once. */
     private boolean toldElsewhere(Key asked) {
@@ -543,6 +559,7 @@ final class Oracle {
     /** The player is no longer in the household's topology: "asleep or gone". */
     void gone(int player) {
         boolean somebody = !nobodyUsable();
+        boolean unchecked = !contacted.contains(player) && !departed.contains(player);
         for (Svc svc : Svc.values()) {
             ended(new Key(player, svc), "player gone");
         }
@@ -554,7 +571,7 @@ final class Oracle {
         offline.remove(player);
         refusing.remove(player);
         departed.add(player);
-        lastGone(somebody);
+        lastGone(somebody, unchecked);
     }
 
     // ---- the bound -------------------------------------------------------------

@@ -167,6 +167,9 @@ final class Run {
         }
         oracle.note = world::log;
         oracle.anchored = () -> service.seams.anchor().map(id -> FakeIds.PLAYERS.indexOf(id.uuid()) + 1).orElse(null);
+        oracle.named = () -> service.link.transport().topology().map(t -> t.players().stream()
+            .map(x -> FakeIds.PLAYERS.indexOf(x.id().uuid()) + 1).collect(java.util.stream.Collectors.toSet()))
+            .orElse(java.util.Set.of());
         service.seams.observeStatus((id, status) -> tell(FakeIds.PLAYERS.indexOf(id.uuid()) + 1, status));
         service.states = new RoomStates(service.link.transport(), service.reports, TestSettings.defaults(),
             StateLock.plain());
@@ -929,7 +932,9 @@ final class Run {
         }
         boolean subscribed = oracle.subs.keySet().stream()
             .anyMatch(key -> oracle.live(key).label() == Oracle.Label.KNOWN && !oracle.offline.contains(key.player())
-                && !oracle.refusing.contains(key.player()));
+                && !oracle.refusing.contains(key.player())
+                // "asleep or gone": nothing is held of a player that the grouping names no more
+                && oracle.named.get().contains(key.player()));
         expected.put("eventsSilent", subscribed ? Oracle.Verdict.KNOWN
             : Oracle.Verdict.either("no subscription heard, refused ones may still say silent"));
         expected.put("relay", Oracle.Verdict.UNKNOWN);
