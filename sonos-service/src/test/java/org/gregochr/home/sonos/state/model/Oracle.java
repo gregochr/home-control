@@ -92,6 +92,8 @@ final class Oracle {
         final long startStamp;
         final Verdict liveAtStart;
         final long delivered;
+        /** How many events the service had applied: one that arrived before the read may be applied during it. */
+        long applied;
         /** Whether it is one of the link's own full reads, which the periodic sweep's are. */
         boolean periodic = true;
         /** One a household search makes, which is not the source's own. */
@@ -156,6 +158,8 @@ final class Oracle {
 
     /** The players the service's grouping names now, as taken from it. */
     java.util.function.Supplier<Set<Integer>> named = Set::of;
+    /** How many events of a player's source the service has applied, as taken from it. */
+    java.util.function.ToLongFunction<Key> appliedEvents = key -> 0;
 
     void notified(Key key, String token, String sid, long seq, World.Event event) {
         notifies.notified(key, token, sid, seq, event);

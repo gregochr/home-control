@@ -30,8 +30,12 @@ final class Reads {
         Oracle.Source source = oracle.source(key.svc(), key.player());
         source.inFlight++;
         Oracle.Verdict live = liveFor(key);
-        return new Oracle.Read(key, oracle.stamp(), live, oracle.delivered.getOrDefault(key, 0L),
+        Oracle.Read read = new Oracle.Read(key, oracle.stamp(), live, oracle.delivered.getOrDefault(key, 0L),
             oracle.anchor(key.svc()));
+        if (!Oracle.household(key.svc())) {
+            read.applied = oracle.appliedEvents.applyAsLong(key);
+        }
+        return read;
     }
 
     private Oracle.Verdict liveFor(Oracle.Key key) {
@@ -83,7 +87,8 @@ final class Reads {
     private void answered(Oracle.Read read, Oracle.Source source, World.Event said) {
         noteAnswer(read, source);
         boolean overtaken = !Oracle.household(read.key.svc())
-            && oracle.delivered.getOrDefault(read.key, 0L) != read.delivered;
+            && (oracle.delivered.getOrDefault(read.key, 0L) != read.delivered
+                || oracle.appliedEvents.applyAsLong(read.key) != read.applied);
         if (overtaken) {
             doubt(source, "read overtaken by an event");
             return;

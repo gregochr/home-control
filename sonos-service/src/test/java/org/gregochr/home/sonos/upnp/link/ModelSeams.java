@@ -278,6 +278,11 @@ public final class ModelSeams {
         return (Boolean) get(hub, service == EventService.ZONE_GROUP_TOPOLOGY ? "lostTopology" : "lostFavourites");
     }
 
+    /** How many events of a player's source the link has applied. */
+    public long applied(PlayerId player, EventService service) {
+        return ((LinkCore) get(link, "core")).applied.get(new LinkKey(player, service));
+    }
+
     /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */
     public String sources(PlayerId player) {
         LinkCore core = (LinkCore) get(link, "core");

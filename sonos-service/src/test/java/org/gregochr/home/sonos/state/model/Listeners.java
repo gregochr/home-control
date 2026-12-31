@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.room.FavouritesCache;
@@ -26,6 +27,8 @@ final class Listeners {
         service.seams.observeDrops(() -> dropped(run));
         service.seams.observeRetries(run.loop.clock.ticker(), LinkTimings.production().reconcilePeriod().toNanos());
         run.oracle.note = run.world::log;
+        run.oracle.appliedEvents = key -> service.seams.applied(Wiring.id(key.player()),
+            key.svc() == Oracle.Svc.AV ? EventService.AV_TRANSPORT : EventService.RENDERING_CONTROL);
         run.loop.taskEnded = run.oracle::answersAreIn;
         run.oracle.anchored = () -> service.seams.anchor().map(Wiring::number).orElse(null);
         run.oracle.named = () -> service.link.transport().topology().map(t -> t.players().stream()
