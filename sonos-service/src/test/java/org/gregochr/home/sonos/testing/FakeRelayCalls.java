@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
@@ -28,6 +29,9 @@ abstract class FakeRelayCalls implements SonosTransport {
 
     /** Run as the household is read, before it is answered. */
     public volatile Runnable householdRead = () -> { };
+
+    /** Run as a player's status is read, before it is answered. */
+    public volatile Consumer<PlayerId> statusRead = player -> { };
 
     private final Set<String> countedLost = ConcurrentHashMap.newKeySet();
 
