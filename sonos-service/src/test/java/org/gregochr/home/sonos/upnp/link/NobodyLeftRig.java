@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -42,7 +43,9 @@ import org.gregochr.home.sonos.testing.ZoneXml;
 
 /**
  * The whole link over three fake speakers, with eventing off unless asked for, driven by what they answer and by the
- * clock. With eventing on each speaker grants every subscription and sends its first event, as a real one does.
+ * clock. With eventing on each speaker grants every subscription and sends its first event, as a real one does. The
+ * link handles an event on the listener's own thread, after the answer to it, so what follows from events is waited
+ * for.
  */
 final class NobodyLeftRig implements AutoCloseable {
 
@@ -72,7 +75,14 @@ final class NobodyLeftRig implements AutoCloseable {
     private NobodyLeftRig(boolean events) {
         this(rig -> rig.numbers.forEach(rig::answers), TestTimings.of(TestPatience.SOCKET, Duration.ofSeconds(2),
             Duration.ofSeconds(1), Duration.ofMinutes(5)), events);
+        if (events) {
+            awaitTheHousehold();
+        }
         assertThat(named()).isEmpty();
+    }
+
+    private void awaitTheHousehold() {
+        Eventually.await("the household to be heard", () -> named().isEmpty());
     }
 
     static NobodyLeftRig withEvents() {
@@ -170,9 +180,13 @@ final class NobodyLeftRig implements AutoCloseable {
         pass(Duration.ofSeconds(30));
     }
 
+    /** The speaker answers again; with eventing on, this returns once the household is heard of it. */
     void comesBack(int number) {
         answers(number);
         pass(Duration.ofSeconds(30));
+        if (events) {
+            awaitTheHousehold();
+        }
     }
 
     void pass(Duration time) {

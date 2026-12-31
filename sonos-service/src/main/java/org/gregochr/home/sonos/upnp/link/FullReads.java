@@ -79,7 +79,7 @@ final class FullReads {
             }
             told.update(player, report.get());
             // looked at once the answers are noted, as for the grouping (readTopology)
-            apply(key, losses, certain && sources.live(key) && sources.mayBeHeard(player), report.get());
+            apply(key, losses, certain && sources.live(key), report.get());
         }
     }
 

@@ -79,7 +79,7 @@ final class Sources {
         return somebodyLeft.getAsBoolean();
     }
 
-    /** As {@link #mayBeHeard()}, for a read of one player's own source: only while that player is usable. */
+    /** As {@link #mayBeHeard()}, for a word of one player's own source: only while that player is usable. */
     boolean mayBeHeard(PlayerId player) {
         return usable.test(player);
     }
@@ -202,16 +202,28 @@ final class Sources {
     }
 
     /**
-     * Tells a whole word of a player's source as restoring it, if it has not been lost since it had this count, and
-     * says whether it did.
+     * Tells a whole word of a player's source as restoring it, and says whether it did: the one place that decides
+     * it, for a read as for the first event of a subscription. It does not restore a source lost since it had this
+     * count, nor that of a player health does not call usable, which is then lost if it was not already.
+     *
+     * <p>Health is asked before this object's lock is taken, never under it: health tells of a player that has gone
+     * while holding its own. A player that goes after it was asked is counted lost by that telling. If the count is
+     * made before the lock here is taken, it no longer matches and nothing is restored; if after, the loss follows
+     * the restore, and what of the restore is still queued is told as old words.
      */
-    synchronized boolean restore(LinkKey key, long since, PlayerReport report) {
-        boolean unbroken = losses(key) == since;
-        if (unbroken) {
-            unheard.remove(source(key));
-            hub.playerRead(key.player(), key.service(), report, () -> losses(key) == since);
+    boolean restore(LinkKey key, long since, PlayerReport report) {
+        if (!mayBeHeard(key.player())) {
+            lostIfHeard(key);
+            return false;
         }
-        return unbroken;
+        synchronized (this) {
+            boolean unbroken = losses(key) == since;
+            if (unbroken) {
+                unheard.remove(source(key));
+                hub.playerRead(key.player(), key.service(), report, () -> losses(key) == since);
+            }
+            return unbroken;
+        }
     }
 
     /** Whether the key is of one of the household's two services, which no one player owns. */

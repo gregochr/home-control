@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.testing.WatchingReports;
 import org.gregochr.home.sonos.device.EventService;
@@ -66,6 +67,35 @@ class LateAnswerFromAnOfflinePlayerTest {
     }
 
     @Test
+    void whatStatusChangedAsksWhileTheOldReadStillRunsIsReadAfterTheRefusalWithoutASweep() throws Exception {
+        hearsEverything();
+        CountDownLatch gate = new CountDownLatch(1);
+        rig.speaker.once("GetVolume", new FakeSpeaker.Held(gate, rig.speaker.reply("GetVolume")));
+        long asked = asks("GetVolume");
+        Thread reading = Thread.ofPlatform().start(() -> {
+            rig.link.transport().refresh(FakeIds.player(1), EventService.RENDERING_CONTROL);
+            rig.gate.drain();
+        });
+        WatchingReports.awaitTrue("the old read", () -> asks("GetVolume") > asked);
+        Arrays.stream(ACTIONS).filter(action -> !"GetVolume".equals(action))
+            .forEach(action -> rig.speaker.always(action, new FakeSpeaker.Reset()));
+        rig.advance(Duration.ofSeconds(60));
+        assertThat(rig.room().online()).isFalse();
+        LossSpeaker.answers(rig.speaker, "1", 20);
+        rig.advance(Duration.ofSeconds(6));
+        assertThat(rig.room().online()).isTrue();
+        assertThat(rig.room().unknown().names()).as("the old read holds the next one up").contains("volume");
+
+        gate.countDown();
+        reading.join(TestPatience.NETWORK.toMillis());
+        assertThat(reading.isAlive()).isFalse();
+        rig.advance(Duration.ofSeconds(1));
+
+        assertThat(rig.room().unknown().names()).doesNotContain("volume", "muted", "fixedVolume");
+        assertThat(asks("GetVolume")).as("the old read, and the one asked while it ran").isGreaterThan(asked + 1);
+    }
+
+    @Test
     void atStartEverythingHeardIsKnown() {
         hearsEverything();
 
@@ -75,8 +105,9 @@ class LateAnswerFromAnOfflinePlayerTest {
     private void hearsEverything() {
         rig.advance(Duration.ofSeconds(5));
         LossSpeaker.sendsFirstEvents(rig.speaker, rig.link.eventPort(), "uuid:FAKE-SID-1", "1", 20);
+        // the listener answers a NOTIFY before it has handled it; each look runs what has reached the rig's gate
+        Eventually.await("the first events to be heard", () -> rig.room().unknown().names().isEmpty());
         rig.advance(Duration.ofSeconds(1));
-        assertThat(rig.room().unknown().names()).isEmpty();
     }
 
     /**
