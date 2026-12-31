@@ -459,6 +459,7 @@ public final class FakeSonos extends FakeRelayCalls {
 
     @Override
     public PlayerStatus status(PlayerId player) {
+        statusRead.accept(player);
         PlayerStatus now = statuses.getOrDefault(player, new PlayerStatus(true, false));
         PlayerStatus next = later.remove(player);
         if (next != null) {
