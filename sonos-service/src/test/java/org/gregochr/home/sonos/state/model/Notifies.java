@@ -1,0 +1,93 @@
+package org.gregochr.home.sonos.state.model;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** A NOTIFY at the service's listener: what it gives, what a gap in the count loses, what a first event restores. */
+final class Notifies {
+
+    private final Oracle oracle;
+    /** NOTIFYs that reached the service before the grant of their SID did. */
+    private final Map<String, List<Runnable>> early = new HashMap<>();
+
+    Notifies(Oracle oracle) {
+        this.oracle = oracle;
+    }
+
+    void replay(String sid) {
+        List<Runnable> waiting = early.remove(sid);
+        if (waiting != null) {
+            waiting.forEach(Runnable::run);
+        }
+    }
+
+    /** A NOTIFY reached the service's listener. */
+    void notified(Oracle.Key key, String token, String sid, long seq, World.Event event) {
+        Oracle.Sub sub = oracle.subs.get(key);
+        if (sub == null || !sub.token.equals(token) || !sub.sid.equals(sid)) {
+            early.computeIfAbsent(sid, s -> new ArrayList<>()).add(() -> notified(key, token, sid, seq, event));
+            return;
+        }
+        sub.heard = true;
+        if (taken(key, sub, seq, event)) {
+            if (key.svc() == Oracle.Svc.AV) {
+                transport(key, event);
+            }
+            if (seq == 0) {
+                firstEvent(key);
+            }
+        }
+    }
+
+    /** Whether the event gives anything: the count is kept, and a gap or an unreadable one is a loss. */
+    private boolean taken(Oracle.Key key, Oracle.Sub sub, long seq, World.Event event) {
+        // the count goes from its last number on to 1; "a wrap, a duplicate or an old one is none" of a gap
+        long expected = sub.nextSeq == 1L << 32 ? 1 : sub.nextSeq;
+        boolean gap = seq != expected;
+        long ahead = seq - (sub.nextSeq - 1) & (1L << 32) - 1;
+        if (gap && (ahead == 0 || ahead >= 1L << 31)) {
+            return false;
+        }
+        sub.nextSeq = seq + 1;
+        oracle.delivered.merge(key, 1L, Long::sum);
+        if (gap || event.garbled()) {
+            oracle.lose(key, gap ? "SEQ gap" : "unreadable NOTIFY");
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * ADR-0045: any event of a player that is not usable gives its values and vouches for nothing, the queue's source
+     * included: that waits for the next event a usable player names it by.
+     */
+    private void transport(Oracle.Key key, World.Event event) {
+        if (oracle.players.usable(key.player())) {
+            oracle.media.loaded(key.player(), event);
+            return;
+        }
+        if (event.uri() != null) {
+            oracle.media.heard(key.player(), event.uri(), event.enqueued());
+        }
+        if (event.enqueued() != null) {
+            oracle.reads.namedWhileUnusable(key.player());
+            // its value is taken all the same, and nothing is vouched for by it
+            if (oracle.originHeard.put(key.player(), event.enqueued()) == null) {
+                oracle.originLost.add(key.player());
+            }
+        }
+    }
+
+    /**
+     * "The first event of a new subscription (SEQ 0) that arrived after the loss; not an ordinary event". A first
+     * event of a player that is not usable gives its values and restores nothing.
+     */
+    private void firstEvent(Oracle.Key key) {
+        boolean own = key.svc() == Oracle.Svc.AV || key.svc() == Oracle.Svc.RC;
+        if (own && oracle.live(key).label() == Oracle.Label.KNOWN && oracle.players.usable(key.player())) {
+            oracle.restore(oracle.source(key.svc(), key.player()), oracle.stamp());
+        }
+    }
+}

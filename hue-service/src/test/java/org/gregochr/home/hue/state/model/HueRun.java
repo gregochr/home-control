@@ -281,7 +281,7 @@ final class HueRun implements Waiter, Scheduler {
         }
     }
 
-    private void settle(Deadline deadline) {
+    private void healSettling() {
         if (settling == 0) {
             log("== SETTLE");
             settledFrom = now();
@@ -296,16 +296,24 @@ final class HueRun implements Waiter, Scheduler {
                 bridge.endStream(life.stream, new java.io.IOException("Connection reset"));
             }
         }
+    }
+
+    /** Long since caught up: two last changes the stream tells and no read has to bring. */
+    private void lateChanges() {
         if (interleaved && !changedLate && oracle.healthyFor(150 * SECOND)) {
             changedLate = true;
             changedAt = now();
-            // long since caught up: two last changes the stream tells and no read has to bring
             // a brightness for each of five groups in turn, and one switched
             for (int value = 5; value < 10; value++) {
                 bridge.change(value, true);
             }
             bridge.change(11, true);
         }
+    }
+
+    private void settle(Deadline deadline) {
+        healSettling();
+        lateChanges();
         // not over before what is published after the late changes has been judged
         boolean done = oracle.healthyFor(HueOracle.BOUND + 40 * SECOND)
             && (!changedLate || lastJudged > changedAt);

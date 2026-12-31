@@ -1,5 +1,7 @@
 package org.gregochr.home.hue.state.model;
 
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Timeout;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
@@ -11,6 +13,8 @@ import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
 /** ADR-0045's table as a model, against the real stream loop over random runs. */
+// a real thread that waits for a lock no one will give up must fail the run, not hang it
+@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class HueUnknownModelTest {
 
     /** For long runs without the build: {@code java -Dmodel.seeds=20000 ... HueUnknownModelTest}. */

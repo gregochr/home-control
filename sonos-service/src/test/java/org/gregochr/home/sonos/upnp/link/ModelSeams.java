@@ -12,7 +12,6 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
-import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.http.DeadlineExchange;
 import org.gregochr.home.sonos.device.PlayerId;

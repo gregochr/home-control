@@ -1,0 +1,186 @@
+package org.gregochr.home.sonos.state.model;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.RecordComponent;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.room.HomeState;
+import org.gregochr.home.sonos.room.RoomState;
+import org.gregochr.home.sonos.room.SonosKinds;
+import org.gregochr.home.sonos.testing.RecordingReports;
+import org.gregochr.home.sonos.upnp.link.LinkTimings;
+
+/** Holds what the service says against the table, at each quiet point and at every report. */
+final class Judge {
+
+    private final Run run;
+    private final Claims claims;
+    /** How many of this start's reports have been looked at. */
+    private int reportsChecked;
+    private boolean judgedSettled;
+    /** Since when each player has been, without a break, one the household served and the service holds. */
+    private final Map<Integer, Long> heldSince = new java.util.HashMap<>();
+
+    Judge(Run run) {
+        this.run = run;
+        this.claims = new Claims(run);
+    }
+
+    void newStart() {
+        reportsChecked = 0;
+    }
+
+    boolean judgedSettled() {
+        return judgedSettled;
+    }
+
+    String lastSaid(String resource) {
+        return claims.lastSaid(resource);
+    }
+
+    /** Whether the report itself stands by its player being offline or refusing. */
+    static boolean unusable(RoomState room) {
+        List<String> unknown = room.unknown() == null ? List.of() : room.unknown().names();
+        return !room.online() && !unknown.contains("online")
+            || room.apiDisabled() && !unknown.contains("apiDisabled");
+    }
+
+    /** Holds every report, not only the latest at a quiet point: what is said for a moment is recorded by history. */
+    void judgeReports() {
+        List<RecordingReports.Report> reports = run.service.reports.reports();
+        for (; reportsChecked < reports.size(); reportsChecked++) {
+            if (run.interleaved && reports.get(reportsChecked).state() instanceof RoomState room && unusable(room)) {
+                stoodByNothing(room);
+            }
+        }
+    }
+
+    private void stoodByNothing(RoomState room) {
+        if (Boolean.getBoolean("model.pastS7")) {
+            return;
+        }
+        List<String> unknown = room.unknown() == null ? List.of() : room.unknown().names();
+        for (String member : RoomClaims.STOOD_BY_BY_NOBODY) {
+            if (!unknown.contains(member)) {
+                run.fail("UNUSABLE-STOOD-BY " + member, "offline=" + !room.online() + " refusing="
+                    + room.apiDisabled() + " and " + member + " not named unknown: " + unknown + " " + room);
+            }
+        }
+    }
+
+    void judge(boolean settled) {
+        judgeReports();
+        if (run.swallowed.first() != null) {
+            run.fail("SWALLOWED", run.swallowed.first());
+        }
+        if (run.fault != null || run.loop.ready() > 0 || run.depth > 0) {
+            return;
+        }
+        judgedSettled |= settled;
+        run.oracle.answersAreIn();
+        if (run.interleaved) {
+            judgeHealth();
+            tellStatuses();
+        }
+        judgeState();
+        if (run.interleaved && run.fault == null) {
+            claims.judgeBound(settled);
+        }
+    }
+
+    /** What is held of each speaker's health is not always told: a first failed contact changes no value. */
+    private void tellStatuses() {
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            if (run.world.served != null) {
+                Listeners.tell(run, p, run.service.link.transport().status(Wiring.id(p)));
+            }
+        }
+    }
+
+    private void judgeState() {
+        Map<String, String> snapshot = new LinkedHashMap<>();
+        Map<org.gregochr.home.platform.core.ResourceId, Object> latest = run.service.reports.latest();
+        for (World.Speaker speaker : run.world.speakers) {
+            Object state = latest.get(SonosKinds.room(ResourceKey.of(World.roomKey(speaker.number))));
+            if (state instanceof Record record) {
+                snapshot.put(World.roomKey(speaker.number), valuesOf(record));
+                judgeRoom(speaker.number, state);
+            }
+        }
+        Object home = latest.get(SonosKinds.HOME);
+        if (home instanceof Record record) {
+            snapshot.put("home", valuesOf(record));
+            if (run.interleaved && home instanceof HomeState state && run.world.served != null) {
+                new HomeClaims(run, claims).judge(state);
+            }
+        }
+        run.values.add(run.step + " " + snapshot);
+    }
+
+    private void judgeRoom(int number, Object state) {
+        if (run.interleaved && state instanceof RoomState room && run.world.served != null
+                && run.world.served.boots().containsKey(number)) {
+            new RoomClaims(run, claims).judge(number, room);
+        }
+    }
+
+    /**
+     * The service's word on a player's health is bounded by the world's, not taken: one whose calls have all failed
+     * for two probe periods is offline or refusing, and one that has answered them that long is usable. Inside the
+     * bound it may say either.
+     */
+    private void judgeHealth() {
+        long bound = 2 * LinkTimings.production().probePeriod().toNanos();
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            if (run.world.served == null || !run.world.served.boots().containsKey(p)
+                    || !run.oracle.named.get().contains(p)) {
+                heldSince.remove(p);
+                continue;
+            }
+            long held = heldSince.computeIfAbsent(p, key -> run.loop.nanos());
+            World.Streak calls = run.world.streak(p);
+            if (calls != null && calls.until() - Math.max(held, calls.from()) >= bound) {
+                withinTheBound(p, calls);
+            }
+        }
+    }
+
+    private void withinTheBound(int p, World.Streak calls) {
+        PlayerStatus status = run.service.link.transport().status(Wiring.id(p));
+        if (!agrees(calls.how(), status)) {
+            run.fail("HEALTH " + calls.how(), "player " + p + " has had its calls " + calls.how() + " for "
+                + (calls.until() - calls.from()) / 1_000_000_000L + " s and is held to be " + status);
+        }
+    }
+
+    private static boolean agrees(World.Calls how, PlayerStatus status) {
+        boolean offline = status.reachable().said() && !status.reachable().value();
+        boolean refusing = status.refuses().said() && status.refuses().value();
+        return how == World.Calls.ANSWERED
+            ? status.reachable().said() && status.reachable().value() && !refusing
+            : offline || refusing;
+    }
+
+    static Object component(Record record, RecordComponent component) {
+        try {
+            return component.getAccessor().invoke(record);
+        } catch (IllegalAccessException | InvocationTargetException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String valuesOf(Record record) {
+        StringBuilder text = new StringBuilder();
+        for (RecordComponent component : record.getClass().getRecordComponents()) {
+            if (!component.getName().equals("unknown") && !component.getName().equals("art")
+                    && !component.getName().equals("mediaKey")) {
+                text.append(component.getName()).append('=').append(component(record, component)).append(';');
+            }
+        }
+        return text.toString();
+    }
+}

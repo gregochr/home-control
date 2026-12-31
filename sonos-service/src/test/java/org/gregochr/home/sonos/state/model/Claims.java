@@ -1,0 +1,162 @@
+package org.gregochr.home.sonos.state.model;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.upnp.link.LinkTimings;
+
+/** One state's names against their verdicts, and how long anything may stay lost. */
+final class Claims {
+
+    private final Run run;
+    private final Map<String, Record> last = new java.util.HashMap<>();
+
+    Claims(Run run) {
+        this.run = run;
+    }
+
+    String lastSaid(String resource) {
+        return String.valueOf(last.get(resource));
+    }
+
+    void expect(Record state, String resource, Map<String, Oracle.Verdict> expected) {
+        last.put(resource, state);
+        List<String> unknown = unknownOf(state);
+        List<String> members = java.util.Arrays.stream(state.getClass().getRecordComponents())
+            .map(java.lang.reflect.RecordComponent::getName).toList();
+        if (!members.containsAll(unknown) || unknown.stream().distinct().count() != unknown.size()) {
+            run.fail("ENVELOPE " + resource, "unknown names " + unknown);
+        }
+        run.service.seams.retryTooLong().ifPresent(reason -> run.fail("RETRY-TOO-LONG", reason));
+        expected.forEach((member, verdict) -> claim(resource, unknown, member, verdict));
+    }
+
+    private void claim(String resource, List<String> unknown, String member, Oracle.Verdict verdict) {
+        boolean named = unknown.contains(member);
+        run.judged++;
+        if (verdict.label() == Oracle.Label.EITHER) {
+            run.ambiguous.merge(verdict.why(), 1L, Long::sum);
+        } else if (verdict.label() == Oracle.Label.KNOWN && named && dueAnswer(member)) {
+            run.ambiguous.merge("eventing off: a failed read's retry is still to come, or nobody has answered", 1L,
+                Long::sum);
+        } else if (verdict.label() == Oracle.Label.KNOWN && named) {
+            run.fail("UNKNOWN-ON-HEALTHY " + member, resource + "." + member + " is named unknown; " + unknown
+                + why(resource));
+        } else if (verdict.label() == Oracle.Label.UNKNOWN && !named) {
+            run.fail("KNOWN-ON-DEAD " + member, resource + "." + member + " is stood by; " + unknown + why(resource));
+        }
+    }
+
+    private static List<String> unknownOf(Record record) {
+        for (java.lang.reflect.RecordComponent component : record.getClass().getRecordComponents()) {
+            if (component.getName().equals("unknown")) {
+                Record unknown = (Record) Judge.component(record, component);
+                @SuppressWarnings("unchecked")
+                List<String> names = (List<String>) Judge.component(unknown,
+                    unknown.getClass().getRecordComponents()[0]);
+                return names;
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * With eventing off a failed read of the grouping or the list is a loss, made up by "the anchor of the time,
+     * asked after the usual wait"; with no anchor, by "a read begun afterwards, from whichever player answers first".
+     */
+    private boolean dueAnswer(String member) {
+        boolean household = java.util.Set.of("coordinator", "members", "playersFound", "unresolved", "favourite")
+            .contains(member);
+        if (run.oracle.eventing || !household) {
+            return false;
+        }
+        if (run.service.seams.anchor().isEmpty()) {
+            return run.oracle.nobodyUsable();
+        }
+        long timeout = LinkTimings.production().callTimeout().toNanos();
+        return run.service.seams.retryPending(EventService.ZONE_GROUP_TOPOLOGY, run.loop.nanos(), timeout)
+            || (member.equals("favourite") || member.equals("unresolved"))
+                && run.service.seams.retryPending(EventService.CONTENT_DIRECTORY, run.loop.nanos(), timeout);
+    }
+
+    private String why(String resource) {
+        StringBuilder text = new StringBuilder(" |");
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            for (Oracle.Svc svc : new Oracle.Svc[] {Oracle.Svc.AV, Oracle.Svc.RC}) {
+                text.append(' ').append(describe(svc, p));
+            }
+        }
+        text.append(" contacted=").append(run.oracle.contacted).append(" offline=").append(run.oracle.offline)
+            .append(" refusing=").append(run.oracle.refusing).append(" answered=").append(run.oracle.apiAnswered)
+            .append(" served=").append(run.world.served.boots().keySet()).append(" status=")
+            .append(java.util.stream.IntStream.rangeClosed(1, World.PLAYERS).mapToObj(p -> {
+                PlayerStatus st = run.service.link.transport().status(Wiring.id(p));
+                return p + ":" + st.reachable().value() + "/" + st.refuses().value();
+            }).toList()).append(" heard=").append(run.oracle.heardUri).append(" subs=")
+            .append(run.oracle.subs.keySet().stream().map(k -> k.svc() + "" + k.player()).sorted().toList());
+        return text.append(' ').append(describe(Oracle.Svc.ZGT, 1)).append(' ').append(describe(Oracle.Svc.CD, 1))
+            .append(" now=").append(last.get(resource)).append(" link=").append(linkSources())
+            .append(" resource=").append(resource).toString();
+    }
+
+    private String describe(Oracle.Svc svc, int player) {
+        Oracle.Source source = run.oracle.source(svc, player);
+        return source.name + "=" + run.oracle.of(svc, player).label()
+            + (source.heard() ? "" : "(" + source.lossWhy + ")");
+    }
+
+    private String linkSources() {
+        StringBuilder text = new StringBuilder();
+        for (int p = 1; p <= World.PLAYERS; p++) {
+            text.append(" p").append(p).append(':').append(run.service.seams.sources(Wiring.id(p)));
+        }
+        return text.toString();
+    }
+
+    /** Unknown for good on a healthy source is the worst kind: nothing may stay lost past its retry waits. */
+    void judgeBound(boolean settled) {
+        if (run.world.served == null) {
+            if (settled) {
+                run.fail("NO-HOUSEHOLD", "no topology after a long healthy spell");
+            }
+            return;
+        }
+        overdue();
+        if (settled) {
+            // a story may leave a speaker broken, or out of the grouping, on purpose: nothing of it can be heard
+            run.world.speakers.stream()
+                .filter(speaker -> speaker.mode == World.Mode.OK && speaker.listed && speaker.present)
+                .forEach(this::unknownAfterSettle);
+        }
+    }
+
+    private void overdue() {
+        List<String> late = new ArrayList<>();
+        for (World.Speaker speaker : run.world.speakers) {
+            if (run.world.served.boots().containsKey(speaker.number)) {
+                late.add(run.oracle.overdue(Oracle.Svc.AV, speaker.number));
+                late.add(run.oracle.overdue(Oracle.Svc.RC, speaker.number));
+            }
+        }
+        late.add(run.oracle.overdue(Oracle.Svc.ZGT, 1));
+        late.add(run.oracle.overdue(Oracle.Svc.CD, 1));
+        late.stream().filter(java.util.Objects::nonNull).findFirst().ifPresent(
+            what -> run.fail("OVERDUE " + what.substring(0, what.indexOf(' ')).replaceAll("\\d", ""), what));
+    }
+
+    private void unknownAfterSettle(World.Speaker speaker) {
+        for (Oracle.Svc svc : Oracle.Svc.values()) {
+            Oracle.Verdict verdict = run.oracle.of(svc, speaker.number);
+            // a subscription granted and then silent is unknown steadily, however healthy the speaker is
+            if (verdict.label() == Oracle.Label.UNKNOWN && !run.oracle.silent(svc, speaker.number)) {
+                run.fail("UNKNOWN-AFTER-SETTLE " + svc, describe(svc, speaker.number) + " subs="
+                    + run.oracle.subs.keySet().stream().map(k -> k.svc() + "" + k.player()).sorted().toList()
+                    + " anchor=" + run.oracle.anchor(svc) + " home=" + last.get("household/home")
+                    + " link=" + linkSources());
+            }
+        }
+    }
+}

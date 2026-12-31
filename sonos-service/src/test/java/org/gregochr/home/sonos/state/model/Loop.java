@@ -143,20 +143,7 @@ final class Loop implements Executor, Scheduler {
     /** Moves the clock, firing what falls due, in time order. What the timers hand on is left waiting. */
     void advance(Duration amount) {
         Instant target = clock.instant().plus(amount);
-        while (true) {
-            Timer next = null;
-            for (int i = timers.size() - 1; i >= 0; i--) {
-                Timer timer = timers.get(i);
-                if (timer.cancelled) {
-                    timers.remove(i);
-                } else if (!timer.due.isAfter(target) && (next == null || timer.due.isBefore(next.due)
-                        || timer.due.equals(next.due) && timer.order < next.order)) {
-                    next = timer;
-                }
-            }
-            if (next == null) {
-                break;
-            }
+        for (Timer next = firstDue(target); next != null; next = firstDue(target)) {
             if (next.due.isAfter(clock.instant())) {
                 clock.advance(Duration.between(clock.instant(), next.due));
             }
@@ -172,6 +159,21 @@ final class Loop implements Executor, Scheduler {
         if (target.isAfter(clock.instant())) {
             clock.advance(Duration.between(clock.instant(), target));
         }
+    }
+
+    /** The timer due first by then, or null if none is; cancelled ones are forgotten on the way. */
+    private Timer firstDue(Instant target) {
+        Timer next = null;
+        for (int i = timers.size() - 1; i >= 0; i--) {
+            Timer timer = timers.get(i);
+            if (timer.cancelled) {
+                timers.remove(i);
+            } else if (!timer.due.isAfter(target) && (next == null || timer.due.isBefore(next.due)
+                    || timer.due.equals(next.due) && timer.order < next.order)) {
+                next = timer;
+            }
+        }
+        return next;
     }
 
     /** How long until the next timer falls due, or null if none is set. */

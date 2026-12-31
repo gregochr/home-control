@@ -47,6 +47,9 @@ final class Script {
     private static final Kind[] LEAVING = {Kind.LEAVE, Kind.LEAVE, Kind.RETURN, Kind.RETURN, Kind.ADVANCE,
         Kind.ADVANCE, Kind.ADVANCE, Kind.FAIL_READ, Kind.VOLUME, Kind.APP_MEDIA, Kind.RUN};
 
+    private static final Kind[] AFTER_CHANGE = {Kind.ADVANCE, Kind.ANSWER, Kind.FAIL_TOPOLOGY, Kind.FAIL_BROWSE,
+        Kind.SPEAKER, Kind.LOSE, Kind.ADVANCE, Kind.DELIVER, Kind.FAIL_READ};
+
     /** Whether the draws are one of the short eventing-off aims. */
     static boolean narrow() {
         return "e".equals(aim) || "f".equals(aim);
@@ -71,32 +74,42 @@ final class Script {
             if ("c".equals(aim) && random.nextInt(3) == 0) {
                 steps.add(step(random, Kind.FAIL_TOPOLOGY));
             }
-            // nobody to ask for a while, then two back together, and trouble before the queue has caught up
-            if (kind == Kind.OUTAGE) {
-                steps.add(step(random, Kind.ADVANCE));
-                steps.add(step(random, Kind.ADVANCE));
-                steps.add(step(random, Kind.RECOVER));
-            }
-            if (kind == Kind.OUTAGE || kind == Kind.RECOVER) {
-                steps.add(step(random, Kind.SPEAKER));
-                steps.add(step(random, random.nextBoolean() ? Kind.FAIL_TOPOLOGY : Kind.ADVANCE));
-            }
-            // a failed read of the household's two sources, and the anchor gone before the next ask
-            if ((kind == Kind.FAIL_BROWSE || kind == Kind.FAIL_TOPOLOGY) && random.nextInt(3) == 0) {
-                steps.add(step(random, Kind.FAVOURITES_EDIT));
-                steps.add(step(random, Kind.LEAVE));
-            }
-            // trouble falls just after a change of anchor or group, and inside the recovery from it
-            if ((kind == Kind.SPEAKER || kind == Kind.GROUP || kind == Kind.LEAVE || kind == Kind.REBOOT)
-                    && random.nextBoolean()) {
-                Kind[] after = {Kind.ADVANCE, Kind.ANSWER, Kind.FAIL_TOPOLOGY, Kind.FAIL_BROWSE, Kind.SPEAKER,
-                    Kind.LOSE, Kind.ADVANCE, Kind.DELIVER, Kind.FAIL_READ};
-                for (int i = 1 + random.nextInt(4); i > 0; i--) {
-                    steps.add(step(random, after[random.nextInt(after.length)]));
-                }
-            }
+            afterOutage(random, kind, steps);
+            afterFailedRead(random, kind, steps);
+            afterChange(random, kind, steps);
         }
         return steps;
+    }
+
+    /** Nobody to ask for a while, then two back together, and trouble before the queue has caught up. */
+    private static void afterOutage(Random random, Kind kind, List<Step> steps) {
+        if (kind == Kind.OUTAGE) {
+            steps.add(step(random, Kind.ADVANCE));
+            steps.add(step(random, Kind.ADVANCE));
+            steps.add(step(random, Kind.RECOVER));
+        }
+        if (kind == Kind.OUTAGE || kind == Kind.RECOVER) {
+            steps.add(step(random, Kind.SPEAKER));
+            steps.add(step(random, random.nextBoolean() ? Kind.FAIL_TOPOLOGY : Kind.ADVANCE));
+        }
+    }
+
+    /** A failed read of the household's two sources, and the anchor gone before the next ask. */
+    private static void afterFailedRead(Random random, Kind kind, List<Step> steps) {
+        if ((kind == Kind.FAIL_BROWSE || kind == Kind.FAIL_TOPOLOGY) && random.nextInt(3) == 0) {
+            steps.add(step(random, Kind.FAVOURITES_EDIT));
+            steps.add(step(random, Kind.LEAVE));
+        }
+    }
+
+    /** Trouble falls just after a change of anchor or group, and inside the recovery from it. */
+    private static void afterChange(Random random, Kind kind, List<Step> steps) {
+        boolean change = kind == Kind.SPEAKER || kind == Kind.GROUP || kind == Kind.LEAVE || kind == Kind.REBOOT;
+        if (change && random.nextBoolean()) {
+            for (int i = 1 + random.nextInt(4); i > 0; i--) {
+                steps.add(step(random, AFTER_CHANGE[random.nextInt(AFTER_CHANGE.length)]));
+            }
+        }
     }
 
     private static List<Step> aimed(long seed) {

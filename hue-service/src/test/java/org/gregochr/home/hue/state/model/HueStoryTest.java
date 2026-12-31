@@ -1,5 +1,7 @@
 package org.gregochr.home.hue.state.model;
 
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Timeout;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashMap;
@@ -13,6 +15,8 @@ import org.junit.jupiter.api.Test;
  * The two windows the random runs do not judge: what is published for a moment while a reconciliation is half done,
  * and what is shown of a read whose catch-up is refused.
  */
+// a real thread that waits for a lock no one will give up must fail the run, not hang it
+@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class HueStoryTest {
 
     /** Against another head's classes, without the build. */
