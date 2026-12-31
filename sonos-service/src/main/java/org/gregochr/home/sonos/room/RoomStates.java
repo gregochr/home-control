@@ -409,10 +409,13 @@ public final class RoomStates implements DeviceListener {
 
     private void publishRooms(Catalogue current) {
         for (Catalogue.RoomEntry room : current.rooms()) {
+            // read once each, so what a report says of them and what it stands by cannot disagree
             var status = transport.status(room.player());
+            PlayerId coordinator = StateProjector.coordinatorOf(room, topology);
+            var leader = coordinator.equals(room.player()) ? status : transport.status(coordinator);
             reports.report(room.resource(), StateProjector.room(room,
                 new StateProjector.View(current, topology, players.parts(), played, players.foundLoaded(),
-                    held.current(), lastReadSeq < topologyLostAt), status,
+                    held.current(), lastReadSeq < topologyLostAt), status, leader,
                 lookups));
         }
     }

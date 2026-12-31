@@ -7,11 +7,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import java.util.concurrent.TimeUnit;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -36,11 +36,14 @@ import org.gregochr.home.sonos.testing.ZoneXml;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * ADR-0045's rules through the whole link and the room states, over one speaker on a manual clock: what a source
- * that is live, refused, silent or failing does to what a client is told.
+ * that is live, refused, silent or failing does to what a client is told. The listener has threads of its own, so the
+ * link's executor is {@link LossRig.Gate}, drained by the test's thread.
  */
+@Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class LinkRulesTest {
 
     private static final String SID = "uuid:FAKE-SID-1";
@@ -50,11 +53,13 @@ class LinkRulesTest {
     private final ManualScheduler scheduler = new ManualScheduler(clock);
     private final FakeSsdpChannel channel = new FakeSsdpChannel(clock);
     private final RecordingReports sink = new RecordingReports();
+    private final LossRig.Gate gate = new LossRig.Gate(false);
     private FakeSpeaker speaker;
     private SonosLink link;
     private RoomStates states;
 
     @BeforeEach
+    @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void build() {
         speaker = FakeSpeaker.start();
         LinkRig.answerEverything(speaker);
@@ -68,7 +73,9 @@ class LinkRulesTest {
     }
 
     @AfterEach
+    @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void stop() {
+        gate.open();
         link.close();
         speaker.close();
     }
@@ -82,14 +89,23 @@ class LinkRulesTest {
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
             Optional.empty());
-        link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, Runnable::run, channel,
+        link = SonosLink.create(settings, new LinkClocks(clock, clock.ticker()), scheduler, gate, channel,
             new SpeakerAddresses(), address -> address.getPort() == speaker.address().getPort());
         states = new RoomStates(link.transport(), sink, TestSettings.defaults(), StateLock.plain());
         link.transport().addListener(states);
         states.start();
         link.start();
-        scheduler.advance(Duration.ofSeconds(5));
+        advance(Duration.ofSeconds(5));
         states.favouritesLoaded(List.of());
+    }
+
+    /** Passes the time a second at a time, running after each what it set going. */
+    private void advance(Duration time) {
+        gate.drain();
+        for (long second = 0; second < time.toSeconds(); second++) {
+            scheduler.advance(Duration.ofSeconds(1));
+            gate.drain();
+        }
     }
 
     private List<FakeSpeaker.Recorded> subscribes() {
@@ -110,6 +126,9 @@ class LinkRulesTest {
                         + body);
                     http.status();
                 }
+                // the listener answers a NOTIFY before it has handed it over
+                Eventually.await("the event to be handed over", link::listenerIdle);
+                gate.drain();
             }
         }
     }
@@ -118,9 +137,7 @@ class LinkRulesTest {
         for (EventService service : EventService.values()) {
             event(service, 0);
         }
-        // the listener answers a NOTIFY before it has handled it
-        Eventually.await("the first events to be heard", () -> Collections.disjoint(unknown(),
-            List.of("volume", "playback", "members")));
+        assertThat(unknown()).doesNotContain("volume", "playback", "members");
     }
 
     private RoomState room() {
@@ -159,12 +176,12 @@ class LinkRulesTest {
     void anHourOfNormalRenewalsSendsNoEvent() {
         start();
         firstEvents();
-        scheduler.advance(Duration.ofMinutes(11));
+        advance(Duration.ofMinutes(11));
         Map<ResourceId, Object> settled = sink.latest();
         int reported = sink.reports().size();
         int subscribed = subscribes().size();
 
-        scheduler.advance(Duration.ofHours(1));
+        advance(Duration.ofHours(1));
 
         assertThat(subscribes()).as("renewed in the hour").hasSizeGreaterThan(subscribed);
         assertThat(sink.reports().subList(reported, sink.reports().size()))
@@ -190,13 +207,13 @@ class LinkRulesTest {
     void aRefusedRenewalKeepsTheVolumeUnknownWhateverIsReadAndSaysSoOnce() {
         start();
         firstEvents();
-        scheduler.advance(Duration.ofMinutes(11));
+        advance(Duration.ofMinutes(11));
         assertThat(unknown()).doesNotContain("volume");
         int reported = sink.reports().size();
         speaker.fail(FakeSpeaker.subscribe(GenaClient.path(EventService.RENDERING_CONTROL)), 500, "");
         volumeIs(44);
 
-        scheduler.advance(Duration.ofHours(2));
+        advance(Duration.ofHours(2));
 
         assertThat(unknown()).contains("volume");
         assertThat(room().volume()).as("a read still brings the value").isEqualTo(44);
@@ -206,11 +223,11 @@ class LinkRulesTest {
     @Test
     void aSpeakerThatGrantsButSendsNothingIsNeverStoodBy() {
         start();
-        scheduler.advance(Duration.ofMinutes(2));
+        advance(Duration.ofMinutes(2));
         int reported = sink.reports().size();
         volumeIs(44);
 
-        scheduler.advance(Duration.ofHours(1));
+        advance(Duration.ofHours(1));
 
         assertThat(home().eventsSilent()).isTrue();
         assertThat(unknown()).contains("volume", "playback", "members");
@@ -226,7 +243,7 @@ class LinkRulesTest {
         start();
         int reported = sink.reports().size();
 
-        scheduler.advance(Duration.ofHours(1));
+        advance(Duration.ofHours(1));
 
         assertThat(home().eventsSilent()).isTrue();
         assertThat(unknown()).contains("volume", "playback", "members");
@@ -245,11 +262,9 @@ class LinkRulesTest {
 
         event(EventService.ZONE_GROUP_TOPOLOGY, 1);
 
-        Eventually.await("the members to be unknown",
-            () -> unknown().containsAll(List.of("members", "coordinator")));
+        assertThat(unknown()).contains("members", "coordinator");
         speaker.answer("GetZoneGroupState", ZoneXml.answer(Map.of(1, speaker.address().getPort()), 1));
         event(EventService.ZONE_GROUP_TOPOLOGY, 2);
-        Eventually.await("the members to be known again",
-            () -> Collections.disjoint(unknown(), List.of("members", "coordinator")));
+        assertThat(unknown()).doesNotContain("members", "coordinator");
     }
 }

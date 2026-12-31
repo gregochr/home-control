@@ -56,6 +56,12 @@ final class LossRig implements AutoCloseable {
         private int pass;
         private int hold;
         private boolean closing;
+        private final boolean inline;
+
+        /** A gate that is {@code inline} runs each task where it is submitted: for a rig with no listener threads. */
+        Gate(boolean inline) {
+            this.inline = inline;
+        }
 
         /** Lets this many of the next tasks go their way, and holds the one after them. */
         synchronized void holdAfter(int tasks) {
@@ -65,6 +71,10 @@ final class LossRig implements AutoCloseable {
 
         @Override
         public void execute(Runnable task) {
+            if (inline) {
+                task.run();
+                return;
+            }
             synchronized (this) {
                 if (hold > 0 && pass-- <= 0) {
                     hold = 0;
@@ -105,7 +115,7 @@ final class LossRig implements AutoCloseable {
         }
 
         /** From now each task runs as it comes, on a thread of its own: closing the link waits for what it submits. */
-        private void open() {
+        void open() {
             synchronized (this) {
                 closing = true;
             }
@@ -148,7 +158,7 @@ final class LossRig implements AutoCloseable {
     final ManualScheduler scheduler = new ManualScheduler(clock);
     final FakeSsdpChannel channel = new FakeSsdpChannel(clock);
     final RecordingReports sink = new RecordingReports();
-    final Gate gate = new Gate();
+    final Gate gate = new Gate(false);
     final FakeSpeaker speaker = FakeSpeaker.start();
     final SonosLink link;
     final RoomStates states;

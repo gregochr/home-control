@@ -67,7 +67,9 @@ public final class SonosLink implements AutoCloseable {
      * @param settings the configuration
      * @param clocks the wall clock and the monotonic ticker every deadline is measured on
      * @param scheduler runs the delayed and repeating work (each task only hands off to the executor)
-     * @param executor runs the link's work, on virtual threads in production
+     * @param executor runs the link's work, on virtual threads in production. It must never run a task on the
+     *                 caller's thread, also not one it refuses: the link and its listeners submit work while holding
+     *                 their locks, and a task run there takes other locks under them, which can deadlock
      * @param channel the SSDP socket
      * @param addresses the address check, whose own address the link sets
      * @param policy which speaker addresses and ports are accepted ({@code addresses.policy()} in production)
@@ -190,6 +192,11 @@ public final class SonosLink implements AutoCloseable {
      */
     public int eventPort() {
         return eventing.port();
+    }
+
+    /** Whether the listener has handed over every event it has answered. */
+    boolean listenerIdle() {
+        return eventing.listenerIdle();
     }
 
     private void tick() {

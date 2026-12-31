@@ -113,6 +113,10 @@ final class Eventing {
         return listener.port();
     }
 
+    boolean listenerIdle() {
+        return listener.idle();
+    }
+
     Liveness listenerLiveness() {
         return local.accepted() ? listener.liveness() : Liveness.OK;
     }

@@ -3,19 +3,30 @@ package org.gregochr.home.sonos.upnp.link;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** With eventing on: every speaker goes, and the household is known again as soon as one is back (ADR-0045). */
+@Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class EveryoneBackWithEventsTest {
 
     private static final List<String> ALL = List.of("playersFound", "unresolved", "lounge coordinator",
         "lounge members", "kitchen coordinator", "kitchen members", "office coordinator", "office members");
 
-    private final NobodyLeftRig rig = NobodyLeftRig.withEvents();
+    private NobodyLeftRig rig;
+
+    @BeforeEach
+    @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void start() {
+        rig = NobodyLeftRig.withEvents();
+    }
 
     @AfterEach
+    @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void stop() {
         rig.close();
     }
