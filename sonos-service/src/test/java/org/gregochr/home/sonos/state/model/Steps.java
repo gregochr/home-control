@@ -188,6 +188,7 @@ final class Steps {
                     run.call(run.anchor());
                 }
             }
+            case FAIL_READ -> speaker.failReads = 1 + value % 4;
             case SUSPEND, CLOCK_STEP, CLOCK_BACK -> clocks(kind);
             case RESTART -> {
                 if (run.depth == 0) {
@@ -213,7 +214,6 @@ final class Steps {
                 run.loop.wall.step(Loop.PAST_A_LEASE);
                 jumped();
             }
-            case FAIL_READ -> speaker.failReads = 1 + value % 4;
             default -> throw new IllegalStateException(kind.name());
         }
     }
