@@ -227,3 +227,24 @@ that may be repeated, tried twice). Not hard: an HTTP 500 and other bad statuses
 tested: 401 or 403 to one action only, which by the code could flip `apiDisabled` the same way. A refused connection
 cannot hit one action only, so in practice this needs a speaker that resets one action. The box's log from 27 December
 shows a speaker going offline nine times and coming back, never enough at once to be such a burst.
+
+## A speaker named back by a dropped grouping
+
+*Found by the random runs of PR 221's reference model, 2026-12-31. `main` has it too.*
+
+sonos-service learns which players to check from the published grouping, and the listener hub drops a publication when
+its queue is full. In this order a speaker is never said to be reachable or offline again, while it does not answer:
+
+1. The household is settled.
+2. A speaker leaves the grouping, and that is heard.
+3. It is named back, and the hub's queue is full for exactly that publication.
+4. Before the next grouping is read, no speaker answers.
+
+The grouping held names it and player health does not, so what its checks find is thrown away and a command for it is
+not refused at once. Its room stays published as gone, and the household says its grouping is not known. It heals by
+itself: once it answers, discovery reads the grouping from it and health follows.
+
+It takes a full queue on that one publication and then nobody at all answering. The likely mend: at each tick, have
+health `follow` the held grouping when the two name different players.
+
+The test that shows it: `HubDropStories` (sonos-service).

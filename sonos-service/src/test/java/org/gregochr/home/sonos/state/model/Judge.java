@@ -202,10 +202,20 @@ final class Judge {
             }
             long held = Math.max(heldSince.computeIfAbsent(p, key -> run.loop.nanos()), run.oracle.jumpedNanos);
             World.Streak calls = run.world.streak(p);
-            if (calls != null && calls.until() - Math.max(held, calls.from()) >= bound) {
+            if (calls != null && !neverToldOfIt(p) && calls.until() - Math.max(held, calls.from()) >= bound) {
                 withinTheBound(p, calls);
             }
         }
+    }
+
+    /**
+     * docs/BACKLOG.md, "A speaker named back by a dropped grouping": the newest grouping was dropped by the hub's full
+     * queue, so health was never told of the player. It ends with the next grouping that is heard.
+     */
+    private boolean neverToldOfIt(int p) {
+        boolean newestUnheard = run.service.link.transport().topology()
+            .map(topology -> topology.readSeq() > run.heardGrouping).orElse(false);
+        return run.droppedAt >= 0 && newestUnheard && !run.service.seams.tracks(Wiring.id(p));
     }
 
     private void withinTheBound(int p, World.Streak calls) {

@@ -63,6 +63,8 @@ final class Run {
     int hubCapacity;
     /** When a full queue last dropped a change. */
     long droppedAt = -1;
+    /** The number of the last grouping the listeners have been told. */
+    long heardGrouping;
     /** What the service caught and only logged, since this start. */
     Swallowed swallowed;
     final Judge judge;

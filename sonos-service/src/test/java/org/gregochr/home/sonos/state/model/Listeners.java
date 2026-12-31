@@ -92,6 +92,7 @@ final class Listeners {
                     };
                 }
                 if (method.getName().equals("topologyChanged")) {
+                    run.heardGrouping = ((Topology) args[0]).readSeq();
                     run.oracle.toldPlayers = ((Topology) args[0]).players().stream()
                         .map(player -> Wiring.number(player.id())).collect(java.util.stream.Collectors.toSet());
                     topologyTold(run);

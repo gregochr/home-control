@@ -68,6 +68,11 @@ public final class ModelSeams {
         set(client, "exchange", new DeadlineExchange(network, MAX_BODY));
     }
 
+    /** Whether player health tracks a player, which it does only once it has heard a grouping that names it. */
+    public boolean tracks(PlayerId player) {
+        return ((PlayerHealth) get(get(link, "core"), "health")).tracks(player);
+    }
+
     /** Tells of every call the listener hub's queue drops, as it is dropped and ahead of what the hub does. */
     public void observeDrops(Runnable drop) {
         Object queue = get(get(get(link, "core"), "hub"), "queue");
