@@ -2,9 +2,13 @@ package org.gregochr.home.sonos.state.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.sonos.device.EventService;
 import org.junit.jupiter.api.Test;
 
 /** Stories written by hand for faults found by reading, told through the model's own harness. */
@@ -18,6 +22,10 @@ class StoryTest {
         show("late", theOldAnchorsLateFailure());
         show("offline", aReadAnsweredAfterItsPlayerWentOffline(1));
         show("offline, no events", aReadAnsweredAfterItsPlayerWentOffline(NO_EVENTS));
+        for (EventService source : new EventService[] {EventService.RENDERING_CONTROL, EventService.AV_TRANSPORT}) {
+            show("g " + source, aReadOfAnOfflinePlayerEveryAnswerOlderThanAFailedCheck(1, source));
+        }
+        show("g grouping", aGroupingReadWithNobodyLeftToReadFrom(1));
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
         for (How how : How.values()) {
@@ -93,7 +101,8 @@ class StoryTest {
     /**
      * A player goes offline while the answers of a read of it are on the way: the read restores nothing of it, with
      * eventing on or off (a read restores a player's own source only if the player is usable once the answers are
-     * in). This order does not reach known fault (g); it is green on 72eb4910.
+     * in). This order does not reach known fault (g), which needs every answer of a read begun once the player is offline to
+     * be older than a failed check.
      */
     @Test
     void aReadAnsweredAfterItsPlayerWentOfflineRestoresNothing() {
@@ -115,9 +124,94 @@ class StoryTest {
                     world.log("story: offline=" + !run.reachable(gone.number));
                 }
             });
-            run.read(gone.number, org.gregochr.home.sonos.device.EventService.AV_TRANSPORT);
+            run.read(gone.number, EventService.AV_TRANSPORT);
             run.pass(1, false);
             world.log("story: then " + run.published("rooms/" + World.roomKey(gone.number)));
+        });
+    }
+
+    /**
+     * Known fault (g), red on 72eb4910: with eventing on, a read begun once its player is offline, a check failing
+     * while each of its calls is out, so that no answer makes the player usable and no loss is counted under it. It
+     * needs three calls each older than a failed check, which the random runs do not reach.
+     */
+    @Test
+    void aReadOfAnOfflinePlayerRestoresNothingWhenNoAnswerMakesItUsable() {
+        assertThat(aReadOfAnOfflinePlayerEveryAnswerOlderThanAFailedCheck(1, EventService.RENDERING_CONTROL).fault)
+            .isNull();
+        assertThat(aReadOfAnOfflinePlayerEveryAnswerOlderThanAFailedCheck(1, EventService.AV_TRANSPORT).fault)
+            .isNull();
+    }
+
+    static Run aReadOfAnOfflinePlayerEveryAnswerOlderThanAFailedCheck(long seed, EventService source) {
+        Run.heldCalls = Duration.ofMinutes(10);
+        try {
+            return heldThroughChecks(seed, source);
+        } finally {
+            Run.heldCalls = null;
+        }
+    }
+
+    private static Run heldThroughChecks(long seed, EventService source) {
+        return Run.story(seed, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker gone = world.speaker(run.anchor() == 3 ? 2 : 3);
+            gone.mode = World.Mode.REFUSED;
+            run.checkAlone(gone.number);
+            world.log("story: p" + gone.number + " offline=" + !run.reachable(gone.number));
+            List<String> calls = source == EventService.RENDERING_CONTROL
+                ? List.of("GetVolume", "GetMute", "GetOutputFixed")
+                : List.of("GetTransportInfo", "GetMediaInfo", "GetPositionInfo");
+            AtomicInteger next = new AtomicInteger();
+            AtomicBoolean checking = new AtomicBoolean();
+            run.at(where -> {
+                int call = next.get();
+                if (!checking.get() && call < calls.size()
+                        && where.equals("sent " + calls.get(call) + " " + gone.number)) {
+                    checking.set(true);
+                    gone.mode = World.Mode.REFUSED;
+                    // sent after this call was, and failed: the answer to come is older than it
+                    run.pass(90, false);
+                    world.log("story: during " + calls.get(call) + " offline=" + !run.reachable(gone.number));
+                    checking.set(false);
+                    // this call is answered; after the last, the player goes on failing
+                    gone.mode = World.Mode.OK;
+                    next.incrementAndGet();
+                } else if (next.get() == calls.size()
+                        && where.equals("answered " + calls.getLast() + " " + gone.number)) {
+                    gone.mode = World.Mode.REFUSED;
+                }
+            });
+            gone.mode = World.Mode.OK;
+            run.read(gone.number, source);
+            run.pass(1, false);
+            world.log("story: then offline=" + !run.reachable(gone.number) + " calls held=" + next.get() + " "
+                + run.published("rooms/" + World.roomKey(gone.number)));
+        });
+    }
+
+    static Run aGroupingReadWithNobodyLeftToReadFrom(long seed) {
+        return Run.story(seed, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            world.speakers.forEach(speaker -> speaker.mode = World.Mode.REFUSED);
+            run.pass(700, false);
+            world.log("story: nobody, " + run.published("household/home"));
+            int asked = 1;
+            AtomicBoolean once = new AtomicBoolean();
+            run.at(where -> {
+                if (where.equals("sent GetZoneGroupState " + asked) && once.compareAndSet(false, true)) {
+                    world.speaker(asked).mode = World.Mode.REFUSED;
+                    run.checkAlone(asked);
+                    world.speaker(asked).mode = World.Mode.OK;
+                }
+            });
+            world.speaker(asked).mode = World.Mode.OK;
+            run.read(asked, EventService.ZONE_GROUP_TOPOLOGY);
+            world.speaker(asked).mode = World.Mode.REFUSED;
+            run.pass(1, false);
+            world.log("story: then offline=" + !run.reachable(asked) + " " + run.published("household/home"));
         });
     }
 

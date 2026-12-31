@@ -157,7 +157,7 @@ final class Run {
         oracle.eventing = !Script.narrow() && seed % 8 != 5;
         LinkSettings settings = new LinkSettings("", oracle.eventing ? Optional.of(loopback) : Optional.empty(),
             target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), seeds, LinkTimings.production(), Duration.ofSeconds(1),
+            new InetSocketAddress(loopback, 0), seeds, timings(), Duration.ofSeconds(1),
             Optional.empty());
         service.link = SonosLink.create(settings, new LinkClocks(loop.clock, loop.clock.ticker()), loop, loop,
             new FakeSsdpChannel(loop.clock), new SpeakerAddresses(),
@@ -395,6 +395,19 @@ final class Run {
     boolean reachable(int player) {
         PlayerStatus status = service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(player - 1)));
         return status.reachable().said() && status.reachable().value();
+    }
+
+    /** Set by a story that holds calls for longer than the service would wait for them; null for production. */
+    static Duration heldCalls;
+
+    private static LinkTimings timings() {
+        LinkTimings p = LinkTimings.production();
+        Duration call = heldCalls == null ? p.callTimeout() : heldCalls;
+        return new LinkTimings(p.ssdpSends(), p.ssdpInterval(), p.ssdpWindow(), p.confirmTimeout(), p.rediscoveryMin(),
+            p.rediscoveryMax(), call, p.probeTimeout(), p.probePeriod(), p.reconcilePeriod(), p.initialEventWait(),
+            p.renewRetry(), p.subscribeBackoffMin(), p.subscribeBackoffMax(), p.renewFraction(), p.shutdownBudget(),
+            p.laneCapacity(), p.listenerPermits(), p.maxBodyBytes(), p.livenessWindow(), p.mdnsSends(),
+            p.mdnsInterval(), p.mdnsWindow());
     }
 
     /** A read of one of its sources, asked as a command asks it. */
