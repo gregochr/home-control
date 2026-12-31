@@ -31,6 +31,7 @@ class StoryTest {
         show("g grouping", aGroupingReadWithNobodyLeftToReadFrom(1));
         show("m1", aPlayerStopsAnswering(1));
         show("m1 no events", aPlayerStopsAnswering(NO_EVENTS));
+        show("between", aReportBetweenTheStatusAndTheLoss(1));
         show("member", aMemberGoes(1));
         show("member no events", aMemberGoes(NO_EVENTS));
         show("nobody", everyoneRefusesAfterTheFirstRead());
@@ -354,6 +355,34 @@ class StoryTest {
             run.pass(600, false);
             world.log("story: later, anchor p" + run.anchor() + " " + run.published(room));
             run.expect(!run.reachable(member.number), "the member went");
+        });
+    }
+
+    /**
+     * A room goes offline while the favourites are being read: the read's thread publishes with the health as it is,
+     * before the hub has told the loss of the room's sources.
+     */
+    @Test
+    void aReportMadeBetweenAPlayerGoingAndItsLossBeingToldStandsByNothing() {
+        assertThat(aReportBetweenTheStatusAndTheLoss(1).fault).isNull();
+    }
+
+    static Run aReportBetweenTheStatusAndTheLoss(long seed) {
+        return Run.story(seed, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker gone = world.speaker(run.anchor() == 3 ? 2 : 3);
+            AtomicBoolean once = new AtomicBoolean();
+            run.at(where -> {
+                if (where.startsWith("answered Browse") && once.compareAndSet(false, true)) {
+                    world.log("story: p" + gone.number + " goes while the favourites are read");
+                    gone.mode = World.Mode.REFUSED;
+                    run.checkAlone(gone.number);
+                }
+            });
+            run.pass(700, false);
+            world.log("story: then " + run.published("rooms/" + World.roomKey(gone.number)));
+            run.expect(once.get() && !run.reachable(gone.number), "the player went while the favourites were read");
         });
     }
 
