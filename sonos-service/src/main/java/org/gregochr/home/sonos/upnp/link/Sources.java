@@ -68,12 +68,12 @@ final class Sources {
         this.eventing = true;
     }
 
-    /** Says which player's subscriptions tell of the grouping and the favourites. */
     /** Says which subscriptions' leases have ended; asked as a report is made, so it takes no lock. */
     void leases(Predicate<LinkKey> ended) {
         this.leaseOver = ended;
     }
 
+    /** Says which player's subscriptions tell of the grouping and the favourites. */
     void anchor(Supplier<Optional<PlayerId>> current) {
         this.anchor = current;
     }

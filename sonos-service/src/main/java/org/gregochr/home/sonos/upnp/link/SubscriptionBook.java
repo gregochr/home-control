@@ -99,7 +99,6 @@ final class SubscriptionBook {
     private boolean closed;
     private Deadline shutdownEnd;
 
-    /** What is logged about silence; its refused-key set is guarded by this book's lock, which callers hold. */
     /** Keeps the lease where a report can read it without this lock; only a later grant replaces it. */
     Lease granted(LinkKey key, Lease lease) {
         leases.put(key, lease);
@@ -112,6 +111,7 @@ final class SubscriptionBook {
         return last != null && last.ended(clocks);
     }
 
+    /** What is logged about silence; its refused-key set is guarded by this book's lock, which callers hold. */
     SilenceLog silence() {
         return silence;
     }
