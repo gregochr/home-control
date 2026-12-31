@@ -22,18 +22,18 @@ import org.gregochr.home.sonos.device.Topology;
 final class HeardPlayers {
 
     private final Map<PlayerId, PlayerParts> parts = new ConcurrentHashMap<>();
-    /** The media keys of what players were already loaded with when first read. */
-    private final Set<String> foundLoaded = new HashSet<>();
+    /** What this run has sent, and what of it players were already loaded with when first read. */
+    private final SentAddresses sent;
+    private final UnaryOperator<String> own;
 
-    private final SentStreams sent = new SentStreams();
-
-    SentStreams sent() {
-        return sent;
+    /** {@code own} reads a relay address as the favourite's own. */
+    HeardPlayers(UnaryOperator<String> own) {
+        this.own = own;
+        this.sent = new SentAddresses(this::loadedKeys);
     }
 
-    /** A stream is about to be sent to this player. */
-    void sending(PlayerId player, String uri) {
-        sent.sending(player, MediaUris.key(uri), MediaUris.key(of(player).mediaUri()));
+    SentAddresses sent() {
+        return sent;
     }
 
     PlayerParts of(PlayerId player) {
@@ -44,8 +44,19 @@ final class HeardPlayers {
         return parts;
     }
 
-    Set<String> foundLoaded() {
-        return foundLoaded;
+    /** The media keys of what players are loaded with, as they say it and as a relay address stands for it. */
+    private Set<String> loadedKeys() {
+        Set<String> keys = new HashSet<>();
+        for (PlayerParts held : parts.values()) {
+            keys.add(MediaUris.key(held.mediaUri()));
+            keys.add(MediaUris.key(own.apply(held.mediaUri())));
+        }
+        return keys;
+    }
+
+    /** Whether some player is loaded with this. */
+    boolean loads(String key) {
+        return loadedKeys().contains(key);
     }
 
     /** Takes an event's part of what a player says. */
@@ -68,13 +79,7 @@ final class HeardPlayers {
         PlayerParts before = of(player);
         PlayerParts after = then.apply(before.merge(report));
         parts.put(player, after);
-        after.foundSince(before).ifPresent(foundLoaded::add);
-        if (after.avTransportUri() != null) {
-            sent.heard(player, MediaUris.key(after.mediaUri()));
-        }
-        // what no player is loaded with any more has stopped, so its next start is one this run sees
-        foundLoaded.removeIf(key -> parts.values().stream()
-            .noneMatch(other -> key.equals(MediaUris.key(other.mediaUri()))));
+        after.foundSince(before).ifPresent(sent::found);
     }
 
     /**

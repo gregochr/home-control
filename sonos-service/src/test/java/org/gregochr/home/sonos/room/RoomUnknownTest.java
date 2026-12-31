@@ -142,7 +142,8 @@ class RoomUnknownTest {
         assertThat(unknown()).isEmpty();
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
 
-        assertThat(unknown()).as("it had stopped everywhere, so this start was seen").isEmpty();
+        assertThat(unknown()).as("once found, always in doubt: no order of events is relied on")
+            .containsExactly("streamTitle");
     }
 
     /** This run saw something else loaded first, so it knows it did not start the stream: it has no title. */

@@ -50,7 +50,7 @@ public final class RoomStates implements DeviceListener {
     private final Set<ResourceId> registered = new HashSet<>();
     private final Map<ResourceId, String> lastIds = new HashMap<>();
     private final CatalogueLog log = new CatalogueLog();
-    private final HeardPlayers players = new HeardPlayers();
+    private final HeardPlayers players = new HeardPlayers(this::own);
     private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
     private final FavouritesHeld held;
@@ -225,6 +225,8 @@ public final class RoomStates implements DeviceListener {
      */
     public void playedFavourite(PlayerId coordinator, String alias, String uri) {
         lock.run(() -> {
+            // a send the speaker resolved to another address than was noted before it
+            players.sent().sent(MediaUris.key(uri), null, alias);
             played.put(coordinator, new Played(alias, null, uri));
             publish();
         });
@@ -240,33 +242,29 @@ public final class RoomStates implements DeviceListener {
      */
     public void playedStream(PlayerId coordinator, String title, String uri) {
         lock.run(() -> {
+            players.sent().sent(MediaUris.key(uri), title, null);
             played.put(coordinator, new Played(null, title, uri));
             publish();
         });
     }
 
     /**
-     * Records that a stream is about to be sent to a coordinator: until a play to it answers Ok, its rooms loaded
-     * with that URI may or may not have a title.
+     * Notes what an address is about to be sent as, before anything is sent: it may be loaded on any player from
+     * then on, whatever the play answers, and nothing noted is ever taken back.
      *
-     * @param coordinator the coordinator
-     * @param uri the stream's URI, of which only a digest is kept
+     * @param uri the address, a favourite's own and not the relay's; only a digest of it is kept
+     * @param title a stream's title, or null
+     * @param alias a favourite's key, or null
      */
-    public void sendingStream(PlayerId coordinator, String uri) {
+    public void sending(String uri, String title, String alias) {
         lock.run(() -> {
-            players.sending(coordinator, uri);
-            publish();
+            String key = MediaUris.key(uri);
+            players.sent().sent(key, title, alias);
+            // what no player is loaded with changes nothing that is shown
+            if (players.loads(key)) {
+                publish();
+            }
         });
-    }
-
-    /**
-     * Records that a play to a coordinator answered Ok, so nothing sent to it before is in doubt. What it says is
-     * reported with what the play records next.
-     *
-     * @param coordinator the coordinator
-     */
-    public void playTaken(PlayerId coordinator) {
-        lock.run(() -> players.sent().taken(coordinator));
     }
 
     @Override
@@ -458,10 +456,14 @@ public final class RoomStates implements DeviceListener {
             // as the status, looked at once for this report: what is counted lost and not yet told is not stood by
             var parts = players.partsNow(transport::countedLost, room.player(), coordinator);
             reports.report(room.resource(), StateProjector.room(room,
-                new StateProjector.View(current, topology, parts, played, players.foundLoaded(),
-                    listStoodBy(), groupingUncertain(), players.sent()), status, leader,
+                new StateProjector.View(current, topology, parts, played, players.sent(),
+                    listStoodBy(), groupingUncertain()), status, leader,
                 lookups));
         }
+    }
+
+    private String own(String uri) {
+        return lookups.own(uri, built.catalogue());
     }
 
     private void publishGoneAndHome(Catalogue current) {

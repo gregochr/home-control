@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.ArtRef;
@@ -38,6 +37,11 @@ final class StateProjector {
         static Lookups with(ArtIds artIds) {
             return new Lookups(artIds, new KeptVersions<>());
         }
+
+        /** An address as the favourite's own, where it is a relay's standing for one. */
+        String own(String uri, Catalogue catalogue) {
+            return RelayUris.unmapped(uri, catalogue, relayHeld);
+        }
     }
 
     /**
@@ -47,14 +51,12 @@ final class StateProjector {
      * @param topology the last topology, or null
      * @param parts everything reported so far, by player
      * @param played what the service last played on each coordinator, to name a favourite or a stream
-     * @param foundLoaded the media keys of what players were already loaded with when first read
+     * @param sent what this run has sent each address as, and what it found loaded
      * @param favouritesKnown whether the favourites have been read, and no change to them missed since
      * @param topologyLost whether a change of grouping may have been missed
-     * @param sent the streams sent to a player with no play answered Ok since
      */
     record View(Catalogue catalogue, Topology topology, Map<PlayerId, PlayerParts> parts,
-                Map<PlayerId, Played> played, Set<String> foundLoaded, boolean favouritesKnown, boolean topologyLost,
-                SentStreams sent) {
+                Map<PlayerId, Played> played, SentAddresses sent, boolean favouritesKnown, boolean topologyLost) {
     }
 
     /**
@@ -109,18 +111,15 @@ final class StateProjector {
      * @param mediaUri the address loaded, a relay's mapped back to the favourite's own
      * @param played what the service last played on the coordinator, or null
      * @param playedNow whether that is what is still loaded
-     * @param unanswered whether what is loaded was sent to the coordinator with no play answered Ok since
      */
-    private record Loaded(PlayerParts shared, boolean settled, String mediaUri, Played played, boolean playedNow,
-            boolean unanswered) {
+    private record Loaded(PlayerParts shared, boolean settled, String mediaUri, Played played, boolean playedNow) {
 
         static Loaded of(View view, PlayerId coordinator, boolean settled, Lookups lookups) {
             PlayerParts shared = view.parts().getOrDefault(coordinator, PlayerParts.EMPTY);
             Played mark = view.played().get(coordinator);
             String mediaUri = RelayUris.unmapped(shared.mediaUri(), view.catalogue(), lookups.relayHeld());
             return new Loaded(shared, settled, mediaUri, mark,
-                mark != null && MediaUris.same(mark.uri(), mediaUri),
-                view.sent().holds(coordinator, MediaUris.key(shared.mediaUri())));
+                mark != null && MediaUris.same(mark.uri(), mediaUri));
         }
 
         private boolean heard() {
@@ -147,14 +146,15 @@ final class StateProjector {
 
         /**
          * With nothing loaded there is no favourite whatever the list holds; else only the list can tell, and two
-         * at one address cannot be told apart unless this service played one of them.
+         * at one address cannot be told apart unless this service played one of them and never sent the other.
          */
         Known<String> favouriteKey(View view) {
             String key = favourite(view.catalogue(), mediaUri, playedNow ? played : null);
-            boolean named = playedNow && key != null && key.equals(played.favourite());
+            int sharing = view.catalogue().favouritesWithUri(mediaUri).size();
+            boolean named = playedNow && key != null && key.equals(played.favourite())
+                && (sharing < 2 || view.sent().onlyAlias(MediaUris.key(mediaUri), key));
             boolean nothingLoaded = mediaUri == null || mediaUri.isEmpty();
-            boolean listTells = view.favouritesKnown()
-                && view.catalogue().favouritesWithUri(mediaUri).size() < 2;
+            boolean listTells = view.favouritesKnown() && sharing < 2;
             return Known.of(key).onlyIf(media() && (named || nothingLoaded || listTells));
         }
 
@@ -163,8 +163,10 @@ final class StateProjector {
         }
 
         Known<String> streamTitle(View view) {
-            return Known.of(playedNow ? played.streamTitle() : null)
-                .onlyIf(media() && (playedNow || !unanswered && !inherited(view, shared)));
+            String key = MediaUris.key(mediaUri);
+            boolean told = playedNow ? view.sent().onlyTitled(key, played.streamTitle())
+                : !view.sent().titled(key) && !inherited(view, shared);
+            return Known.of(playedNow ? played.streamTitle() : null).onlyIf(media() && told);
         }
 
         Known<String> art(ArtIds artIds) {
@@ -176,9 +178,8 @@ final class StateProjector {
 
     /** A stream that was there before this run may or may not be one this service started, so has a title or none. */
     private static boolean inherited(View view, PlayerParts shared) {
-        String key = MediaUris.key(shared.mediaUri());
         return (shared.source() == SourceKind.STREAM || shared.source() == SourceKind.RADIO)
-            && view.foundLoaded().contains(key);
+            && view.sent().wasFound(MediaUris.key(shared.mediaUri()));
     }
 
     /**

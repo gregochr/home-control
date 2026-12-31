@@ -50,6 +50,17 @@ public final class FavouritesHeld {
             && uri.equals(found.uri())).findFirst();
     }
 
+    /**
+     * The address of a favourite as the last browse listed it, which a play of it is expected to send.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @return its own URI, or empty if it is not listed or has none
+     */
+    public Optional<String> uriOf(String favouriteId) {
+        return list.stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId))
+            .flatMap(found -> Optional.ofNullable(found.uri()).stream()).findFirst();
+    }
+
     boolean known() {
         return known;
     }

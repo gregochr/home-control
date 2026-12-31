@@ -491,11 +491,13 @@ settling).
   filled from, and is told no more after a lost event until the next one that says it), and `art` until what it comes
   from has been said.
 - `favourite` until the favourites have been read, unless nothing is loaded or this service loaded it; and while two
-  favourites share the address and this service played neither.
-- `streamTitle` for a station or stream that was already loaded when the service first heard what the speaker plays:
-  whether this service started it is not known.
-- `streamTitle` for a stream this service sent to the speaker without the play succeeding, while the speaker is loaded
-  with it: it may have been taken all the same.
+  favourites share the address, unless this service's own play is what is loaded and it has sent that address as no
+  other favourite since it started.
+- `streamTitle` in two cases. This service's own latest successful play to the group's coordinator is what is loaded,
+  but since it started it has also sent that address under another title, or as a favourite or item (which have none).
+  Or that play is not what is loaded, and the address has been sent under a title to any speaker since the service
+  started, or was loaded already when the service first heard what a speaker plays. So an address once sent with a
+  title, or found loaded, that somebody else starts later has an unknown title until the service restarts.
 - `online` until a first contact with the speaker has succeeded or failed (one that accepts connections and says
   nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
 - Everything a speaker that is offline, refusing, asleep or gone held or played, until it is heard whole again (a

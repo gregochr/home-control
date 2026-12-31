@@ -54,6 +54,23 @@ class ReloadSendDecisionTest {
         reload(relay, ReloadSpec.Move.toRelay(relay.relayUri(), Set.of(TransportState.PLAYING)));
     }
 
+    /** A reload is noted before it is sent: the twin's mark no longer picks, though the load failed. */
+    @Test
+    void aReloadThatIsNotAnsweredLeavesTheTwinsUnknown() throws Exception {
+        try (RelayRig relay = twins()) {
+            SonosRig rig = relay.rig;
+            rig.states.playedFavourite(RelayScript.player(1), "twin", RelayRig.URI);
+            relay.shows(1, TransportState.PLAYING, RelayRig.URI);
+            assertThat(relay.reported(1).favourite()).isEqualTo("twin");
+            rig.sonos.failAlways(Step.SET_URI, 1, TIMED_OUT);
+            rig.sonos.failAlways(Step.PLAY, 1, TIMED_OUT);
+
+            reload(relay, ReloadSpec.Move.toRelay(relay.relayUri(), Set.of(TransportState.PLAYING)));
+
+            assertThat(relay.reported(1).unknown().names()).contains("favourite");
+        }
+    }
+
     private static void atPlay(RelayRig relay, int nth, Runnable action) {
         AtomicInteger plays = new AtomicInteger();
         relay.rig.sonos.onCall(call -> {

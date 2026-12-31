@@ -204,5 +204,11 @@ The tests of the rows of the first table:
 - A service written without the member is taken at its word: everything it shows is said.
 - Some answers depend on what the service itself did before a restart (the title of a stream it started). Those are
   unknown, not empty, while what was there before the restart is still there.
-- A stream sent to a speaker by a play that did not succeed may be loaded all the same, so its title is unknown while
-  it is: only a digest of its address is kept, until a later play succeeds or the speaker is heard to leave it.
+- What the service has sent is kept as a record that is only added to, by a digest of the address: each title,
+  favourite or item it was sent as, written before the send, and whether it was found loaded at a player's first word.
+  No event, play or move takes anything back, so no order of them can make a title or a favourite look certain. A title
+  is stood by only for the coordinator's own play of an address sent under that one title, and is known to be none only
+  where the address was never sent with one and never found. Of two favourites at one address, this service's mark
+  picks only if it has never sent the address as the other. The price, which is accepted: an address once sent under a
+  title or found loaded, started later by somebody else, has an unknown title; one address under two titles stays
+  unknown until a restart. The record holds 1,000 addresses, then forgets the oldest that no player is loaded with.
