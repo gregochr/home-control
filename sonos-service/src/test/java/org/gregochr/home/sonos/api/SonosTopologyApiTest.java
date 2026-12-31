@@ -53,11 +53,13 @@ class SonosTopologyApiTest extends SonosApiTestBase {
 
     @Test
     void anUngroupIs202AndTheRoomLeavesItsGroup() throws Exception {
-        mvc.perform(post("/v1/rooms/room_2/ungroup")).andExpect(status().isAccepted())
+        MvcResult accepted = mvc.perform(post("/v1/rooms/room_2/ungroup")).andExpect(status().isAccepted())
             .andExpect(header().string("Location", Matchers.startsWith("/v1/commands/")))
-            .andExpect(jsonPath("$.commandId").isNotEmpty());
+            .andExpect(jsonPath("$.commandId").isNotEmpty()).andReturn();
 
-        Eventually.await("the leave", () -> sonos.calls().contains("leave(2)"));
+        // the fake records a call before it regroups, so only the command's end says the group has changed
+        awaitSucceeded(accepted);
+        assertThat(sonos.calls()).contains("leave(2)");
     }
 
     @Test

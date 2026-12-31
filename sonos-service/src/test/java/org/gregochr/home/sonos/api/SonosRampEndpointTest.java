@@ -80,9 +80,10 @@ class SonosRampEndpointTest extends SonosApiTestBase {
     @Test
     void aRampThatIsAlreadyPausingTheRoomCanNoLongerBeCancelled() throws Exception {
         Gate gate = sonos.hold(Step.PAUSE, 1);
+        MvcResult accepted;
         try {
-            mvc.perform(json(post(RAMP), "{\"rampKey\":\"short\",\"curve\":\"linear\",\"from\":20,\"to\":10,"
-                + "\"durationMs\":1000,\"thenOff\":true}")).andExpect(status().isAccepted());
+            accepted = mvc.perform(json(post(RAMP), "{\"rampKey\":\"short\",\"curve\":\"linear\",\"from\":20,"
+                + "\"to\":10,\"durationMs\":1000,\"thenOff\":true}")).andExpect(status().isAccepted()).andReturn();
             gate.awaitEntered();
 
             mvc.perform(delete(RAMP)).andExpect(status().isConflict()).andExpect(problem("conflict"))
@@ -90,5 +91,6 @@ class SonosRampEndpointTest extends SonosApiTestBase {
         } finally {
             gate.release();
         }
+        awaitSucceeded(accepted);
     }
 }
