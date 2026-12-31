@@ -134,7 +134,15 @@ public final class ModelSeams {
      * from the link.
      */
     public void observeRetries(LongSupplier nanos, long sweepNanos) {
-        Object again = get(get(link, "core"), "again");
+        Object core = get(link, "core");
+        // a head from before failed reads were asked again holds none: nothing is excused there
+        if (java.util.Arrays.stream(core.getClass().getDeclaredFields()).noneMatch(f -> f.getName().equals("again"))) {
+            return;
+        }
+        Object again = get(core, "again");
+        if (java.util.Arrays.stream(again.getClass().getDeclaredFields()).noneMatch(f -> f.getName().equals("waits"))) {
+            return;
+        }
         set(again, "waits", new HashMap<Object, Object>() {
             @Override
             public Object put(Object source, Object wait) {
