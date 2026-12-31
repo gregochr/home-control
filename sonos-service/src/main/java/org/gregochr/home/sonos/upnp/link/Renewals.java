@@ -152,7 +152,7 @@ final class Renewals {
                 after.add(() -> health.reachable(key.player(), sent.mark()));
                 if (late) {
                     // the lease had run out before the speaker answered, so events may not have been sent
-                    after.add(() -> owner.lost(key));
+                    owner.lost(key);
                     after.add(() -> owner.fullRead(key));
                 }
                 if (granted.sid().equals(renewing.sid())) {
@@ -196,6 +196,8 @@ final class Renewals {
         long generation = entry.generation;
         entry.notified = false;
         entry.initialTimer = steps.later(timings.initialEventWait(), () -> steps.checkInitial(key, generation));
+        // the loss before the adoption: what the new SID sends, held until now or not, is heard after it
+        owner.lost(key);
         if (lane.adopt(sid)) {
             entry.notified = true;
             if (book.removeSilent(key)) {
@@ -203,9 +205,6 @@ final class Renewals {
                 after.add(owner::silenceChanged);
             }
         }
-        // the loss first: what the new SID sends is heard after it
-        after.add(() -> owner.lost(key));
-        after.add(lane::receiveAgain);
         after.add(lane::resume);
         after.add(() -> owner.fullRead(key));
     }

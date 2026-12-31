@@ -171,7 +171,8 @@ final class Lane {
 
     /**
      * The renewal granted a new SID: what was queued under the old one is dropped, the new SID starts a new
-     * {@code SEQ} sequence, and the held events that carry it are queued in order (the others are discarded). It
+     * {@code SEQ} sequence, and the held events that carry it are queued in order (the others are discarded), as
+     * received now: the loss that a new SID is has been counted, and they are what is said after it. It
      * only changes the lane's state, so the subscription can do it in the same step as it makes the new SID the
      * active one, with no event of the new SID able to arrive in between and be cleared; {@link #resume} then starts
      * the processing.
@@ -183,19 +184,9 @@ final class Lane {
         queue.clear();
         tracker = new SeqTracker();
         sid = newSid;
-        held.stream().filter(event -> event.sid().equals(newSid)).forEach(queue::add);
+        held.stream().filter(event -> event.sid().equals(newSid)).map(sink::received).forEach(queue::add);
         held.clear();
         return !queue.isEmpty();
-    }
-
-    /**
-     * Takes what is queued as received now: a renewal's events were held before the loss that a new SID is, and are
-     * what the new subscription says after it.
-     */
-    synchronized void receiveAgain() {
-        for (int left = queue.size(); left > 0; left--) {
-            queue.add(sink.received(queue.poll()));
-        }
     }
 
     /** Starts processing what is queued, if it is not being processed already. */

@@ -28,7 +28,9 @@ interface SubscriptionOwner {
     void fullRead(LinkKey key);
 
     /**
-     * A change on this subscription may have been missed: it ended, or a new one took its place.
+     * A change on this subscription may have been missed: it ended, a new one took its place, or it was never heard.
+     * Called under the subscriptions' own lock, in the step that decides it, so that no later word of the source can
+     * arrive between the two: it only marks, and asks for reads without making one.
      *
      * @param key the player and service
      */
