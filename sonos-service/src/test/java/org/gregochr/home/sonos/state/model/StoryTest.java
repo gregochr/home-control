@@ -31,6 +31,8 @@ class StoryTest {
         show("g grouping", aGroupingReadWithNobodyLeftToReadFrom(1));
         show("m1", aPlayerStopsAnswering(1));
         show("m1 no events", aPlayerStopsAnswering(NO_EVENTS));
+        show("member", aMemberGoes(1));
+        show("member no events", aMemberGoes(NO_EVENTS));
         show("nobody", everyoneRefusesAfterTheFirstRead());
         show("e", leftDuringItsRead());
         for (How how : How.values()) {
@@ -319,6 +321,28 @@ class StoryTest {
             run.world().log("story: told, offline=" + !run.reachable(2));
             run.pass(600, true);
             run.expect(!run.reachable(2), "the player is held to be offline");
+        });
+    }
+
+    /** A room that is in another's group goes, while the coordinator plays on. */
+    static Run aMemberGoes(long seed) {
+        return Run.story(seed, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker coordinator = world.speaker(1);
+            World.Speaker member = world.speaker(3);
+            member.leader = coordinator.number;
+            world.topologyChanged();
+            world.changed(member, Oracle.Svc.AV, true);
+            run.pass(60, true);
+            world.log("story: grouped " + run.published("rooms/" + World.roomKey(3)));
+            member.mode = World.Mode.REFUSED;
+            run.checkAlone(3);
+            run.pass(1, false);
+            world.log("story: then " + run.published("rooms/" + World.roomKey(3)));
+            run.pass(600, false);
+            world.log("story: later " + run.published("rooms/" + World.roomKey(3)));
+            run.expect(!run.reachable(3), "the member went");
         });
     }
 

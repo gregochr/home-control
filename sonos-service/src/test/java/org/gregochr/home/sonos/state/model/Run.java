@@ -456,6 +456,10 @@ final class Run {
     }
 
     void hook(String where) {
+        // at once, so that the log shows the report next to what made it
+        if (running && service != null) {
+            judgeReports();
+        }
         if (story != null) {
             story.accept(where);
             return;
@@ -817,7 +821,7 @@ final class Run {
                         "favourite", "item", "streamTitle", "art")) {
                     if (!unknown.contains(member)) {
                         fail("OFFLINE-STOOD-BY " + member, room.id() + " was reported offline with " + member
-                            + " not named unknown: " + unknown);
+                            + " not named unknown: " + unknown + " " + room);
                     }
                 }
             }

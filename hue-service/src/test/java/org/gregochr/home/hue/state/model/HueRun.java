@@ -283,6 +283,11 @@ final class HueRun implements Waiter, Scheduler {
             // something fell into the first pass of the settling and may have broken the bridge again
             bridge.heal();
         }
+        if (settling == 40) {
+            // long since caught up: two last changes the stream tells and no read has to bring
+            bridge.change(7, true);
+            bridge.change(11, true);
+        }
         boolean done = oracle.healthyFor(HueOracle.BOUND + 40 * SECOND);
         if (++settling > 600 || done) {
             // a run that never came to rest, or was not judged after its long healthy spell, has proved nothing
