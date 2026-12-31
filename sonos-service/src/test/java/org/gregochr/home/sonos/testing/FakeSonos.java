@@ -47,6 +47,7 @@ public final class FakeSonos extends FakeRelayCalls {
     private final Map<PlayerId, Boolean> mutes = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> models = new ConcurrentHashMap<>();
     private final Map<PlayerId, PlayerStatus> statuses = new ConcurrentHashMap<>();
+    private final Map<PlayerId, PlayerStatus> later = new ConcurrentHashMap<>();
     private final Map<String, ArrayDeque<CallResult.Failure<?>>> failures = new ConcurrentHashMap<>();
     private final Map<String, CallResult.Failure<?>> standing = new ConcurrentHashMap<>();
     private final Map<String, Gate> gates = new ConcurrentHashMap<>();
@@ -105,6 +106,11 @@ public final class FakeSonos extends FakeRelayCalls {
     /** Sets whether a fake player is online and whether it refuses the service. */
     public void statusOf(int player, boolean online, boolean apiDisabled) {
         statuses.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));
+    }
+
+    /** The next read of a player's status answers as now, and every read after it as given. */
+    public void statusAfterOneRead(int player, boolean online, boolean apiDisabled) {
+        later.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));
     }
 
     /** What a favourite or stream play does with its deadlines once it has the first, as a later call of it would. */
@@ -453,7 +459,12 @@ public final class FakeSonos extends FakeRelayCalls {
 
     @Override
     public PlayerStatus status(PlayerId player) {
-        return statuses.getOrDefault(player, new PlayerStatus(true, false));
+        PlayerStatus now = statuses.getOrDefault(player, new PlayerStatus(true, false));
+        PlayerStatus next = later.remove(player);
+        if (next != null) {
+            statuses.put(player, next);
+        }
+        return now;
     }
 
     @Override

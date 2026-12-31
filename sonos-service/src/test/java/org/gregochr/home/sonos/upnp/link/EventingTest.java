@@ -188,6 +188,28 @@ class EventingTest {
     }
 
     @Test
+    void theFirstEventOfTheSidARenewalMovesToIsStoodByThoughItCameBeforeTheAnswer() {
+        listening();
+        ensure(key, rig.speaker(1).address(), 1);
+        String lastChange = Fixtures.text("propertyset/propertyset-lastchange.xml");
+        post(notify(SID, 0, lastChange));
+        String moved = "uuid:FAKE-SID-2";
+        rig.speaker(1).always(FakeSpeaker.subscribe(PATH), granted(moved, 1800));
+        // the lease is renewed at four fifths of it: the renewal starts, and its call is held before it is sent
+        advance(Duration.ofSeconds(1439));
+        gate.holdAfter(1);
+        scheduler.advance(Duration.ofSeconds(1));
+        gate.awaitHeld(1);
+        assertThat(rig.speaker(1).requests()).hasSize(1);
+
+        assertThat(post(notify(moved, 0, lastChange))).isEqualTo(200);
+        gate.runNext();
+
+        assertThat(rig.speaker(1).requests()).hasSize(2);
+        assertThat(rig.sources.unheard(key)).isFalse();
+    }
+
+    @Test
     void shuttingDownUnsubscribesEverySidAndThenStopsTheListener() {
         listening();
         rig.speaker(1).always(FakeSpeaker.unsubscribe(PATH), new FakeSpeaker.Answer(200, ""));
