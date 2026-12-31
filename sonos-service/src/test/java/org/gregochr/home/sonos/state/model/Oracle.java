@@ -368,17 +368,20 @@ final class Oracle {
             return;
         }
         if (key.svc() == Svc.AV) {
-            originRaced.remove(key.player());
             // ADR-0045: any event of a player that is not usable gives its values and vouches for nothing, the
             // queue's source included: that waits for the next event a usable player names it by
             if (usable(key.player())) {
                 loaded(key.player(), event);
             } else {
                 if (event.uri() != null) {
-                    heard(key.player(), event.uri());
+                    heard(key.player(), event.uri(), event.enqueued());
                 }
                 if (event.enqueued() != null) {
                     namedWhileUnusable.add(key.player());
+                    // its value is taken all the same, and nothing is vouched for by it
+                    if (originHeard.put(key.player(), event.enqueued()) == null) {
+                        originLost.add(key.player());
+                    }
                 }
             }
         }
@@ -394,10 +397,14 @@ final class Oracle {
      * API.md: "streamTitle for a station or stream that was already loaded when the service started" is unknown:
      * whether this service started it is not known. It has stopped, and its next start is seen, once nobody has it.
      */
-    private void heard(int player, String uri) {
-        String first = firstHeard.putIfAbsent(player, uri);
+    private void heard(int player, String uri, String enqueued) {
+        // a queue says what it is only with what it was filled from: until then nothing is yet known to be loaded
+        String first = firstHeard.get(player);
         if (first == null) {
-            foundLoaded.add(uri);
+            if (!uri.startsWith("x-rincon-queue:") || enqueued != null) {
+                firstHeard.put(player, uri);
+                foundLoaded.add(uri);
+            }
         } else if (!first.equals(uri)) {
             movedOn.add(player);
         }
@@ -418,7 +425,7 @@ final class Oracle {
     /** What an event or a read says a player is loaded with. */
     private void loaded(int player, World.Event event) {
         if (event.uri() != null) {
-            heard(player, event.uri());
+            heard(player, event.uri(), event.enqueued());
         }
         if (event.enqueued() != null) {
             originHeard.put(player, event.enqueued());
@@ -431,9 +438,6 @@ final class Oracle {
 
     Read readStarts(Key key) {
         Source source = source(key.svc(), key.player());
-        if (key.svc() == Svc.AV) {
-            originRaced.remove(key.player());
-        }
         source.inFlight++;
         Verdict live = household(key.svc()) ? liveHousehold(key.svc()) : live(key);
         return new Read(key, stamp(), live, delivered.getOrDefault(key, 0L), anchor(key.svc()));
@@ -558,7 +562,9 @@ final class Oracle {
         });
         waiting.clear();
         namedWhileUnusable.stream().filter(this::usable).forEach(originRaced::add);
-        namedWhileUnusable.clear();
+        // a lane holds its events while a full read of the player is out: those are not yet applied
+        namedWhileUnusable.removeIf(player -> usable(player) || source(Svc.AV, player).inFlight == 0
+            && !offline.contains(player));
     }
 
     // ---- players -------------------------------------------------------------

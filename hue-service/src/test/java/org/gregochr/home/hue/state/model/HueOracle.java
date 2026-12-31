@@ -141,8 +141,9 @@ final class HueOracle {
     }
 
     /** At the settled end every member a state stands by is what the bridge really has. */
-    void agrees(Map<String, Object> truth) {
-        for (Map.Entry<String, Object> entry : run.life.reported.entrySet()) {
+    void agrees(Map<String, Object> said, Map<String, Object> truth) {
+        int compared = 0;
+        for (Map.Entry<String, Object> entry : said.entrySet()) {
             Record state = (Record) entry.getValue();
             Record real = (Record) truth.get(entry.getKey());
             if (real == null || Boolean.TRUE.equals(component(state, "gone"))) {
@@ -151,11 +152,15 @@ final class HueOracle {
             for (String member : members(state)) {
                 if (!List.of("id", "unknown", "snapshotAt", "gone").contains(member)
                         && !unknownOf(state).contains(member)
+                        && compared++ >= 0
                         && !java.util.Objects.equals(component(state, member), component(real, member))) {
                     failNow("WRONG-AS-KNOWN " + member, entry.getKey() + "." + member + " is "
                         + component(state, member) + " and the bridge has " + component(real, member));
                 }
             }
+        }
+        if (compared == 0) {
+            failNow("NEVER-QUIET", "nothing known was left to compare with the bridge at the settled end");
         }
     }
 

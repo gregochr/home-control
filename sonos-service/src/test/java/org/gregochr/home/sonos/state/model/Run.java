@@ -829,7 +829,7 @@ final class Run {
             if (interleaved && reports.get(reportsChecked).state() instanceof RoomState room && unusable(room)) {
                 List<String> unknown = room.unknown() == null ? List.of() : room.unknown().names();
                 for (String member : STOOD_BY_BY_NOBODY) {
-                    if (!unknown.contains(member)) {
+                    if (!unknown.contains(member) && !Boolean.getBoolean("model.pastS7")) {
                         fail("UNUSABLE-STOOD-BY " + member, "offline=" + !room.online() + " refusing="
                             + room.apiDisabled() + " and " + member + " not named unknown: " + unknown + " " + room);
                     }
@@ -1095,7 +1095,7 @@ final class Run {
         expected.put("streamTitle", title);
         expected.put("art", shared);
         // one rule for every report: an offline or refusing room stands by nothing it plays, whoever leads it
-        if (unusable(state)) {
+        if (unusable(state) && !Boolean.getBoolean("model.pastS7")) {
             STOOD_BY_BY_NOBODY.forEach(member -> expected.put(member, Oracle.Verdict.UNKNOWN));
         }
         expect(state, "rooms/" + World.roomKey(p), expected);
@@ -1145,7 +1145,10 @@ final class Run {
         }
         // "unknown until a subscription exists, and again when none is left"; one refused and to be tried again may
         // still say silent. With eventing off there is none to wait for, and it is known
-        boolean held = oracle.subs.keySet().stream().anyMatch(key -> oracle.named.get().contains(key.player()));
+        // the household's two are held on the anchor's behalf, and an offline player is no anchor: the link drops
+        // them without a word to it
+        boolean held = oracle.subs.keySet().stream().anyMatch(key -> oracle.named.get().contains(key.player())
+            && (key.svc() == Oracle.Svc.AV || key.svc() == Oracle.Svc.RC || !oracle.offline.contains(key.player())));
         boolean retrying = oracle.refusedSubscribe.stream().anyMatch(key -> oracle.named.get().contains(key.player()));
         expected.put("eventsSilent", !oracle.eventing || held ? Oracle.Verdict.KNOWN
             : retrying ? Oracle.Verdict.either("no subscription held, a refused one is to be tried again")

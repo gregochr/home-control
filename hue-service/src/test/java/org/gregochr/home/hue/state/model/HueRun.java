@@ -44,6 +44,10 @@ final class HueRun implements Waiter, Scheduler {
     private int next;
     private int settling;
     private long settledFrom;
+    private boolean changedLate;
+    private long changedAt;
+    /** What was published at the last judgement: stopping the service says everything is lost. */
+    private java.util.Map<String, Object> atLastJudgement = java.util.Map.of();
     private long lastJudged;
     /** What the service caught and only logged. */
     private Swallowed swallowed;
@@ -66,7 +70,8 @@ final class HueRun implements Waiter, Scheduler {
             // what the bridge really has, as a service that never missed anything reports it
             HueRun witness = new HueRun(seed, List.of(), false, false);
             witness.bridge.take(run.bridge);
-            run.oracle.agrees(played(witness).life.reported);
+            played(witness);
+            run.oracle.agrees(run.atLastJudgement, witness.atLastJudgement);
         }
         return run;
     }
@@ -219,8 +224,12 @@ final class HueRun implements Waiter, Scheduler {
             return;
         }
         oracle.snapshot();
+        if (!interleaved) {
+            atLastJudgement = new java.util.LinkedHashMap<>(life.reported);
+        }
         if (interleaved) {
             lastJudged = now();
+            atLastJudgement = new java.util.LinkedHashMap<>(life.reported);
             oracle.judge();
         }
     }
@@ -283,12 +292,19 @@ final class HueRun implements Waiter, Scheduler {
             // something fell into the first pass of the settling and may have broken the bridge again
             bridge.heal();
         }
-        if (settling == 40) {
+        if (interleaved && !changedLate && oracle.healthyFor(150 * SECOND)) {
+            changedLate = true;
+            changedAt = now();
             // long since caught up: two last changes the stream tells and no read has to bring
-            bridge.change(7, true);
+            // a brightness for each of five groups in turn, and one switched
+            for (int value = 5; value < 10; value++) {
+                bridge.change(value, true);
+            }
             bridge.change(11, true);
         }
-        boolean done = oracle.healthyFor(HueOracle.BOUND + 40 * SECOND);
+        // not over before what is published after the late changes has been judged
+        boolean done = oracle.healthyFor(HueOracle.BOUND + 40 * SECOND)
+            && (!changedLate || lastJudged > changedAt);
         if (++settling > 600 || done) {
             // a run that never came to rest, or was not judged after its long healthy spell, has proved nothing
             if (interleaved && (!done || lastJudged < settledFrom + HueOracle.BOUND)) {

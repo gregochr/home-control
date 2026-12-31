@@ -103,7 +103,8 @@ final class HueBridge implements HueNet.Server {
             patch.set("dimming", dimming);
         }
         HueNet.Stream stream = run.life.stream;
-        if (told && stream != null && mode == Mode.OK) {
+        // an open stream is one connection: it loses no change while it lasts, whatever becomes of the requests
+        if (told && stream != null && stream.open()) {
             ObjectNode update = JSON.createObjectNode().put("creationtime", "2026-12-05T10:00:00Z")
                 .put("id", "00000000-0000-4000-8000-000000000400").put("type", "update");
             update.putArray("data").add(patch);
