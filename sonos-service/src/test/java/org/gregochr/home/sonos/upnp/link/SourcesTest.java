@@ -67,6 +67,18 @@ class SourcesTest {
         return new LinkKey(player, service);
     }
 
+    @Test
+    void aBrowseBegunBeforeALossOfTheFavouritesDoesNotMakeUpForIt() {
+        long since = sources.favouritesLosses();
+        sources.lost(key(ONE, EventService.CONTENT_DIRECTORY));
+
+        assertThat(sources.favouritesHeard(since)).isFalse();
+        assertThat(sources.doubted(EventService.CONTENT_DIRECTORY)).isTrue();
+
+        assertThat(sources.favouritesHeard(sources.favouritesLosses())).isTrue();
+        assertThat(sources.doubted(EventService.CONTENT_DIRECTORY)).isFalse();
+    }
+
     @ParameterizedTest
     @EnumSource(EventService.class)
     void everySourceIsUnheardAfterEverythingIsLost(EventService service) {

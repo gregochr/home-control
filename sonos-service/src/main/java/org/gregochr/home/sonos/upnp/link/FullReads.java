@@ -85,6 +85,13 @@ final class FullReads {
 
     /** An event may have asked for it, so if it fails what is held is what it was before. */
     private void readTopology(LinkKey key, Deadline deadline, boolean certain, long losses) {
+        if (!transport.addressable(key.player())) {
+            // its player has left, so no call would be made and nothing is learnt: the anchor is asked in its place
+            if (!sources.askedOfTheAnchor(key)) {
+                failed(key);
+            }
+            return;
+        }
         long before = sources.readMark();
         if (!(transport.readTopology(key.player(), deadline) instanceof CallResult.Ok<?>)) {
             sources.lost(key);

@@ -54,12 +54,14 @@ room, zone or whole home that says offline names its lights. This is derived fro
 not from the loss of a source, which may be told after it: any publisher reads health as it is. Where `online` is not
 known, the sources alone decide.
 
-**A report stands by nothing whose loss has been counted, told or not.** A loss is counted in one step and told to
-the listeners in a later one, and a report can be made between the two: by a command's read, a browse of the
-favourites, or anything else off the hub's thread. So a report looks, as it is made, at what is counted lost of the
-sources it speaks of, and names their members unknown. Only what has been told makes a member known again, so this
-look never makes anything known sooner. A read makes up for a counted loss only if nothing has been counted since it
-began, the browse of the favourites included.
+**A report stands by nothing whose loss has been counted, told or not.** A loss is counted in one step and told to the
+listeners in a later one, and a report can be made between the two: by a command's read, a browse of the favourites,
+or anything else off the hub's thread. So a report looks, as it is made, at what is counted lost of the sources it
+speaks of, and names their members unknown. A source stays doubted from the count until it is both made up for and
+every loss counted of it has been taken in by the listeners, so a read that makes up for a loss before it is told
+shows its values as unknown until then; what a report reads live, it reads before this look. Only what has been told
+makes a member known again, so this look never makes anything known sooner. A read makes up for a counted loss only if
+nothing has been counted since it began, the browse of the favourites included.
 
 A subscription is held by the service, not by the speaker's lease: a player's own until given up or lapsed, and the
 household's two by the anchor alone.
@@ -111,9 +113,11 @@ The tests of the rows:
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.
-- Without eventing a read of the grouping or the favourites that fails is a loss always, also when the anchor asked has
-  just gone, and the anchor of the time is asked after the usual wait. A topology read made for something else (a
-  command, say) need not restore a lost grouping: the source's own next read, due within that wait, does.
+- Without eventing a read of the grouping or the favourites that was made and failed is a loss always, also when the
+  player asked has gone meanwhile, and the anchor of the time is asked after the usual wait. A read that could not be
+  made because its player had already left the topology says nothing: no loss is counted, and the anchor of the time
+  is asked in its place at once. A topology read made for something else (a command, say) need not restore a lost
+  grouping: the source's own next read, due within that wait, does.
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.

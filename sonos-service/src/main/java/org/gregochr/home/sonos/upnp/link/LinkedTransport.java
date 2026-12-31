@@ -2,8 +2,8 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
@@ -42,7 +42,7 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
     private final Supplier<Optional<PlayerId>> anchor;
     private final Supplier<HouseholdStatus> household;
     private final Supplier<DeviceStatus> status;
-    private volatile Set<Object> countedLost = Set.of();
+    private volatile Predicate<Object> countedLost = source -> false;
 
     LinkedTransport(SonosCalls calls, PlayerHealth health, TopologyCache cache, ListenerHub hub,
                     Consumer<LinkKey> refresh, Runnable topologyTrigger, Supplier<Optional<PlayerId>> anchor,
@@ -194,19 +194,24 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
         return tracked(player, () -> calls.outputFixed(player, deadline));
     }
 
-    /** Says which sources are counted lost: a set that may be read from any thread, holding no lock. */
-    void readsLossesFrom(Set<Object> lost) {
+    /** Whether there is an address to call the player at: without one a call of it is not made. */
+    boolean addressable(PlayerId player) {
+        return cache.addressOf(player).isPresent();
+    }
+
+    /** Says how to ask whether a source is counted lost: from any thread, holding no lock. */
+    void readsLossesFrom(Predicate<Object> lost) {
         this.countedLost = lost;
     }
 
     @Override
     public boolean countedLost(PlayerId player, EventService service) {
-        return countedLost.contains(new LinkKey(player, service));
+        return countedLost.test(new LinkKey(player, service));
     }
 
     @Override
     public boolean countedLost(EventService service) {
-        return countedLost.contains(service);
+        return countedLost.test(service);
     }
 
     @Override

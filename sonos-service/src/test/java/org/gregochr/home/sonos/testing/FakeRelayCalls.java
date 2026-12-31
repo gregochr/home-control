@@ -26,6 +26,9 @@ import org.gregochr.home.sonos.device.TransportState;
 /** The radio relay's calls of {@link FakeSonos}, and what each fake player is loaded with. */
 abstract class FakeRelayCalls implements SonosTransport {
 
+    /** Run as the household is read, before it is answered. */
+    public volatile Runnable householdRead = () -> { };
+
     private final Set<String> countedLost = ConcurrentHashMap.newKeySet();
 
     /** Counts a player's source lost, or a household's one for player 0, and tells nobody. */

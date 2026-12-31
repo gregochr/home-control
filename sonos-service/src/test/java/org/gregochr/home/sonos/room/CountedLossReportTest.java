@@ -6,7 +6,10 @@ import java.util.List;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.HouseholdChoice;
+import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
@@ -55,6 +58,34 @@ class CountedLossReportTest {
     /** Anything that makes a report without telling of a loss. */
     private void report() {
         sonos.statusChanged(1);
+    }
+
+    @Test
+    void whatIsReadLiveIsReadBeforeTheDoubtIsLookedAt() {
+        sonos.householdRead = () -> {
+            // a loss counted and a new grouping cached while the report is being made
+            sonos.countLost(0, EventService.ZONE_GROUP_TOPOLOGY);
+            sonos.household(new HouseholdStatus(Discovery.SSDP, HouseholdChoice.CHOSEN, List.of(), null, 2, false,
+                false));
+        };
+
+        report();
+
+        HomeState home = (HomeState) sink.latest().get(SonosKinds.HOME);
+        assertThat(home.playersFound()).isEqualTo(2);
+        assertThat(home.unknown().names()).contains("playersFound");
+    }
+
+    @Test
+    void onceTheLossesAreTakenInWhatWasDoubtedForThatAloneIsReportedKnownAgain() {
+        sonos.countLost(0, EventService.ZONE_GROUP_TOPOLOGY);
+        report();
+        sonos.madeUp();
+
+        states.lossesTakenIn();
+
+        assertThat(homeUnknown()).doesNotContain("playersFound", "unresolved");
+        assertThat(unknown()).doesNotContain("coordinator", "members");
     }
 
     @Test

@@ -7,6 +7,7 @@ import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
@@ -16,6 +17,8 @@ import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
+import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
+import org.gregochr.home.sonos.testing.Topologies;
 import org.gregochr.home.sonos.testing.ZoneXml;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +76,65 @@ class HouseholdReadFailedTest {
         int before = rig.count("GetZoneGroupState");
         theUsualWaitPasses();
         assertThat(rig.count("GetZoneGroupState")).isEqualTo(before + 1);
+        assertThat(core.sources.unheard(zones(other))).isFalse();
+    }
+
+    /** The other player leaves the topology: from here nothing knows its address. */
+    private void theOtherLeaves() {
+        // the rig's own read was numbered first, so this one is numbered after it
+        core.cache.startRead();
+        assertThat(core.cache.offer(Topologies.of(core.cache.startRead(),
+            Map.of(anchor, rig.speaker(anchor).address().getPort()), anchor))).isTrue();
+    }
+
+    @Test
+    void aReadThatCannotBeMadeBecauseItsPlayerHasLeftIsNoLossAndTheAnchorIsAskedInstead() {
+        core.cache.offer(rig.cache.current().orElseThrow());
+        reachable(anchor);
+        answersTheGrouping(anchor);
+        theOtherLeaves();
+
+        core.reads.request(zones(other));
+
+        assertThat(rig.speaker(other).requests()).isEmpty();
+        assertThat(core.sources.unheard(zones(other))).isFalse();
+        assertThat(rig.speaker(anchor).requests()).hasSize(1);
+    }
+
+    @Test
+    void withNoAnchorToAskInItsPlaceASourceAlreadyLostIsStillAskedForAfterTheUsualWait() {
+        core.cache.offer(rig.cache.current().orElseThrow());
+        reachable(anchor);
+        answersTheGrouping(anchor);
+        theOtherLeaves();
+        core.sources.anchor(Optional::empty);
+        core.sources.lost(zones(other));
+
+        core.reads.request(zones(other));
+
+        assertThat(rig.speaker(anchor).requests()).isEmpty();
+        theUsualWaitPasses();
+        assertThat(rig.speaker(anchor).requests()).hasSize(1);
+    }
+
+    @Test
+    void aReadThatWasMadeAndFailedIsALossAlsoWhenItsPlayerHasLeftMeanwhile() throws InterruptedException {
+        core.cache.offer(rig.cache.current().orElseThrow());
+        reachable(anchor);
+        answersTheGrouping(anchor);
+        CountDownLatch gate = rig.speaker(other).gate();
+        rig.speaker(other).always("GetZoneGroupState", new Held(gate, new Answer(500, "", Map.of())));
+        Thread read = Thread.ofPlatform().start(() -> core.reads.request(zones(other)));
+        rig.speaker(other).awaitRequest();
+        theOtherLeaves();
+
+        gate.countDown();
+
+        assertThat(read.join(TestPatience.NETWORK)).isTrue();
+        assertThat(core.sources.unheard(zones(other))).isTrue();
+        assertThat(rig.speaker(anchor).requests()).isEmpty();
+        theUsualWaitPasses();
+        assertThat(rig.speaker(anchor).requests()).hasSize(1);
         assertThat(core.sources.unheard(zones(other))).isFalse();
     }
 

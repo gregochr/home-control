@@ -332,6 +332,11 @@ public final class RoomStates implements DeviceListener {
     }
 
     @Override
+    public void lossesTakenIn() {
+        lock.run(this::publish);
+    }
+
+    @Override
     public void householdChanged() {
         lock.run(this::refresh);
     }
@@ -391,11 +396,9 @@ public final class RoomStates implements DeviceListener {
         // A reader that finds a room in the catalogue must find its live state, and one that no longer finds a room
         // there must not still be told it is live: the live rooms' states first, then the catalogue, then the gone
         // states and the household, then the occurrence that tells clients to read the catalogue.
-        boolean favourites = listStoodBy();
-        boolean unsure = groupingUncertain();
-        publishRooms(next, favourites, unsure);
+        publishRooms(next);
         built = new Published(next, topology);
-        publishGoneAndHome(next, favourites, unsure);
+        publishGoneAndHome(next);
         log.unresolved(next);
         if (!next.equals(published)) {
             published = next;
@@ -405,10 +408,8 @@ public final class RoomStates implements DeviceListener {
 
     private void publish() {
         Catalogue current = built.catalogue();
-        boolean favourites = listStoodBy();
-        boolean unsure = groupingUncertain();
-        publishRooms(current, favourites, unsure);
-        publishGoneAndHome(current, favourites, unsure);
+        publishRooms(current);
+        publishGoneAndHome(current);
     }
 
     /**
@@ -424,7 +425,7 @@ public final class RoomStates implements DeviceListener {
         return lastReadSeq < topologyLostAt || transport.countedLost(EventService.ZONE_GROUP_TOPOLOGY);
     }
 
-    private void publishRooms(Catalogue current, boolean favourites, boolean unsure) {
+    private void publishRooms(Catalogue current) {
         for (Catalogue.RoomEntry room : current.rooms()) {
             // read once each, so what a report says of them and what it stands by cannot disagree
             var status = transport.status(room.player());
@@ -434,12 +435,12 @@ public final class RoomStates implements DeviceListener {
             var parts = players.partsNow(transport::countedLost, room.player(), coordinator);
             reports.report(room.resource(), StateProjector.room(room,
                 new StateProjector.View(current, topology, parts, played, players.foundLoaded(),
-                    favourites, unsure), status, leader,
+                    listStoodBy(), groupingUncertain()), status, leader,
                 lookups));
         }
     }
 
-    private void publishGoneAndHome(Catalogue current, boolean favourites, boolean unsure) {
+    private void publishGoneAndHome(Catalogue current) {
         Set<ResourceId> live = new HashSet<>();
         current.rooms().forEach(room -> live.add(room.resource()));
         for (ResourceId resource : registered) {
@@ -449,8 +450,9 @@ public final class RoomStates implements DeviceListener {
         }
         var players = topology == null ? null
             : topology.players().stream().map(player -> transport.status(player.id())).toList();
+        // what is read live first and the doubt looked at after it: a loss counted in between is then seen
+        var household = transport.household();
         reports.report(SonosKinds.HOME,
-            StateProjector.home(current, transport.household(), players, relay,
-                favourites, unsure));
+            StateProjector.home(current, household, players, relay, listStoodBy(), groupingUncertain()));
     }
 }
