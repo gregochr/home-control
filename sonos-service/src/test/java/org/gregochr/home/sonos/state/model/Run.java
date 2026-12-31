@@ -199,6 +199,7 @@ final class Run {
                         tell(p, service.link.transport().status(new PlayerId(FakeIds.PLAYERS.get(p - 1))));
                     }
                     oracle.lastGone();
+                    oracle.namedNow();
                 }
                 if (method.getName().equals("topologyChanged") && hubCapacity == 0) {
                     oracle.topologyDropped = false;

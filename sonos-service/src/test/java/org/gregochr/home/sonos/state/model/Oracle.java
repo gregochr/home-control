@@ -553,6 +553,16 @@ final class Oracle {
     /** Since when each player has last been there to ask: nothing is overdue for the time it was not. */
     private final Map<Integer, Long> answeringSince = new HashMap<>();
 
+    /** Whom the service's topology named at its last publication. */
+    private Set<Integer> namedBefore = Set.of();
+
+    /** A player the topology names afresh is there to ask from now: nothing of it is overdue for the time before. */
+    void namedNow() {
+        Set<Integer> current = named.get();
+        current.stream().filter(p -> !namedBefore.contains(p)).forEach(p -> answeringSince.put(p, now.getAsLong()));
+        namedBefore = current;
+    }
+
     /** When there was last somebody to ask again after nobody. */
     private long somebodySince;
 
