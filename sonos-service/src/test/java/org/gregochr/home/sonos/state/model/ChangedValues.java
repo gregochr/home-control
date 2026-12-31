@@ -72,8 +72,11 @@ final class ChangedValues implements DeviceReports {
         List<String> wrong = new ArrayList<>();
         // "A search that has ended with no household to follow has found nothing, and knows it" (ADR-0045): that
         // playersFound is the search's, not the grouping's
+        Doubt found = household(EventService.ZONE_GROUP_TOPOLOGY);
         if (!"none".equals(now.discovery())) {
-            stoodBy(wrong, unknown, household(EventService.ZONE_GROUP_TOPOLOGY), "playersFound");
+            stoodBy(wrong, unknown, found, "playersFound");
+        } else if (found.why() != null && !unknown.contains("playersFound")) {
+            run.ambiguous.merge("search ended with no household: its playersFound is known", 1L, Long::sum);
         }
         stoodBy(wrong, unknown, household(EventService.ZONE_GROUP_TOPOLOGY), "unresolved");
         stoodBy(wrong, unknown, household(EventService.CONTENT_DIRECTORY), "unresolved");
