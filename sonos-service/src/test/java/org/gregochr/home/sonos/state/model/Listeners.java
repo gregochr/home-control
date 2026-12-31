@@ -1,10 +1,8 @@
 package org.gregochr.home.sonos.state.model;
 
-import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.gregochr.home.sonos.device.Topology;
@@ -59,32 +57,11 @@ final class Listeners {
             Duration.ofSeconds(15), () -> reading(run.service));
     }
 
-    /**
-     * What takes a read of the favourites, wired as the service wires it: a head that tells the link how the read
-     * went has a second argument, an older one has not. Both are the same test against either.
-     */
-    @SuppressWarnings("unchecked")
+    /** What takes a read of the favourites, wired as the service wires it. */
     private static Consumer<CallResult<List<Favourite>>> reading(Run.Service service) {
         SonosLink link = service.link;
-        Object held = service.states.favourites();
-        BooleanSupplier certain = link::favouritesLive;
-        for (Method method : held.getClass().getMethods()) {
-            if (method.getName().equals("reading") && method.getParameterCount() == 2) {
-                Consumer<Boolean> read = answered -> {
-                    try {
-                        SonosLink.class.getMethod("favouritesRead", boolean.class).invoke(link, answered);
-                    } catch (ReflectiveOperationException e) {
-                        throw new IllegalStateException(e);
-                    }
-                };
-                try {
-                    return (Consumer<CallResult<List<Favourite>>>) method.invoke(held, certain, read);
-                } catch (ReflectiveOperationException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-        }
-        return service.states.favourites().reading(link::favouritesLive);
+        return service.states.favourites().reading(link::favouritesLive, link::favouritesLosses,
+            link::favouritesHeard, link::favouritesRead);
     }
 
     /** The listener that comes after the service's own: what it is told of, a step may fall behind. */

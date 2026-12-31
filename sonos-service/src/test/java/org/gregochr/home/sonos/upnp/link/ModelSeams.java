@@ -7,12 +7,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Losses;
 import org.gregochr.home.platform.core.http.DeadlineExchange;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerStatus;
@@ -262,6 +264,18 @@ public final class ModelSeams {
     public boolean counted(PlayerId player, EventService service) {
         LinkCore core = (LinkCore) get(link, "core");
         return core.sources.unheard(new LinkKey(player, service));
+    }
+
+    /** Whether a loss of a player's own source waits for the hub to tell the listeners. */
+    public boolean untold(PlayerId player, EventService service) {
+        return ((Set<?>) get(get(get(link, "core"), "hub"), "lostPlayers"))
+            .contains(new Losses.Source(player, service));
+    }
+
+    /** As {@link #untold(PlayerId, EventService)}, for the grouping or the list. */
+    public boolean untold(EventService service) {
+        Object hub = get(get(link, "core"), "hub");
+        return (Boolean) get(hub, service == EventService.ZONE_GROUP_TOPOLOGY ? "lostTopology" : "lostFavourites");
     }
 
     /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */

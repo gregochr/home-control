@@ -1,0 +1,126 @@
+package org.gregochr.home.sonos.state.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.gregochr.home.sonos.room.HomeState;
+import org.junit.jupiter.api.Test;
+
+/** A loss counted and not yet told, or told late: nothing it covers may be stood by. */
+class LossStories {
+
+    /**
+     * Known fault (i): a ContentDirectory loss is counted while the favourites are being browsed, and the browse ends
+     * before the hub has told the loss. Red on 64199f9b: the new list is stood by.
+     */
+    @Test
+    void aListBrowsedAcrossAGapIsNotStoodBy() {
+        assertThat(aGapWhileTheFavouritesAreBrowsed().fault).isNull();
+    }
+
+    /**
+     * Known fault (j): a loss of the list is counted, a browse begun after the count makes up for it, and only then is
+     * the loss told. Red on c7d332b0: the changed favourite is stood by.
+     */
+    @Test
+    void aListBrowsedBeforeItsLossIsToldIsNotStoodBy() {
+        assertThat(aBrowseAheadOfTheTelling().fault).isNull();
+    }
+
+    static Run aBrowseAheadOfTheTelling() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            world.secondFavourite = false;
+            run.pass(700, false);
+            World.Speaker anchor = world.speaker(run.anchor());
+            World.Speaker playing = world.speaker(anchor.number == 1 ? 2 : 1);
+            playing.media = World.Media.QUEUE_FAV;
+            world.changed(playing, Oracle.Svc.AV, true);
+            run.pass(700, false);
+            world.secondFavourite = true;
+            world.log("story: an event of the list is missed; the list is browsed before the listeners are told");
+            gap(world, anchor, Oracle.Svc.CD);
+            run.service.favourites.request();
+            aheadOfTheListeners(run);
+            run.pass(60, false);
+        });
+    }
+
+    /**
+     * The same window for the grouping: the count of players found is read, and a browse's report says it, before the
+     * loss is told. Red on c7d332b0.
+     */
+    @Test
+    void aGroupingReadBeforeItsLossIsToldIsNotStoodBy() {
+        AtomicReference<HomeState> was = new AtomicReference<>();
+        AtomicReference<HomeState> said = new AtomicReference<>();
+        aGroupingReadAheadOfTheTelling(was, said);
+        assertThat(said.get().unknown().names().contains("playersFound")
+            || said.get().playersFound() == was.get().playersFound())
+            .as("playersFound was %s and is said as known to be %s", was.get().playersFound(),
+                said.get().playersFound())
+            .isTrue();
+    }
+
+    static Run aGroupingReadAheadOfTheTelling(AtomicReference<HomeState> was, AtomicReference<HomeState> said) {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            was.set((HomeState) run.published("household/home"));
+            World.Speaker anchor = world.speaker(run.anchor());
+            world.speaker(anchor.number == 1 ? 2 : 1).listed = false;
+            world.log("story: a player leaves and the event of it is missed; all is read before the telling");
+            gap(world, anchor, Oracle.Svc.ZGT);
+            aheadOfTheListeners(run);
+            run.service.favourites.request();
+            aheadOfTheListeners(run);
+            said.set((HomeState) run.published("household/home"));
+            run.pass(60, false);
+        });
+    }
+
+    /** An event of this subscription is missed: the next one to arrive shows the gap. */
+    private static void gap(World world, World.Speaker speaker, Oracle.Svc svc) {
+        world.wire.removeIf(n -> n.key().svc() == svc);
+        speaker.subs.stream().filter(sub -> sub.svc == svc).forEach(sub -> sub.seq += 3);
+        world.changed(speaker, svc, true);
+        while (world.wire.stream().anyMatch(n -> n.key().svc() == svc)) {
+            world.deliver(0, false, false);
+        }
+    }
+
+    private static void aheadOfTheListeners(Run run) {
+        while (run.loop.runAheadOfTheListeners()) {
+            run.world().log("story: ran ahead of the listeners");
+        }
+    }
+
+    static Run aGapWhileTheFavouritesAreBrowsed() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            world.secondFavourite = false;
+            run.pass(700, false);
+            World.Speaker anchor = world.speaker(run.anchor());
+            World.Speaker playing = world.speaker(anchor.number == 1 ? 2 : 1);
+            playing.media = World.Media.QUEUE_FAV;
+            world.changed(playing, Oracle.Svc.AV, true);
+            run.pass(700, false);
+            AtomicBoolean once = new AtomicBoolean();
+            run.at(where -> {
+                if (where.startsWith("sent Browse") && once.compareAndSet(false, true)) {
+                    world.log("story: an event of the list is missed while it is browsed");
+                    anchor.subs.stream().filter(sub -> sub.svc == Oracle.Svc.CD).forEach(sub -> sub.seq += 3);
+                    world.changed(anchor, Oracle.Svc.CD, true);
+                    world.wire.stream().filter(n -> n.key().svc() == Oracle.Svc.CD).toList()
+                        .forEach(n -> world.deliver(0, false, false));
+                }
+            });
+            world.secondFavourite = true;
+            world.changed(anchor, Oracle.Svc.CD, true);
+            world.deliver(0, false, false);
+            run.pass(60, false);
+        });
+    }
+}
