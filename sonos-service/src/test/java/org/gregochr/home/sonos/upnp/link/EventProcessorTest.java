@@ -98,6 +98,34 @@ class EventProcessorTest {
     }
 
     @Test
+    void theWordsOfASubscriptionThatIsNotLiveAsTheyAreAppliedGiveValuesAndAreNotStoodBy() {
+        Sources sources = new Sources(hub, new TopologyCache(topology -> { }));
+        sources.liveness(key -> false);
+        EventProcessor lapsed = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied, told,
+            sources, fullReads::add);
+
+        List<PlayerReport> old = new ArrayList<>();
+        hub.add(new DeviceListener() {
+            @Override
+            public void topologyChanged(Topology topology) {
+            }
+
+            @Override
+            public void playerReport(PlayerId player, PlayerReport report) {
+            }
+
+            @Override
+            public void oldPlayerReport(PlayerId player, PlayerReport report) {
+                old.add(report);
+            }
+        });
+
+        lapsed.handle(AV, event(Fixtures.text("propertyset/propertyset-lastchange.xml")));
+
+        assertThat(old).hasSize(1);
+    }
+
+    @Test
     void anEventWithNoLastChangeDoesNothing() {
         processor.handle(AV, event(propertySet("Other", "x")));
         assertThat(reports).isEmpty();

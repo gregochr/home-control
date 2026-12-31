@@ -78,8 +78,8 @@ final class FullReads {
                 return;
             }
             told.update(player, report.get());
-            // looked at once the answers are noted, as for the grouping (readTopology)
-            apply(key, losses, certain && sources.live(key), report.get());
+            // certain says how the read began; whether it may restore now is looked at as it does (Sources.restore)
+            apply(key, losses, certain, report.get());
         }
     }
 
