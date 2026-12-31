@@ -941,6 +941,9 @@ final class Run {
         boolean queue = uri != null && uri.startsWith("x-rincon-queue:");
         Oracle.Verdict media = shared.and(uri == null || queue && (!oracle.originHeard.containsKey(c)
             || oracle.originLost.contains(c)) ? Oracle.Verdict.UNKNOWN : Oracle.Verdict.KNOWN);
+        if (queue && oracle.originRaced.contains(c)) {
+            media = shared.and(Oracle.Verdict.either("queue named as its player became usable"));
+        }
         if (queue && oracle.originDoubted.contains(c)) {
             media = media.and(Oracle.Verdict.either("queue's origin after a dropped change"));
         }

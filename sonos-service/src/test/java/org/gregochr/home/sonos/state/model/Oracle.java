@@ -120,6 +120,12 @@ final class Oracle {
     final Map<Integer, Boolean> originHeard = new HashMap<>();
     final Set<Integer> originLost = new java.util.HashSet<>();
     final Set<Integer> originDoubted = new java.util.HashSet<>();
+    /**
+     * A NOTIFY named the queue's source while its player was not usable, and the player was usable once the NOTIFY had
+     * been dealt with: the table asks "as an event is applied", which falls between the two and is not seen here.
+     */
+    final Set<Integer> originRaced = new java.util.HashSet<>();
+    private final Set<Integer> namedWhileUnusable = new java.util.HashSet<>();
     boolean favouritesRead;
     /**
      * A full queue has dropped a change of the grouping, and none has been told since the queue could hold one again.
@@ -183,6 +189,7 @@ final class Oracle {
         lose(source(key.svc(), key.player()), why);
         if (key.svc() == Svc.AV) {
             originLost.add(key.player());
+            originRaced.remove(key.player());
         }
     }
 
@@ -381,8 +388,13 @@ final class Oracle {
             // queue's source included: that waits for the next event a usable player names it by
             if (usable(key.player())) {
                 loaded(key.player(), event);
-            } else if (event.uri() != null) {
-                heardUri.put(key.player(), event.uri());
+            } else {
+                if (event.uri() != null) {
+                    heardUri.put(key.player(), event.uri());
+                }
+                if (event.enqueued() != null) {
+                    namedWhileUnusable.add(key.player());
+                }
             }
             // "an event names it only if nothing of what plays was lost from the event's arrival to its telling", and
             // one that lands on a lost source may be told after a read has made up for that loss: then it does not
@@ -407,6 +419,7 @@ final class Oracle {
             originHeard.put(player, true);
             originLost.remove(player);
             originDoubted.remove(player);
+            originRaced.remove(player);
         }
     }
 
@@ -522,7 +535,10 @@ final class Oracle {
     private final List<Waiting> waiting = new ArrayList<>();
 
     private boolean usable(int player) {
-        return !offline.contains(player) && !refusing.contains(player);
+        // one that left the grouping is "asleep or gone" until a check of it has been answered, whatever a read of it
+        // answers meanwhile
+        return !offline.contains(player) && !refusing.contains(player)
+            && !(departed.contains(player) && !contacted.contains(player));
     }
 
     /** The answers of every read ended so far are in. */
@@ -533,6 +549,8 @@ final class Oracle {
             }
         });
         waiting.clear();
+        namedWhileUnusable.stream().filter(this::usable).forEach(originRaced::add);
+        namedWhileUnusable.clear();
     }
 
     // ---- players -------------------------------------------------------------
@@ -661,6 +679,7 @@ final class Oracle {
             }
         }
         originLost.add(player);
+            originRaced.remove(player);
     }
 
     /** The player is no longer in the household's topology: "asleep or gone". */
@@ -671,6 +690,7 @@ final class Oracle {
         lose(source(Svc.AV, player), "player gone");
         lose(source(Svc.RC, player), "player gone");
         originLost.add(player);
+            originRaced.remove(player);
         contacted.remove(player);
         apiAnswered.remove(player);
         offline.remove(player);
