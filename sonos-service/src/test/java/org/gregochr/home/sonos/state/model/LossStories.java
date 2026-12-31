@@ -3,8 +3,12 @@ package org.gregochr.home.sonos.state.model;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 import org.gregochr.home.sonos.room.HomeState;
 import org.gregochr.home.sonos.room.RoomState;
@@ -89,17 +93,34 @@ class LossStories {
      */
     @Test
     void aFirstEventAppliedAfterItsLeaseHasEndedRestoresNothing() {
-        assertThat(aFirstEventAfterTheLease(true).fault).isNull();
-        assertThat(aFirstEventAfterTheLease(false).fault).isNull();
+        assertThat(aFirstEventAfterTheLease(true, false).fault).isNull();
+        assertThat(aFirstEventAfterTheLease(false, false).fault).isNull();
     }
 
-    static Run aFirstEventAfterTheLease(boolean slept) {
+    /**
+     * The second half of (k): a grouping read after the lease has ended brings a changed grouping, which is not to be
+     * stood by.
+     */
+    @Test
+    void aGroupingReadAfterTheLeaseStandsByNoChange() {
+        assertThat(aFirstEventAfterTheLease(true, true).fault).isNull();
+        assertThat(aFirstEventAfterTheLease(false, true).fault).isNull();
+    }
+
+    static Run aFirstEventAfterTheLease(boolean slept, boolean regrouped) {
         return Run.story(1, run -> {
             run.pass(700, false);
             World world = run.world();
             world.log("story: restarted, subscribed, and the first events still on their way");
             run.restart();
-            run.elapse(Duration.ofSeconds(3), false);
+            // every grant is in before the clocks move, in whatever order the service asks for them
+            for (int i = 0; i < 5; i++) {
+                run.elapse(Duration.ofSeconds(1), false);
+                run.drain();
+            }
+            assertThat(world.wire).anyMatch(n -> n.key().svc() == Oracle.Svc.ZGT);
+            // what is stood by before the clocks move is what may stay so until a probe
+            run.judge.judge(false);
             if (slept) {
                 run.loop.suspend(Loop.PAST_A_LEASE);
             } else {
@@ -108,11 +129,34 @@ class LossStories {
             world.streaks().clear();
             run.judge.clocksJumped();
             run.oracle.clocksJumped();
-            world.log("story: the leases have ended, and the first events arrive before the next probe");
-            run.deliverAll();
+            world.log("story: the leases have ended; the events arrive before the next probe, the grouping's among them");
+            if (regrouped) {
+                World.Speaker member = world.speaker(2);
+                member.leader = 1;
+            }
+            // the grouping is read on purpose, not only if a first event happens to be held
+            world.topologyChanged();
+            // the grouping's first, so that its read is made before anything else is heard; then the rest, each in
+            // one order whatever order the service subscribed in
+            deliverInOrder(world, n -> n.key().svc() == Oracle.Svc.ZGT);
+            run.drain();
+            run.judge.judge(false);
+            deliverInOrder(world, n -> true);
             run.drain();
             run.judge.judge(false);
         });
+    }
+
+    private static void deliverInOrder(World world, Predicate<World.Notify> which) {
+        List<World.Notify> first = new ArrayList<>(world.wire.stream().filter(which).toList());
+        first.sort(Comparator.comparing((World.Notify n) -> n.key().player()).thenComparing(n -> n.key().svc()));
+        List<World.Notify> rest = new ArrayList<>(world.wire.stream().filter(which.negate()).toList());
+        world.wire.clear();
+        world.wire.addAll(first);
+        world.wire.addAll(rest);
+        for (int i = first.size(); i > 0; i--) {
+            world.deliver(0, false, false);
+        }
     }
 
     /** An event of this subscription is missed: the next one to arrive shows the gap. */

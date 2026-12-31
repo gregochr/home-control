@@ -73,6 +73,9 @@ final class Claims {
     /** A restarted service has found nothing yet. */
     void restarted() {
         firstMedia.clear();
+        // what the old service said is not the new one's word, and its art ids were its own
+        last.clear();
+        beforeTheJump.clear();
     }
 
     boolean firstReported(String mediaKey) {

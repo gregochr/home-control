@@ -76,6 +76,8 @@ final class Oracle {
         String token;
         String sid;
         long leaseEnd;
+        /** The clocks went past this lease: it vouches for nothing, whether or not that has been noticed. */
+        boolean jumped;
         long grantedAt;
         long grantedStamp;
         long nextSeq;
@@ -305,6 +307,9 @@ final class Oracle {
             return Verdict.UNKNOWN;
         }
         long time = now.getAsLong();
+        if (sub.jumped) {
+            return Verdict.UNKNOWN;
+        }
         if (time > sub.leaseEnd) {
             return time > sub.leaseEnd + EXPIRY_NOTICED ? Verdict.UNKNOWN
                 : Verdict.either("lease just run out, not yet noticed");
@@ -352,7 +357,11 @@ final class Oracle {
     void clocksJumped() {
         jumpedNanos = now.getAsLong();
         // all have ended, and are noticed from now: the probe could not run while the host slept
-        subs.values().forEach(sub -> sub.leaseEnd = jumpedNanos - 1);
+        subs.values().forEach(sub -> {
+            sub.leaseEnd = jumpedNanos - 1;
+            // what was stood by before may stay until a probe (Claims); nothing read or heard since vouches
+            sub.jumped = true;
+        });
     }
 
     /** The subscriptions whose last SUBSCRIBE was refused and which have had no grant since. */
@@ -379,6 +388,7 @@ final class Oracle {
             return;
         }
         boolean late = now.getAsLong() > sub.leaseEnd;
+        sub.jumped = false;
         sub.leaseEnd = sentAt + leaseSeconds * SECOND;
         if (late) {
             lose(key, "renewed after the lease's end");
