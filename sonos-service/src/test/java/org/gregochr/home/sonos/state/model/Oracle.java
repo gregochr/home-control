@@ -377,7 +377,13 @@ final class Oracle {
             return;
         }
         if (key.svc() == Svc.AV) {
-            loaded(key.player(), event);
+            // ADR-0045: any event of a player that is not usable gives its values and vouches for nothing, the
+            // queue's source included: that waits for the next event a usable player names it by
+            if (usable(key.player())) {
+                loaded(key.player(), event);
+            } else if (event.uri() != null) {
+                heardUri.put(key.player(), event.uri());
+            }
             // "an event names it only if nothing of what plays was lost from the event's arrival to its telling", and
             // one that lands on a lost source may be told after a read has made up for that loss: then it does not
             if (seq != 0 && event.enqueued() != null && !source(Svc.AV, key.player()).heard()) {
