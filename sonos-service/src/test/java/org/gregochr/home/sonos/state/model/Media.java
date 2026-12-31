@@ -36,7 +36,6 @@ final class Media {
             movedOn.add(player);
         }
         oracle.heardUri.put(player, uri);
-        words.merge(player, 1L, Long::sum);
         foundLoaded.removeIf(key -> !oracle.heardUri.containsValue(key));
     }
 
@@ -46,13 +45,6 @@ final class Media {
         }
         return untaken.contains(player) ? "an event the model did not take may have moved the player on"
             : "another player was found loaded with the stream";
-    }
-
-    private final java.util.Map<Integer, Long> words = new java.util.HashMap<>();
-
-    /** How many words naming what a player is loaded with have been taken. */
-    long words(int player) {
-        return words.getOrDefault(player, 0L);
     }
 
     /** Whether the title of the stream this player is loaded with is known, as far as the run's start goes. */

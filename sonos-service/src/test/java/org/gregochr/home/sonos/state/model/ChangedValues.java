@@ -38,6 +38,7 @@ final class ChangedValues implements DeviceReports {
     @Override
     public void report(ResourceId resource, ReportsOnline reported) {
         reports.report(resource, reported);
+        run.judge.reported(resource.path(), (Record) reported);
         run.history.add(java.util.Map.entry(resource.path(), reported));
         if (reported instanceof RoomState now) {
             room(resource.path().substring(resource.path().indexOf('/') + 1), now);

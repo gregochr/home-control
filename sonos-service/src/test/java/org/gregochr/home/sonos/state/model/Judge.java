@@ -30,9 +30,13 @@ final class Judge {
         claims.clocksJumped();
     }
 
-    /** Whether the first thing reported of this room, leading itself, was that it is loaded with this. */
-    boolean firstReported(String resource, int leader, String mediaKey) {
-        return claims.firstReported(resource, leader, mediaKey);
+    void reported(String resource, Record state) {
+        claims.noteFirst(resource, state);
+    }
+
+    /** Whether this room was first reported with this stream as one found loaded, untitled. */
+    boolean reportedFound(String resource, String mediaKey) {
+        return claims.reportedFound(resource, mediaKey);
     }
 
     /** A player the service forgets is tracked anew when it is back: its bound starts again. */

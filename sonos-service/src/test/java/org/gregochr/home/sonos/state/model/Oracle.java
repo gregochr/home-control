@@ -172,10 +172,6 @@ final class Oracle {
         notifies.notified(key, token, sid, seq, event);
     }
 
-    long words(int player) {
-        return media.words(player);
-    }
-
     Verdict title(int player) {
         return media.title(player);
     }
