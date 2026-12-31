@@ -291,6 +291,10 @@ final class HueRun implements Waiter, Scheduler {
         if (settling == 1) {
             // something fell into the first pass of the settling and may have broken the bridge again
             bridge.heal();
+            // a change that was never told is for a later full read to bring: the stream drops once, so there is one
+            if (life.stream != null) {
+                bridge.endStream(life.stream, new java.io.IOException("Connection reset"));
+            }
         }
         if (interleaved && !changedLate && oracle.healthyFor(150 * SECOND)) {
             changedLate = true;
