@@ -57,6 +57,7 @@ final class HueOracle {
      * judged as each state is published, since the service comes to rest only once it has said the loss.
      */
     void published(String resource, Record before, Record now) {
+        offlineStandsByNothing(resource, now);
         if (before == null || toldSinceRead || !run.life.correcting()) {
             return;
         }
@@ -68,6 +69,23 @@ final class HueOracle {
                 failNow("CORRECTION-TOLD-AS-KNOWN " + member, resource + "." + member + " " + was + " -> " + is);
             }
         }
+    }
+
+    /** A report that says offline names its lights: a room's and a zone's, and the home's {@code on}. */
+    private void offlineStandsByNothing(String resource, Record state) {
+        if (Boolean.TRUE.equals(component(state, "gone")) || !saysOffline(state)) {
+            return;
+        }
+        for (String member : members(state).contains("tlsFailed") ? List.of("on")
+                : List.of("on", "brightness", "mirek", "activeScene")) {
+            if (!unknownOf(state).contains(member)) {
+                failNow("OFFLINE-STOOD-BY " + member, resource + "." + member + " is stood by beside online: false");
+            }
+        }
+    }
+
+    private static boolean saysOffline(Record state) {
+        return Boolean.FALSE.equals(component(state, "online")) && !unknownOf(state).contains("online");
     }
 
     /**
@@ -132,8 +150,12 @@ final class HueOracle {
                 bridge(entry.getKey(), state, heard);
             } else {
                 expect(state, entry.getKey(), "online", onlineKnown());
+                if (heard && saysOffline(state)) {
+                    ambiguous.merge("counted, not either: offline said while the caught-up stream is held", 1L,
+                        Long::sum);
+                }
                 for (String member : List.of("on", "brightness", "mirek", "activeScene")) {
-                    expect(state, entry.getKey(), member, heard);
+                    expect(state, entry.getKey(), member, heard && !saysOffline(state));
                 }
             }
         }
@@ -187,7 +209,7 @@ final class HueOracle {
         expect(state, resource, "tlsFailed", life.tlsAnswered);
         expect(state, resource, "keyRejected", life.keyAnswered);
         expect(state, resource, "id", life.everRead);
-        expect(state, resource, "on", heard);
+        expect(state, resource, "on", heard && !saysOffline(state));
         expect(state, resource, "unresolved", heard);
     }
 

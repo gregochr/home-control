@@ -14,6 +14,10 @@ final class RoomClaims {
     static final List<String> STOOD_BY_BY_NOBODY = List.of("volume", "muted", "fixedVolume", "playback",
         "source", "track", "favourite", "item", "streamTitle", "art");
 
+    /** What a member takes from its coordinator. */
+    static final List<String> SHARED = List.of("playback", "source", "track", "favourite", "item", "streamTitle",
+        "art");
+
     private final Run run;
     private final Claims claims;
 
@@ -47,8 +51,11 @@ final class RoomClaims {
         expected.put("streamTitle", title(c, uri, media));
         expected.put("art", shared);
         // one rule for every report: an offline or refusing room stands by nothing it plays, whoever leads it
-        if (Judge.unusable(state) && !Boolean.getBoolean("model.pastS7")) {
+        if (Judge.unusable(state)) {
             STOOD_BY_BY_NOBODY.forEach(member -> expected.put(member, Oracle.Verdict.UNKNOWN));
+        }
+        if (run.judge.leaderUnusable(World.roomKey(p), state)) {
+            SHARED.forEach(member -> expected.put(member, Oracle.Verdict.UNKNOWN));
         }
         claims.expect(state, "rooms/" + World.roomKey(p), expected);
     }

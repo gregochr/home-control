@@ -52,17 +52,53 @@ final class Judge {
     /** Holds every report, not only the latest at a quiet point: what is said for a moment is recorded by history. */
     void judgeReports() {
         List<RecordingReports.Report> reports = run.service.reports.reports();
+        boolean news = reportsChecked < reports.size();
         for (; reportsChecked < reports.size(); reportsChecked++) {
             if (run.interleaved && reports.get(reportsChecked).state() instanceof RoomState room && unusable(room)) {
                 stoodByNothing(room);
             }
         }
+        // the rooms' latest reports are of one round: nothing is told between two of them
+        if (news && run.interleaved) {
+            followersTakeNothing();
+        }
+    }
+
+    /** "A group whose coordinator is offline or refusing takes nothing from it", in the same round of reports. */
+    private void followersTakeNothing() {
+        for (World.Speaker speaker : run.world.speakers) {
+            RoomState member = latestRoom(World.roomKey(speaker.number));
+            if (member != null && leaderUnusable(World.roomKey(speaker.number), member)) {
+                takesNothing(World.roomKey(speaker.number), member);
+            }
+        }
+    }
+
+    /** Whether the room follows another whose latest report calls it offline or refusing. */
+    boolean leaderUnusable(String key, RoomState member) {
+        if (member.coordinator() == null || member.coordinator().equals(key)) {
+            return false;
+        }
+        RoomState leader = latestRoom(member.coordinator());
+        return leader != null && unusable(leader);
+    }
+
+    private RoomState latestRoom(String key) {
+        Object state = run.service.reports.latest().get(SonosKinds.room(ResourceKey.of(key)));
+        return state instanceof RoomState room ? room : null;
+    }
+
+    private void takesNothing(String key, RoomState member) {
+        List<String> unknown = member.unknown() == null ? List.of() : member.unknown().names();
+        for (String each : RoomClaims.SHARED) {
+            if (!unknown.contains(each)) {
+                run.fail("TAKEN-FROM-UNUSABLE " + each, key + " takes " + each + " from " + member.coordinator()
+                    + ", offline or refusing: " + unknown + " " + member);
+            }
+        }
     }
 
     private void stoodByNothing(RoomState room) {
-        if (Boolean.getBoolean("model.pastS7")) {
-            return;
-        }
         List<String> unknown = room.unknown() == null ? List.of() : room.unknown().names();
         for (String member : RoomClaims.STOOD_BY_BY_NOBODY) {
             if (!unknown.contains(member)) {
