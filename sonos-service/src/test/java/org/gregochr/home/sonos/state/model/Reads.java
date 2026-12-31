@@ -69,7 +69,9 @@ final class Reads {
     /** Whether an anchor other than the one asked tells the source on a subscription of its own, read once. */
     private boolean toldElsewhere(Oracle.Key asked) {
         Integer anchor = oracle.anchor(asked.svc());
-        if (anchor == null || anchor == asked.player()) {
+        // an anchor that is offline or refusing tells nothing: "on the anchor's subscription ... offline, refusing"
+        if (anchor == null || anchor == asked.player() || oracle.offline.contains(anchor)
+                || oracle.refusing.contains(anchor)) {
             return false;
         }
         Oracle.Key key = new Oracle.Key(anchor, asked.svc());

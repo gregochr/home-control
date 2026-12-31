@@ -74,17 +74,23 @@ final class HomeClaims {
      */
     private Oracle.Verdict eventsSilent() {
         Oracle oracle = run.oracle;
-        // the household's two are held on the anchor's behalf, and an offline player is no anchor: the link drops
-        // them without a word to it
-        boolean held = oracle.subs.keySet().stream().anyMatch(key -> oracle.named.get().contains(key.player())
-            && (key.svc() == Oracle.Svc.AV || key.svc() == Oracle.Svc.RC || !oracle.offline.contains(key.player())));
-        if (!oracle.eventing || held) {
+        List<Integer> holders = oracle.subs.keySet().stream().map(Oracle.Key::player)
+            .filter(oracle.named.get()::contains).toList();
+        if (!oracle.eventing || holders.stream().anyMatch(this::usable)) {
             return Oracle.Verdict.KNOWN;
+        }
+        // the link drops an unusable player's subscriptions without a word to it, so the speaker still holds them
+        if (!holders.isEmpty()) {
+            return Oracle.Verdict.either("held, as far as the speakers know, only by offline or refusing players");
         }
         boolean retrying = oracle.refusedSubscribe.stream()
             .anyMatch(key -> oracle.named.get().contains(key.player()));
         return retrying ? Oracle.Verdict.either("no subscription held, a refused one is to be tried again")
             : Oracle.Verdict.UNKNOWN;
+    }
+
+    private boolean usable(int player) {
+        return !run.oracle.offline.contains(player) && !run.oracle.refusing.contains(player);
     }
 
     /** Each player of the grouping the service holds, and who leads it. */
