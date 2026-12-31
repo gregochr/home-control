@@ -151,6 +151,7 @@ final class Run {
         Oracle fresh = new Oracle(loop::nanos);
         oracle = fresh;
         world.restarted(fresh);
+        judge.restarted();
         Wiring.start(this);
     }
 

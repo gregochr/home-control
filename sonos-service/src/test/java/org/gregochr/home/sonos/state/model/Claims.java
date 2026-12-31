@@ -27,6 +27,7 @@ final class Claims {
 
     void expect(Record state, String resource, Map<String, Oracle.Verdict> expected) {
         last.put(resource, state);
+        noteFirst(resource, state);
         List<String> unknown = unknownOf(state);
         List<String> members = java.util.Arrays.stream(state.getClass().getRecordComponents())
             .map(java.lang.reflect.RecordComponent::getName).toList();
@@ -53,6 +54,29 @@ final class Claims {
         } else if (verdict.label() == Oracle.Label.UNKNOWN && !named) {
             run.fail("KNOWN-ON-DEAD " + member, resource + "." + member + " is stood by; " + unknown + why(resource));
         }
+    }
+
+    /** The media key each room that led itself was first reported with. */
+    private final Map<String, Object> firstMedia = new java.util.HashMap<>();
+
+    private void noteFirst(String resource, Record state) {
+        if (!resource.startsWith("rooms/")) {
+            return;
+        }
+        Object media = Judge.component(state, component(state, "mediaKey"));
+        Object leader = Judge.component(state, component(state, "coordinator"));
+        if (media != null && resource.equals("rooms/" + leader)) {
+            firstMedia.putIfAbsent(resource, media);
+        }
+    }
+
+    /** A restarted service has found nothing yet. */
+    void restarted() {
+        firstMedia.clear();
+    }
+
+    boolean firstReported(String mediaKey) {
+        return firstMedia.containsValue(mediaKey);
     }
 
     /** What each resource said as the clocks jumped. */

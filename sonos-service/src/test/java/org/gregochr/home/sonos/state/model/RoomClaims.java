@@ -129,24 +129,11 @@ final class RoomClaims {
         if (run.droppedAt >= 0 && title.label() == Oracle.Label.KNOWN) {
             title = Oracle.Verdict.either("a dropped report may have been the player's first word");
         }
-        // "already loaded" is what the service's first word of a player found: words that reached it and were not taken
-        // (a read thrown away) are none, and the model cannot tell those from the rest
-        if (title.label() == Oracle.Label.KNOWN && mediaKey != null && foundByTheService().contains(mediaKey)) {
-            title = Oracle.Verdict.either("the service's first word of a player was this stream");
+        // "already loaded" is what the service's first word of a player found, and words that reached the model are not
+        // always words it took: what it first REPORTED a player loaded with is what it found
+        if (title.label() == Oracle.Label.KNOWN && mediaKey != null && run.judge.firstReported(mediaKey)) {
+            title = Oracle.Verdict.either("the service first reported a player loaded with this stream");
         }
         return live ? media.and(title) : media;
-    }
-
-    private java.util.Set<?> foundByTheService() {
-        try {
-            java.lang.reflect.Field players = run.service.states.getClass().getDeclaredField("players");
-            players.setAccessible(true);
-            Object heard = players.get(run.service.states);
-            java.lang.reflect.Method found = heard.getClass().getDeclaredMethod("foundLoaded");
-            found.setAccessible(true);
-            return (java.util.Set<?>) found.invoke(heard);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }
