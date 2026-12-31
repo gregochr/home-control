@@ -42,8 +42,11 @@ final class ReadAgain {
         this.longest = longest;
     }
 
-    /** An event was applied while the read was under way. */
-    void overtaken(LinkKey key) {
+    /**
+     * A read is wanted shortly, though none has failed: an event was applied while one was under way, or a loss was
+     * counted that nothing else may make up for.
+     */
+    void soon(LinkKey key) {
         ask(key, shortest);
     }
 

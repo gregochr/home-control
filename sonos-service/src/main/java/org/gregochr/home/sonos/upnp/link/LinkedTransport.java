@@ -43,7 +43,7 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
     private final Supplier<HouseholdStatus> household;
     private final Supplier<DeviceStatus> status;
     private volatile Predicate<Object> countedLost = source -> false;
-    private volatile Runnable beforeAGrouping = () -> { };
+    private volatile Consumer<PlayerId> beforeAGrouping = from -> { };
 
     LinkedTransport(SonosCalls calls, PlayerHealth health, TopologyCache cache, ListenerHub hub,
                     Consumer<LinkKey> refresh, Runnable topologyTrigger, Supplier<Optional<PlayerId>> anchor,
@@ -66,9 +66,10 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
 
     /**
      * Says what to look at as a grouping is read, whoever reads it: as the call is made, and again before what it
-     * brought is published. It is run on the reader's thread, which may hold a command's locks and none of the link's.
+     * brought is published, with the player read from. It is run on the reader's thread, which may hold a command's
+     * locks and none of the link's.
      */
-    void looksBeforeAGrouping(Runnable look) {
+    void looksBeforeAGrouping(Consumer<PlayerId> look) {
         this.beforeAGrouping = look;
     }
 
@@ -87,12 +88,12 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
      * @return the topology, numbered, or why there is none
      */
     CallResult<Topology> readTopology(PlayerId from, Deadline deadline, long seq) {
-        beforeAGrouping.run();
+        beforeAGrouping.accept(from);
         CallResult<Topology> result = tracked(from, () -> calls.readTopology(from, deadline));
         if (result instanceof CallResult.Ok<Topology> ok) {
             Topology numbered = ok.value().withReadSeq(seq);
             // again, ahead of the publish: what was live as the call was made may not be by now
-            beforeAGrouping.run();
+            beforeAGrouping.accept(from);
             cache.offer(numbered);
             return new CallResult.Ok<>(numbered);
         }

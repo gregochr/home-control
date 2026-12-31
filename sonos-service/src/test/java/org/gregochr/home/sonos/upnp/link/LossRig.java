@@ -176,6 +176,12 @@ final class LossRig implements AutoCloseable {
 
     /** The same over a speaker that says from the start what {@code script} then gives it to say. */
     LossRig(Duration callTimeout, Consumer<FakeSpeaker> script) {
+        this(callTimeout, script, clock -> { });
+    }
+
+    /** The same with its clock set up before anything is timed on it: a ticker coupled, say. */
+    LossRig(Duration callTimeout, Consumer<FakeSpeaker> script, Consumer<ManualClock> timed) {
+        timed.accept(clock);
         LossSpeaker.answers(speaker, "1", 20);
         LossSpeaker.grants(speaker, "uuid:FAKE-SID-1");
         script.accept(speaker);

@@ -44,12 +44,12 @@ class ReadAgainTest {
     void oneAskWaitsForEachSource() {
         again.failed(AV);
         again.failed(AV);
-        again.overtaken(AV);
+        again.soon(AV);
         again.failed(RC);
 
         assertThat(due).hasSize(2);
         due.remove().run();
-        again.overtaken(AV);
+        again.soon(AV);
         assertThat(due).hasSize(2);
         assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 1L, 1L);
     }
@@ -61,7 +61,7 @@ class ReadAgainTest {
         again.failed(AV);
         Runnable long2 = due.remove();
 
-        again.overtaken(AV);
+        again.soon(AV);
         due.remove().run();
         long2.run();
 
@@ -111,7 +111,7 @@ class ReadAgainTest {
 
     @Test
     void aFailureWhileAnOvertakenReadWaitsAddsNoAskAndTheNextOneWaitsTwiceAsLong() {
-        again.overtaken(AV);
+        again.soon(AV);
 
         again.failed(AV);
 

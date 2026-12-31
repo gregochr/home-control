@@ -9,8 +9,10 @@ import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.room.RoomState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -59,6 +61,48 @@ class LeaseEndedBeforeTheSweepTest {
     private long subscribes() {
         return rig.speaker.requests().stream().filter(request -> request.method().equals("SUBSCRIBE")
             && request.headers().containsKey("callback")).count();
+    }
+
+    /** A later event says only what changed, so nothing but its subscription says whether it may be stood by. */
+    @Test
+    void aLaterEventAppliedAfterTheLeaseEndedIsNeverSaidAsKnownUntilTheNextSubscription() {
+        sendsFirstEvents();
+        rig.gate.drain();
+        assertThat(rig.room().unknown().names()).doesNotContain("playback", "volume");
+        long now = rig.clock.ticker().getAsLong();
+        rig.clock.tickWith(() -> now);
+        rig.clock.jumpTo(rig.clock.instant().plus(PAST_THE_LEASE));
+        int reports = rig.sink.reports().size();
+
+        assertThat(LossSpeaker.sendsVolume(rig.speaker, rig.link.eventPort(), 1, 44)).isEqualTo(200);
+        String paused = LossSpeaker.playingFrom("x-rincon-queue:paused").replace("PLAYING", "PAUSED_PLAYBACK");
+        assertThat(LossSpeaker.post(rig.speaker, rig.link.eventPort(), EventService.AV_TRANSPORT, "uuid:FAKE-SID-1",
+            1, paused.length(), paused)).isEqualTo(200);
+        Eventually.await("the events to be handed over", rig.link::listenerIdle);
+        rig.gate.drain();
+
+        assertThat(rig.room().volume()).isEqualTo(44);
+        assertThat(rig.room().playback()).isEqualTo("PAUSED");
+        assertThat(rig.sink.reports().subList(reports, rig.sink.reports().size()))
+            .extracting(report -> report.state())
+            .filteredOn(RoomState.class::isInstance)
+            .map(RoomState.class::cast)
+            .filteredOn(room -> Integer.valueOf(44).equals(room.volume()))
+            .isNotEmpty()
+            .allSatisfy(room -> assertThat(room.unknown().names()).contains("volume"));
+        assertThat(rig.sink.reports().subList(reports, rig.sink.reports().size()))
+            .extracting(report -> report.state())
+            .filteredOn(RoomState.class::isInstance)
+            .map(RoomState.class::cast)
+            .filteredOn(room -> "PAUSED".equals(room.playback()))
+            .isNotEmpty()
+            .allSatisfy(room -> assertThat(room.unknown().names()).contains("playback"));
+
+        rig.advance(Duration.ofMinutes(2));
+        sendsFirstEvents();
+        rig.gate.drain();
+
+        assertThat(rig.room().unknown().names()).doesNotContain("playback", "volume");
     }
 
     @ParameterizedTest

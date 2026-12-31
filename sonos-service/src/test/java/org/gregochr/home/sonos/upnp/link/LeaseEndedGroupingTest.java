@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -51,11 +52,15 @@ class LeaseEndedGroupingTest {
 
     /** A speaker sends the first events, and what the household says is then stood by. */
     private void knowsTheGrouping() {
-        rig = new LossRig();
+        rig = coupled(speaker -> { });
         sendsFirstEvents(EnumSet.allOf(EventService.class));
         assertThat(rig.home().playersFound()).isEqualTo(1);
         assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
         assertThat(rig.room().unknown().names()).doesNotContain("coordinator", "members");
+    }
+
+    private static LossRig coupled(Consumer<FakeSpeaker> script) {
+        return new LossRig(Duration.ofSeconds(3), script, clock -> clock.coupleTicker(new ManualTicker()));
     }
 
     private void sendsFirstEvents(EnumSet<EventService> services) {
@@ -66,8 +71,6 @@ class LeaseEndedGroupingTest {
 
     /** The wall clock passes the end of every lease, with no timer run. */
     private void lapse() {
-        long now = rig.clock.ticker().getAsLong();
-        rig.clock.tickWith(() -> now);
         rig.clock.jumpTo(rig.clock.instant().plus(Duration.ofHours(1)));
     }
 
@@ -149,6 +152,47 @@ class LeaseEndedGroupingTest {
         assertThat(rig.home().unknown().names()).contains("playersFound");
     }
 
+    /**
+     * With its one player offline there is no anchor, and no subscription speaks for a grouping already being read.
+     */
+    @Test
+    void aGroupingReadThatEndsAfterNobodyIsLeftIsNotStoodByThoughNoSubscriptionHasGone() throws InterruptedException {
+        knowsTheGrouping();
+        CountDownLatch answer = rig.speaker.gate();
+        rig.speaker.always("GetZoneGroupState", new FakeSpeaker.Held(answer,
+            new FakeSpeaker.Answer(200, aSecondPlayer())));
+        long before = requests("GetZoneGroupState");
+        CompletableFuture<CallResult<Topology>> read = new CompletableFuture<>();
+        Thread reader = Thread.ofPlatform().start(() -> read.complete(command()));
+        Eventually.await("the read to be asked", () -> requests("GetZoneGroupState") > before);
+        rig.gate.holdAfter(0);
+        rig.link.householdChanged();
+        rig.gate.assertHeld(1);
+        rig.speaker.always("GetVolume", new FakeSpeaker.Reset());
+        // the failing call starts after the read, so that the read's answer says nothing of the player's health
+        rig.clock.advance(Duration.ofSeconds(1));
+        assertThat(rig.link.transport().volume(FakeIds.player(1),
+            Deadline.after(rig.clock.ticker(), TestPatience.NETWORK))).isInstanceOf(CallResult.Unreachable.class);
+
+        answer.countDown();
+        reader.join(TestPatience.NETWORK.toMillis());
+        assertThat(reader.isAlive()).isFalse();
+        rig.states.statusChanged(FakeIds.player(1));
+
+        assertThat(rig.home().playersFound()).isEqualTo(2);
+        assertThat(rig.home().unknown().names()).contains("playersFound");
+        assertThat(rig.room().unknown().names()).contains("coordinator", "members");
+
+        rig.speaker.always("GetVolume", new FakeSpeaker.Answer(200, Fixtures.text("soap/volume.xml")));
+        // answered again before the hub goes on, or the checks of a half-answering player never end on a stopped clock
+        LossSpeaker.answers(rig.speaker, "1", 20);
+        rig.speaker.answer("GetZoneGroupState", aSecondPlayer());
+        // the player is back by the time the listeners go on, and the anchor's subscription still speaks
+        rig.gate.runNext();
+
+        assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
+    }
+
     /** The same for the list of favourites, which the browse its event asks for brings. */
     @Test
     void aListBrowsedAfterTheLeaseEndedIsNotStoodBy() {
@@ -191,11 +235,17 @@ class LeaseEndedGroupingTest {
         assertThat(read.join()).isInstanceOf(CallResult.Ok.class);
         assertThat(rig.home().playersFound()).isEqualTo(2);
         assertThat(rig.home().unknown().names()).contains("playersFound");
+
+        // the subscription is live again, so nothing would sweep it: the loss that was counted asks for itself
+        rig.advance(Duration.ofSeconds(2));
+
+        assertThat(rig.home().unknown().names()).doesNotContain("playersFound");
+        assertThat(rig.room().unknown().names()).doesNotContain("coordinator", "members");
     }
 
     @Test
     void aReadBeforeTheFirstGrantCountsNoLossAndAsksNothingMore() {
-        rig = new LossRig(Duration.ofSeconds(3), speaker -> LossSpeaker.subscriptions(speaker,
+        rig = coupled(speaker -> LossSpeaker.subscriptions(speaker,
             new FakeSpeaker.Answer(500, "", Map.of())));
         AtomicInteger lost = new AtomicInteger();
         rig.link.transport().addListener(new DeviceListener() {
@@ -221,5 +271,22 @@ class LeaseEndedGroupingTest {
         assertThat(lost).hasValue(0);
         assertThat(requests("GetZoneGroupState")).isEqualTo(reads + 1);
         assertThat(rig.speaker.requests()).hasSize(requests + 1);
+        rig.advance(Duration.ofSeconds(30));
+        assertThat(requests("GetZoneGroupState")).as("and none of it asked for later").isEqualTo(reads + 1);
+    }
+
+    /** A loss counted here is asked for once. With no subscription to answer it, that is the end of it. */
+    @Test
+    void theOneAskOfALossFindsNoSubscriptionAndAsksNoMore() {
+        knowsTheGrouping();
+        LossSpeaker.subscriptions(rig.speaker, new FakeSpeaker.Answer(500, "", Map.of()));
+        long reads = requests("GetZoneGroupState");
+        lapse();
+
+        command();
+        rig.advance(Duration.ofSeconds(30));
+
+        assertThat(requests("GetZoneGroupState")).as("the command's, and the one ask").isEqualTo(reads + 2);
+        assertThat(rig.home().unknown().names()).contains("playersFound");
     }
 }
