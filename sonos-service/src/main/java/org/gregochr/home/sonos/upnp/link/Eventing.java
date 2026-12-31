@@ -181,8 +181,8 @@ final class Eventing {
         }
 
         @Override
-        public void lost(LinkKey key) {
-            sources.lost(key);
+        public long lost(LinkKey key) {
+            return sources.lost(key);
         }
 
         @Override

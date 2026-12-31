@@ -109,8 +109,8 @@ class SourceRowsReadTest {
     void restoredByTheFirstEventOfASubscriptionAndNotByAnOrdinaryOne() {
         Lane lane = lane(av);
 
-        lane.offer(event(0));
-        lane.offer(event(1));
+        lane.offer(lane.stamped(event(0)));
+        lane.offer(lane.stamped(event(1)));
 
         assertThat(rig.heard.marks).containsExactly("read AV_TRANSPORT");
         assertThat(rig.heard.reports).hasSize(2);
@@ -119,13 +119,13 @@ class SourceRowsReadTest {
     @Test
     void lostByASequenceGapButNotByADuplicateOrAnOldOne() {
         Lane lane = lane(av);
-        lane.offer(event(0));
-        lane.offer(event(1));
-        lane.offer(event(1));
-        lane.offer(event(0));
+        lane.offer(lane.stamped(event(0)));
+        lane.offer(lane.stamped(event(1)));
+        lane.offer(lane.stamped(event(1)));
+        lane.offer(lane.stamped(event(0)));
         assertThat(rig.heard.marks).containsExactly("read AV_TRANSPORT");
 
-        lane.offer(event(3));
+        lane.offer(lane.stamped(event(3)));
 
         assertThat(rig.heard.marks).containsExactly("read AV_TRANSPORT", "lost AV_TRANSPORT");
     }
@@ -162,7 +162,7 @@ class SourceRowsReadTest {
         List<Runnable> queued = new ArrayList<>();
         Lane lane = new Lane(10, queued::add, processor.sinkFor(av), false);
         lane.resolve(SID);
-        lane.offer(event(0));
+        lane.offer(lane.stamped(event(0)));
 
         rig.sources.lost(av);
         while (!queued.isEmpty()) {
@@ -179,7 +179,7 @@ class SourceRowsReadTest {
         FullReads asking = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
             TestPatience.SOCKET, LinkRig.atOnce(again::add));
         Lane lane = lane(av);
-        lane.offer(event(0));
+        lane.offer(lane.stamped(event(0)));
         CountDownLatch gate = rig.speaker(1).gate();
         rig.speaker(1).always("GetTransportInfo",
             new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
@@ -188,7 +188,7 @@ class SourceRowsReadTest {
         CompletableFuture<Void> running = CompletableFuture.runAsync(() -> asking.read(av));
         rig.speaker(1).awaitRequest();
 
-        lane.offer(event(1));
+        lane.offer(lane.stamped(event(1)));
         gate.countDown();
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         assertThat(again).containsExactly(av);
@@ -291,7 +291,7 @@ class SourceRowsReadTest {
         CompletableFuture<Void> running = CompletableFuture.runAsync(() -> asking.read(av));
         rig.speaker(1).awaitRequest();
 
-        lane(av).offer(event(0));
+        lane(av).offer(lane(av).stamped(event(0)));
         try (LogCapture log = new LogCapture(FullReads.class)) {
             gate.countDown();
             running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);

@@ -59,7 +59,7 @@ class AdoptOrderTest {
     /** What the renewal's answer does under the lock: the new SID becomes the active one and the lane adopts it. */
     private boolean adoptNewSid() {
         entry.state = new SubState.Active(NEW, TOKEN, lease());
-        return lane.adopt(NEW);
+        return lane.adopt(NEW, -1, -1);
     }
 
     private void deliver(Lane.Event event) {
@@ -95,18 +95,16 @@ class AdoptOrderTest {
     }
 
     @Test
-    void anOverflowOfTheHeldEventsIsAGapSignalledWhenTheDeliveryRuns() {
+    void anOverflowOfTheHeldEventsIsAGapSignalledAsItIsDecided() {
         renewing();
         for (long seq = 0; seq < 16; seq++) {
             deliver(SubHarness.event(NEW, seq));
         }
         assertThat(gaps).hasValue(0);
 
-        Runnable overflowing = book.deliveryOf(TOKEN, SubHarness.event(NEW, 16), silenceChanges::incrementAndGet)
-            .orElseThrow();
-        assertThat(gaps).as("the gap is signalled outside the lock, by the returned delivery").hasValue(0);
-        overflowing.run();
+        book.deliveryOf(TOKEN, SubHarness.event(NEW, 16), silenceChanges::incrementAndGet);
 
+        // counted under the book's lock, so that no adoption can come between the loss and its counting
         assertThat(gaps).hasValue(1);
     }
 
