@@ -115,6 +115,9 @@ final class Wire {
     }
 
     private void disturb(int pick, World.Notify next) {
+        if (world.undisturbed) {
+            return;
+        }
         if (Math.floorMod(pick, 23) == 7) {
             // it comes again later, by then a duplicate and, behind others, an old one
             world.wire.add(next);

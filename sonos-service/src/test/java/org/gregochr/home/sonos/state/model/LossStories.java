@@ -248,7 +248,6 @@ class LossStories {
     void aFavouriteOfAListWhoseLeaseIsOverIsNotStoodBy() {
         Run run = anEventWhileTheListsLeaseIsOver();
         assertThat(run.fault).isNull();
-        assertThat(unknownMembers(run.published("rooms/" + World.roomKey(run.anchor())))).contains("favourite");
     }
 
     static Run anEventWhileTheListsLeaseIsOver() {
@@ -258,7 +257,9 @@ class LossStories {
             World.Speaker anchor = world.speaker(run.anchor());
             anchor.media = World.Media.RADIO_FAV;
             world.log("story: restarted; the list's lease is a short one");
-            anchor.answers.computeIfAbsent(Oracle.Svc.CD, svc -> new ArrayDeque<>()).add(World.Gena.SHORT);
+            // whichever is the anchor after the restart
+            world.speakers.forEach(x -> x.answers.computeIfAbsent(Oracle.Svc.CD, svc -> new ArrayDeque<>())
+                .add(World.Gena.SHORT));
             run.restart();
             for (int i = 0; i < 5; i++) {
                 run.elapse(Duration.ofSeconds(1), false);
@@ -280,6 +281,9 @@ class LossStories {
             run.deliverAll();
             run.drain();
             run.judge.judge(false);
+            // of the room the story played: a restart may have made another the anchor
+            run.expect(unknownMembers(run.published("rooms/" + World.roomKey(anchor.number))).contains("favourite"),
+                "the favourite of a list whose lease is over is not stood by");
         });
     }
 

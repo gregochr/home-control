@@ -171,6 +171,7 @@ final class Run {
     static Run story(long seed, Consumer<String> fromTheStart,
             Consumer<Run> body) {
         Run run = new Run(seed, true, true);
+        run.world.undisturbed = true;
         try {
             run.random = new Random(seed);
             // nothing is drawn: all that happens is what the story does

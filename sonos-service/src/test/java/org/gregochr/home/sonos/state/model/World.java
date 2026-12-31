@@ -37,6 +37,9 @@ final class World {
     /** The address of the stream this service is asked to play. */
     static final String PLAYED = "http://192.0.2.9/played.mp3";
 
+    /** A story's events arrive as sent: which one would be repeated or misnumbered hangs on the order of the work. */
+    boolean undisturbed;
+
 
     /** How the next SUBSCRIBE or renewal of a service is answered. */
     enum Gena { OK, REFUSE, TIMEOUT, TIMEOUT_TWICE, UNREACHABLE, DISABLED, PRECONDITION, NEW_SID, MUTE, SHORT, LATE }
