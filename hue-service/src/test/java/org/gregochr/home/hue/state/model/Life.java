@@ -27,6 +27,8 @@ final class Life {
     boolean requested;
     boolean tlsAnswered;
     boolean keyAnswered;
+    /** Whether a change of the connection has been told: caught up, lost, or online or not. */
+    boolean connectionTold;
     boolean everRead;
 
     /** Starts one of the monitor's background reads, unless one of its name is still going. */

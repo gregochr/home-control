@@ -107,12 +107,10 @@ final class HueOracle {
         });
     }
 
-    private void expect(Record state, String resource, String member, Boolean known) {
+    private void expect(Record state, String resource, String member, boolean known) {
         boolean named = unknownOf(state).contains(member);
         judged++;
-        if (known == null) {
-            ambiguous.merge("online: only a probe has answered, no attempt has ended", 1L, Long::sum);
-        } else if (known && named) {
+        if (known && named) {
             failNow("UNKNOWN-ON-HEALTHY " + member, resource + "." + member + " is named unknown "
                 + unknownOf(state));
         } else if (!known && !named) {
@@ -193,19 +191,16 @@ final class HueOracle {
         }
     }
 
-    /** Null where the table lets either answer stand. */
-    private Boolean onlineKnown() {
-        Life life = run.life;
-        if (life.attemptEnded) {
-            return Boolean.TRUE;
-        }
-        return life.tlsAnswered || life.keyAnswered ? null : Boolean.FALSE;
+    /** "A first attempt to connect has ended, or a change of the connection has been told." */
+    private boolean onlineKnown() {
+        return run.life.attemptEnded || run.life.connectionTold;
     }
 
     private void bridge(String resource, Record state, boolean heard) {
         Life life = run.life;
-        Boolean onlineKnown = onlineKnown();
-        expect(state, resource, "online", onlineKnown);
+        // "the home's also not while the bridge is usable and not yet read": a stream held and nothing refused
+        boolean unread = !life.everRead && life.stream != null && life.stream.open();
+        expect(state, resource, "online", onlineKnown() && !unread);
         expect(state, resource, "tlsFailed", life.tlsAnswered);
         expect(state, resource, "keyRejected", life.keyAnswered);
         expect(state, resource, "id", life.everRead);

@@ -170,6 +170,7 @@ final class HueBridge implements HueNet.Server {
             run.oracle.healthyFrom(run.now());
             return new HueNet.Answer(500, INTERNAL);
         }
+        asked.keyAnswered = true;
         if (path.startsWith("/eventstream")) {
             return new HueNet.Answer(200, "");
         }
@@ -251,8 +252,8 @@ final class HueBridge implements HueNet.Server {
         if (answered == Mode.BOOTING) {
             return new HueNet.Answer(503, "");
         }
-        // an error of the bridge's own says nothing about the key
-        asked.keyAnswered |= answered != Mode.ERROR;
+        // ADR-0045: "a call has succeeded or been answered 401 or 403"; an error of the bridge's own is neither
+        asked.keyAnswered |= answered == Mode.KEY;
         return switch (answered) {
             case KEY -> new HueNet.Answer(401, "{\"errors\":[{\"description\":\"unauthorized\"}]}");
             case ERROR -> new HueNet.Answer(500, INTERNAL);

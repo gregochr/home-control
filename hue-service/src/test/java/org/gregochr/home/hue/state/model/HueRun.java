@@ -155,6 +155,9 @@ final class HueRun implements Waiter, Scheduler {
     /** The listener has been told, and has published what it makes of it. */
     void told(String name, String argument) {
         log("told " + name + argument);
+        if (name.equals("online") || name.equals("streamHeard") || name.equals("streamLost")) {
+            life.connectionTold = true;
+        }
         if (interleaved && name.equals("online") && argument.equals(" false")) {
             oracle.offlineTold();
         }
