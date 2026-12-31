@@ -212,13 +212,19 @@ final class World {
             case ZGT -> property("ZoneGroupState", "<ZoneGroupState/>");
             case CD -> property("ContainerUpdateIDs", "FV:2," + (sids + 1));
         };
-        wire.add(new Notify(new Oracle.Key(s.number, sub.svc), sub, sub.sid, sub.seq++, body, event));
+        wire.add(new Notify(new Oracle.Key(s.number, sub.svc), sub, sub.sid, sub.seq, body, event));
+        sub.seq = sub.seq == 4_294_967_295L ? 1 : sub.seq + 1;
     }
 
     /** A change on a service of a speaker: every subscriber is told. */
     void changed(Speaker s, Oracle.Svc svc, boolean whole) {
         // a player that refuses its API's calls still sends its events
-        if (!s.present || s.mode == Mode.REFUSED || s.mode == Mode.SILENT) {
+        if (!s.present) {
+            return;
+        }
+        // one that cannot be called may still send; where it does not, its SEQ goes on all the same
+        if ((s.mode == Mode.REFUSED || s.mode == Mode.SILENT) && !stillSends(s)) {
+            s.subs.stream().filter(sub -> sub.svc == svc && sub.seq > 0).forEach(sub -> sub.seq++);
             return;
         }
         for (SpeakerSub sub : s.subs) {
@@ -226,6 +232,10 @@ final class World {
                 notify(s, sub, whole);
             }
         }
+    }
+
+    private boolean stillSends(Speaker s) {
+        return (loop.nanos() / Duration.ofMinutes(10).toNanos() + s.number) % 2 == 0;
     }
 
     void topologyChanged() {
@@ -241,6 +251,14 @@ final class World {
         SpeakerSub sub = waiting.get(Math.floorMod(pick, waiting.size()));
         Notify next = wire.stream().filter(n -> n.sub() == sub).findFirst().orElseThrow();
         wire.remove(next);
+        if (Math.floorMod(pick, 23) == 7) {
+            // it comes again later, by then a duplicate and, behind others, an old one
+            wire.add(next);
+        }
+        if (Math.floorMod(pick, 97) == 11) {
+            // near the end of the count: the next is a gap, and the one after it the wrap to 1, which is none
+            next.sub().seq = 4_294_967_295L;
+        }
         Speaker s = speaker(next.key().player());
         // one already on its way arrives however the player answers calls: only one gone from the network sends none
         if (lose || !s.present) {

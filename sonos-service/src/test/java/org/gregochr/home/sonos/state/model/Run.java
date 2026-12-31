@@ -156,6 +156,7 @@ final class Run {
         swallowed = Swallowed.watch();
         loop.revive();
         service = new Service();
+        reportsChecked = 0;
         InetAddress loopback = InetAddress.getLoopbackAddress();
         List<InetSocketAddress> seeds = world.speakers.stream().map(s -> World.address(s.number)).toList();
         // one household in eight has no address speakers can reach, so eventing is off and the reads are the source
@@ -274,6 +275,9 @@ final class Run {
     }
 
     private void stop() {
+        if (service != null) {
+            judgeReports();
+        }
         swallowed.unwatch();
         running = false;
         loop.kill();
@@ -800,7 +804,35 @@ final class Run {
 
     // ---- judging ------------------------------------------------------------
 
+    /** How many of this start's reports have been looked at. */
+    private int reportsChecked;
+
+    /** Holds every report, not only the latest at a quiet point: what is said for a moment is recorded by history. */
+    private void judgeReports() {
+        List<RecordingReports.Report> reports = service.reports.reports();
+        for (; reportsChecked < reports.size(); reportsChecked++) {
+            if (interleaved && reports.get(reportsChecked).state() instanceof RoomState room && !room.online()) {
+                List<String> unknown = room.unknown() == null ? List.of() : room.unknown().names();
+                for (String member : List.of("volume", "muted", "fixedVolume", "playback", "source", "track",
+                        "favourite", "item", "streamTitle", "art")) {
+                    if (!unknown.contains(member)) {
+                        fail("OFFLINE-STOOD-BY " + member, room.id() + " was reported offline with " + member
+                            + " not named unknown: " + unknown);
+                    }
+                }
+            }
+        }
+    }
+
+    /** A story's own claim that it told what it is about. */
+    void expect(boolean told, String what) {
+        if (!told) {
+            fail("STORY-NOT-TOLD", what);
+        }
+    }
+
     private void judge(boolean settled) {
+        judgeReports();
         if (swallowed.first() != null) {
             fail("SWALLOWED", swallowed.first());
         }

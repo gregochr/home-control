@@ -354,10 +354,13 @@ final class Oracle {
             return;
         }
         sub.heard = true;
-        if (seq < sub.nextSeq) {
+        // the count goes from its last number on to 1; "a wrap, a duplicate or an old one is none" of a gap
+        long expected = sub.nextSeq == 1L << 32 ? 1 : sub.nextSeq;
+        boolean gap = seq != expected;
+        long ahead = seq - (sub.nextSeq - 1) & (1L << 32) - 1;
+        if (gap && (ahead == 0 || ahead >= 1L << 31)) {
             return;
         }
-        boolean gap = seq > sub.nextSeq;
         sub.nextSeq = seq + 1;
         delivered.merge(key, 1L, Long::sum);
         if (gap || event.garbled()) {

@@ -100,6 +100,7 @@ class StoryTest {
             world.log("story: after it " + run.published("household/home"));
             run.pass(60, false);
             world.log("story: a minute on " + run.published("household/home"));
+            run.expect(once.get(), "the old anchor's failure was found to count");
         });
     }
 
@@ -132,6 +133,7 @@ class StoryTest {
             run.read(gone.number, EventService.AV_TRANSPORT);
             run.pass(1, false);
             world.log("story: then " + run.published("rooms/" + World.roomKey(gone.number)));
+            run.expect(once.get() && !run.reachable(gone.number), "the player went while its answer was on the way");
         });
     }
 
@@ -193,6 +195,7 @@ class StoryTest {
             run.pass(1, false);
             world.log("story: then offline=" + !run.reachable(gone.number) + " calls held=" + next.get() + " "
                 + run.published("rooms/" + World.roomKey(gone.number)));
+            run.expect(next.get() == calls.size(), "every call of the read was held through a failed check");
         });
     }
 
@@ -221,6 +224,7 @@ class StoryTest {
             gone.mode = World.Mode.REFUSED;
             run.pass(60, false);
             world.log("story: offline=" + !run.reachable(gone.number));
+            run.expect(held.size() >= 2 && !run.reachable(gone.number), "first events held until it was offline");
             world.wire.addAll(held);
             run.deliverAll();
             run.pass(0, false);
@@ -243,6 +247,7 @@ class StoryTest {
             old.failBrowse = 1;
             run.oneByOne(700, () -> old.failBrowse == 0);
             run.ahead();
+            run.expect(old.failBrowse == 0, "the anchor's browse failed");
             world.log("story: p" + old.number + "'s browse failed; before it is asked again the player goes");
             if (leaves) {
                 run.dropFromTopology(old.number);
@@ -252,12 +257,25 @@ class StoryTest {
             }
             run.pass(1, false);
             world.log("story: the anchor is p" + run.anchor() + ", " + run.published("household/home"));
+            run.expect(run.anchor() != null && run.anchor() != old.number, "the anchor changed");
             for (int seconds : new int[] {5, 30, 60}) {
                 run.pass(seconds, true);
                 world.log("story: " + seconds + " s on " + run.published("household/home") + " "
                     + run.published("rooms/" + World.roomKey(run.anchor())));
             }
         });
+    }
+
+    /** The grouping is read once nobody is left to read it from again. */
+    @Test
+    void aGroupingReadWithNobodyLeftToReadFromRestoresNothing() {
+        assertThat(aGroupingReadWithNobodyLeftToReadFrom(1).fault).isNull();
+    }
+
+    /** Everyone goes, and comes back answering nothing but who they are and how they are grouped. */
+    @Test
+    void aReadAnsweredWhileEveryoneIsKnownToBeGoneMakesNoRoomKnown() {
+        assertThat(aReadAnsweredWhileEveryoneIsKnownToBeGone().fault).isNull();
     }
 
     static Run aGroupingReadWithNobodyLeftToReadFrom(long seed) {
@@ -281,6 +299,7 @@ class StoryTest {
             world.speaker(asked).mode = World.Mode.REFUSED;
             run.pass(1, false);
             world.log("story: then offline=" + !run.reachable(asked) + " " + run.published("household/home"));
+            run.expect(once.get(), "the grouping was asked with nobody left");
         });
     }
 
@@ -299,6 +318,7 @@ class StoryTest {
             run.pass(1, false);
             run.world().log("story: told, offline=" + !run.reachable(2));
             run.pass(600, true);
+            run.expect(!run.reachable(2), "the player is held to be offline");
         });
     }
 
@@ -313,6 +333,7 @@ class StoryTest {
                 run.world().log("story: " + run.published("rooms/lounge"));
                 run.world().log("story: " + run.published("household/home"));
             }
+            run.expect(!run.reachable(1) && !run.reachable(2) && !run.reachable(3), "nobody was ever usable");
         });
     }
 
@@ -322,6 +343,7 @@ class StoryTest {
             run.world().speakers.forEach(speaker -> speaker.mode = World.Mode.REFUSED);
             run.pass(700, false);
             run.world().log("story: all gone, " + run.published("rooms/lounge"));
+            run.expect(!run.reachable(1) && !run.reachable(2) && !run.reachable(3), "everyone was known gone");
             // they are back, and answer who they are and how they are grouped, and nothing else
             run.at(where -> {
                 boolean answers = !where.startsWith("sent ") || where.startsWith("sent GetZoneGroupState");
@@ -368,6 +390,7 @@ class StoryTest {
                 }
                 return false;
             });
+            run.expect(left.get(), "the player left while it was read");
         });
     }
 
@@ -410,6 +433,7 @@ class StoryTest {
             world.log("story: both heard=" + together.get());
             run.oneByOne(120, () -> false);
             world.log("story: then " + run.stateOf("household/home"));
+            run.expect(failed.get() != null && together.get(), "two came back and the anchor failed before its turn");
         });
     }
 }

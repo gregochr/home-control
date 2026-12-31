@@ -35,6 +35,12 @@ public final class ModelSeams {
 
     /** Puts {@code network} where the link's SOAP and GENA clients were; call before {@code start()}. */
     public static ModelSeams over(SonosLink link, Supplier<HttpClient> network) {
+        try {
+            // the run tells a full read from a command's by this name in the stack
+            Class.forName("org.gregochr.home.sonos.upnp.link.FullReads", false, ModelSeams.class.getClassLoader());
+        } catch (ClassNotFoundException e) {
+            oldHead(e.toString());
+        }
         ModelSeams seams = new ModelSeams(link);
         Object core = get(link, "core");
         Object eventing = get(link, "eventing");
@@ -131,6 +137,7 @@ public final class ModelSeams {
         try {
             original = (Supplier<Optional<PlayerId>>) field(sources, "anchor").get(sources);
         } catch (ReflectiveOperationException e) {
+            oldHead(e.toString());
             return;
         }
         Supplier<Optional<PlayerId>> hooked = () -> {
@@ -154,6 +161,13 @@ public final class ModelSeams {
      */
     public boolean current(String token) {
         return ((SubscriptionManager) get(get(link, "eventing"), "subscriptions")).lookup(token).isPresent();
+    }
+
+    /** A seam that is not there is a fault of the harness, unless the run says it is over an older head. */
+    private static void oldHead(String missing) {
+        if (!Boolean.getBoolean("model.oldhead")) {
+            throw new IllegalStateException("the model cannot find its seam: " + missing);
+        }
     }
 
     /** The player the link takes the household's two sources from, by its own older rule. */
@@ -185,10 +199,12 @@ public final class ModelSeams {
         Object core = get(link, "core");
         // a head from before failed reads were asked again holds none: nothing is excused there
         if (java.util.Arrays.stream(core.getClass().getDeclaredFields()).noneMatch(f -> f.getName().equals("again"))) {
+            oldHead("no retries of failed reads");
             return;
         }
         Object again = get(core, "again");
         if (java.util.Arrays.stream(again.getClass().getDeclaredFields()).noneMatch(f -> f.getName().equals("waits"))) {
+            oldHead("no waits of failed reads");
             return;
         }
         set(again, "waits", new HashMap<Object, Object>() {
