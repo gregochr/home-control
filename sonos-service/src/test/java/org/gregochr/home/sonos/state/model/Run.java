@@ -224,6 +224,9 @@ final class Run {
         }
     }
 
+    /** Every report made, in order, by resource. */
+    final java.util.List<java.util.Map.Entry<String, Object>> history = new java.util.ArrayList<>();
+
     Record published(String resource) {
         return service.reports.latest().entrySet().stream()
             .filter(entry -> entry.getKey().toString().contains(resource.substring(resource.indexOf('/') + 1)))

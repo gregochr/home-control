@@ -147,6 +147,83 @@ class LossStories {
         });
     }
 
+    /**
+     * Known fault (m): the wall clock goes past a lease, a read counts the loss, and the clock is put back before any
+     * probe. The grouping is known again within seconds. Red on 7aec21e4.
+     */
+    @Test
+    void aClockPutBackLeavesNoLossStanding() {
+        Run run = aClockPutForwardAndBack();
+        assertThat(run.fault).isNull();
+        assertThat(unknownMembers(run.published("rooms/lounge"))).doesNotContain("coordinator", "members");
+    }
+
+    static Run aClockPutForwardAndBack() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            run.judge.judge(false);
+            world.log("story: the wall clock past every lease, a read of the grouping, and the clock back again");
+            run.loop.wall.step(Loop.PAST_A_LEASE);
+            run.judge.clocksJumped();
+            run.oracle.clocksJumped();
+            run.call(run.anchor());
+            run.drain();
+            run.loop.wall.back();
+            run.oracle.clocksPutBack();
+            run.pass(10, false);
+        });
+    }
+
+    /**
+     * Known fault (n): the one usable player fails a call while a read of the grouping is under way, so there is no
+     * anchor when the read brings a changed grouping. No report says it as known. Red on 7aec21e4.
+     */
+    @Test
+    void aGroupingReadThatOutlivesTheLastAnchorStandsByNothing() {
+        Run run = aReadThatOutlivesTheLastAnchor();
+        assertThat(run.fault).isNull();
+        assertThat(run.history).filteredOn(said -> said.getValue() instanceof RoomState room
+                && "lounge".equals(room.coordinator()) && room.members().contains("kitchen")
+                && !room.unknown().names().contains("members"))
+            .isEmpty();
+    }
+
+    static Run aReadThatOutlivesTheLastAnchor() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            world.speaker(2).mode = World.Mode.REFUSED;
+            world.speaker(3).mode = World.Mode.REFUSED;
+            run.pass(700, false);
+            run.expect(run.reachable(1) && !run.reachable(2) && !run.reachable(3), "one player was usable");
+            AtomicBoolean failed = new AtomicBoolean();
+            AtomicBoolean answered = new AtomicBoolean();
+            run.at(where -> {
+                if (where.equals("sent GetZoneGroupState 1") && failed.compareAndSet(false, true)) {
+                    world.log("story: the grouping's read is under way, and another call to its player fails");
+                    world.speaker(2).leader = 1;
+                    world.speaker(1).mode = World.Mode.REFUSED;
+                    run.checkAlone(1);
+                    // the read itself is still answered
+                    world.speaker(1).mode = World.Mode.OK;
+                } else if (where.equals("answered GetZoneGroupState 1") && failed.get()
+                        && answered.compareAndSet(false, true)) {
+                    // and it is the last thing the player answers
+                    world.speaker(1).mode = World.Mode.REFUSED;
+                }
+            });
+            run.call(1);
+            run.drain();
+            run.expect(answered.get(), "a call failed while the grouping was read");
+            run.judge.judge(false);
+        });
+    }
+
+    private static List<String> unknownMembers(Record state) {
+        return ((RoomState) state).unknown().names();
+    }
+
     private static void deliverInOrder(World world, Predicate<World.Notify> which) {
         List<World.Notify> first = new ArrayList<>(world.wire.stream().filter(which).toList());
         first.sort(Comparator.comparing((World.Notify n) -> n.key().player()).thenComparing(n -> n.key().svc()));
