@@ -12,6 +12,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Losses;
+import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 
@@ -198,6 +199,20 @@ final class Sources {
                 soon.accept(key);
             }
         }
+    }
+
+    /**
+     * A browse of the favourites is under no live subscription, as it begins or as it ends: with events the list it
+     * brings is not stood by, so it is lost if it was not already, and the same one ask follows. With no anchor the
+     * loss is put to any player of the household; with no topology yet there is nothing to have heard.
+     */
+    void aListIsBrowsedUnheard() {
+        if (!eventing) {
+            return;
+        }
+        anchor.get()
+            .or(() -> cache.current().flatMap(topology -> topology.players().stream().map(Player::id).findFirst()))
+            .ifPresent(player -> lostIfHeard(new LinkKey(player, EventService.CONTENT_DIRECTORY)));
     }
 
     /**

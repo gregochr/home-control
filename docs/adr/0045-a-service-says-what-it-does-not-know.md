@@ -81,7 +81,22 @@ nothing has been counted since it began, the browse of the favourites included.
 | `eventsSilent` | at least one subscription is held, live or known to be silent, or eventing is off | no subscription being left | the next subscription |
 | Music `artist` | the item has been looked up, or is of a kind that has no artist | (never lost) | a successful look-up; with no country set, never |
 
-The tests of the rows:
+**How long a Sonos loss can last** (eventing on, production timings). Seconds unless said; "next subscription" is a
+new one's grant and first event.
+
+| Loss | Restored by | Longest |
+| --- | --- | --- |
+| Eventing starts, a new subscription, one swept or dropped | its first event (grouping and favourites then read) | seconds after the grant; refused: retried up to every 5 min |
+| Lease ended, not yet swept | the sweep subscribes again | 60 s, then the next subscription |
+| Subscription or renewal failed | the retry, or the player's status when it was unreachable or had its API off | 5 min of back-off; about 60 s after the player is back |
+| A subscription that sends nothing (silent after 10 s) | its first event | no bound, by design: it ends with that event, or with a new subscription (a renewal granted on another SID, a new address or boot) |
+| Gap, unreadable or oversize NOTIFY, overflowing lane, late or moved renewal, event over a newer read | a full read at once | a failed read: 1 s, doubling to 5 min |
+| Not vouched for: no live subscription (a later event, a read, a browse), no anchor | one read after 1 s; else the sweep | as a lease not yet swept |
+| Player unusable, or nobody left | the player's return | about 60 s after it is back |
+| Listener queue overflow | a resynchronisation, favourites included | 5 s, then as a failed read |
+| A favourites browse that failed | a retry while the subscription is live; else the next subscription | 5 min |
+
+The tests of the rows of the first table:
 
 - Hue bridge: `StreamHeardTest`, `EventStreamLoopEdgesTest.theCacheIsLostWhenTheStreamDropsAndHeardAgain...`,
   `BridgeHealthDeliveryTest`, `ReconcilerReconnectLogTest.theStreamIsSaidToBeLostBeforeTheCorrectedValuesAreTold`.
