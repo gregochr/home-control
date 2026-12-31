@@ -58,6 +58,16 @@ One case is accepted: a player that goes offline and is usable again before the 
 report, made off the hub's thread, with its last values still known. The loss waiting in the queue corrects it at once,
 and the values are the ones last known, so a history sees no false change.
 
+A subscription is held by the service, not by the speaker's lease: a player's own until given up or lapsed, and the
+household's two by the anchor alone.
+
+A source is lost by a failed read of its own only (one its events, its retries or the sweep ask for), never by one a
+household search makes, with eventing on or off.
+
+A second case is accepted: from a topology change dropped by a full queue until the read that recovers from it, the
+household's `online` and `apiDisabled` may be said from players that have left, or without players the dropped change
+had named.
+
 | Source | Certain while | Lost by | Restored by |
 | --- | --- | --- | --- |
 | Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by reconciliation, said before any corrected value; going offline, however it happens, which says the stream is lost ahead of saying offline, and which ends a caught-up stream that is still held | a full read finished on the present connection, still held and not told to reconnect, even if offline was said while it ran; one on a connection that going offline has ended restores nothing; while the bridge is not usable no light's state is stood by (`unresolved` still is, while the stream is held). Only a refused key leaves the stream held, so its being accepted again is enough then |
