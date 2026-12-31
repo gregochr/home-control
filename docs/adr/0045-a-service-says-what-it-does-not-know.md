@@ -113,6 +113,9 @@ The tests of the rows:
   and a player that has left the topology is forgotten with what was its own; the grouping and the
   favourites are the household's, and are asked of the anchor of the time.
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
+- A source found not to be vouched for (no live subscription, a lease just ended, no anchor) is counted lost once, and
+  a player that may be heard is asked for one read after 1 s: the look that found it may be out of date by then. With
+  no live subscription that read restores nothing and asks no more; the sweep or the first event does.
 - The household's two sources belong to the household, not to a player: whoever becomes the anchor is asked for both,
   whichever player's change made it so (as well as at each change of the anchor's own status), and without eventing a
   loss asks the anchor once unless a read is waiting.

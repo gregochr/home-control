@@ -73,7 +73,7 @@ final class FullReads {
                 LOG.debug("A full read was discarded because a newer event was applied key={}", key);
                 if (sources.unheard(key)) {
                     // only a whole read makes up for a loss, and the event that overtook this one is not one
-                    again.overtaken(key);
+                    again.soon(key);
                 }
                 return;
             }

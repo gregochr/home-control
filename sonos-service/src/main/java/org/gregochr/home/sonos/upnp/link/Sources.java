@@ -48,10 +48,16 @@ final class Sources {
     }
 
     private volatile Consumer<LinkKey> ask = key -> { };
+    private volatile Consumer<LinkKey> soon = key -> { };
 
     /** Says how to ask for a full read of a source. */
     void asks(Consumer<LinkKey> reads) {
         this.ask = reads;
+    }
+
+    /** Says how to ask for a read of a source shortly. */
+    void asksSoon(Consumer<LinkKey> reads) {
+        this.soon = reads;
     }
 
     /** Says how to tell whether a source's subscription is live. Without eventing every read is the source. */
@@ -168,18 +174,45 @@ final class Sources {
     }
 
     /**
-     * A read found that the source cannot be vouched for. That is a loss only if it was not already one: nothing
-     * new was missed, and what will restore it may be waiting.
+     * A source was found not to be vouched for. That is a loss only if it was not already one: nothing new was
+     * missed, and what will restore it may be waiting.
+     *
+     * <p>The look that found it may be out of date by now: a grant, its first event and the read that restored the
+     * source may all have come in between, or the wall clock been put back. Nothing would then make up for this loss
+     * before the next reconciliation, so one read is asked for, shortly, of a player that may be heard. Where the
+     * subscription is still not live that read restores nothing and, the source being lost already, asks no more:
+     * the sweep or the first event sees to it.
      */
     void lostIfHeard(LinkKey key) {
         if (counts(key)) {
+            boolean counted = false;
             synchronized (this) {
                 if (!unheard.contains(source(key))) {
                     count(source(key));
                     tell(key);
+                    counted = true;
                 }
             }
             askTheNewAnchor(key);
+            if (counted && (household(key) ? mayBeHeard() : mayBeHeard(key.player()))) {
+                soon.accept(key);
+            }
+        }
+    }
+
+    /**
+     * A grouping is being read, by whoever: with events it may be stood by only as far as the anchor's subscription
+     * speaks for it. With none live, the lease having ended with nothing yet to notice it, or with no anchor at all,
+     * more may have been missed with what the read brings, so the grouping is lost if it was not already.
+     */
+    void aGroupingIsRead(PlayerId from) {
+        if (!eventing) {
+            return;
+        }
+        Optional<PlayerId> now = anchor.get();
+        LinkKey key = new LinkKey(now.orElse(from), EventService.ZONE_GROUP_TOPOLOGY);
+        if (now.isEmpty() || !live(key)) {
+            lostIfHeard(key);
         }
     }
 

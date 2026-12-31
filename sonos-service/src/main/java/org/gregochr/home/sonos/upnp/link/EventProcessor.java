@@ -101,9 +101,7 @@ final class EventProcessor {
         synchronized (applied.lock(key)) {
             applied.bump(key);
             told.update(key.player(), report);
-            // Words from a player that is not usable, or of a subscription that is not live, as they are applied
-            // give values and are not stood by.
-            boolean heard = sources.mayBeHeard(key.player()) && sources.live(key);
+            boolean heard = stoodBy(key);
             // The first event of a subscription says everything, so it makes up for a loss, unless there has been
             // one since it arrived, or it may not be stood by (restore); any later one says only what changed.
             if (event.seq() == 0 && sources.restore(key, event.losses(), report)) {
@@ -120,6 +118,19 @@ final class EventProcessor {
         if (overwrote) {
             fullRead.accept(key);
         }
+    }
+
+    /**
+     * Whether words of the source applied now may be stood by: not those of a player that is not usable, or of a
+     * subscription that is not live. The latter is counted lost here, ahead of the words: a later event says only what
+     * changed, so nothing else would say so.
+     */
+    private boolean stoodBy(LinkKey key) {
+        boolean live = sources.live(key);
+        if (!live) {
+            sources.lostIfHeard(key);
+        }
+        return live && sources.mayBeHeard(key.player());
     }
 
     /** Marks the source as lost, then reads it afresh. */
