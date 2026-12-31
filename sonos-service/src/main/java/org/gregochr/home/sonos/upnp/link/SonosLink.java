@@ -108,6 +108,25 @@ public final class SonosLink implements AutoCloseable {
         return core.favouritesLive();
     }
 
+    /**
+     * How often the favourites have been counted lost, told to the listeners or not. It never blocks.
+     *
+     * @return the count
+     */
+    public long favouritesLosses() {
+        return core.sources.favouritesLosses();
+    }
+
+    /**
+     * Takes a browse of the favourites as heard through, unless they have been counted lost since it began.
+     *
+     * @param since {@link #favouritesLosses()} as it was when the browse began
+     * @return whether its list may be stood by
+     */
+    public boolean favouritesHeard(long since) {
+        return core.sources.favouritesHeard(since);
+    }
+
     /** Tells the listeners the household changed (package-private so a test can overflow the hub's queue). */
     void householdChanged() {
         core.hub.householdChanged();

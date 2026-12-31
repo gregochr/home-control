@@ -193,7 +193,9 @@ final class LossRig implements AutoCloseable {
         link.transport().addListener(states);
         link.transport().addListener(new FavouritesCache(Runnable::run, link.transport()::favourites,
             clock.ticker(), TestPatience.SOCKET,
-            () -> states.favourites().reading(link::favouritesLive, link::favouritesRead)));
+            () -> states.favourites().reading(link::favouritesLive,
+                link::favouritesLosses,
+                link::favouritesHeard, link::favouritesRead)));
         states.start();
         link.start();
         advance(Duration.ofSeconds(1));

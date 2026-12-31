@@ -1,12 +1,12 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.util.Collection;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -28,8 +28,9 @@ final class Sources {
 
     private final ListenerHub hub;
     private final TopologyCache cache;
-    private final Map<Object, Long> losses = new HashMap<>();
-    private final Set<Object> unheard = new HashSet<>();
+    private final Map<Object, Long> losses = new ConcurrentHashMap<>();
+    /** Changed only under this object's lock; read by anyone, under none. */
+    private final Set<Object> unheard = ConcurrentHashMap.newKeySet();
     /** Asked outside this object's lock: it takes the subscriptions' own. */
     private volatile Predicate<LinkKey> live = key -> true;
     /** With events each source has a subscription; without them only reads say what it holds. */
@@ -107,6 +108,36 @@ final class Sources {
     /** How often this source has been lost: taken before a read, to see afterwards whether it still counts. */
     synchronized long losses(LinkKey key) {
         return losses.getOrDefault(source(key), 0L);
+    }
+
+    /**
+     * How often the favourites have been lost. It takes no lock, so a caller may hold one of its own: a loss counted
+     * here may not have been told yet.
+     */
+    long favouritesLosses() {
+        return losses.getOrDefault(EventService.CONTENT_DIRECTORY, 0L);
+    }
+
+    /**
+     * The sources counted lost and not made up for, told or not: a view that reads with no lock, so that a report can
+     * look as it is made.
+     */
+    Set<Object> lost() {
+        return Collections.unmodifiableSet(unheard);
+    }
+
+    /**
+     * A browse of the favourites was heard through: it makes up for their loss, unless they have been counted lost
+     * since it had this count.
+     *
+     * @return whether the list it gave may be stood by
+     */
+    synchronized boolean favouritesHeard(long since) {
+        boolean unbroken = favouritesLosses() == since;
+        if (unbroken) {
+            unheard.remove(EventService.CONTENT_DIRECTORY);
+        }
+        return unbroken;
     }
 
     /** Whether the source has been lost and nothing has restored it since. */

@@ -23,6 +23,24 @@ public interface SonosTransport extends DeviceCalls {
     Optional<Topology> topology();
 
     /**
+     * Whether one of a player's own sources is counted lost now, whether or not the listeners have been told
+     * (ADR-0045). A cheap look: it takes no lock, never blocks and calls no speaker.
+     *
+     * @param player the player
+     * @param service its transport or its rendering
+     * @return true while nothing has made up for a counted loss
+     */
+    boolean countedLost(PlayerId player, EventService service);
+
+    /**
+     * As {@link #countedLost(PlayerId, EventService)}, for what no player owns: the grouping and the favourites.
+     *
+     * @param service the topology or the content directory
+     * @return true while nothing has made up for a counted loss
+     */
+    boolean countedLost(EventService service);
+
+    /**
      * Browses the favourites on the household's anchor player.
      *
      * @param deadline when the call must be over

@@ -29,7 +29,7 @@ final class BridgeNotices {
     private final Queue<Supplier<Consumer<BridgeStatusListener>>> pending = new ConcurrentLinkedQueue<>();
     /** How often the stream has been said to be lost. */
     private final AtomicLong losses = new AtomicLong();
-    /** As many of them as the listener has been told of; written only by whoever is delivering. */
+    /** As many of them as the listener has taken in; written only by whoever is delivering. */
     private volatile long lossesTold;
     private final AtomicBoolean delivering = new AtomicBoolean();
     private volatile boolean closed;
@@ -54,6 +54,11 @@ final class BridgeNotices {
     /** How often the stream has been said to be lost so far. */
     long losses() {
         return losses.get();
+    }
+
+    /** Whether a loss has been counted that the listener has not yet been told of, all the way through. */
+    boolean untold() {
+        return losses.get() != lossesTold;
     }
 
     /** Queues a catch-up: the view, as heard unless the stream has been lost since there were this many losses. */
@@ -112,8 +117,9 @@ final class BridgeNotices {
     private void tellLoss() {
         long now = losses.get();
         if (now != lossesTold) {
-            lossesTold = now;
             call(BridgeStatusListener::streamLost);
+            // only now: until the listener has taken it in, what it reports asks here
+            lossesTold = now;
         }
     }
 

@@ -54,9 +54,12 @@ room, zone or whole home that says offline names its lights. This is derived fro
 not from the loss of a source, which may be told after it: any publisher reads health as it is. Where `online` is not
 known, the sources alone decide.
 
-One case is accepted: a player that goes offline and is usable again before the hub has told its loss can appear in one
-report, made off the hub's thread, with its last values still known. The loss waiting in the queue corrects it at once,
-and the values are the ones last known, so a history sees no false change.
+**A report stands by nothing whose loss has been counted, told or not.** A loss is counted in one step and told to
+the listeners in a later one, and a report can be made between the two: by a command's read, a browse of the
+favourites, or anything else off the hub's thread. So a report looks, as it is made, at what is counted lost of the
+sources it speaks of, and names their members unknown. Only what has been told makes a member known again, so this
+look never makes anything known sooner. A read makes up for a counted loss only if nothing has been counted since it
+began, the browse of the favourites included.
 
 A subscription is held by the service, not by the speaker's lease: a player's own until given up or lapsed, and the
 household's two by the anchor alone.

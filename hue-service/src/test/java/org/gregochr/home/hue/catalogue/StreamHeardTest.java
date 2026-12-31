@@ -3,6 +3,7 @@ package org.gregochr.home.hue.catalogue;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,22 @@ class StreamHeardTest {
     void everythingIsSaidWhileTheStreamFeedsTheCache() {
         assertThat(group().unknown().names()).isEmpty();
         assertThat(home().unknown().names()).isEmpty();
+    }
+
+    @Test
+    void aReportMadeWhileALossIsCountedAndStillToBeToldStandsByNothing() {
+        AtomicBoolean untold = new AtomicBoolean();
+        service.lossesCountedBy(untold::get);
+        untold.set(true);
+
+        service.cacheChanged(Fx.view());
+
+        assertThat(group().unknown().names()).containsExactly(GROUP);
+        assertThat(home().unknown().names()).containsExactly("on", "unresolved");
+
+        untold.set(false);
+        service.cacheChanged(Fx.view());
+        assertThat(group().unknown().names()).as("nothing was told, so nothing is kept of it").isEmpty();
     }
 
     @Test

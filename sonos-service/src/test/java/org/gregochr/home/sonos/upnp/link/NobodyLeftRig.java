@@ -106,7 +106,9 @@ final class NobodyLeftRig implements AutoCloseable {
         link.transport().addListener(states);
         link.transport().addListener(new FavouritesCache(Runnable::run, link.transport()::favourites,
             clock.ticker(), TestPatience.SOCKET,
-            () -> states.favourites().reading(link::favouritesLive, link::favouritesRead)));
+            () -> states.favourites().reading(link::favouritesLive,
+                link::favouritesLosses,
+                link::favouritesHeard, link::favouritesRead)));
         link.transport().addListener(new DeviceListener() {
             @Override
             public void topologyChanged(Topology topology) {

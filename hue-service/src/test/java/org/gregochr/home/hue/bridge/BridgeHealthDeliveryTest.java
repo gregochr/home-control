@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
@@ -117,6 +118,44 @@ class BridgeHealthDeliveryTest {
         BridgeKit.caughtUp(busy);
 
         assertThat(otherFinished).as("record needs no lock the delivering thread holds").isTrue();
+    }
+
+    @Test
+    void theListenerIsGivenHowToAskForALossItHasNotTakenIn() {
+        AtomicReference<BooleanSupplier> untold = new AtomicReference<>();
+        List<Boolean> asked = new CopyOnWriteArrayList<>();
+        BridgeHealth health = new BridgeHealth(new BridgeStatusListener() {
+            @Override
+            public void online(boolean online) {
+            }
+
+            @Override
+            public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
+            public void lossesCountedBy(BooleanSupplier ask) {
+                untold.set(ask);
+            }
+
+            @Override
+            public void streamLost() {
+                asked.add(untold.get().getAsBoolean());
+            }
+
+            @Override
+            public void cacheChanged(CacheView view) {
+            }
+        });
+
+        health.streamLost();
+
+        assertThat(asked).containsExactly(true);
+        assertThat(untold.get().getAsBoolean()).isFalse();
     }
 
     @Test

@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.LongPredicate;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
@@ -79,27 +81,39 @@ public final class FavouritesHeld {
      * always kept; it counts as heard only if the source was certain all the way through and nothing was lost since
      * it began. A read that fails leaves what is held, which may be what it was before a change.
      *
-     * @param certain whether a change would be heard now
+     * <p>A loss is counted before the assembler is told of it, so {@link #missed()} alone does not say that nothing
+     * was lost: whoever counts is asked too, and only it can say that this read makes up for what was counted.
+     *
+     * @param live whether a change would be heard now: asked as the read begins and as it ends
+     * @param counted how often the favourites have been counted lost: taken now, ahead of the read
+     * @param heardSince asked of a read heard through, with that count: takes the loss as made up for and says true,
+     *     unless more has been counted since
      * @return takes the result
      */
-    public Consumer<CallResult<List<Favourite>>> reading(BooleanSupplier certain) {
-        return reading(certain, answered -> { });
+    public Consumer<CallResult<List<Favourite>>> reading(BooleanSupplier live, LongSupplier counted,
+            LongPredicate heardSince) {
+        return reading(live, counted, heardSince, answered -> { });
     }
 
     /**
-     * As {@link #reading(BooleanSupplier)}, telling whoever may ask again whether the list was read.
+     * As {@link #reading(BooleanSupplier, LongSupplier, LongPredicate)}, telling whoever may ask again
+     * whether the list was read.
      *
-     * @param certain whether a change would be heard now
+     * @param live whether a change would be heard now
+     * @param counted how often the favourites have been counted lost
+     * @param heardSince whether nothing has been counted since, making up for what had been
      * @param read told, once the result has been taken, whether the list was read
      * @return takes the result
      */
-    public Consumer<CallResult<List<Favourite>>> reading(BooleanSupplier certain, Consumer<Boolean> read) {
-        boolean before = certain.getAsBoolean();
+    public Consumer<CallResult<List<Favourite>>> reading(BooleanSupplier live, LongSupplier counted,
+            LongPredicate heardSince, Consumer<Boolean> read) {
+        long since = counted.getAsLong();
+        boolean before = live.getAsBoolean();
         AtomicLong mark = new AtomicLong();
         lock.run(() -> mark.set(losses));
         return result -> {
             if (result instanceof CallResult.Ok<List<Favourite>> ok) {
-                keep(ok.value(), mark.get(), before && certain.getAsBoolean());
+                keep(ok.value(), mark.get(), before && live.getAsBoolean() && heardSince.test(since));
             } else {
                 lost();
             }

@@ -2,9 +2,11 @@ package org.gregochr.home.sonos.room;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
 
 import org.gregochr.home.sonos.device.EventService;
@@ -59,6 +61,23 @@ final class HeardPlayers {
         // what no player is loaded with any more has stopped, so its next start is one this run sees
         foundLoaded.removeIf(key -> parts.values().stream()
             .noneMatch(other -> key.equals(MediaUris.key(other.mediaUri()))));
+    }
+
+    /**
+     * What has been heard, as a report may stand by it: for the players it speaks of, a source counted lost is
+     * marked lost, whether or not that has been told. What is held is not changed.
+     */
+    Map<PlayerId, PlayerParts> partsNow(BiPredicate<PlayerId, EventService> countedLost, PlayerId... spoken) {
+        Map<PlayerId, PlayerParts> now = new HashMap<>(parts);
+        for (PlayerId player : spoken) {
+            for (EventService service : new EventService[] {EventService.AV_TRANSPORT,
+                EventService.RENDERING_CONTROL}) {
+                if (countedLost.test(player, service)) {
+                    now.put(player, now.getOrDefault(player, PlayerParts.EMPTY).lost(service));
+                }
+            }
+        }
+        return now;
     }
 
     /** A change on this service of a player may have been missed. */
