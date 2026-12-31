@@ -100,6 +100,11 @@ final class Reads {
             doubtWhileLost(source, "read overtaken by an event");
             return;
         }
+        if (appliedDuring(read)) {
+            // the service drops such a read and asks again a second later: it may be judged before that
+            doubtWhileLost(source, "an event was applied while the read ran");
+            return;
+        }
         if (olderEventOverRead(read)) {
             olderOnTop(read, source, said);
             return;
@@ -137,8 +142,15 @@ final class Reads {
         }
     }
 
+    /** An event that arrived before the read began may be applied while it runs. */
+    private boolean appliedDuring(Oracle.Read read) {
+        return !Oracle.household(read.key.svc()) && oracle.appliedEvents.applyAsLong(read.key) != read.applied;
+    }
+
     private boolean another(Oracle.Read read) {
-        return !oracle.eventing && read.key.svc() == Oracle.Svc.ZGT && !read.periodic;
+        // "A topology read made for something else (a command, say) need not restore a lost grouping: the source's
+        // own next read, due within that wait, does": a search's is such a read with eventing on as well
+        return read.key.svc() == Oracle.Svc.ZGT && (read.search || !oracle.eventing && !read.periodic);
     }
 
     private void noteAnswer(Oracle.Read read, Oracle.Source source) {

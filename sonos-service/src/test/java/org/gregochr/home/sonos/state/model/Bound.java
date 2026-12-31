@@ -58,6 +58,11 @@ final class Bound {
     // the anchor of the time, after the usual wait" (1 s doubling)
     private long wait(Oracle.Svc svc, Oracle.Source source) {
         boolean asked = oracle.eventing || Oracle.household(svc);
+        // a browse that found no address had no anchor to ask, so no live subscription and no retry: "else it is
+        // counted lost: the next subscription, or the net"
+        if (source.lossWhy.equals("no address to browse")) {
+            return TICK_AND_A_READ;
+        }
         long retry = Math.min(SWEEP, Oracle.SECOND << Math.min(source.failures - 1, 9)) + 6 * Oracle.SECOND;
         if (source.failures > 0) {
             // without eventing a retry may be waiting, which the net leaves be, or none, and the net asks

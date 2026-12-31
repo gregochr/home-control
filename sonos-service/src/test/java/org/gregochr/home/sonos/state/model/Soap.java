@@ -63,12 +63,14 @@ final class Soap {
             begin(key, full || action.equals("Browse"), caller.isEmpty() && action.equals("GetZoneGroupState"));
         }
         long sentNanos = loop.nanos();
+        // the reads of the grouping count in the order they were begun: one overtaken by a later one is not served
+        long asked = world.oracle.stamp();
         if (main) {
             run.hook("sent " + action + " " + s.number);
         }
         World.Mode mode = s.present ? s.mode : World.Mode.REFUSED;
         world.called(s.number, mode);
-        Taken taken = take(s, action, mode != World.Mode.OK || injected(s, action, full));
+        Taken taken = take(s, action, asked, mode != World.Mode.OK || injected(s, action, full));
         if (main) {
             run.hook("answered " + action + " " + s.number);
         }
@@ -132,7 +134,7 @@ final class Soap {
         reading.put(key, begun);
     }
 
-    private Taken take(World.Speaker s, String action, boolean failed) {
+    private Taken take(World.Speaker s, String action, long asked, boolean failed) {
         Map<Integer, Integer> boots = new HashMap<>();
         Map<Integer, Integer> leaders = new HashMap<>();
         world.regroup();
@@ -143,7 +145,6 @@ final class Soap {
         String body = failed ? "" : Bodies.answer(world, s, action);
         World.Event said = action.equals("GetMediaInfo") && !failed
             ? new World.Event(world.uri(s), null, false) : null;
-        long asked = world.oracle.stamp();
         return new Taken(failed, body, said, asked, new World.Served(asked, boots, leaders));
     }
 
