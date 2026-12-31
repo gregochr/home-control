@@ -47,6 +47,13 @@ final class Media {
             : Oracle.Verdict.either("another player was found loaded with the stream");
     }
 
+    /** A player that was said, for a moment, to be loaded with another address: its stream may look newly started. */
+    void movedOn(int player, String uri) {
+        if (uri != null && !uri.equals(oracle.heardUri.get(player))) {
+            movedOn.add(player);
+        }
+    }
+
     /** What an event or a read says a player is loaded with. */
     void loaded(int player, World.Event event) {
         if (event.uri() != null) {

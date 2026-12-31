@@ -91,6 +91,10 @@ final class Reads {
                 || oracle.appliedEvents.applyAsLong(read.key) != read.applied || oracle.eventsWaiting.test(read.key));
         if (overtaken) {
             doubt(source, "read overtaken by an event");
+            // the service applies the read and then the older event on top: it has seen the player move on and back
+            if (said != null && read.key.svc() == Oracle.Svc.AV && oracle.eventsWaiting.test(read.key)) {
+                oracle.media.movedOn(read.key.player(), said.uri());
+            }
             return;
         }
         if (read.key.svc() == Oracle.Svc.AV) {
