@@ -30,9 +30,9 @@ final class Judge {
         claims.clocksJumped();
     }
 
-    /** Whether the first thing reported of some player, as its own leader, was that it is loaded with this. */
-    boolean firstReported(String mediaKey) {
-        return claims.firstReported(mediaKey);
+    /** Whether the first thing reported of this room, leading itself, was that it is loaded with this. */
+    boolean firstReported(String resource, String mediaKey) {
+        return claims.firstReported(resource, mediaKey);
     }
 
     void restarted() {

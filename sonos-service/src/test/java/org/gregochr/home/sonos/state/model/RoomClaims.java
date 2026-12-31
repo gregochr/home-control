@@ -131,8 +131,8 @@ final class RoomClaims {
         }
         // "already loaded" is what the service's first word of a player found, and words that reached the model are not
         // always words it took: what it first REPORTED a player loaded with is what it found
-        if (title.label() == Oracle.Label.KNOWN && mediaKey != null && run.judge.firstReported(mediaKey)) {
-            title = Oracle.Verdict.either("the service first reported a player loaded with this stream");
+        if (title.label() == Oracle.Label.KNOWN && mediaKey != null && run.judge.firstReported("rooms/" + World.roomKey(c), mediaKey)) {
+            title = Oracle.Verdict.either("the service first reported this player loaded with this stream");
         }
         return live ? media.and(title) : media;
     }

@@ -78,8 +78,8 @@ final class Claims {
         beforeTheJump.clear();
     }
 
-    boolean firstReported(String mediaKey) {
-        return firstMedia.containsValue(mediaKey);
+    boolean firstReported(String resource, String mediaKey) {
+        return mediaKey.equals(String.valueOf(firstMedia.get(resource)));
     }
 
     /** What each resource said as the clocks jumped. */

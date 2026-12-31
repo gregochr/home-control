@@ -94,11 +94,13 @@ final class Reads {
 
     private void answered(Oracle.Read read, Oracle.Source source, World.Event said) {
         noteAnswer(read, source);
-        boolean overtaken = !Oracle.household(read.key.svc())
-            && (oracle.delivered.getOrDefault(read.key, 0L) != read.delivered
-                || oracle.appliedEvents.applyAsLong(read.key) != read.applied);
-        if (overtaken) {
-            doubt(source, "read overtaken by an event");
+        boolean arrived = !Oracle.household(read.key.svc())
+            && oracle.delivered.getOrDefault(read.key, 0L) != read.delivered;
+        boolean applied = !Oracle.household(read.key.svc())
+            && oracle.appliedEvents.applyAsLong(read.key) != read.applied;
+        if (arrived || applied) {
+            doubt(source, arrived ? "read overtaken by an event"
+                : "read overtaken by an event that had arrived before it and was applied during it");
             return;
         }
         if (olderEventOverRead(read)) {
