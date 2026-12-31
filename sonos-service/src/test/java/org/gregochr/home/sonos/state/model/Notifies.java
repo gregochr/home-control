@@ -2,8 +2,10 @@ package org.gregochr.home.sonos.state.model;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
 
@@ -13,6 +15,8 @@ final class Notifies {
     private final Oracle oracle;
     /** NOTIFYs that reached the service before the grant of their SID did. */
     private final Map<String, List<Runnable>> early = new HashMap<>();
+    /** The sources with a gap taken in that the service may not yet have applied. */
+    private final Set<Oracle.Key> gapWaiting = new HashSet<>();
 
     Notifies(Oracle oracle) {
         this.oracle = oracle;
@@ -33,9 +37,19 @@ final class Notifies {
             return;
         }
         sub.heard = true;
+        // a gap still waiting in the lane is counted only as it is applied: what arrives behind it arrived before
+        // that loss, and "does not say where a queue was filled from" (EventProcessor: losses == event.losses())
+        boolean behind = gapWaiting.contains(key) && oracle.eventsWaiting.test(key);
+        if (!behind) {
+            gapWaiting.remove(key);
+        }
         if (taken(key, sub, seq, event)) {
             if (key.svc() == Oracle.Svc.AV) {
+                boolean originLost = oracle.originLost.contains(key.player());
                 transport(key, event);
+                if (behind && originLost) {
+                    oracle.originLost.add(key.player());
+                }
             }
             if (seq == 0) {
                 firstEvent(key);
@@ -56,6 +70,7 @@ final class Notifies {
         sub.nextSeq = seq + 1;
         oracle.delivered.merge(key, 1L, Long::sum);
         if (gap || event.garbled()) {
+            gapWaiting.add(key);
             oracle.lose(key, gap ? "SEQ gap" : "unreadable NOTIFY");
             return false;
         }
