@@ -104,8 +104,9 @@ class SonosItemApiTest extends SonosApiTestBase {
 
         mvc.perform(json(post("/v1/rooms/room_2/item"), ITEM)).andExpect(status().isServiceUnavailable())
             .andExpect(problem("device-offline"));
-        mvc.perform(json(post("/v1/rooms/room_2/item"), ITEM.replaceFirst("\\{", "{\"members\":[],")))
-            .andExpect(status().isAccepted());
+        awaitSucceeded(mvc.perform(json(post("/v1/rooms/room_2/item"),
+                ITEM.replaceFirst("\\{", "{\"members\":[],")))
+            .andExpect(status().isAccepted()).andReturn());
     }
 
     @Test
