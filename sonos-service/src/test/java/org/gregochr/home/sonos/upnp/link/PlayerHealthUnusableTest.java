@@ -49,6 +49,19 @@ class PlayerHealthUnusableTest {
     }
 
     @Test
+    void aPlayerGoingWhileAnotherIsUncheckedLeavesSomebodyUntilThatOneFails() {
+        online(ONE);
+        health.track(TWO);
+        List<String> told = toldUnusable();
+
+        health.hardFailure(ONE, health.mark(ONE));
+        assertThat(told).containsExactly("1");
+        health.hardFailure(TWO, health.mark(TWO));
+
+        assertThat(told).containsExactly("1", "1 last");
+    }
+
+    @Test
     void theLastUsablePlayerLeavingTheTopologyLeavesNobody() {
         online(ONE);
         health.track(TWO);
@@ -61,7 +74,7 @@ class PlayerHealthUnusableTest {
         assertThat(told).containsExactly("1", "1 last");
     }
 
-    /** The loss is said again, of what is lost already. */
+    /** The first loss there is: nothing was lost while the other was unchecked. */
     @Test
     void theLastUncheckedPlayerLeavingOnlyUnusableOnesLeavesNobody() {
         online(ONE);

@@ -92,12 +92,13 @@ The tests of the rows:
   not yet checked. When the last of them goes (offline, asleep, refusing, gone, or found never to have been there) the
   grouping and the favourites are lost at that moment, no read of the grouping restores it while that lasts, and a read
   begun afterwards, from whichever player answers first, restores them. While another player is usable nothing is lost:
-  the next sweep reads it there, and a failed read is a loss. Values never change.
+  the next sweep reads it there, and a failed read is a loss. Nor is a player's own
+  source restored by a read of it while that player is not usable once the read's answers are in. Values never change.
 - A player whose leader changed in the topology is asked once what it is loaded with, and the sweep asks any member whose
   own word contradicts the topology.
 - A search that has ended with no household to follow has found nothing, and knows it: `playersFound` 0 and `online`
   false are said.
-- A topology that names no room is said as it was last read, `playersFound` 0, like a search that found nothing: there
+- A first topology that names no room is said as it was last read, `playersFound` 0, like a search that found nothing: there
   is no player whose going could lose it.
 - The construction keeps the rule: each member is a `Known` (said or not, carrying the value shown either way), each
   state type has one builder that must be given every member, and `unknown` is derived from them, so the two cannot
