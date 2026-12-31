@@ -35,6 +35,7 @@ final class Sources {
     private volatile Predicate<LinkKey> live = key -> true;
     /** With events each source has a subscription; without them only reads say what it holds. */
     private volatile boolean eventing;
+    private volatile Predicate<LinkKey> leaseOver = key -> false;
     /** Asked outside this object's lock; empty when no player is, so every loss counts. */
     private volatile Supplier<Optional<PlayerId>> anchor = Optional::empty;
 
@@ -68,6 +69,11 @@ final class Sources {
     }
 
     /** Says which player's subscriptions tell of the grouping and the favourites. */
+    /** Says which subscriptions' leases have ended; asked as a report is made, so it takes no lock. */
+    void leases(Predicate<LinkKey> ended) {
+        this.leaseOver = ended;
+    }
+
     void anchor(Supplier<Optional<PlayerId>> current) {
         this.anchor = current;
     }
@@ -131,7 +137,13 @@ final class Sources {
      * comes between; the two are asked in that order.
      */
     boolean doubted(Object source) {
-        return unheard.contains(source) || hub.untold(source);
+        return unheard.contains(source) || hub.untold(source) || keyNow(source).filter(leaseOver).isPresent();
+    }
+
+    /** A source as it is asked for and subscribed to now: the household's two are the anchor's, when there is one. */
+    private Optional<LinkKey> keyNow(Object source) {
+        return source instanceof LinkKey key ? Optional.of(key)
+            : anchor.get().map(now -> new LinkKey(now, (EventService) source));
     }
 
     /**
@@ -211,8 +223,7 @@ final class Sources {
      */
     void askForWhatIsLeft(Predicate<LinkKey> onItsWay) {
         unheard.stream()
-            .map(source -> source instanceof LinkKey key ? Optional.of(key)
-                : anchor.get().map(now -> new LinkKey(now, (EventService) source)))
+            .map(this::keyNow)
             .flatMap(Optional::stream)
             .filter(key -> live(key) && (household(key) ? mayBeHeard() : mayBeHeard(key.player()))
                 && !onItsWay.test(key))

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 
@@ -90,6 +91,7 @@ final class SubscriptionBook {
 
     private final Map<LinkKey, Entry> entries = new HashMap<>();
     private final Map<String, Entry> byToken = new HashMap<>();
+    private final Map<LinkKey, Lease> leases = new ConcurrentHashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
     private final SilenceLog silence = new SilenceLog();
@@ -98,6 +100,18 @@ final class SubscriptionBook {
     private Deadline shutdownEnd;
 
     /** What is logged about silence; its refused-key set is guarded by this book's lock, which callers hold. */
+    /** Keeps the lease where a report can read it without this lock; only a later grant replaces it. */
+    Lease granted(LinkKey key, Lease lease) {
+        leases.put(key, lease);
+        return lease;
+    }
+
+    /** Whether the last lease granted for a key has ended. */
+    boolean leaseOver(LinkKey key, LinkClocks clocks) {
+        Lease last = leases.get(key);
+        return last != null && last.ended(clocks);
+    }
+
     SilenceLog silence() {
         return silence;
     }

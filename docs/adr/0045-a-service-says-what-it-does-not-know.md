@@ -40,9 +40,9 @@ Only the service knows which it is.
 was granted and then sent nothing. Refused, expired or not yet granted is unknown, steadily: a read still brings the
 value, but restores nothing, so nothing alternates between known and unknown. When `eventsSilent` becomes true, that is
 a loss of the sources it covers, and reads restore nothing until an event has been heard.
-A lease that has just ended is noticed by the next probe tick, 60 s at most, or by the next read: until one of them, a
-value rightly known before it ended, and unchanged, stays known. A grouping or a list of favourites read in that time,
-by anyone, is not stood by.
+A lease that has just ended stands by nothing from the next report, whatever set it off: until then a value rightly
+known before it ended, and unchanged, stays as it was last reported. It is counted lost, and asked for, by the next
+event or read that looks, or by the tick's sweep, 60 s at most.
 
 **Nothing restores what health no longer stands for**, with eventing on or off, no read and no first event: a
 player's own source only while that player is usable once a read's answers are in, or as an event is applied, the
@@ -57,7 +57,15 @@ room, zone or whole home that says offline names its lights. This is derived fro
 not from the loss of a source, which may be told after it: any publisher reads health as it is. Where `online` is not
 known, the sources alone decide.
 
-**A report stands by nothing whose loss has been counted, told or not.** A loss is counted in one step and told to the
+**A report stands by nothing whose loss has been counted, told or not, or whose subscription's lease is over.** The
+second counts nothing: a report reads, without any lock of the subscriptions, the last lease granted for each source it
+stands on (the anchor's, for the household's two), so what is worked out from two sources needs no look of its own for
+the pair. A lease is renewed at four fifths of its time, so neither a normal renewal nor a wall clock that moves by a
+second reaches an end; a renewal that answers after it has is a loss already. With the clock put back the next report
+says the value known again. The sweep is left to the tick: asking for it from under a report's lock is not needed for
+what is shown.
+
+A loss is counted in one step and told to the
 listeners in a later one, and a report can be made between the two: by a command's read, a browse of the favourites,
 or anything else off the hub's thread. So a report looks, as it is made, at what is counted lost of the sources it
 speaks of, and names their members unknown. A source stays doubted from the count until it is both made up for and
@@ -87,7 +95,7 @@ new one's grant and first event.
 | Loss | Restored by | Longest |
 | --- | --- | --- |
 | Eventing starts, a new subscription, one swept or dropped | its first event (grouping and favourites then read) | seconds after the grant; refused: retried up to every 5 min |
-| Lease ended, not yet swept | the sweep subscribes again | 60 s, then the next subscription |
+| Lease ended, not yet swept (unknown from the next report) | the sweep subscribes again | 60 s, then the next subscription |
 | Lost though its subscription is live, with no read waiting (the one ask spent while the lease looked ended, say) | the tick's net | 60 s |
 | Subscription or renewal failed | the retry, or the player's status when it was unreachable or had its API off | 5 min of back-off; about 60 s after the player is back |
 | A subscription that sends nothing (silent after 10 s) | its first event | no bound, by design: it ends with that event, or with a new subscription (a renewal granted on another SID, a new address or boot) |

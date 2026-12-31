@@ -80,6 +80,7 @@ final class Eventing {
         try {
             listener.start();
             sources.liveness(subscriptions::live);
+            sources.leases(subscriptions::leaseOver);
             sources.startUnheard();
             LOG.info("Events are sent to the local address chosen: {}", local.reason());
         } catch (IOException e) {
