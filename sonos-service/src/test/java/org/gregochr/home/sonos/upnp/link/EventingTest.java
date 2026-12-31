@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import java.util.concurrent.TimeUnit;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -26,8 +27,10 @@ import org.gregochr.home.sonos.testing.RawHttp;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** The eventing half of the link end to end: a SUBSCRIBE to a fake speaker, then a NOTIFY back over a raw socket. */
+@Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class EventingTest {
 
     private static final String SID = "uuid:FAKE-SID-1";
@@ -43,6 +46,7 @@ class EventingTest {
     private LinkKey key;
 
     @BeforeEach
+    @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void start() {
         rig = new LinkRig(1);
         scheduler = new ManualScheduler(rig.clock);
@@ -51,6 +55,7 @@ class EventingTest {
     }
 
     @AfterEach
+    @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void stop() {
         gate.open();
         if (eventing != null) {

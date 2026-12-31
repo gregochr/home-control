@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -18,6 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * With eventing off, a household whose speakers were found and never once reached is lost when the last of them has
  * been checked (ADR-0045).
  */
+@Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class NeverReachedHouseholdTest {
 
     private static final List<String> GROUPING = List.of("playersFound", "lounge coordinator", "lounge members",
@@ -26,6 +29,7 @@ class NeverReachedHouseholdTest {
     private NobodyLeftRig rig;
 
     @AfterEach
+    @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void stop() {
         rig.close();
     }
