@@ -171,6 +171,11 @@ final class Judge {
      */
     private void judgeHealth() {
         long bound = 2 * LinkTimings.production().probePeriod().toNanos();
+        // while the test's queue of a few calls drops changes, the one that would have the player tracked may be among
+        // them: the bound starts again after the last drop
+        if (run.droppedAt >= 0 && run.loop.nanos() - run.droppedAt < bound) {
+            return;
+        }
         for (int p = 1; p <= World.PLAYERS; p++) {
             if (run.world.served == null || !run.world.served.boots().containsKey(p)
                     || !run.oracle.named.get().contains(p)) {

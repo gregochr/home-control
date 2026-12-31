@@ -32,6 +32,10 @@ final class Players {
         return answeringSince.getOrDefault(player, 0L);
     }
 
+    boolean departed(int player) {
+        return departed.contains(player);
+    }
+
     boolean usable(int player) {
         // one that left the grouping is "asleep or gone" until a check of it has been answered, whatever a read of it
         // answers meanwhile

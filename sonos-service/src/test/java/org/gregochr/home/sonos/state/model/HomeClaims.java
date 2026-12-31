@@ -84,7 +84,7 @@ final class HomeClaims {
         long latest = oracle.subs.entrySet().stream()
             .filter(e -> oracle.named.get().contains(e.getKey().player()))
             // one the grouping says has started since is given up: its SID died with the restart
-            .filter(e -> e.getValue().boot == heldBoot(e.getKey().player()))
+            .filter(e -> !givenUp(e.getKey().player(), e.getValue()))
             .filter(e -> !Oracle.household(e.getKey().svc()) || Integer.valueOf(e.getKey().player()).equals(anchor))
             .mapToLong(e -> e.getValue().leaseEnd).max().orElse(Long.MIN_VALUE);
         if (latest >= now) {
@@ -97,6 +97,17 @@ final class HomeClaims {
             .anyMatch(key -> oracle.named.get().contains(key.player()));
         return retrying ? Oracle.Verdict.either("no subscription held, a refused one is to be tried again")
             : Oracle.Verdict.UNKNOWN;
+    }
+
+    /**
+     * A player's subscriptions the service has let go of are held no longer, where there is a cause to let go: it is
+     * offline, refuses, has left, or has restarted since they were asked for.
+     */
+    private boolean givenUp(int player, Oracle.Sub sub) {
+        Oracle oracle = run.oracle;
+        boolean cause = oracle.offline.contains(player) || oracle.refusing.contains(player)
+            || oracle.players.departed(player) || sub.boot != heldBoot(player);
+        return cause && !run.service.seams.current(sub.token);
     }
 
     private long heldBoot(int player) {

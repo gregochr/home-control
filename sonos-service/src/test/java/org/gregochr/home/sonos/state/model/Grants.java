@@ -65,6 +65,9 @@ final class Grants {
         // it subscribes only where it holds none, so whatever stood for this source is gone; one whose entry was
         // dropped before it got here says nothing of the source at all
         boolean asked = run.service.seams.current(token);
+        // the restart the service knew of when it asked: an entry begun under another is dropped with its player
+        long begunUnder = run.service.link.transport().topology().stream().flatMap(t -> t.players().stream())
+            .filter(x -> Wiring.number(x.id()) == s.number).mapToLong(x -> x.bootSeq()).findFirst().orElse(-1);
         if (asked) {
             world.oracle.subscribing(key);
         }
@@ -88,7 +91,7 @@ final class Grants {
         }
         if (told) {
             world.oracle.granted(key, token, granted.sid, lease, sentAt);
-            world.oracle.subs.get(key).boot = s.boot;
+            world.oracle.subs.get(key).boot = begunUnder;
         }
         return held(granted.sid, lease);
     }

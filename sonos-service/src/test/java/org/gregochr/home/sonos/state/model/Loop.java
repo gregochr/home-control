@@ -63,6 +63,9 @@ final class Loop implements Executor, Scheduler {
             && StackWalker.getInstance().walk(frames -> frames.anyMatch(f -> f.getMethodName().equals("probeAll")));
     }
 
+    /** Told after each task: a read's answers are in once the task that asked for it has ended. */
+    Runnable taskEnded = () -> { };
+
     int ready() {
         return ready.size();
     }
@@ -91,11 +94,14 @@ final class Loop implements Executor, Scheduler {
                 }
             }
             tick.run();
+            taskEnded.run();
+            return;
         } else if (name(ready.get(at)).contains("SpeakerChecks$$")) {
             check(ready.remove(at));
         } else {
             ready.remove(at).run();
         }
+        taskEnded.run();
     }
 
     /** Runs a task that does not tell the listeners, if one is ready: what they are owed waits and gathers. */
@@ -154,6 +160,7 @@ final class Loop implements Executor, Scheduler {
             }
             if (!dead) {
                 next.task.run();
+                taskEnded.run();
             }
         }
         if (target.isAfter(clock.instant())) {

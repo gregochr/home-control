@@ -28,6 +28,7 @@ final class Listeners {
         service.seams.observeDrops(() -> dropped(run));
         service.seams.observeRetries(run.loop.clock.ticker(), LinkTimings.production().reconcilePeriod().toNanos());
         run.oracle.note = run.world::log;
+        run.loop.taskEnded = run.oracle::answersAreIn;
         run.oracle.anchored = () -> service.seams.anchor().map(Wiring::number).orElse(null);
         run.oracle.named = () -> service.link.transport().topology().map(t -> t.players().stream()
             .map(x -> Wiring.number(x.id())).collect(java.util.stream.Collectors.toSet()))
