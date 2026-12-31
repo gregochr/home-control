@@ -117,6 +117,36 @@ class SourceRowsRetryTest {
     }
 
     @Test
+    void aReadOfALostSourceThatRunsOutOfTimePartWayIsAskedAgain() throws Exception {
+        CountDownLatch gate = rig.speaker(1).gate();
+        rig.speaker(1).always("GetTransportInfo",
+            new Held(gate, new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
+        rig.speaker(1).always("GetMediaInfo", new Answer(200, Fixtures.text("soap/media-info.xml"), Map.of()));
+        rig.speaker(1).always("GetPositionInfo",
+            new Answer(200, Fixtures.text("soap/position-info.xml"), Map.of()));
+        ManualClock clock = new ManualClock();
+        ManualScheduler waits = new ManualScheduler(clock);
+        AtomicReference<FullReads> asking = new AtomicReference<>();
+        asking.set(new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
+            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true,
+                Duration.ofSeconds(1), Duration.ofMinutes(1))));
+        rig.sources.lost(av);
+        CompletableFuture<Void> running = CompletableFuture.runAsync(() -> asking.get().read(av));
+        rig.speaker(1).awaitRequest();
+
+        // the first answer comes only once the whole time of the read is gone
+        rig.clock.advance(Duration.ofMinutes(1));
+        gate.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(rig.speaker(1).requests()).as("nothing more is sent once there is no time left").hasSize(1);
+        assertThat(rig.sources.unheard(av)).isTrue();
+        waits.advance(Duration.ofSeconds(1));
+        assertThat(rig.speaker(1).requests()).hasSize(4);
+        assertThat(rig.sources.unheard(av)).isFalse();
+    }
+
+    @Test
     void anAnswerStartsTheWaitOverAndAFailureOfASourceNotLostIsNotAskedAgain() {
         ManualClock clock = new ManualClock();
         ManualScheduler waits = new ManualScheduler(clock);

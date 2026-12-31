@@ -37,6 +37,12 @@ class NobodyLeftToReadTest {
     }
 
     @Test
+    void withoutEventingThatEventsAreSilentIsKnownAndNotGuessed() {
+        assertThat(rig.home().eventsSilent()).isTrue();
+        assertThat(rig.home().unknown().names()).doesNotContain("eventsSilent");
+    }
+
+    @Test
     void theAnchorGoingWhileAnotherAnswersLosesNothingOfTheHousehold() {
         long asked = rig.groupingAsks(rig.numbers.get(1)) + rig.groupingAsks(rig.numbers.get(2));
 

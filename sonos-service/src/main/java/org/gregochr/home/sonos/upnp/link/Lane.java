@@ -91,6 +91,11 @@ final class Lane {
     /**
      * Adds an event.
      *
+     * <p>An overflow here, and a {@code SEQ} gap found as a queued event is polled, are told after this lane's lock is
+     * let go and outside the subscription's: the read they ask for follows the loss, so it is made up for. Do not mend
+     * that by calling {@code gap} under this lane's lock: it takes the subscriptions' lock while holding the lane's,
+     * which is taken the other way round as a delivery is decided, and the two could deadlock.
+     *
      * @param event the event
      */
     void offer(Event event) {

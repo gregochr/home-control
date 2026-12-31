@@ -28,8 +28,13 @@ Only the service knows which it is.
   event, until the connection, the subscription or the event that would have told of a change is lost, and then again
   from the next complete word of that source. Silence by itself costs nothing: a speaker says nothing while nothing
   changes. A member worked out from several sources is known only when all of them are. A group's shared members need
-  the coordinator's sources and a settled grouping: while the topology and a player's own transport disagree about who
-  leads, or the coordinator itself says it follows another, they are unknown.
+  the coordinator's sources and a grouping that agrees with them: while the topology and a player's own transport
+  disagree about who leads, or the coordinator itself says it follows another, they are unknown. A room that leads
+  itself needs only its own transport for what it plays, so it is known even while the grouping is unsure; if its own
+  transport says it follows another while the topology is lost, what it plays is unknown. A member with a usable
+  player is known through its coordinator if the last word of its own transport agrees with the topology, or it never
+  gave one, whether or not that transport is still heard; if that last word contradicts the topology, what it plays is
+  unknown until it is heard again.
 
 **With eventing on, a source is known only while its subscription is live**: granted, renewed in time, and not one that
 was granted and then sent nothing. Refused, expired or not yet granted is unknown, steadily: a read still brings the
@@ -49,16 +54,23 @@ room, zone or whole home that says offline names its lights. This is derived fro
 not from the loss of a source, which may be told after it: any publisher reads health as it is. Where `online` is not
 known, the sources alone decide.
 
+One case is accepted: a player that goes offline and is usable again before the hub has told its loss can appear in one
+report, made off the hub's thread, with its last values still known. The loss waiting in the queue corrects it at once,
+and the values are the ones last known, so a history sees no false change.
+
 | Source | Certain while | Lost by | Restored by |
 | --- | --- | --- | --- |
-| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by reconciliation, said before any corrected value; going offline, however it happens, which says the stream is lost ahead of saying offline, and which ends a caught-up stream that is still held | a full read finished on the present connection, still held and not told to reconnect, even if offline was said while it ran; one on a connection that going offline has ended restores nothing; while the bridge is not usable (a refused key or a failed TLS check, which need not end the stream) nothing is stood by, and usable again is enough where the stream is still held |
+| Hue bridge (`on`, `brightness`, `mirek`, `activeScene`, home `on` and `unresolved`) | a full read was finished on the present stream connection and that connection is still held | the stream ending; a reconnect forced by reconciliation, said before any corrected value; going offline, however it happens, which says the stream is lost ahead of saying offline, and which ends a caught-up stream that is still held | a full read finished on the present connection, still held and not told to reconnect, even if offline was said while it ran; one on a connection that going offline has ended restores nothing; while the bridge is not usable no light's state is stood by (`unresolved` still is, while the stream is held). Only a refused key leaves the stream held, so its being accepted again is enough then |
 | Sonos AVTransport of a player (what is played) | its subscription is live, same SID, `SEQ` without a gap | a `SEQ` gap (a wrap, a duplicate or an old one is none); a renewal given up (the retry timed out, refused, 412, unreachable, the API disabled) or granted after the lease ended, not a first try that times out; a new SID; an oversized or unreadable NOTIFY; a dropped, refused or silent subscription; the player silent to two checks in a row (one changes nothing), offline, refusing, asleep or gone; changes dropped because a listener queue overflowed | a successful read begun after the loss, with the subscription live before and after it and the player usable once its answers are in, however late they are; or the first event of a new subscription (`SEQ` 0) that arrived after the loss, with the player usable when it is applied; not an ordinary event, which may hold only what changed |
 | Sonos RenderingControl of a player (`volume`, `muted`, `fixedVolume`) | as AVTransport | as AVTransport; it takes nothing from what is played | as AVTransport |
 | Sonos topology (`coordinator`, `members`, `playersFound`, which hangs on this alone, `unresolved`, which hangs on this and the favourites, and the shared members of a group) | the anchor's subscription is live and the read its last event asked for succeeded | as AVTransport, on the anchor's subscription; a failed read of the topology; with eventing off, the last player that was usable or not yet checked ceasing to be either | a topology from a read begun after the loss, with the subscription live and, once it is answered, a player usable or not yet checked |
 | Sonos favourites (`favourite` where only the list tells, `unresolved`) | the anchor's subscription is live and the last read of the list succeeded | as AVTransport, on the anchor's subscription; a failed read of the list; with eventing off, the last player that was usable or not yet checked ceasing to be either | the list from a read begun after the loss, with the subscription live, so there is a usable player to be the anchor. A list read is always shown; only its certainty depends on this |
 | A Sonos household's or room's `online` and `apiDisabled` | enough players have answered a check to say it: one usable or refusing says it, "none" needs every player to have answered. A player no longer heard is known to be offline | a player that had answered leaving the topology and coming back | the next answer |
+| A Hue room's, zone's or whole home's `online` | a first attempt to connect has ended, or a change of the connection has been told; the home's also not while the bridge is usable and not yet read | (never lost: it is the service's own state) | the first of those |
+| Hue `tlsFailed` | a handshake has answered or failed its check, a full read named another bridge, or the stream caught up | (never lost: the last verdict holds) | the first of those |
+| Hue `keyRejected` | a call has succeeded or been answered 401 or 403, or the stream caught up | (never lost: the last answer holds) | the first of those |
 | `relay` | the relay has given its status | (never lost) | the first status |
-| `eventsSilent` | at least one subscription is held, live or known to be silent | no subscription being left | the next subscription |
+| `eventsSilent` | at least one subscription is held, live or known to be silent, or eventing is off | no subscription being left | the next subscription |
 | Music `artist` | the item has been looked up, or is of a kind that has no artist | (never lost) | a successful look-up; with no country set, never |
 
 The tests of the rows:

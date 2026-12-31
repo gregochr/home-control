@@ -185,6 +185,19 @@ class SourceRowsRoomTest {
     }
 
     @Test
+    void aRoomThatLeadsItselfKnowsWhatItPlaysThroughALostGroupingUntilItsOwnTransportFollowsAnother() {
+        solo();
+
+        states.topologyLost(5);
+        assertThat(unknown(ROOM_1)).containsExactly("coordinator", "members");
+
+        sonos.report(1, following(3));
+
+        assertThat(unknown(ROOM_1)).containsExactly("art", "coordinator", "favourite", "item", "members", "playback",
+            "source", "streamTitle", "track");
+    }
+
+    @Test
     void lostOnTheTopologyUntilAReadBegunAfterwards() {
         pair();
 
@@ -375,6 +388,40 @@ class SourceRowsRoomTest {
         if (gone == 1) {
             assertThat(unknown(ROOM_2)).containsExactly(PLAYED);
         }
+    }
+
+    @Test
+    void aMemberWhoseOwnTransportIsLostIsKnownThroughItsCoordinatorWhenItsLastWordAgreed() {
+        pair();
+
+        sonos.lost(2, EventService.AV_TRANSPORT);
+
+        assertThat(unknown(ROOM_2)).isEmpty();
+    }
+
+    @Test
+    void oneThatNeverSaidItsOwnTransportIsKnownThroughItsCoordinatorToo() {
+        sonos.publish(Topologies.grouped(1, 1, 2));
+        sonos.report(1, sound());
+        sonos.report(2, sound());
+        sonos.report(1, playing("", SourceKind.NONE));
+
+        sonos.lost(2, EventService.AV_TRANSPORT);
+
+        assertThat(unknown(ROOM_2)).isEmpty();
+    }
+
+    @Test
+    void oneWhoseLastWordContradictedTheGroupingDoesNotKnowWhatItPlaysUntilItIsHeardAgain() {
+        pair();
+        sonos.report(2, playing("", SourceKind.NONE));
+        assertThat(unknown(ROOM_2)).containsExactly(PLAYED);
+
+        sonos.lost(2, EventService.AV_TRANSPORT);
+        assertThat(unknown(ROOM_2)).containsExactly(PLAYED);
+
+        sonos.heard(2, EventService.AV_TRANSPORT, following(1));
+        assertThat(unknown(ROOM_2)).isEmpty();
     }
 
     @Test
