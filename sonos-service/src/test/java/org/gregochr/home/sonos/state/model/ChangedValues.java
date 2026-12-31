@@ -69,7 +69,12 @@ final class ChangedValues implements DeviceReports {
     private void home(HomeState now) {
         List<String> unknown = now.unknown() == null ? List.of() : now.unknown().names();
         List<String> wrong = new ArrayList<>();
-        stoodBy(wrong, unknown, household(EventService.ZONE_GROUP_TOPOLOGY), "playersFound", "unresolved");
+        // "A search that has ended with no household to follow has found nothing, and knows it" (ADR-0045): that
+        // playersFound is the search's, not the grouping's
+        if (!"none".equals(now.discovery())) {
+            stoodBy(wrong, unknown, household(EventService.ZONE_GROUP_TOPOLOGY), "playersFound");
+        }
+        stoodBy(wrong, unknown, household(EventService.ZONE_GROUP_TOPOLOGY), "unresolved");
         stoodBy(wrong, unknown, household(EventService.CONTENT_DIRECTORY), "unresolved");
         said("household/home", wrong, now);
     }
