@@ -55,7 +55,8 @@ final class ReadAgain {
                 waits.remove(Sources.source(key));
                 return;
             }
-            if (waiting.containsKey(Sources.source(key))) {
+            // a retry that is waiting stands for this failure too, unless an answered read has started the waits over
+            if (waiting.containsKey(Sources.source(key)) && waits.containsKey(Sources.source(key))) {
                 return;
             }
             Duration last = waits.get(Sources.source(key));

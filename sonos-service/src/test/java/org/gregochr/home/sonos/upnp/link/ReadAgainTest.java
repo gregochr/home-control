@@ -84,9 +84,41 @@ class ReadAgainTest {
     void aFailureWhileAnAskIsWaitingDoesNotLengthenTheNextWait() {
         again.failed(AV);
         again.failed(AV);
+        assertThat(due).hasSize(1);
         due.remove().run();
         again.failed(AV);
 
+        assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void aFailureAfterAnAnswerIsAskedAfterTheShortestWaitThoughALongerAskStillWaits() {
+        again.failed(AV);
+        due.remove().run();
+        again.failed(AV);
+        Runnable longer = due.remove();
+        again.answered(AV);
+
+        again.failed(AV);
+
+        assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 2L, 1L);
+        due.remove().run();
+        assertThat(asked).hasSize(2);
+        longer.run();
+        assertThat(asked).as("the ask it replaced asks nothing").hasSize(2);
+        assertThat(due).isEmpty();
+    }
+
+    @Test
+    void aFailureWhileAnOvertakenReadWaitsAddsNoAskAndTheNextOneWaitsTwiceAsLong() {
+        again.overtaken(AV);
+
+        again.failed(AV);
+
+        assertThat(due).hasSize(1);
+        assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L);
+        due.remove().run();
+        again.failed(AV);
         assertThat(waits).extracting(Duration::toSeconds).containsExactly(1L, 2L);
     }
 

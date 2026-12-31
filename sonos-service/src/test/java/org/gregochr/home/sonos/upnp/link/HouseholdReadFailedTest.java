@@ -197,4 +197,33 @@ class HouseholdReadFailedTest {
         theUsualWaitPasses();
         assertThat(asked).hasValue(1);
     }
+
+    @Test
+    void aListNotReadAfterOneThatWasIsAskedForAfterTheUsualWaitThoughALongerAskStillWaits() {
+        core.cache.offer(rig.cache.current().orElseThrow());
+        reachable(anchor);
+        AtomicInteger asked = new AtomicInteger();
+        core.hub.add(new DeviceListener() {
+            @Override
+            public void topologyChanged(Topology topology) {
+            }
+
+            @Override
+            public void favouritesChanged() {
+                asked.incrementAndGet();
+            }
+        });
+        core.favouritesRead(false);
+        theUsualWaitPasses();
+        // the second failure running waits longer; then the list is read, and after that not read again
+        core.favouritesRead(false);
+        core.favouritesRead(true);
+        core.favouritesRead(false);
+
+        theUsualWaitPasses();
+
+        assertThat(asked).hasValue(2);
+        theUsualWaitPasses();
+        assertThat(asked).as("the longer wait it replaced asks nothing").hasValue(2);
+    }
 }
