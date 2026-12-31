@@ -39,7 +39,8 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
      * @param avLost changes to the transport may have been missed
      * @param rcLost changes to the volume, mute or fixed output may have been missed
      * @param originLost what the queue was filled from may have changed unheard: only an event says it
-     * @param loadedOnce whether what this player is loaded with has ever been said, a queue's source or no
+     * @param loadedOnce whether what this player is loaded with has ever been said, a queue's source or no; that it
+     *     follows another says nothing of it
      */
     record Heard(boolean avLost, boolean rcLost, boolean originLost, boolean loadedOnce) {
 
@@ -47,6 +48,8 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
     }
 
     private static final String QUEUE_PREFIX = "x-rincon-queue:";
+
+    private static final String MEMBER_PREFIX = "x-rincon:";
 
     static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null,
         false, false, Heard.ALL);
@@ -68,7 +71,7 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             heard);
         return merged.with(new Heard(heard.avLost(), heard.rcLost(),
             heard.originLost() && report.enqueuedUri() == null,
-            heard.loadedOnce() || merged.avTransportUri() != null));
+            heard.loadedOnce() || merged.saysWhatIsLoaded()));
     }
 
     private static <T> T newest(T reported, T before) {
@@ -107,6 +110,11 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
     boolean mediaHeard() {
         return !heard.avLost() && mediaSaid()
             && !(heard.originLost() && avTransportUri.startsWith(QUEUE_PREFIX));
+    }
+
+    /** Whether the address names what is loaded, nothing included: a member's names only whom it follows. */
+    private boolean saysWhatIsLoaded() {
+        return avTransportUri != null && !avTransportUri.startsWith(MEMBER_PREFIX);
     }
 
     /** Whether it is known what the player plays from, nothing included. */
@@ -165,7 +173,7 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
      * @return the key, or empty if this is not the first word or it names no media
      */
     Optional<String> foundSince(PlayerParts before) {
-        return before.heard().loadedOnce() || !mediaSaid() ? Optional.empty()
+        return before.heard().loadedOnce() || !saysWhatIsLoaded() || !mediaSaid() ? Optional.empty()
             : Optional.ofNullable(MediaUris.key(mediaUri()));
     }
 }

@@ -32,7 +32,7 @@ class ProjectionMembersTest {
         Catalogue catalogue = new Catalogue(List.of(new Catalogue.RoomEntry(ResourceKey.of("room_1"), "id", PLAYER,
             "Room 1", null, 50, false, false)), List.of(), List.of(), List.of());
         StateProjector.View view = new StateProjector.View(catalogue, Topologies.of(1, 1), Map.of(PLAYER, parts),
-            Map.of(), sent, true, false);
+            Map.of(), sent, true, false, uri -> 0);
         PlayerStatus usable = new PlayerStatus(true, false);
         return StateProjector.room(catalogue.rooms().getFirst(), view, usable, usable,
             StateProjector.Lookups.with(new ArtIds(new byte[32]))).unknown().names();

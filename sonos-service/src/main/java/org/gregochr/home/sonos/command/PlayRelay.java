@@ -64,9 +64,9 @@ final class PlayRelay {
     private void noteSent(PlaySpec spec) {
         switch (spec) {
             case FavouriteSpec favourite -> states.favourites().uriOf(favourite.favouriteId())
-                .ifPresent(uri -> states.sending(uri, null, favourite.alias()));
-            case StreamSpec stream -> states.sending(stream.stream().uri(), stream.stream().title(), null);
-            case ItemSpec item -> states.sending(item.uri(), null, null);
+                .ifPresent(uri -> states.sending(uri, null));
+            case StreamSpec stream -> states.sending(stream.stream().uri(), stream.stream().title());
+            case ItemSpec item -> states.sending(item.uri(), null);
         }
     }
 

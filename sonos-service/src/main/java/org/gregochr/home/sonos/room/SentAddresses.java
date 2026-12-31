@@ -21,11 +21,10 @@ final class SentAddresses {
     /** Two that differ say all there is to say of an address, so no more are kept. */
     private static final int DIFFERING = 2;
 
-    /** What one address has been sent as; a null title or alias is a send with none. */
+    /** What one address has been sent as; a null title is a send with none. */
     private static final class Address {
 
         private final Set<String> titles = new HashSet<>();
-        private final Set<String> aliases = new HashSet<>();
         private boolean found;
     }
 
@@ -38,16 +37,17 @@ final class SentAddresses {
     }
 
     /**
-     * An address is about to be sent, with a stream's title, a favourite's alias, or neither. One with no key, as a
-     * blank address has none, is nothing to record.
+     * An address is about to be sent, with a stream's title or with none. One with no key, as a blank address has
+     * none, is nothing to record.
      */
-    void sent(String key, String title, String alias) {
+    void sent(String key, String title) {
         if (key == null) {
             return;
         }
         Address address = address(key);
-        add(address.titles, title);
-        add(address.aliases, alias);
+        if (address.titles.size() < DIFFERING) {
+            address.titles.add(title);
+        }
     }
 
     /** A player's first word was that it is loaded with this. */
@@ -72,29 +72,17 @@ final class SentAddresses {
         return address != null && address.titles.size() == 1 && address.titles.contains(title);
     }
 
-    /** Whether it has only ever been sent as this favourite. */
-    boolean onlyAlias(String key, String alias) {
-        Address address = addresses.get(key);
-        return address != null && address.aliases.size() == 1 && address.aliases.contains(alias);
-    }
-
-    private static void add(Set<String> values, String value) {
-        if (values.size() < DIFFERING) {
-            values.add(value);
-        }
-    }
-
+    /** The record of an address that is being noted, which makes it the last to be forgotten. */
     private Address address(String key) {
-        Address known = addresses.get(key);
-        if (known != null) {
-            return known;
+        Address address = addresses.remove(key);
+        if (address == null) {
+            if (addresses.size() >= CAP) {
+                forgetOne();
+            }
+            address = new Address();
         }
-        if (addresses.size() >= CAP) {
-            forgetOne();
-        }
-        Address added = new Address();
-        addresses.put(key, added);
-        return added;
+        addresses.put(key, address);
+        return address;
     }
 
     private void forgetOne() {

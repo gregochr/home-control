@@ -42,6 +42,19 @@ class FavouritesHeldTest {
         return new CallResult.Ok<>(list);
     }
 
+    /** A container with no {@code res} plays from a synthesised address, which is what is sent and shared. */
+    @Test
+    void theAddressOfAContainerWithoutOneIsTheOneItIsQueuedThrough() {
+        var container = new Favourite("FV:2/1", "Album", FavouriteType.INSTANT_PLAY, null, "<DIDL/>",
+            "object.container.album.musicAlbum", "1004206cinvented", null);
+        reading().accept(ok(List.of(container)));
+        String address = "x-rincon-cpcontainer:1004206cinvented";
+
+        assertThat(held.uriOf(FavouriteIds.of("FV:2/1"))).contains(address);
+        assertThat(held.sharing(address)).isEqualTo(1);
+        assertThat(held.sharing("x-uri:other")).isZero();
+    }
+
     @Test
     void nothingIsHeldOrCurrentBeforeAListIsRead() {
         assertThat(held.known()).isFalse();

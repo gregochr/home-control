@@ -35,32 +35,28 @@ class SentAddressesTest {
         assertThat(sent.titled("a")).isFalse();
         assertThat(sent.wasFound("a")).isFalse();
         assertThat(sent.onlyTitled("a", null)).isFalse();
-        assertThat(sent.onlyAlias("a", null)).isFalse();
     }
 
     @Test
     void anAddressWithoutAKeyIsNothingToRecord() {
-        sent.sent(MediaUris.key(" "), "one", "fav");
+        sent.sent(MediaUris.key(" "), "one");
 
         assertThat(sent.titled(null)).isFalse();
         assertThat(sent.onlyTitled(null, "one")).isFalse();
-        assertThat(sent.onlyAlias(null, "fav")).isFalse();
     }
 
     @Test
-    void aSecondTitleOrAliasIsNeverForgottenHoweverManyFollow() {
-        sent.sent("a", "one", null);
-        sent.sent("a", "one", null);
+    void aSecondTitleIsNeverForgottenHoweverManyFollow() {
+        sent.sent("a", "one");
+        sent.sent("a", "one");
         assertThat(sent.onlyTitled("a", "one")).isTrue();
-        assertThat(sent.onlyAlias("a", null)).isTrue();
 
-        sent.sent("a", null, "fav");
-        sent.sent("a", "one", null);
+        sent.sent("a", null);
+        sent.sent("a", "one");
 
         assertThat(sent.titled("a")).isTrue();
         assertThat(sent.onlyTitled("a", "one")).isFalse();
         assertThat(sent.onlyTitled("a", null)).isFalse();
-        assertThat(sent.onlyAlias("a", "fav")).isFalse();
     }
 
     @Test
@@ -75,16 +71,28 @@ class SentAddressesTest {
     @Test
     void beyondTheCapTheOldestThatNothingIsLoadedWithIsForgotten() {
         loaded.add("key0");
-        IntStream.range(0, SentAddresses.CAP).forEach(number -> sent.sent("key" + number, "title", null));
+        IntStream.range(0, SentAddresses.CAP).forEach(number -> sent.sent("key" + number, "title"));
 
-        sent.sent("key5", "title", null);
+        sent.sent("key5", "title");
         assertThat(sent.titled("key1")).as("one already held drops none").isTrue();
-        sent.sent("one more", "title", null);
+        sent.sent("one more", "title");
 
         assertThat(sent.titled("key0")).as("loaded").isTrue();
         assertThat(sent.titled("key1")).as("the oldest of the rest").isFalse();
         assertThat(sent.titled("key2")).isTrue();
         assertThat(sent.titled("one more")).isTrue();
+    }
+
+    /** One being sent again is not the oldest: it may be about to be loaded. */
+    @Test
+    void anAddressNotedAgainIsTheLastToBeForgotten() {
+        IntStream.range(0, SentAddresses.CAP).forEach(number -> sent.sent("key" + number, "title"));
+
+        sent.sent("key0", "title");
+        sent.sent("one more", "title");
+
+        assertThat(sent.titled("key0")).isTrue();
+        assertThat(sent.titled("key1")).isFalse();
     }
 
     @Test

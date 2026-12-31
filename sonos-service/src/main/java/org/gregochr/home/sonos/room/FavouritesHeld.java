@@ -11,6 +11,7 @@ import java.util.function.LongSupplier;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
+import org.gregochr.home.sonos.device.FavouriteRouting;
 
 /**
  * The list of favourites held, and whether it is the one that counts: no change to it may have been missed since the
@@ -51,14 +52,19 @@ public final class FavouritesHeld {
     }
 
     /**
-     * The address of a favourite as the last browse listed it, which a play of it is expected to send.
+     * The address a play of a favourite is expected to send, as the last browse listed it.
      *
      * @param favouriteId the favourite's hashed id
-     * @return its own URI, or empty if it is not listed or has none
+     * @return the address, or empty if it is not listed or has none
      */
     public Optional<String> uriOf(String favouriteId) {
         return list.stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId))
-            .flatMap(found -> Optional.ofNullable(found.uri()).stream()).findFirst();
+            .flatMap(found -> Optional.ofNullable(FavouriteRouting.loadedUri(found)).stream()).findFirst();
+    }
+
+    /** How many favourites of the list play from this address, those the catalogue left out included. */
+    int sharing(String uri) {
+        return (int) list.stream().filter(found -> MediaUris.same(FavouriteRouting.loadedUri(found), uri)).count();
     }
 
     boolean known() {

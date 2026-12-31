@@ -218,6 +218,7 @@ class SourceRowsRoomTest {
     void lostOnTheFavouritesUntilTheListIsReadAgain() {
         sonos.publish(Topologies.of(1, 1));
         sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE));
         sonos.report(1, playing(STATION, SourceKind.RADIO));
         states.playedStream(FakeIds.player(1), "A title", STATION);
 

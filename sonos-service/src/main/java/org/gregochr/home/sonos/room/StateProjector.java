@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import java.util.function.ToIntFunction;
 import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.ArtRules;
@@ -54,9 +55,11 @@ final class StateProjector {
      * @param sent what this run has sent each address as, and what it found loaded
      * @param favouritesKnown whether the favourites have been read, and no change to them missed since
      * @param topologyLost whether a change of grouping may have been missed
+     * @param sharing how many favourites of the list held play from an address
      */
     record View(Catalogue catalogue, Topology topology, Map<PlayerId, PlayerParts> parts,
-                Map<PlayerId, Played> played, SentAddresses sent, boolean favouritesKnown, boolean topologyLost) {
+                Map<PlayerId, Played> played, SentAddresses sent, boolean favouritesKnown, boolean topologyLost,
+                ToIntFunction<String> sharing) {
     }
 
     /**
@@ -145,17 +148,15 @@ final class StateProjector {
         }
 
         /**
-         * With nothing loaded there is no favourite whatever the list holds; else only the list can tell, and two
-         * at one address cannot be told apart unless this service played one of them and never sent the other.
+         * With nothing loaded there is no favourite whatever the list holds. Two or more at one address cannot be
+         * told apart, whoever played one; else this service's own play names it, or a list that can be stood by.
          */
         Known<String> favouriteKey(View view) {
             String key = favourite(view.catalogue(), mediaUri, playedNow ? played : null);
-            int sharing = view.catalogue().favouritesWithUri(mediaUri).size();
-            boolean named = playedNow && key != null && key.equals(played.favourite())
-                && (sharing < 2 || view.sent().onlyAlias(MediaUris.key(mediaUri), key));
+            boolean named = playedNow && key != null && key.equals(played.favourite());
             boolean nothingLoaded = mediaUri == null || mediaUri.isEmpty();
-            boolean listTells = view.favouritesKnown() && sharing < 2;
-            return Known.of(key).onlyIf(media() && (named || nothingLoaded || listTells));
+            boolean one = view.sharing().applyAsInt(mediaUri) < 2;
+            return Known.of(key).onlyIf(media() && (nothingLoaded || one && (named || view.favouritesKnown())));
         }
 
         Known<ItemValue> item() {
@@ -164,8 +165,8 @@ final class StateProjector {
 
         Known<String> streamTitle(View view) {
             String key = MediaUris.key(mediaUri);
-            boolean told = playedNow ? view.sent().onlyTitled(key, played.streamTitle())
-                : !view.sent().titled(key) && !inherited(view, shared);
+            boolean told = !inherited(view, shared)
+                && (playedNow ? view.sent().onlyTitled(key, played.streamTitle()) : !view.sent().titled(key));
             return Known.of(playedNow ? played.streamTitle() : null).onlyIf(media() && told);
         }
 
@@ -176,7 +177,7 @@ final class StateProjector {
         }
     }
 
-    /** A stream that was there before this run may or may not be one this service started, so has a title or none. */
+    /** A stream found loaded at the start may be one an earlier run started, so it stays in doubt. */
     private static boolean inherited(View view, PlayerParts shared) {
         return (shared.source() == SourceKind.STREAM || shared.source() == SourceKind.RADIO)
             && view.sent().wasFound(MediaUris.key(shared.mediaUri()));

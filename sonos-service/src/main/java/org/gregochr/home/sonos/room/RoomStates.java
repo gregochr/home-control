@@ -226,7 +226,7 @@ public final class RoomStates implements DeviceListener {
     public void playedFavourite(PlayerId coordinator, String alias, String uri) {
         lock.run(() -> {
             // a send the speaker resolved to another address than was noted before it
-            players.sent().sent(MediaUris.key(uri), null, alias);
+            players.sent().sent(MediaUris.key(uri), null);
             played.put(coordinator, new Played(alias, null, uri));
             publish();
         });
@@ -242,7 +242,7 @@ public final class RoomStates implements DeviceListener {
      */
     public void playedStream(PlayerId coordinator, String title, String uri) {
         lock.run(() -> {
-            players.sent().sent(MediaUris.key(uri), title, null);
+            players.sent().sent(MediaUris.key(uri), title);
             played.put(coordinator, new Played(null, title, uri));
             publish();
         });
@@ -253,13 +253,12 @@ public final class RoomStates implements DeviceListener {
      * then on, whatever the play answers, and nothing noted is ever taken back.
      *
      * @param uri the address, a favourite's own and not the relay's; only a digest of it is kept
-     * @param title a stream's title, or null
-     * @param alias a favourite's key, or null
+     * @param title a stream's title, or null for what has none
      */
-    public void sending(String uri, String title, String alias) {
+    public void sending(String uri, String title) {
         lock.run(() -> {
             String key = MediaUris.key(uri);
-            players.sent().sent(key, title, alias);
+            players.sent().sent(key, title);
             // what no player is loaded with changes nothing that is shown
             if (players.loads(key)) {
                 publish();
@@ -457,7 +456,7 @@ public final class RoomStates implements DeviceListener {
             var parts = players.partsNow(transport::countedLost, room.player(), coordinator);
             reports.report(room.resource(), StateProjector.room(room,
                 new StateProjector.View(current, topology, parts, played, players.sent(),
-                    listStoodBy(), groupingUncertain()), status, leader,
+                    listStoodBy(), groupingUncertain(), held::sharing), status, leader,
                 lookups));
         }
     }

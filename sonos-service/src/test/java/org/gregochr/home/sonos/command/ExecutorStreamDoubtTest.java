@@ -32,7 +32,6 @@ class ExecutorStreamDoubtTest {
 
     private static final String SHARED = "x-test:fv";
     private static final String FIRST = FavouriteIds.of("FV:2/1");
-    private static final String SECOND = FavouriteIds.of("FV:2/2");
 
     /** Another thread publishes each time the rooms' lock is let go: the title is the stream's or unknown. */
     @Test
@@ -98,6 +97,22 @@ class ExecutorStreamDoubtTest {
             rig.run(1, radio("one"));
 
             assertThat(reported(rig, 1).unknown().names()).contains("streamTitle");
+        }
+    }
+
+    /** Found loaded from an earlier run: what this run then calls it is not what every player with it plays. */
+    @Test
+    void aStreamFoundLoadedHasNoKnownTitleEvenWhenThisRunHasSinceSentIt() throws Exception {
+        try (SonosRig rig = SonosRig.of(1, 2)) {
+            String uri = radio("one").stream().uri();
+            rig.sonos.report(1, playing("x-test:before"));
+            rig.sonos.report(2, playing(uri));
+
+            rig.run(1, radio("one"));
+            rig.sonos.report(1, playing(uri));
+
+            assertThat(reported(rig, 1).unknown().names()).contains("streamTitle");
+            assertThat(reported(rig, 1).streamTitle()).isEqualTo("one");
         }
     }
 
@@ -206,36 +221,21 @@ class ExecutorStreamDoubtTest {
         }
     }
 
-    /** Two favourites at one address: the mark that names one is the old coordinator's, so the new one names none. */
+    /** Two favourites at one address are never told apart, whoever played one; the value is still the mark's. */
     @Test
-    void aFavouriteSharingItsAddressIsNotKnownOnceItMovesToAnotherCoordinator() throws Exception {
+    void aFavouriteSharingItsAddressIsNotKnownEvenAfterThisServicesOwnPlay() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
             twins(rig);
             rig.sonos.report(2, playing("x-rincon:" + FakeIds.PLAYER_1));
             rig.run(1, new FavouriteSpec("fav_a", FIRST, null, null));
             rig.sonos.report(1, playing(SHARED));
             assertThat(reported(rig, 1).favourite()).isEqualTo("fav_a");
+            assertThat(reported(rig, 1).unknown().names()).contains("favourite");
 
             rig.sonos.publish(Topologies.of(2, 1, 2));
             rig.sonos.report(2, playing(SHARED));
 
             assertThat(reported(rig, 2).unknown().names()).contains("favourite");
-        }
-    }
-
-    /** The second is noted before it is sent, so the first's mark no longer picks between the two. */
-    @Test
-    void anAddressSentAsTwoFavouritesNamesNeitherByItsMark() throws Exception {
-        try (SonosRig rig = SonosRig.of(1)) {
-            twins(rig);
-            rig.run(1, new FavouriteSpec("fav_a", FIRST, null, null));
-            rig.sonos.report(1, playing(SHARED));
-            assertThat(reported(rig, 1).unknown().names()).doesNotContain("favourite");
-            rig.sonos.failNext(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY));
-
-            rig.run(1, new FavouriteSpec("fav_b", SECOND, null, null));
-
-            assertThat(reported(rig, 1).unknown().names()).contains("favourite");
         }
     }
 
