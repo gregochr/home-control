@@ -52,6 +52,7 @@ final class LinkCore {
         this.transport = new LinkedTransport(calls, health, cache, hub, reads::request, this::triggerTopology,
             this::anchorId, household, status);
         transport.readsLossesFrom(sources::doubted);
+        transport.looksBeforeAGrouping(this::doubtAGroupingNoSubscriptionSpeaksFor);
         this.again = new ReadAgain(this::readAgain, scheduler::schedule, this::inTopology,
             settings.timings().subscribeBackoffMin(), settings.timings().reconcilePeriod());
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),
@@ -64,6 +65,17 @@ final class LinkCore {
     void lostAll() {
         sources.lostAll(cache.current().stream().flatMap(topology -> topology.players().stream())
             .map(Player::id).toList());
+    }
+
+    /**
+     * A grouping about to be published may differ from the one stood by. With the anchor's subscription not live (its
+     * lease may have ended with nothing yet to notice it) more may have been missed with the change, so it is lost if
+     * it was not already. With eventing off a subscription is always live (ADR-0045).
+     */
+    private void doubtAGroupingNoSubscriptionSpeaksFor() {
+        anchorId().map(id -> new LinkKey(id, EventService.ZONE_GROUP_TOPOLOGY))
+            .filter(key -> !sources.live(key))
+            .ifPresent(sources::lostIfHeard);
     }
 
     boolean favouritesLive() {

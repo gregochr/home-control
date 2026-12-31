@@ -256,7 +256,11 @@ final class Sources {
     /**
      * Tells a whole word of a player's source as restoring it, and says whether it did: the one place that decides
      * it, for a read as for the first event of a subscription. It does not restore a source lost since it had this
-     * count, nor that of a player health does not call usable, which is then lost if it was not already.
+     * count, nor that of a player health does not call usable or of a subscription that is not live now (its lease may
+     * have ended with nothing yet to notice it), which is then lost if it was not already.
+     *
+     * <p>Whether it is live is asked here, before this object's lock is taken, so that no caller can leave it out.
+     * A caller that read the words asks as well whether it was live as the read began.
      *
      * <p>Health is asked before this object's lock is taken, never under it: health tells of a player that has gone
      * while holding its own. A player that goes after it was asked is counted lost by that telling. If the count is
@@ -264,7 +268,7 @@ final class Sources {
      * the restore, and what of the restore is still queued is told as old words.
      */
     boolean restore(LinkKey key, long since, PlayerReport report) {
-        if (!mayBeHeard(key.player())) {
+        if (!mayBeHeard(key.player()) || !live(key)) {
             lostIfHeard(key);
             return false;
         }

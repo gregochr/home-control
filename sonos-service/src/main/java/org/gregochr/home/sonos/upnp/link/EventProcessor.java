@@ -101,10 +101,11 @@ final class EventProcessor {
         synchronized (applied.lock(key)) {
             applied.bump(key);
             told.update(key.player(), report);
-            // Words from a player that is not usable as they are applied give values and are not stood by.
-            boolean usable = sources.mayBeHeard(key.player());
+            // Words from a player that is not usable, or of a subscription that is not live, as they are applied
+            // give values and are not stood by.
+            boolean heard = sources.mayBeHeard(key.player()) && sources.live(key);
             // The first event of a subscription says everything, so it makes up for a loss, unless there has been
-            // one since it arrived, or the player is not usable (restore); any later one says only what changed.
+            // one since it arrived, or it may not be stood by (restore); any later one says only what changed.
             if (event.seq() == 0 && sources.restore(key, event.losses(), report)) {
                 return;
             }
@@ -114,7 +115,7 @@ final class EventProcessor {
                 // ahead of the words: a hub that keeps up would else tell them of a source still heard
                 sources.lost(key);
             }
-            hub.playerReport(key.player(), report, () -> usable && sources.losses(key) == event.losses());
+            hub.playerReport(key.player(), report, () -> heard && sources.losses(key) == event.losses());
         }
         if (overwrote) {
             fullRead.accept(key);

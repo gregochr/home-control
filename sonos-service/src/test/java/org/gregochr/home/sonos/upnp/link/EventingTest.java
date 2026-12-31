@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 
 import java.util.concurrent.TimeUnit;
 import org.gregochr.home.platform.core.liveness.Liveness;
@@ -206,6 +207,36 @@ class EventingTest {
         gate.runNext();
 
         assertThat(rig.speaker(1).requests()).hasSize(2);
+        assertThat(rig.sources.unheard(key)).isFalse();
+    }
+
+    @Test
+    void anEventThatComesBeforeItsSubscribeIsAnsweredIsStoodByOnceItIs() throws InterruptedException {
+        listening();
+        FakeSpeaker speaker = rig.speaker(1);
+        CountDownLatch answer = speaker.gate();
+        speaker.always(FakeSpeaker.subscribe(PATH), new FakeSpeaker.Held(answer, granted(SID, 1800)));
+        gate.open();
+        eventing.subscriptions().ensure(key, speaker.address(), 1);
+        speaker.awaitRequest();
+        assertThat(post(notify(SID, 0, Fixtures.text("propertyset/propertyset-lastchange.xml")))).isEqualTo(200);
+        assertThat(rig.sources.unheard(key)).isTrue();
+
+        answer.countDown();
+
+        Eventually.await("the event to be applied", () -> !rig.sources.unheard(key));
+    }
+
+    @Test
+    void theFirstEventOfASubscriptionSaidToBeSilentIsStoodBy() {
+        listening();
+        ensure(key, rig.speaker(1).address(), 1);
+        advance(TestTimings.normal().initialEventWait());
+        assertThat(eventing.silent()).isTrue();
+
+        post(notify(SID, 0, Fixtures.text("propertyset/propertyset-lastchange.xml")));
+
+        assertThat(eventing.silent()).isFalse();
         assertThat(rig.sources.unheard(key)).isFalse();
     }
 
