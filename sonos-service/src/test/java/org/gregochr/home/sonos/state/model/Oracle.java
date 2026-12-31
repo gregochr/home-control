@@ -73,6 +73,8 @@ final class Oracle {
         long nextSeq;
         boolean heard;
         boolean readOk;
+        /** A SUBSCRIBE afresh got nothing since: the service may have kept this grant or dropped it. */
+        boolean unsure;
     }
 
     /** One full read under way. */
@@ -227,6 +229,9 @@ final class Oracle {
             return time > sub.leaseEnd + EXPIRY_NOTICED ? Verdict.UNKNOWN
                 : Verdict.either("lease just run out, not yet noticed");
         }
+        if (sub.unsure) {
+            return Verdict.either("a subscribe afresh got nothing: the grant before it may stand");
+        }
         if (!sub.heard) {
             return time > sub.grantedAt + INITIAL_WAIT ? Verdict.UNKNOWN
                 : Verdict.either("granted, first event still due");
@@ -315,6 +320,19 @@ final class Oracle {
         }
     }
 
+    /**
+     * The SUBSCRIBE afresh got nothing. Whether a grant held before it and not given up still stands, the table's
+     * "subscription is live", cannot be seen from outside, so both are taken; what was lost on the way stays lost.
+     */
+    void subscribeFailed(Key key) {
+        java.util.Deque<Sub> older = spare.get(key);
+        if (!subs.containsKey(key) && older != null && !older.isEmpty()) {
+            Sub before = older.pop();
+            before.unsure = true;
+            subs.put(key, before);
+        }
+    }
+
     /** The service gave a grant up again. */
     void unsubscribed(Key key, String sid) {
         java.util.Deque<Sub> older = spare.getOrDefault(key, new java.util.ArrayDeque<>());
@@ -399,6 +417,12 @@ final class Oracle {
         note.accept("model: read end " + source.name + " ok=" + ok + " atStart=" + read.liveAtStart.label()
             + " offline=" + offline + (household(read.key.svc()) ? " asked=p" + read.key.player() + " anchor=p"
                 + anchor(read.key.svc()) : ""));
+        if (!ok && read.key.svc() == Svc.ZGT && !read.periodic) {
+            // the table loses on "a failed read of the topology": whether one that only chose a household, or
+            // checked a speaker, is such a read it does not say
+            source.doubt = "a failed read that is not the periodic one";
+            return;
+        }
         if (!ok) {
             source.failures++;
             if (household(read.key.svc())) {

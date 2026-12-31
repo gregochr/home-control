@@ -779,9 +779,15 @@ final class Run {
         }
         expected.forEach((member, verdict) -> {
             boolean named = unknown.contains(member);
+            if (!named) {
+                unknownSince.remove(resource + "." + member);
+            }
             judged++;
             if (verdict.label() == Oracle.Label.EITHER) {
                 ambiguous.merge(verdict.why(), 1L, Long::sum);
+            } else if (verdict.label() == Oracle.Label.KNOWN && named && awaitingASweep(resource + "." + member,
+                    member)) {
+                ambiguous.merge("eventing off: unknown until the next sweep or check reads it", 1L, Long::sum);
             } else if (verdict.label() == Oracle.Label.KNOWN && named) {
                 fail("UNKNOWN-ON-HEALTHY " + member, resource + "." + member + " is named unknown; " + unknown
                     + why(resource));
@@ -789,6 +795,22 @@ final class Run {
                 fail("KNOWN-ON-DEAD " + member, resource + "." + member + " is stood by; " + unknown + why(resource));
             }
         });
+    }
+
+    /** The members that are read for the household, or said from who has answered. */
+    private static final java.util.Set<String> SWEPT =
+        java.util.Set.of("coordinator", "members", "playersFound", "unresolved", "favourite", "apiDisabled");
+
+    /** Since when each has been named unknown on a healthy source, so far as it has been looked at. */
+    private final Map<String, Long> unknownSince = new java.util.HashMap<>();
+
+    /**
+     * "With eventing switched off the periodic read is the source: known from read to read, so a change is told up to
+     * one sweep late" (ADR-0045): a failed read is a loss that the next one makes up, a minute at most.
+     */
+    private boolean awaitingASweep(String what, String member) {
+        return !oracle.eventing && SWEPT.contains(member)
+            && loop.nanos() - unknownSince.computeIfAbsent(what, key -> loop.nanos()) <= 60_000_000_000L;
     }
 
     private final Map<String, Record> last = new java.util.HashMap<>();

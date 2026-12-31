@@ -344,6 +344,7 @@ final class World {
             oracle.granted(key, token, granted.sid, lease, sentAt);
             return new FakeHttp.Answer(200, Map.of("SID", granted.sid, "TIMEOUT", "Second-" + lease), "");
         }
+        oracle.subscribeFailed(key);
         return refusal(s, answer);
     }
 
