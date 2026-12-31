@@ -130,7 +130,7 @@ final class SubscriptionManager {
                 }
             }
             // not heard until the first event or a read made while it is live
-            after.add(() -> owner.lost(key));
+            owner.lost(key);
             generation = book.begin(key, address, bootSeq, token,
                 new Lane(timings.laneCapacity(), executor, owner.sinkFor(key), true),
                 timings.subscribeBackoffMin()).generation;
@@ -240,8 +240,8 @@ final class SubscriptionManager {
             for (Entry entry : book.expired(clocks)) {
                 boolean wasSilent = book.removeSilent(entry.key);
                 Lane lane = book.absent(entry);
-                after.add(() -> owner.lost(entry.key));
-                after.add(lane::discard);
+                owner.lost(entry.key);
+                lane.discard();
                 after.add(lane::close);
                 if (wasSilent) {
                     after.add(book.silence().ended(entry.key));
@@ -392,9 +392,10 @@ final class SubscriptionManager {
         boolean held = entry.held();
         Lane lane = book.absent(entry);
         if (held) {
-            after.add(() -> owner.lost(entry.key));
+            owner.lost(entry.key);
         }
-        after.add(lane::discard);
+        // here, not with what runs later: a gap in what was held is a loss, of this subscription and not the next
+        lane.discard();
         after.add(lane::close);
         if (retry) {
             renewals.retryLater(entry, answer, after);
@@ -426,14 +427,17 @@ final class SubscriptionManager {
                 // A SUBSCRIBE granted after refusals found the key silent already: its read is still due, once.
                 read = newlySilent || entry.afterRefusal;
                 entry.afterRefusal = false;
+                if (newlySilent) {
+                    // granted, but nothing arrives: a change would not be heard
+                    owner.lost(key);
+                }
             }
         }
+        // after the loss, so that what the read finds is not taken back by it
         if (read) {
             owner.fullRead(key);
         }
         if (newlySilent) {
-            // granted, but nothing arrives: a change would not be heard
-            owner.lost(key);
             warning.run();
             owner.silenceChanged();
         }
@@ -459,7 +463,7 @@ final class SubscriptionManager {
         boolean live = entry.held();
         List<Lapsing> held = book.takeSids(entry, clocks);
         if (live) {
-            after.add(() -> owner.lost(entry.key));
+            owner.lost(entry.key);
         }
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);

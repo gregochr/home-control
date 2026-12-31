@@ -387,10 +387,8 @@ class LaneTest {
         // held over a renewal, unstamped until the lane adopts the new SID
         lane.hold(event(OTHER, 0));
         lane.hold(event(OTHER, 1));
-        lane.adopt(OTHER);
-
         losses.set(2);
-        lane.receiveAgain();
+        lane.adopt(OTHER);
         lane.resume();
 
         assertThat(stamps).containsExactly(2L, 2L);

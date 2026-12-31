@@ -52,11 +52,13 @@ class ValuesThroughAWaitingEventTest {
         }
         rig.advance(Duration.ofMinutes(5));
         assertThat(rig.room().unknown().names()).as("the loss is real").contains("playback");
-        rig.gate.runNext();
-
+        // the player answers again before the event is applied: only the loss since it arrived is against it
         LossSpeaker.answers(rig.speaker, "2", 20);
         rig.speaker.answer("GetMediaInfo", SoapAnswers.response("GetMediaInfo", "AVTransport", "<CurrentURI>"
             + "x-rincon-queue:" + FakeIds.PLAYER_1 + "#0</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>"));
+        rig.advance(Duration.ofMinutes(5));
+        assertThat(rig.room().unknown().names()).as("the player is usable again").doesNotContain("playback");
+        rig.gate.runNext();
         rig.advance(Duration.ofMinutes(5));
 
         assertThat(rig.room().unknown().names()).contains("item", "streamTitle").doesNotContain("playback");
