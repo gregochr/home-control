@@ -258,6 +258,12 @@ public final class ModelSeams {
         return at != null && now <= at[0] + callTimeoutNanos && anchor().equals(anchorThen.get(source));
     }
 
+    /** Whether the link has counted a loss of this source that nothing has yet made up for. */
+    public boolean counted(PlayerId player, EventService service) {
+        LinkCore core = (LinkCore) get(link, "core");
+        return core.sources.unheard(new LinkKey(player, service));
+    }
+
     /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */
     public String sources(PlayerId player) {
         LinkCore core = (LinkCore) get(link, "core");

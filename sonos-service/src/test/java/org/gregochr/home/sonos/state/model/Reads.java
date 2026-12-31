@@ -50,6 +50,7 @@ final class Reads {
             + " offline=" + oracle.offline + (Oracle.household(read.key.svc()) ? " asked=p" + read.key.player()
                 + " anchor=p" + oracle.anchor(read.key.svc()) : ""));
         if (ok) {
+            source.seenAt = Math.max(source.seenAt, read.startStamp);
             answered(read, source, said);
         } else {
             failed(read, source);

@@ -60,7 +60,7 @@ final class Wiring {
 
     private static void states(Run run) {
         Run.Service service = run.service;
-        service.states = new RoomStates(service.link.transport(), service.reports, TestSettings.defaults(),
+        service.states = new RoomStates(service.link.transport(), new ChangedValues(run, service.reports), TestSettings.defaults(),
             StateLock.plain());
         service.favourites = Listeners.favourites(run);
         service.link.transport().addListener(service.states);

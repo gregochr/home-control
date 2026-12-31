@@ -83,6 +83,8 @@ final class HomeClaims {
         long now = run.loop.nanos();
         long latest = oracle.subs.entrySet().stream()
             .filter(e -> oracle.named.get().contains(e.getKey().player()))
+            // one the grouping says has started since is given up: its SID died with the restart
+            .filter(e -> e.getValue().boot == heldBoot(e.getKey().player()))
             .filter(e -> !Oracle.household(e.getKey().svc()) || Integer.valueOf(e.getKey().player()).equals(anchor))
             .mapToLong(e -> e.getValue().leaseEnd).max().orElse(Long.MIN_VALUE);
         if (latest >= now) {
@@ -95,6 +97,11 @@ final class HomeClaims {
             .anyMatch(key -> oracle.named.get().contains(key.player()));
         return retrying ? Oracle.Verdict.either("no subscription held, a refused one is to be tried again")
             : Oracle.Verdict.UNKNOWN;
+    }
+
+    private long heldBoot(int player) {
+        return run.service.link.transport().topology().stream().flatMap(t -> t.players().stream())
+            .filter(x -> Wiring.number(x.id()) == player).mapToLong(x -> x.bootSeq()).findFirst().orElse(-1);
     }
 
     /** Each player of the grouping the service holds, and who leads it. */

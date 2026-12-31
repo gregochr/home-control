@@ -81,6 +81,42 @@ class StoryTest {
         assertThat(theOldAnchorsLateFailure().fault).isNull();
     }
 
+    /**
+     * Known fault (i): a ContentDirectory loss is counted while the favourites are being browsed, and the browse ends
+     * before the hub has told the loss. Red on 64199f9b: the new list is stood by.
+     */
+    @Test
+    void aListBrowsedAcrossAGapIsNotStoodBy() {
+        assertThat(aGapWhileTheFavouritesAreBrowsed().fault).isNull();
+    }
+
+    static Run aGapWhileTheFavouritesAreBrowsed() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            world.secondFavourite = false;
+            run.pass(700, false);
+            World.Speaker anchor = world.speaker(run.anchor());
+            World.Speaker playing = world.speaker(anchor.number == 1 ? 2 : 1);
+            playing.media = World.Media.QUEUE_FAV;
+            world.changed(playing, Oracle.Svc.AV, true);
+            run.pass(700, false);
+            AtomicBoolean once = new AtomicBoolean();
+            run.at(where -> {
+                if (where.startsWith("sent Browse") && once.compareAndSet(false, true)) {
+                    world.log("story: an event of the list is missed while it is browsed");
+                    anchor.subs.stream().filter(sub -> sub.svc == Oracle.Svc.CD).forEach(sub -> sub.seq += 3);
+                    world.changed(anchor, Oracle.Svc.CD, true);
+                    world.wire.stream().filter(n -> n.key().svc() == Oracle.Svc.CD).toList()
+                        .forEach(n -> world.deliver(0, false, false));
+                }
+            });
+            world.secondFavourite = true;
+            world.changed(anchor, Oracle.Svc.CD, true);
+            world.deliver(0, false, false);
+            run.pass(60, false);
+        });
+    }
+
     static Run theOldAnchorsLateFailure() {
         return Run.story(1, run -> {
             World world = run.world();

@@ -59,6 +59,13 @@ final class Oracle {
             this.name = name;
         }
 
+        /** When the newest answered read, or first event, that could have brought the values was asked. */
+        long seenAt = -1;
+
+        boolean readSince() {
+            return Math.max(seenAt, restoredAt) > lostAt;
+        }
+
         boolean heard() {
             return restoredAt > lostAt;
         }
@@ -74,6 +81,8 @@ final class Oracle {
         long nextSeq;
         boolean heard;
         boolean readOk;
+        /** The speaker's start the grant was made in: a subscription does not outlive it. */
+        long boot;
         /** A SUBSCRIBE afresh got nothing since: the service may have kept this grant or dropped it. */
     }
 
@@ -224,7 +233,10 @@ final class Oracle {
         Integer anchor = null;
         long latest = -1;
         for (Map.Entry<Key, Sub> entry : subs.entrySet()) {
-            if (entry.getKey().svc() == svc && entry.getValue().grantedStamp > latest) {
+            // a player that has left, or is offline or refusing, is nobody's anchor
+            int holder = entry.getKey().player();
+            if (entry.getKey().svc() == svc && entry.getValue().grantedStamp > latest && named.get().contains(holder)
+                    && !offline.contains(holder) && !refusing.contains(holder)) {
                 latest = entry.getValue().grantedStamp;
                 anchor = entry.getKey().player();
             }

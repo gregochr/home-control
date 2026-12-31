@@ -124,6 +124,11 @@ final class RoomClaims {
 
     private Oracle.Verdict title(int c, String uri, Oracle.Verdict media) {
         boolean live = uri != null && (uri.startsWith("x-sonosapi-") || uri.startsWith("http"));
-        return live ? media.and(run.oracle.title(c)) : media;
+        Oracle.Verdict title = run.oracle.title(c);
+        // only a queue of a few calls, this run's own, drops a report, and with it a player's first word
+        if (run.droppedAt >= 0 && title.label() == Oracle.Label.KNOWN) {
+            title = Oracle.Verdict.either("a dropped report may have been the player's first word");
+        }
+        return live ? media.and(title) : media;
     }
 }

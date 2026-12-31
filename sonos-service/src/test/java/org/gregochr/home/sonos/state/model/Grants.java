@@ -88,6 +88,7 @@ final class Grants {
         }
         if (told) {
             world.oracle.granted(key, token, granted.sid, lease, sentAt);
+            world.oracle.subs.get(key).boot = s.boot;
         }
         return held(granted.sid, lease);
     }
