@@ -31,8 +31,8 @@ final class Judge {
     }
 
     /** Whether the first thing reported of this room, leading itself, was that it is loaded with this. */
-    boolean firstReported(String resource, String mediaKey) {
-        return claims.firstReported(resource, mediaKey);
+    boolean firstReported(String resource, int leader, String mediaKey) {
+        return claims.firstReported(resource, leader, mediaKey);
     }
 
     void restarted() {

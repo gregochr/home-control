@@ -56,10 +56,11 @@ final class Claims {
         }
     }
 
-    private static final String OVER = "over";
+    /** The media key each room that led itself was first reported with, and how many words had named one by then. */
+    private record First(Object media, long words) {
+    }
 
-    /** The media key each room that led itself was first reported with, until it has named another. */
-    private final Map<String, Object> firstMedia = new java.util.HashMap<>();
+    private final Map<String, First> firstMedia = new java.util.HashMap<>();
 
     private void noteFirst(String resource, Record state) {
         if (!resource.startsWith("rooms/")) {
@@ -68,11 +69,7 @@ final class Claims {
         Object media = Judge.component(state, component(state, "mediaKey"));
         Object leader = Judge.component(state, component(state, "coordinator"));
         if (media != null && resource.equals("rooms/" + leader)) {
-            Object first = firstMedia.putIfAbsent(resource, media);
-            // once the room has named another stream, the one it was first reported with is over
-            if (first != null && !first.equals(media)) {
-                firstMedia.put(resource, OVER);
-            }
+            firstMedia.putIfAbsent(resource, new First(media, run.oracle.words(player(String.valueOf(leader)))));
         }
     }
 
@@ -84,8 +81,16 @@ final class Claims {
         beforeTheJump.clear();
     }
 
-    boolean firstReported(String resource, String mediaKey) {
-        return mediaKey.equals(String.valueOf(firstMedia.get(resource)));
+    private static int player(String room) {
+        return java.util.stream.IntStream.rangeClosed(1, World.PLAYERS)
+            .filter(p -> World.roomKey(p).equals(room)).findFirst().orElse(0);
+    }
+
+    boolean firstReported(String resource, int leader, String mediaKey) {
+        First first = firstMedia.get(resource);
+        // from that first report until the next word that names what is loaded
+        return first != null && mediaKey.equals(String.valueOf(first.media()))
+            && run.oracle.words(leader) == first.words();
     }
 
     /** What each resource said as the clocks jumped. */
