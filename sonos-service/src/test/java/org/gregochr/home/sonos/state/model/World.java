@@ -30,6 +30,12 @@ final class World {
 
     enum Mode { OK, SILENT, REFUSED, DISABLED }
 
+    /** How a play of this service's ends: answered, or one of its two calls times out though the speaker took it. */
+    enum Play { OK, SET_TIMED_OUT_THOUGH_TAKEN, PLAY_TIMED_OUT, REFUSED }
+
+    /** The address of the stream this service is asked to play. */
+    static final String PLAYED = "http://192.0.2.9/played.mp3";
+
     /** How the next SUBSCRIBE or renewal of a service is answered. */
     enum Gena { OK, REFUSE, TIMEOUT, TIMEOUT_TWICE, UNREACHABLE, DISABLED, PRECONDITION, NEW_SID, MUTE, SHORT, LATE }
 
@@ -66,6 +72,9 @@ final class World {
         boolean muted;
         int volume = 25;
         Media media;
+        /** A stream loaded by a play of this service, over {@link #media}. */
+        String playedUri;
+        Play play = Play.OK;
         final List<SpeakerSub> subs = new ArrayList<>();
         final Map<Oracle.Svc, Deque<Gena>> answers = new HashMap<>();
         int failReads;
@@ -97,40 +106,6 @@ final class World {
     final List<String> log = new ArrayList<>();
     boolean logging;
 
-    /** What each speaker was last seen loaded with, and when that began: 0 for what it began with. */
-    private final Map<Integer, String> loadedUri = new HashMap<>();
-    private final Map<Integer, Long> loadedSince = new HashMap<>();
-    /** When the service first had a word of what each speaker is loaded with. */
-    private final Map<Integer, Long> firstWord = new HashMap<>();
-    private long moments;
-
-    private void observe() {
-        for (Speaker s : speakers) {
-            String now = uri(s);
-            String before = loadedUri.put(s.number, now);
-            if (before != null && !before.equals(now)) {
-                loadedSince.put(s.number, ++moments);
-            }
-        }
-    }
-
-    /** A read's answer or an event has told the service what this speaker is loaded with. */
-    void toldOfMedia(int player) {
-        observe();
-        firstWord.putIfAbsent(player, ++moments);
-    }
-
-    /** The service forgets a player that has left: its next word of it is a first one again. */
-    void forgottenMedia(int player) {
-        firstWord.remove(player);
-    }
-
-    /** Whether what it is loaded with now was loaded before the service's first word of it. */
-    boolean loadedBeforeFirstWord(int player) {
-        observe();
-        return loadedSince.getOrDefault(player, 0L) < firstWord.getOrDefault(player, Long.MAX_VALUE);
-    }
-
     World(Loop loop, Oracle oracle, Run run, long seed) {
         this.loop = loop;
         this.oracle = oracle;
@@ -141,7 +116,6 @@ final class World {
         for (int n = 1; n <= PLAYERS; n++) {
             speakers.add(new Speaker(n, all[(int) Math.floorMod((seed >> (n * 3)) + n, (long) all.length)]));
         }
-        observe();
     }
 
     /** The service starts again: the speakers stay as they were, the model begins anew. */
@@ -151,7 +125,6 @@ final class World {
         listRead = -1;
         listReadSent = -1;
         streaks.clear();
-        firstWord.clear();
         grants.forget();
         soap.forget();
     }
@@ -182,7 +155,7 @@ final class World {
         }
         return switch (s.media) {
             case RADIO_FAV -> RADIO;
-            case HTTP_STREAM -> HTTP;
+            case HTTP_STREAM -> s.playedUri == null ? HTTP : s.playedUri;
             case QUEUE_FAV, QUEUE_OWN -> "x-rincon-queue:" + FakeIds.PLAYERS.get(s.number - 1) + "#0";
             case EMPTY -> "";
         };
@@ -190,7 +163,6 @@ final class World {
 
     /** A change on a service of a speaker: every subscriber is told. */
     void changed(Speaker s, Oracle.Svc svc, boolean whole) {
-        observe();
         sending.changed(s, svc, whole);
     }
 

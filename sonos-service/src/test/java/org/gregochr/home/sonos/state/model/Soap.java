@@ -38,6 +38,10 @@ final class Soap {
         lastMedia.clear();
     }
 
+    /** A household's id, and the two calls of a play of this service's. */
+    private static final java.util.Set<String> NOT_READS = java.util.Set.of("GetHouseholdID", "SetAVTransportURI",
+        "Play");
+
     private static String caller() {
         return STACK.walk(frames -> frames.map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1))
             .map(n -> n.contains("$") ? n.substring(0, n.indexOf('$')) : n)
@@ -48,8 +52,8 @@ final class Soap {
     FakeHttp.Answer handle(World.Speaker s, HttpRequest request, boolean main) {
         String header = request.headers().firstValue("SOAPACTION").orElse("#?");
         String action = header.substring(header.indexOf('#') + 1).replace("\"", "");
-        if (action.equals("GetHouseholdID")) {
-            return householdId(s, action);
+        if (NOT_READS.contains(action)) {
+            return notARead(s, action);
         }
         String caller = caller();
         boolean full = caller.equals("FullReads");
@@ -72,6 +76,32 @@ final class Soap {
         heard(s, key, action, full, taken);
         wholeList(action, full, taken, sentNanos);
         return respond(mode, taken);
+    }
+
+    /** A play of this service's: the load is taken before the call that is to time out does so. */
+    private FakeHttp.Answer played(World.Speaker s, String action) {
+        world.log(action + " " + s.number + " " + s.play);
+        if (!s.present || s.mode != World.Mode.OK) {
+            throw World.fail(new ConnectException("refused"));
+        }
+        boolean set = action.equals("SetAVTransportURI");
+        // a refusal takes nothing
+        if (s.play == World.Play.REFUSED) {
+            return new FakeHttp.Answer(500, Map.of(), "");
+        }
+        if (set) {
+            s.media = World.Media.HTTP_STREAM;
+            s.playedUri = World.PLAYED;
+            world.changed(s, Oracle.Svc.AV, true);
+        }
+        if (set && s.play == World.Play.SET_TIMED_OUT_THOUGH_TAKEN || !set && s.play == World.Play.PLAY_TIMED_OUT) {
+            throw World.fail(new HttpTimeoutException("silent"));
+        }
+        return World.ok(SoapAnswers.response(action, "AVTransport", ""));
+    }
+
+    private FakeHttp.Answer notARead(World.Speaker s, String action) {
+        return action.equals("GetHouseholdID") ? householdId(s, action) : played(s, action);
     }
 
     private FakeHttp.Answer householdId(World.Speaker s, String action) {
@@ -117,9 +147,6 @@ final class Soap {
     }
 
     private void heard(World.Speaker s, Oracle.Key key, String action, boolean full, Taken taken) {
-        if (taken.said() != null) {
-            world.toldOfMedia(s.number);
-        }
         if (taken.said() != null && full) {
             lastMedia.put(s.number, taken.said());
         }
@@ -189,7 +216,6 @@ final class Soap {
             boolean here = next.boots().containsKey(x.number);
             if (!here && (before == null || before.boots().containsKey(x.number))) {
                 world.oracle.gone(x.number);
-                world.forgottenMedia(x.number);
                 run.judge.forgotten(x.number);
             } else if (here && before != null && before.boots().containsKey(x.number)
                     && !before.boots().get(x.number).equals(next.boots().get(x.number))) {

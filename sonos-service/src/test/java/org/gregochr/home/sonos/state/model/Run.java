@@ -1,5 +1,9 @@
 package org.gregochr.home.sonos.state.model;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.StreamTarget;
+import org.gregochr.home.sonos.device.CallResult;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -226,6 +230,21 @@ final class Run {
 
     /** Every report made, in order, by resource. */
     final java.util.List<java.util.Map.Entry<String, Object>> history = new java.util.ArrayList<>();
+
+    /** This service plays a stream on a player, and records it as started only if the play was answered. */
+    void play(int player, String stream) {
+        oracle.media.playSent(player, stream);
+        CallResult<Void> result = service.link.transport().playStream(Wiring.id(player),
+            new StreamTarget(stream, "Played here"),
+            () -> Deadline.after(loop.clock.ticker(), TestPatience.NETWORK));
+        if (result instanceof CallResult.Ok<Void>) {
+            oracle.media.playOk(player);
+            service.states.playedStream(Wiring.id(player), "Played here", stream);
+        }
+        deliverAll();
+        drain();
+        judge.judge(false);
+    }
 
     Record published(String resource) {
         return service.reports.latest().entrySet().stream()

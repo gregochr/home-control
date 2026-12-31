@@ -31,12 +31,7 @@ final class Judge {
     }
 
     void reported(String resource, Record state) {
-        claims.noteFirst(resource, state);
-    }
-
-    /** Whether this room was first reported with this stream as one found loaded, untitled. */
-    boolean reportedFound(String resource, String mediaKey) {
-        return claims.reportedFound(resource, mediaKey);
+        claims.noteFirst(resource);
     }
 
     /** A player the service forgets is tracked anew when it is back: its bound starts again. */

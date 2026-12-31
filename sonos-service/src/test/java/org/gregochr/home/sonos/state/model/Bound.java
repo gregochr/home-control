@@ -5,7 +5,7 @@ final class Bound {
 
     private static final long SWEEP = 300 * Oracle.SECOND;
     /** The net at the probe tick asks for what is lost and could be read; then the read. */
-    private static final long TICK_AND_A_READ = 66 * Oracle.SECOND;
+    static final long TICK_AND_A_READ = 66 * Oracle.SECOND;
 
     private final Oracle oracle;
     private final LongClock now;

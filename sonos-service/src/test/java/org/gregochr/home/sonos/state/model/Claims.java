@@ -71,46 +71,14 @@ final class Claims {
         }
     }
 
-    /**
-     * The streams a room, leading itself, was reported with and no title though its own source was vouched for: the
-     * service's word that it found the stream already loaded. Each is over once no room is reported with it, as the
-     * stream then starts anew (API.md).
-     */
-    private final Map<String, Object> foundUntitled = new java.util.HashMap<>();
-    private final Map<String, Object> roomMedia = new java.util.HashMap<>();
-    private final java.util.Set<String> undecided = new java.util.HashSet<>();
-
     /** Told of every report as it is made, not only of those judged after a step. */
-    void noteFirst(String resource, Record state) {
+    void noteFirst(String resource) {
         reportedSinceJump.add(resource);
         reportedAfterPutBack.put(resource, run.oracle.putBacks);
-        if (!(state instanceof org.gregochr.home.sonos.room.RoomState)) {
-            return;
-        }
-        Object media = Judge.component(state, component(state, "mediaKey"));
-        Object leader = Judge.component(state, component(state, "coordinator"));
-        Object before = roomMedia.put(resource, media);
-        List<String> unknown = unknownOf(state);
-        if (!java.util.Objects.equals(media, before)) {
-            undecided.add(resource);
-        }
-        // only the first report of a room with this media that vouches for its source says how it was found
-        if (media != null && resource.equals("rooms/" + leader) && !unknown.contains("source")
-                && undecided.remove(resource) && unknown.contains("streamTitle")) {
-            foundUntitled.put(resource, media);
-        }
-        foundUntitled.values().removeIf(found -> !roomMedia.containsValue(found));
     }
 
-    boolean reportedFound(String resource, String mediaKey) {
-        return mediaKey.equals(String.valueOf(foundUntitled.get(resource)));
-    }
-
-    /** A restarted service has found nothing yet. */
+    /** A restarted service's word is its own. */
     void restarted() {
-        foundUntitled.clear();
-        roomMedia.clear();
-        undecided.clear();
         // what the old service said is not the new one's word, and its art ids were its own
         last.clear();
         beforeTheJump.clear();

@@ -282,6 +282,60 @@ class LossStories {
         });
     }
 
+    /**
+     * A play of this service's that times out though the speaker took it: the title of what it asked for is unknown
+     * while that is loaded there. Red on 45631ed8.
+     */
+    @Test
+    void aPlayWithNoOkLeavesTheTitleUnknown() {
+        for (World.Play how : new World.Play[] {World.Play.PLAY_TIMED_OUT, World.Play.SET_TIMED_OUT_THOUGH_TAKEN}) {
+            Run run = aPlayThatTimedOut(how);
+            assertThat(run.fault).as("%s", how).isNull();
+            assertThat(unknownMembers(run.published("rooms/" + World.roomKey(run.anchor())))).as("%s", how)
+                .contains("streamTitle");
+        }
+    }
+
+    static Run aPlayThatTimedOut(World.Play how) {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker player = world.speaker(run.anchor());
+            run.judge.judge(false);
+            player.play = how;
+            world.log("story: a stream is played; " + how);
+            run.play(player.number, World.PLAYED);
+            run.pass(10, false);
+        });
+    }
+
+    /**
+     * Play A times out though taken, play B is refused: A is still loaded and its title is still unknown. Red on
+     * 45631ed8.
+     */
+    @Test
+    void aLaterRefusedPlayDoesNotEndTheOneStillOpen() {
+        Run run = aPlayThenARefusedOne();
+        assertThat(run.fault).isNull();
+        assertThat(unknownMembers(run.published("rooms/" + World.roomKey(run.anchor())))).contains("streamTitle");
+    }
+
+    static Run aPlayThenARefusedOne() {
+        return Run.story(1, run -> {
+            World world = run.world();
+            run.pass(700, false);
+            World.Speaker player = world.speaker(run.anchor());
+            run.judge.judge(false);
+            world.log("story: a play is taken and times out, then another is refused");
+            player.play = World.Play.PLAY_TIMED_OUT;
+            run.play(player.number, World.PLAYED);
+            run.pass(10, false);
+            player.play = World.Play.REFUSED;
+            run.play(player.number, "http://192.0.2.9/other.mp3");
+            run.pass(10, false);
+        });
+    }
+
     private static List<String> unknownMembers(Record state) {
         return ((RoomState) state).unknown().names();
     }

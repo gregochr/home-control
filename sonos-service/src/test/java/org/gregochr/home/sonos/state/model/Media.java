@@ -16,6 +16,30 @@ final class Media {
     /** The addresses something was found already loaded with, while any player is still heard with one. */
     private final Set<String> foundLoaded = new java.util.HashSet<>();
 
+    /**
+     * The plays this service sent and has had no Ok for, by player: the stream, and whether the player has been heard
+     * with it. Several may be open at once: a later one that is refused leaves the earlier stream loaded.
+     */
+    private final Map<Integer, Map<String, Boolean>> unanswered = new java.util.HashMap<>();
+
+    void playSent(int player, String uri) {
+        unanswered.computeIfAbsent(player, p -> new java.util.HashMap<>()).putIfAbsent(uri, false);
+    }
+
+    /** A play to the player answered Ok: what was open for it is over. */
+    void playOk(int player) {
+        unanswered.remove(player);
+    }
+
+    /** Open until the player, heard with the stream, then says something else. */
+    private void openPlays(int player, String uri) {
+        Map<String, Boolean> open = unanswered.get(player);
+        if (open != null) {
+            open.entrySet().removeIf(play -> play.getValue() && !play.getKey().equals(uri));
+            open.computeIfPresent(uri, (stream, heard) -> true);
+        }
+    }
+
     Media(Oracle oracle) {
         this.oracle = oracle;
     }
@@ -25,11 +49,13 @@ final class Media {
      * whether this service started it is not known. It has stopped, and its next start is seen, once nobody has it.
      */
     void heard(int player, String uri, String enqueued) {
-        // a queue says what it is only with what it was filled from: until then nothing is yet known to be loaded
+        // only the run's first word of a player's transport can find a stream already loaded; a queue, with or
+        // without its source, another's address or nothing at all ends the matter for that player
+        openPlays(player, uri);
         String first = firstHeard.get(player);
         if (first == null) {
-            if (!uri.startsWith("x-rincon-queue:") || enqueued != null) {
-                firstHeard.put(player, uri);
+            firstHeard.put(player, uri);
+            if (uri.startsWith("x-sonosapi-") || uri.startsWith("http")) {
                 foundLoaded.add(uri);
             }
         } else if (!first.equals(uri)) {
@@ -40,21 +66,24 @@ final class Media {
     }
 
     private String whyEither(int player) {
-        if (olderOnTop.contains(player)) {
-            return Reads.BACKLOG_APPLIED_NOT_ARRIVED;
-        }
         return untaken.contains(player) ? "an event the model did not take may have moved the player on"
-            : "another player was found loaded with the stream";
+            : Reads.BACKLOG_APPLIED_NOT_ARRIVED;
     }
 
-    /** Whether the title of the stream this player is loaded with is known, as far as the run's start goes. */
+    /**
+     * Whether the title of the stream this player is loaded with is known. The mark of a stream found loaded is by
+     * what it is, for every player, until nobody has it.
+     */
     Oracle.Verdict title(int player) {
         String uri = oracle.heardUri.get(player);
+        if (uri != null && unanswered.getOrDefault(player, Map.of()).containsKey(uri)) {
+            return Oracle.Verdict.UNKNOWN;
+        }
         if (!foundLoaded.contains(uri)) {
             return Oracle.Verdict.KNOWN;
         }
-        return !movedOn.contains(player) && uri.equals(firstHeard.get(player)) ? Oracle.Verdict.UNKNOWN
-            : Oracle.Verdict.either(whyEither(player));
+        return olderOnTop.contains(player) || untaken.contains(player) ? Oracle.Verdict.either(whyEither(player))
+            : Oracle.Verdict.UNKNOWN;
     }
 
     /**

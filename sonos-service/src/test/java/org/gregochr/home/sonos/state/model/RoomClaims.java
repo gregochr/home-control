@@ -48,7 +48,7 @@ final class RoomClaims {
         expected.put("fixedVolume", rendering);
         expected.put("favourite", favourite(c, uri, media));
         expected.put("item", media);
-        expected.put("streamTitle", title(c, uri, media, state.mediaKey()));
+        expected.put("streamTitle", title(c, uri, media));
         expected.put("art", shared);
         // one rule for every report: an offline or refusing room stands by nothing it plays, whoever leads it
         if (Judge.unusable(state)) {
@@ -122,16 +122,9 @@ final class RoomClaims {
         return oracle.favouritesRead ? oracle.of(Oracle.Svc.CD, 0) : Oracle.Verdict.UNKNOWN;
     }
 
-    private Oracle.Verdict title(int c, String uri, Oracle.Verdict media, String mediaKey) {
+    private Oracle.Verdict title(int c, String uri, Oracle.Verdict media) {
         boolean live = uri != null && (uri.startsWith("x-sonosapi-") || uri.startsWith("http"));
         Oracle.Verdict title = run.oracle.title(c);
-        // "already loaded" is what the service's first word of a player found, and words that reached the model are not
-        // always words it took: what it first REPORTED a player loaded with is what it found
-        if (title.label() == Oracle.Label.KNOWN && mediaKey != null
-                && run.judge.reportedFound("rooms/" + World.roomKey(c), mediaKey)
-                && run.world.loadedBeforeFirstWord(c)) {
-            title = Oracle.Verdict.either("first reported untitled, as a stream found loaded");
-        }
         return live ? media.and(title) : media;
     }
 }

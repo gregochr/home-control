@@ -96,16 +96,11 @@ final class Reads {
         noteAnswer(read, source);
         if (!Oracle.household(read.key.svc())
                 && oracle.delivered.getOrDefault(read.key, 0L) != read.delivered) {
-            doubt(source, "read overtaken by an event");
+            doubtWhileLost(source, "read overtaken by an event");
             return;
         }
         if (olderEventOverRead(read)) {
-            // docs/BACKLOG.md, "A read is marked by what has been applied": the service applies the read and then
-            // the older event on top, so it holds the event's word and has seen the player move on and back
-            doubt(source, BACKLOG_APPLIED_NOT_ARRIVED);
-            if (said != null && read.key.svc() == Oracle.Svc.AV) {
-                oracle.media.olderOnTop(read.key.player(), said.uri());
-            }
+            olderOnTop(read, source, said);
             return;
         }
         if (read.key.svc() == Oracle.Svc.AV) {
@@ -114,7 +109,7 @@ final class Reads {
         // ADR-0045: "With eventing switched off the periodic read is the source". Whether another successful read
         // of the grouping restores it, the table's own "a read begun after the loss" and that sentence differ on
         if (another(read)) {
-            doubt(source, "a read that is not the periodic one");
+            doubtWhileLost(source, "a read that is not the periodic one");
             return;
         }
         // "no read of the grouping restores it while that lasts"
@@ -122,6 +117,23 @@ final class Reads {
             return;
         }
         restoreBySubscription(read, source);
+    }
+
+    /**
+     * docs/BACKLOG.md, "A read is marked by what has been applied": the service applies the read and then the older
+     * event on top, so it holds the event's word and has seen the player move on and back. The read vouches all the
+     * same, begun after whatever was lost; the older event may show a gap the model counted on arrival, so for a
+     * while either may be said.
+     */
+    private void olderOnTop(Oracle.Read read, Oracle.Source source, World.Event said) {
+        boolean wasLost = !source.heard();
+        restoreBySubscription(read, source);
+        if (wasLost) {
+            doubt(source, BACKLOG_APPLIED_NOT_ARRIVED);
+        }
+        if (said != null && read.key.svc() == Oracle.Svc.AV) {
+            oracle.media.olderOnTop(read.key.player(), said.uri());
+        }
     }
 
     private boolean another(Oracle.Read read) {
@@ -143,11 +155,19 @@ final class Reads {
         }
     }
 
-    private static void doubt(Oracle.Source source, String why) {
+    private void doubtWhileLost(Oracle.Source source, String why) {
         if (!source.heard()) {
-            source.doubt = why;
-            source.doubtUntil = Long.MAX_VALUE;
+            doubt(source, why);
         }
+    }
+
+    /**
+     * Either label, for a tick and a read at most: a doubt with no end would let a source the model holds as lost be
+     * said known for good with neither verdict ever against it.
+     */
+    private void doubt(Oracle.Source source, String why) {
+        source.doubt = why;
+        source.doubtUntil = now.nanos() + Bound.TICK_AND_A_READ;
     }
 
     private void restoreBySubscription(Oracle.Read read, Oracle.Source source) {
