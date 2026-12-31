@@ -62,8 +62,8 @@ class SonosButtonBodylessTest extends SonosApiTestBase {
     @ParameterizedTest(name = "{0} with {1}")
     @MethodSource("buttonsAndShapes")
     void everyButtonAcceptsEveryShape(String path, String shape) throws Exception {
-        mvc.perform(withShape(path, shape)).andExpect(status().isAccepted())
+        awaitSucceeded(mvc.perform(withShape(path, shape)).andExpect(status().isAccepted())
             .andExpect(header().string("Location", Matchers.startsWith("/v1/commands/")))
-            .andExpect(jsonPath("$.commandId").isNotEmpty());
+            .andExpect(jsonPath("$.commandId").isNotEmpty()).andReturn());
     }
 }
