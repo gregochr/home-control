@@ -12,6 +12,9 @@ import org.gregochr.home.sonos.upnp.link.LinkTimings;
 final class Claims {
 
     private final Run run;
+    private static final String STOOD_BY_BEFORE_THE_JUMP =
+        "stood by before the clocks jumped, unchanged, and no probe since";
+
     private final Map<String, Record> last = new java.util.HashMap<>();
 
     Claims(Run run) {
@@ -45,9 +48,41 @@ final class Claims {
         } else if (verdict.label() == Oracle.Label.KNOWN && named) {
             run.fail("UNKNOWN-ON-HEALTHY " + member, resource + "." + member + " is named unknown; " + unknown
                 + why(resource));
+        } else if (verdict.label() == Oracle.Label.UNKNOWN && !named && notYetNoticed(resource, member)) {
+            run.ambiguous.merge(STOOD_BY_BEFORE_THE_JUMP, 1L, Long::sum);
         } else if (verdict.label() == Oracle.Label.UNKNOWN && !named) {
             run.fail("KNOWN-ON-DEAD " + member, resource + "." + member + " is stood by; " + unknown + why(resource));
         }
+    }
+
+    /** What each resource said as the clocks jumped. */
+    private final Map<String, Record> beforeTheJump = new java.util.HashMap<>();
+
+    void clocksJumped() {
+        beforeTheJump.clear();
+        beforeTheJump.putAll(last);
+    }
+
+    /**
+     * A source can be doubted only once something notices: until the next probe (ADR-0045, "noticed by the next probe
+     * (60 s) at the latest") what was stood by before the clocks jumped, and has not changed since, may stay so.
+     */
+    private boolean notYetNoticed(String resource, String member) {
+        Record before = beforeTheJump.get(resource);
+        Record now = last.get(resource);
+        return before != null && now != null && run.loop.nanos() - run.oracle.jumpedNanos <= Oracle.EXPIRY_NOTICED
+            && !unknownOf(before).contains(member)
+            && java.util.Objects.equals(Judge.component(before, component(before, member)),
+                Judge.component(now, component(now, member)));
+    }
+
+    private static java.lang.reflect.RecordComponent component(Record record, String name) {
+        for (java.lang.reflect.RecordComponent component : record.getClass().getRecordComponents()) {
+            if (component.getName().equals(name)) {
+                return component;
+            }
+        }
+        throw new IllegalStateException("no member " + name + " in " + record.getClass().getSimpleName());
     }
 
     private static List<String> unknownOf(Record record) {

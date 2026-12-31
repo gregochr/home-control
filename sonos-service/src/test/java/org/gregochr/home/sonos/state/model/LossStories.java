@@ -106,6 +106,7 @@ class LossStories {
                 run.loop.wall.step(Loop.PAST_A_LEASE);
             }
             world.streaks().clear();
+            run.judge.clocksJumped();
             run.oracle.clocksJumped();
             world.log("story: the leases have ended, and the first events arrive before the next probe");
             run.deliverAll();

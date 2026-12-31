@@ -284,6 +284,7 @@ final class Steps {
     /** Time passes; the service's work is run as each timer falls due, unless it stalls meanwhile. */
     private void jumped() {
         run.world.streaks().clear();
+        run.judge.clocksJumped();
         run.oracle.clocksJumped();
     }
 

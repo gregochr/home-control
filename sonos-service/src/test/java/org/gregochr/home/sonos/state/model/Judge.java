@@ -25,6 +25,11 @@ final class Judge {
     /** Since when each player has been, without a break, one the household served and the service holds. */
     private final Map<Integer, Long> heldSince = new java.util.HashMap<>();
 
+    /** The clocks went past every lease: what was said so far is kept to be compared with. */
+    void clocksJumped() {
+        claims.clocksJumped();
+    }
+
     Judge(Run run) {
         this.run = run;
         this.claims = new Claims(run);
