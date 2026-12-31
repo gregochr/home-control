@@ -114,7 +114,7 @@ final class Oracle {
     /** How long a granted subscription may send nothing before it is silent. */
     private static final long INITIAL_WAIT = 10 * SECOND;
 
-    private final LongSupplier now;
+    final LongSupplier now;
     private long stamp = 1;
     final Map<Key, Sub> subs = new HashMap<>();
     private final Map<String, Source> sources = new HashMap<>();

@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.gregochr.home.sonos.upnp.link.LinkTimings;
+
 /** A NOTIFY at the service's listener: what it gives, what a gap in the count loses, what a first event restores. */
 final class Notifies {
 
@@ -47,7 +49,8 @@ final class Notifies {
         long expected = sub.nextSeq == 1L << 32 ? 1 : sub.nextSeq;
         boolean gap = seq != expected;
         long ahead = seq - (sub.nextSeq - 1) & (1L << 32) - 1;
-        if (gap && (ahead == 0 || ahead >= 1L << 31)) {
+        // before any has been taken there is nothing for one to be older than
+        if (gap && sub.nextSeq != 0 && (ahead == 0 || ahead >= 1L << 31)) {
             return false;
         }
         sub.nextSeq = seq + 1;
@@ -86,6 +89,12 @@ final class Notifies {
      */
     private void firstEvent(Oracle.Key key) {
         boolean own = key.svc() == Oracle.Svc.AV || key.svc() == Oracle.Svc.RC;
+        if (own && !oracle.players.usable(key.player())) {
+            // the event waits its turn in the service: the player may be back by the time it is taken
+            Oracle.Source source = oracle.source(key.svc(), key.player());
+            source.doubt = "a first event of a player not usable as it arrived";
+            source.doubtUntil = oracle.now.getAsLong() + LinkTimings.production().initialEventWait().toNanos();
+        }
         if (own && oracle.live(key).label() == Oracle.Label.KNOWN && oracle.players.usable(key.player())) {
             oracle.restore(oracle.source(key.svc(), key.player()), oracle.stamp());
         }
