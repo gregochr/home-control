@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -19,10 +20,13 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.sonos.testing.LogCapture;
+import org.gregochr.home.sonos.testing.ZoneXml;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -31,8 +35,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * A speaker that fails one request and answers every other goes offline on that request and online on the next answer,
- * and what it is asked on each return must not bring it straight round again. The whole link over one fake speaker, on
- * the test's clock, with everything it sets going left to finish after each second.
+ * and what it is asked on each return must not bring it straight round again. The whole link over one fake speaker or
+ * two, on the test's clock, each subscription sent its first event and everything it sets going left to finish after
+ * each second.
+ *
+ * <p>Not here, because it is not bounded: one speaker alone that answers 401 to its grouping or to its favourites,
+ * with the other of the two answered after the refusal (ADR-0043, docs/BACKLOG.md).
  */
 @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class FailingRequestTest {
@@ -51,10 +59,16 @@ class FailingRequestTest {
     private final LongSupplier ticker = () -> clock.ticker().getAsLong() + readings.incrementAndGet();
     private final FakeSpeaker speaker = FakeSpeaker.start();
     private SonosLink link;
+    private FirstEvents events;
+    private FakeSpeaker.Answer grouping;
+    private FakeSpeaker other;
 
     @AfterEach
     void stop() {
         speaker.close();
+        if (other != null) {
+            other.close();
+        }
         link.close();
     }
 
@@ -73,6 +87,37 @@ class FailingRequestTest {
             assertThat(failing).as("requests in a minute, %s when healthy", quiet).isLessThan(150);
             assertThat(log.events().stream().filter(event -> event.getLevel() == Level.WARN)).hasSizeLessThan(40);
         }
+    }
+
+    /** One speaker, and the healthy one of the two things its events ask for is answered after the failing one. */
+    @ParameterizedTest
+    @CsvSource({"GetZoneGroupState", "Browse"})
+    void aSpeakerThatResetsWhatItsOwnEventsAskForIsAskedOnlySoOften(String action) {
+        startHealthy();
+        speaker.always(action, new FakeSpeaker.Reset());
+        answerTheOtherLast(action);
+
+        takeOfflineAndBack(action);
+
+        assertThat(asked(60)).isLessThan(150);
+    }
+
+    /** Two speakers: the anchor moves to the other, and the one that refuses is asked nothing more of the kind. */
+    @ParameterizedTest
+    @CsvSource({"GetZoneGroupState,401", "Browse,401", "Browse,reset"})
+    void anAnchorOfTwoThatFailsWhatItsOwnEventsAskForIsLeft(String action, String how) {
+        startHealthy();
+        FakeSpeaker second = joins();
+        speaker.always(action, how.equals("reset") ? new FakeSpeaker.Reset() : new FakeSpeaker.Answer(401, ""));
+        answerTheOtherLast(action);
+
+        takeOfflineAndBack(action);
+        asked(10);
+
+        assertThat(asked(60)).isLessThan(150);
+        assertThat(second.requests()).as("the other speaker has taken the grouping over")
+            .anyMatch(request -> "SUBSCRIBE".equals(request.method()) && request.path()
+                .equals(GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY)));
     }
 
     @Test
@@ -110,19 +155,38 @@ class FailingRequestTest {
         }
     }
 
+    private void answerTheOtherLast(String failing) {
+        String healthy = "Browse".equals(failing) ? "GetZoneGroupState" : "Browse";
+        events.answerLast(speaker, healthy, "Browse".equals(healthy) ? OneSpeaker.favourites() : grouping);
+    }
+
+    /** A second speaker comes into the household, as the grouping of both then says. */
+    private FakeSpeaker joins() {
+        other = FakeSpeaker.start();
+        OneSpeaker.answers(other);
+        grouping = new FakeSpeaker.Answer(200, ZoneXml.answer(
+            Map.of(1, speaker.address().getPort(), 2, other.address().getPort()), 1, 2));
+        speaker.always("GetZoneGroupState", grouping);
+        other.always("GetZoneGroupState", grouping);
+        events.of(other);
+        link.transport().readTopology(FakeIds.player(1), later());
+        asked(60);
+        return other;
+    }
+
     private Deadline later() {
         return Deadline.after(ticker, TestPatience.NETWORK);
     }
 
-    /** The requests the speaker gets while this many seconds pass. */
+    /** The requests the speakers get while this many seconds pass. */
     private long asked(int seconds) {
-        long before = speaker.requests().size();
+        long before = events.requests();
         for (int second = 0; second < seconds; second++) {
             settle();
             scheduler.advance(Duration.ofSeconds(1));
         }
         settle();
-        return speaker.requests().size() - before;
+        return events.requests() - before;
     }
 
     private long fullReads() {
@@ -132,12 +196,19 @@ class FailingRequestTest {
     }
 
     private void settle() {
+        idle();
+        events.deliver(ENDLESS);
+    }
+
+    private void idle() {
         Eventually.await("what the link set going to end",
-            () -> running.get() == 0 || speaker.requests().size() > ENDLESS);
+            () -> running.get() == 0 || events.requests() > ENDLESS);
     }
 
     private void startHealthy() {
         OneSpeaker.answers(speaker);
+        grouping = new FakeSpeaker.Answer(200,
+            ZoneXml.answer(Map.of(1, speaker.address().getPort()), 1));
         InetAddress loopback = InetAddress.getLoopbackAddress();
         int port = speaker.address().getPort();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
@@ -158,8 +229,13 @@ class FailingRequestTest {
             });
         };
         link = SonosLink.create(settings, new LinkClocks(clock, ticker), scheduler, counted, channel,
-            new SpeakerAddresses(), address -> address.getPort() == port);
+            new SpeakerAddresses(), address -> address.getPort() == port
+                || other != null && address.getPort() == other.address().getPort());
+        link.transport().addListener(new FavouritesCache(counted, link.transport()::favourites, ticker,
+            TestPatience.NETWORK, favourites -> { }));
         link.start();
+        events = new FirstEvents(link.eventPort(), this::idle, () -> running.get() <= 1);
+        events.of(speaker);
         asked(30);
     }
 }

@@ -16,7 +16,7 @@ import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.gregochr.home.sonos.testing.ZoneXml;
 
-/** A household of one healthy speaker for {@link FailingRequestTest}: what it answers, and the search that finds it. */
+/** A healthy speaker for {@link FailingRequestTest}: what it answers, and the search that finds it. */
 final class OneSpeaker {
 
     private OneSpeaker() {
@@ -47,6 +47,11 @@ final class OneSpeaker {
         };
     }
 
+    /** The two favourites a healthy speaker lists. */
+    static FakeSpeaker.Answer favourites() {
+        return new FakeSpeaker.Answer(200, SoapAnswers.browse("browse/favourites-page1.xml", 2, 2));
+    }
+
     /** Answers everything a healthy speaker does. */
     static void answers(FakeSpeaker speaker) {
         speaker.answer("GetHouseholdID", SoapAnswers.response("GetHouseholdID", "DeviceProperties",
@@ -55,7 +60,7 @@ final class OneSpeaker {
         Map.of("GetTransportInfo", "transport-info", "GetMediaInfo", "media-info", "GetPositionInfo",
                 "position-info", "GetVolume", "volume", "GetMute", "mute", "GetOutputFixed", "output-fixed")
             .forEach((action, file) -> speaker.answer(action, Fixtures.text("soap/" + file + ".xml")));
-        speaker.answer("Browse", SoapAnswers.browse("browse/favourites-page1.xml", 2, 2));
+        speaker.always("Browse", favourites());
         for (EventService service : EventService.values()) {
             speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)),
                 SubHarness.granted("uuid:FAKE-SID-1", 1800));

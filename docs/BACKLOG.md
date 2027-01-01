@@ -184,9 +184,18 @@ from hue-service: the event stream, the commands and the ramps cover it.
   exactly one thing must own adaptive behaviour per room, or they will fight.
 - Which rooms, the curve's end points, and whether brightness follows too: owner decisions.
 
+## One speaker alone that refuses its grouping or favourites is asked without pause (only if it is ever seen)
+Not seen at home. It takes a home with a single speaker that answers 401 to one of those two requests, and answers the
+other after the refusal: the household subscriptions are dropped and taken again at once, and their first events ask for
+both again (ADR-0043). A test rig reached its limit of 2,000 requests with no time passing; timed, it sent 145 requests in
+40 s against 13 when healthy.
+
+The mend: keep the last anchor's two subscriptions while nobody is usable. It reaches into who the anchor is, and needs a
+test over one speaker with the two answers in that order (`FirstEvents.answerLast` sets that up).
+
 ## A speaker that fails one request still goes offline and back (only if it is ever seen)
 Not seen at home. A speaker that resets one request, and answers the rest, is marked offline by it and online again by
-the next answer. How often it is read is bounded (ADR-0043), but `online` still changes, up to twice in 10 s.
+the next answer. How often a return has it read is bounded (ADR-0043), but `online` still changes, up to twice in 10 s.
 
 The change looked at and not made: a reset only asks for a check, as a timeout does, and a check with one answer is not
 silent. Review found that it takes away what moves the anchor, what makes a failed read be made again and what brings a

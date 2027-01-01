@@ -11,6 +11,8 @@ import java.util.function.Predicate;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Spaces out, for each player, the full reads its becoming usable asks for (ADR-0043). A speaker that fails one request
@@ -23,6 +25,8 @@ import org.gregochr.home.sonos.device.PlayerId;
 final class ReturnReads {
 
     static final Duration SPACING = Duration.ofSeconds(10);
+
+    private static final Logger LOG = LoggerFactory.getLogger(ReturnReads.class);
 
     private static final class Window {
 
@@ -51,29 +55,59 @@ final class ReturnReads {
         this.read = read;
     }
 
-    /** A player has become usable: it is read now, else once when the time since its last read is over. */
-    void returned(PlayerId player) {
+    /**
+     * A player has become usable: it is read now, else once when the time since its last read is over.
+     *
+     * @return whether a read is made or waiting; false if it was turned away, or nothing is read any more
+     */
+    boolean returned(PlayerId player) {
         Duration wait = null;
         Window window;
         synchronized (this) {
             if (stopped) {
-                return;
+                return false;
             }
             window = windows.get(player);
-            if (window == null || !window.waiting && !window.end.remaining().isPositive()) {
-                windows.put(player, new Window(Deadline.after(ticker, SPACING)));
+            Duration left = window == null ? Duration.ZERO : window.end.remaining();
+            // the end decides, not whether one waits: the waiting read may never run, turned away by the executor
+            if (!left.isPositive()) {
+                window = new Window(Deadline.after(ticker, SPACING));
+                windows.put(player, window);
             } else if (window.waiting) {
-                return;
+                return true;
             } else {
                 window.waiting = true;
-                wait = window.end.remaining();
+                wait = left;
             }
         }
-        if (wait == null) {
+        return wait == null ? readNow(player, window) : readLater(player, window, wait);
+    }
+
+    /** A read that is turned away opens no window; the caller is the listeners' thread, with more to do. */
+    private boolean readNow(PlayerId player, Window opened) {
+        try {
             read.accept(player);
-        } else {
-            Window waited = window;
+            return true;
+        } catch (RuntimeException e) {
+            LOG.warn("A read of a returned player was turned away: {}", e.getClass().getSimpleName());
+            synchronized (this) {
+                windows.remove(player, opened);
+            }
+            return false;
+        }
+    }
+
+    /** As {@link #readNow}, for a timer that takes nothing: the next return asks it again. */
+    private boolean readLater(PlayerId player, Window waited, Duration wait) {
+        try {
             scheduler.schedule(() -> executor.execute(() -> trail(player, waited)), wait);
+            return true;
+        } catch (RuntimeException e) {
+            LOG.warn("A read of a returned player could not be put off: {}", e.getClass().getSimpleName());
+            synchronized (this) {
+                waited.waiting = false;
+            }
+            return false;
         }
     }
 
