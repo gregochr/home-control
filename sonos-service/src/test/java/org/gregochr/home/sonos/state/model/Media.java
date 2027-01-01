@@ -21,21 +21,22 @@ final class Media {
     /** When the service was first answered or sent an event of what each player is loaded with. */
     private final Map<Integer, Long> firstAnswered = new HashMap<>();
     private final Map<Integer, Long> emptyUntil = new HashMap<>();
+    /** Whose new source of a queue filled from nothing the listeners have yet to be told. */
+    private final Set<Integer> untold = new HashSet<>();
 
     /**
      * Whether a queue said to be filled from nothing has been named anew within the time a lane is held for a full
      * read: the event that did may not be applied yet, and a report made from the words before it is right.
      */
     boolean filledFromNothingJustNow(int player) {
-        if (!emptyUntil.containsKey(player)) {
-            return false;
-        }
-        // held longer while its lane is held: the time then runs from when it was last seen waiting, and the report
-        // made as it is taken is still of the words before it
-        if (oracle.eventsWaiting.test(new Oracle.Key(player, Oracle.Svc.AV))) {
-            emptyUntil.put(player, oracle.time());
-        }
-        return oracle.time() - emptyUntil.get(player) <= 3_000_000_000L;
+        // however long the listeners are behind, the words before are the latest they have been told
+        return untold.contains(player)
+            || emptyUntil.containsKey(player) && oracle.time() - emptyUntil.get(player) <= 3_000_000_000L;
+    }
+
+    /** A full queue drops what the listeners had yet to be told: nothing waits for it any more. */
+    void dropped() {
+        untold.clear();
     }
 
     private final Map<String, Long> firstSent = new HashMap<>();
@@ -69,6 +70,10 @@ final class Media {
      * is its source, and "a queue whose source is said only later was seen first".
      */
     void told(int player, String uri, String enqueued) {
+        if (enqueued != null && !enqueued.isEmpty() && untold.remove(player)) {
+            // the report made as they are told is still of the words before
+            emptyUntil.put(player, oracle.time());
+        }
         if (uri != null && !uri.startsWith("x-rincon:") && spoken.add(player)) {
             String loaded = uri.startsWith("x-rincon-queue:") ? enqueued : uri;
             if (loaded != null && !sent.containsKey(loaded)) {
@@ -122,6 +127,9 @@ final class Media {
         String before = oracle.originHeard.put(player, enqueued);
         if ("".equals(before) && !enqueued.isEmpty()) {
             emptyUntil.put(player, oracle.time());
+            untold.add(player);
+        } else if (enqueued.isEmpty()) {
+            untold.remove(player);
         }
         return before == null;
     }

@@ -52,6 +52,7 @@ final class Listeners {
     private static void dropped(Run run) {
         run.world.log("model: a full queue drops a change");
         run.droppedAt = run.loop.nanos();
+        run.oracle.media.dropped();
         for (int p = 1; p <= World.PLAYERS; p++) {
             run.oracle.lose(new Oracle.Key(p, Oracle.Svc.AV), "dropped by a full queue");
             run.oracle.lose(new Oracle.Key(p, Oracle.Svc.RC), "dropped by a full queue");
