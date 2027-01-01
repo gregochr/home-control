@@ -277,12 +277,14 @@ itself: once it answers, discovery reads the grouping from it and health follows
 It takes a full queue on that one publication and then nobody at all answering. The likely mend: at each tick, have
 health `follow` the held grouping when the two name different players.
 
-The test that shows it: `HubDropStories` (sonos-service).
+The test that shows it: `HubDropStoriesTest` (sonos-service).
 
 A second order of the same, found by the long run (2027-01-01): the dropped publication swaps the whole household, so
 every speaker health tracks has left it and every speaker it names is new to health. Then nothing need be silent: the
 speaker health knows still answers, so no search is made, and no speaker of the held grouping may be the anchor, so the
-grouping is never read again. **It lasts until a restart**, and the grouping and the favourites stay `unknown`.
+grouping is never read again. **It lasts until a restart**, and the grouping and the favourites stay `unknown`. A
+speaker that comes back in that order can also stay `online: false, apiDisabled: true` until a restart (model seed
+19247, eventing off).
 
 `main` is stuck with the old grouping in the same order, and says it as if it were sure (read from its code, not run:
 its tick searches only when no tracked speaker is online, and its sweep and resync read the grouping only from an anchor
