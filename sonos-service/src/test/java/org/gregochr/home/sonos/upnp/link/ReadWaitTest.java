@@ -18,7 +18,12 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** The wait before a failed read of the household's is made again is what the failures since an answer make it. */
+/**
+ * The wait before a failed read of the household's is made again is what the failures since an answer make it.
+ *
+ * <p>The {@code @Timeout} is a hang guard on the whole test, not a wait for anything: time here is the manual clock's
+ * and every real wait inside is {@link TestPatience}'s, so it is not patience and PIT does not shorten it.
+ */
 @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class ReadWaitTest {
 
