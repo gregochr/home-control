@@ -149,11 +149,7 @@ final class Reads {
         }
         // "no read of the grouping restores it while that lasts"
         if (Oracle.household(read.key.svc()) && !oracle.players.somebodyToRead()) {
-            // without events the table asks for "a player usable or not yet checked" once the read is answered, and
-            // this answer may be what makes the player asked usable
-            if (!oracle.eventing) {
-                waiting.add(new Waiting(source, read.key.player(), read.startStamp));
-            }
+            nobodyToRead(read, source);
             return;
         }
         restoreBySubscription(read, source);
@@ -233,6 +229,18 @@ final class Reads {
             && after.label() != Oracle.Label.UNKNOWN) {
             untilFirstEvent(read, source);
         }
+    }
+
+    private void nobodyToRead(Oracle.Read read, Oracle.Source source) {
+        // the table asks for "a player usable or not yet checked" once the read is answered, and this answer may
+        // be what makes the player asked usable; with events, its subscription has to have been live throughout
+        if (!oracle.eventing || liveThroughout(read)) {
+            waiting.add(new Waiting(source, read.key.player(), read.startStamp));
+        }
+    }
+
+    private boolean liveThroughout(Oracle.Read read) {
+        return read.liveAtStart.label() == Oracle.Label.KNOWN && oracle.live(read.key).label() == Oracle.Label.KNOWN;
     }
 
     private boolean sureThroughout(Oracle.Read read, Verdict after) {
