@@ -30,7 +30,11 @@ final class Reads {
         this.now = now;
     }
 
+    /** When a player that was not usable last named its queue. */
+    private final java.util.Map<Integer, Long> namedAt = new java.util.HashMap<>();
+
     void namedWhileUnusable(int player) {
+        namedAt.put(player, now.nanos());
         namedWhileUnusable.add(player);
     }
 
@@ -273,10 +277,12 @@ final class Reads {
 
     /** A player has become usable: what waited for that is restored. */
     void restoreWaiting(int player) {
-        // a queue named by a player that was not usable: the status changes at once, so the name counts exactly when
-        // the event that gave it is still to be applied
+        // a queue named by a player that was not usable: the status changes at once, so the name counts when the
+        // event that gave it is still to be applied, or it all happens at one instant, where the order of the two
+        // is not seen from here
         if (oracle.players.usable(player) && namedWhileUnusable.remove(player)
-                && oracle.eventsWaiting.test(new Oracle.Key(player, Oracle.Svc.AV))) {
+                && oracle.eventsWaiting.test(new Oracle.Key(player, Oracle.Svc.AV))
+                || oracle.players.usable(player) && Long.valueOf(now.nanos()).equals(namedAt.remove(player))) {
             originEither.add(player);
         }
         if (oracle.players.usable(player) && waiting.stream().anyMatch(read -> read.player() == player)) {
