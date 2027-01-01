@@ -240,7 +240,7 @@ public final class ModelSeams {
                 if (wait > bound) {
                     tooLong = source + " waits " + wait / SECOND + " s after " + failures.get(source) + " failures";
                 }
-                due.put(source, new long[] {nanos.getAsLong() + wait});
+                due.put(source, new long[] {nanos.getAsLong() + wait, wait});
                 anchorThen.put(source, anchor());
                 return super.put(source, ask);
             }
@@ -268,6 +268,11 @@ public final class ModelSeams {
     public boolean retryPending(EventService source, long now, long callTimeoutNanos) {
         long[] at = due.get(source);
         return at != null && now <= at[0] + callTimeoutNanos && anchor().equals(anchorThen.get(source));
+    }
+
+    /** How long the retry still to come was set to wait, or nothing when none is. */
+    public long pendingWait(EventService source, long now, long callTimeoutNanos) {
+        return retryPending(source, now, callTimeoutNanos) ? due.get(source)[1] : 0;
     }
 
     /** Whether the link has counted a loss of this source that nothing has yet made up for. */

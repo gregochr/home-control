@@ -3,7 +3,7 @@ package org.gregochr.home.sonos.state.model;
 /** Ruling 5's bound: how long a source may stay lost while its player is there to ask. */
 final class Bound {
 
-    private static final long SWEEP = 300 * Oracle.SECOND;
+    static final long SWEEP = 300 * Oracle.SECOND;
     /** The net at the probe tick asks for what is lost and could be read; then the read. */
     static final long TICK_AND_A_READ = 66 * Oracle.SECOND;
 
@@ -73,12 +73,6 @@ final class Bound {
             return TICK_AND_A_READ;
         }
         long retry = Math.min(SWEEP, Oracle.SECOND << Math.min(source.failures - 1, 9)) + 6 * Oracle.SECOND;
-        // BACKLOG "Retries with no speaker to call still double the wait": with eventing off, after a time with
-        // nobody to ask, the retry already waiting may be the longest one. It ends with that retry, a sweep at most
-        if (!oracle.eventing && Oracle.household(svc) && source.failures > 0
-                && oracle.players.somebodySince() > source.restoredNanos) {
-            return SWEEP + 6 * Oracle.SECOND;
-        }
         if (source.failures > 0) {
             // without eventing a retry may be waiting, which the net leaves be, or none, and the net asks
             return asked ? retry : Math.max(retry, TICK_AND_A_READ);

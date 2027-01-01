@@ -180,7 +180,7 @@ final class Claims {
         if (run.service.seams.anchor().isEmpty()) {
             return run.oracle.nobodyUsable();
         }
-        long timeout = LinkTimings.production().callTimeout().toNanos();
+        long timeout = callTimeoutNanos();
         return run.service.seams.retryPending(EventService.ZONE_GROUP_TOPOLOGY, run.loop.nanos(), timeout)
             || (member.equals("favourite") || member.equals("unresolved"))
                 && run.service.seams.retryPending(EventService.CONTENT_DIRECTORY, run.loop.nanos(), timeout);
@@ -266,7 +266,27 @@ final class Claims {
     private String overdue(Oracle.Svc svc, int player, String resource, String member) {
         Record said = run.published(resource);
         boolean named = said == null || unknownOf(said).contains(member);
-        return named ? run.oracle.overdue(svc, player) : null;
+        String late = named ? run.oracle.overdue(svc, player) : null;
+        if (late != null && Oracle.household(svc) && grownWait(svc)) {
+            run.ambiguous.merge("BACKLOG the wait for a failed read is not started over", 1L, Long::sum);
+            return null;
+        }
+        return late;
+    }
+
+    /**
+     * BACKLOG "The wait for a failed read is not started over": after a time with nobody to ask, the retry still to
+     * come was set to wait longer than the failures counted here make it. It ends with that retry, a sweep at most.
+     */
+    private boolean grownWait(Oracle.Svc svc) {
+        Oracle.Source source = run.oracle.source(svc, 1);
+        long now = run.loop.nanos();
+        long table = Math.min(Bound.SWEEP, Oracle.SECOND << Math.min(Math.max(source.failures, 1) - 1, 9));
+        EventService service = svc == Oracle.Svc.ZGT
+            ? EventService.ZONE_GROUP_TOPOLOGY : EventService.CONTENT_DIRECTORY;
+        return run.oracle.players.somebodySince() > source.restoredNanos
+            && now - Math.max(source.lostNanos, source.lastReadNanos) <= Bound.SWEEP + 6 * Oracle.SECOND
+            && run.service.seams.pendingWait(service, now, callTimeoutNanos()) > table;
     }
 
     private void unknownAfterSettle(World.Speaker speaker) {
@@ -280,5 +300,9 @@ final class Claims {
                     + " link=" + linkSources());
             }
         }
+    }
+
+    private static long callTimeoutNanos() {
+        return LinkTimings.production().callTimeout().toNanos();
     }
 }

@@ -132,7 +132,8 @@ The tests of the rows of the first table:
 - The player silent to the checks counts after **two** checks in a row, not one: a single slow answer loses no event,
   and a lost one shows in `SEQ`. So that loss may be noticed one check late.
 - A failed read of a lost source whose subscription is live is asked again after 1 s, then twice as long each time up
-  to the sweep's period, the favourites list included. An answer starts the wait over, the shorter of two waits wins,
+  to the sweep's period, the favourites list included. An answer to the source's own read starts the wait over (for the favourites, any browse's
+  answer); a search's or a command's read of the grouping does not yet (docs/BACKLOG.md). The shorter of two waits wins,
   and a player that has left the topology is forgotten with what was its own; the grouping and the
   favourites are the household's, and are asked of the anchor of the time.
 - A household loss that was found to count before a new anchor was granted and read asks that anchor to read again.
