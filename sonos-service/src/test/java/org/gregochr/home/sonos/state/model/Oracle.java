@@ -399,13 +399,13 @@ final class Oracle {
         });
     }
 
+    /** How many steps the wall clock is ahead: one step back revives only what was granted since it was taken. */
+    private int wallSteps;
+
     /**
      * The wall clock is put back: a lease not yet run out holds again. An event applied meanwhile may have cost a
      * loss, which a probe's time is allowed to make good.
      */
-    /** How many steps the wall clock is ahead: one step back revives only what was granted since it was taken. */
-    private int wallSteps;
-
     void wallStepped() {
         wallSteps++;
     }

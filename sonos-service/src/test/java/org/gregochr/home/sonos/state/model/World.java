@@ -37,17 +37,15 @@ final class World {
     /** The address of the stream this service is asked to play. */
     static final String PLAYED = "http://192.0.2.9/played.mp3";
 
-    /** A story's events arrive as sent: which one would be repeated or misnumbered hangs on the order of the work. */
     /** Stories only: a search's read of the grouping is answered 500, and no other; and how many were. */
     boolean searchesFail;
     int searchesFailed;
+    /** A story's events arrive as sent: which one would be repeated or misnumbered hangs on the order of the work. */
     boolean undisturbed;
-
 
     /** How the next SUBSCRIBE or renewal of a service is answered. */
     enum Gena { OK, REFUSE, TIMEOUT, TIMEOUT_TWICE, UNREACHABLE, DISABLED, PRECONDITION, NEW_SID, MUTE, SHORT, LATE }
 
-    /** What a NOTIFY says, as far as the model cares. */
     record Event(String uri, String enqueued, boolean garbled) {
     }
 
@@ -65,6 +63,7 @@ final class World {
         }
     }
 
+    /** What a NOTIFY says, as far as the model cares. */
     record Notify(Oracle.Key key, SpeakerSub sub, String sid, long seq, String body, Event event) {
     }
 
@@ -112,9 +111,9 @@ final class World {
     Oracle oracle;
     private final Loop loop;
     private final Thread thread = Thread.currentThread();
-    /** A second favourite at the station's own address. */
     /** How many times the service has been started afresh. */
     int serviceRun;
+    /** A second favourite at the station's own address. */
     boolean twinFavourite;
     /** Whether the last list a browse answered with had the twin. */
     boolean answeredTwin;

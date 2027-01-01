@@ -1,7 +1,9 @@
 package org.gregochr.home.sonos.state.model;
 
-/** A verdict with the reason it is "either", so that ambiguous cases can be counted by kind. */
-/** {@code ended}: for a lease that has just run out, when it did; a report made since must name the loss. */
+/**
+ * A verdict with the reason it is "either", so that ambiguous cases can be counted by kind. {@code ended}: for a lease
+ * that has just run out, when it did; a report made since must name the loss.
+ */
 record Verdict(Oracle.Label label, String why, long ended) {
 
     static final Verdict KNOWN = new Verdict(Oracle.Label.KNOWN, "", Long.MAX_VALUE);
