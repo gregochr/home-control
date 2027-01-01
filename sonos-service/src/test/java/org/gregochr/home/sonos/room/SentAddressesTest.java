@@ -109,4 +109,22 @@ class SentAddressesTest {
         assertThat(sent.wasFound("key0")).isTrue();
         assertThat(sent.wasFound("one more")).isTrue();
     }
+
+    @Test
+    void anAddressFoundBeforeItWasSentStaysFound() {
+        sent.found("a");
+        sent.sent("a", "one");
+
+        sent.found("a");
+
+        assertThat(sent.wasFound("a")).isTrue();
+    }
+
+    @Test
+    void anAddressSentUnderOneTitleIsNotOnlyUnderAnother() {
+        sent.sent("a", "one");
+
+        assertThat(sent.onlyTitled("a", "two")).isFalse();
+        assertThat(sent.onlyTitled("a", null)).isFalse();
+    }
 }

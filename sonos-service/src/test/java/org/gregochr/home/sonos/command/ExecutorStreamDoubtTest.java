@@ -274,6 +274,20 @@ class ExecutorStreamDoubtTest {
         }
     }
 
+    /** The play was never answered, so only the note made before the send says this run sent the address. */
+    @Test
+    void aPlayerWhoseFirstWordIsAFavouriteSentButNeverAnsweredHasNotFoundIt() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            twins(rig);
+            rig.sonos.failNext(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY));
+            rig.run(1, new FavouriteSpec("fav_a", FIRST, null, null));
+
+            rig.sonos.report(1, playing(SHARED));
+
+            assertThat(reported(rig, 1).unknown().names()).doesNotContain("streamTitle");
+        }
+    }
+
     private static void twins(SonosRig rig) {
         rig.states.favouritesLoaded(List.of(shared("FV:2/1", "Fav A"), shared("FV:2/2", "Fav B")));
     }
