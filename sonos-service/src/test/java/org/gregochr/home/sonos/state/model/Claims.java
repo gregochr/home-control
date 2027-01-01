@@ -102,7 +102,8 @@ final class Claims {
      */
     private boolean silenceCheckStillToRun() {
         long wait = LinkTimings.production().initialEventWait().toNanos();
-        return run.loop.workStillToRun() && run.oracle.subs.entrySet().stream().anyMatch(entry -> !entry.getValue().heard
+        return run.loop.workStillToRun()
+            && run.oracle.subs.entrySet().stream().anyMatch(entry -> !entry.getValue().heard
             && run.loop.nanos() - entry.getValue().grantedAt > wait
             && run.service.seams.live(Wiring.id(entry.getKey().player()), service(entry.getKey().svc())));
     }
