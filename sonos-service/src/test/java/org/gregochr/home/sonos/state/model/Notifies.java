@@ -33,10 +33,7 @@ final class Notifies {
     void notified(Oracle.Key key, String token, String sid, long seq, World.Event event) {
         Oracle.Sub sub = oracle.subs.get(key);
         if (sub == null || !sub.token.equals(token) || !sub.sid.equals(sid)) {
-            early.computeIfAbsent(sid, s -> new ArrayList<>()).add(() -> notified(key, token, sid, seq, event));
-            if (key.svc() == Oracle.Svc.AV && "".equals(event.enqueued())) {
-                oracle.media.unplacedFromNothing.add(key.player());
-            }
+            unplaced(key, sid, event, () -> notified(key, token, sid, seq, event));
             return;
         }
         sub.heard = true;
@@ -54,16 +51,28 @@ final class Notifies {
         boolean lapsed = oracle.arrivedUnderAnEndedLease(key);
         if (taken(key, sub, seq, event)) {
             if (key.svc() == Oracle.Svc.AV) {
-                boolean originLost = oracle.originLost.contains(key.player());
-                transport(key, event);
-                // under an ended lease the event's own name of the queue's source does not end the loss
-                if (behind && originLost || lapsed) {
-                    oracle.originLost.add(key.player());
-                }
+                media(key, event, behind, lapsed);
             }
             if (seq == 0) {
                 firstEvent(key);
             }
+        }
+    }
+
+    private void media(Oracle.Key key, World.Event event, boolean behind, boolean lapsed) {
+        boolean originLost = oracle.originLost.contains(key.player());
+        transport(key, event);
+        // under an ended lease the event's own name of the queue's source does not end the loss
+        if (behind && originLost || lapsed) {
+            oracle.originLost.add(key.player());
+        }
+    }
+
+    /** For a subscription the model does not hold: kept until it does. */
+    private void unplaced(Oracle.Key key, String sid, World.Event event, Runnable again) {
+        early.computeIfAbsent(sid, s -> new ArrayList<>()).add(again);
+        if (key.svc() == Oracle.Svc.AV && "".equals(event.enqueued())) {
+            oracle.media.unplacedFromNothing.add(key.player());
         }
     }
 
