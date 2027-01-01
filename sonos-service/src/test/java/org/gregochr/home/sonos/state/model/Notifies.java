@@ -34,9 +34,15 @@ final class Notifies {
         Oracle.Sub sub = oracle.subs.get(key);
         if (sub == null || !sub.token.equals(token) || !sub.sid.equals(sid)) {
             early.computeIfAbsent(sid, s -> new ArrayList<>()).add(() -> notified(key, token, sid, seq, event));
+            if (key.svc() == Oracle.Svc.AV && "".equals(event.enqueued())) {
+                oracle.media.unplacedFromNothing.add(key.player());
+            }
             return;
         }
         sub.heard = true;
+        if (key.svc() == Oracle.Svc.AV) {
+            oracle.media.unplacedFromNothing.remove(key.player());
+        }
         oracle.media.answered(key.player(), event.uri());
         sub.toldMeanwhile |= sub.jumped;
         // a gap still waiting in the lane is counted only as it is applied: what arrives behind it arrived before

@@ -68,7 +68,7 @@ final class ChangedValues implements DeviceReports {
         boolean blank = "none".equals(now.source())
             || "queue".equals(now.source()) && ("".equals(run.oracle.originHeard.get(c))
                 // the report may be made from the words before the ones that have just arrived
-                || run.oracle.media.filledFromNothingJustNow(c));
+                || run.oracle.media.filledFromNothingJustNow(c) || run.oracle.media.unplacedFromNothing.contains(c));
         if (now.favourite() != null || !blank) {
             stoodBy(wrong, unknown, household(EventService.CONTENT_DIRECTORY), "favourite");
         }

@@ -66,7 +66,9 @@ final class Reality {
         Oracle.Sub sub = run.oracle.subs.get(source);
         return sub != null && !sub.passedOver && speaker.present && speaker.mode == World.Mode.OK
             && !run.oracle.eventsWaiting.test(source)
-            && speaker.subs.stream().anyMatch(s -> s.sid.equals(sub.sid) && s.seq == sub.nextSeq);
+            // one still on its way is not delivered, though the count after the last SEQ there is has come round
+            && speaker.subs.stream().anyMatch(s -> s.sid.equals(sub.sid) && s.seq == sub.nextSeq
+                && run.world.wire.stream().noneMatch(notify -> notify.sub() == s));
     }
 
     private static void compare(Run run, World.Speaker speaker, RoomState state) {

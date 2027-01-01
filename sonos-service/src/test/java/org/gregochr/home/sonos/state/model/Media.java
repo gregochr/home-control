@@ -103,6 +103,13 @@ final class Media {
     }
 
     /** What an event or a read says a player is loaded with. */
+    /**
+     * Whose event of a queue filled from nothing reached a subscription the model has none of: one not yet answered,
+     * or one the model has ended with the player that left, which the service may end only a step later and take the
+     * event first. It ends with the next event a held subscription brings.
+     */
+    final java.util.Set<Integer> unplacedFromNothing = new java.util.HashSet<>();
+
     void loaded(int player, World.Event event) {
         if (event.uri() != null) {
             heard(player, event.uri());
