@@ -248,3 +248,29 @@ Found by the model; bounded by the sweep, and only with eventing switched off.
 4. The retry already waiting stands for that failure, so the source stays `unknown` up to 5 min, not a few seconds.
 
 The likely mend: a retry that makes no call does not double the wait.
+
+## A speaker named back by a dropped grouping
+
+*Found by the random runs of PR 221's reference model, 2026-12-31. `main` has it too.*
+
+sonos-service learns which players to check from the published grouping, and the listener hub drops a publication when
+its queue is full. In this order a speaker is never said to be reachable or offline again, while it does not answer:
+
+1. The household is settled.
+2. A speaker leaves the grouping, and that is heard.
+3. It is named back, and the hub's queue is full for exactly that publication.
+4. Before the next grouping is read, no speaker answers.
+
+The grouping held names it and player health does not, so what its checks find is thrown away and a command for it is
+not refused at once. Its room stays published as gone, and the household says its grouping is not known. It heals by
+itself: once it answers, discovery reads the grouping from it and health follows.
+
+It takes a full queue on that one publication and then nobody at all answering. The likely mend: at each tick, have
+health `follow` the held grouping when the two name different players.
+
+The test that shows it: `HubDropStories` (sonos-service).
+
+A second order of the same, found by the long run (2027-01-01): the dropped publication swaps the whole household, so
+every speaker health tracks has left it and every speaker it names is new to health. Then nothing need be silent: the
+speaker health knows answers, so no search is made, and no speaker of the held grouping may be the anchor, so the
+grouping and the favourites stay `unknown` until a restart. It takes every speaker to change at once.

@@ -27,7 +27,8 @@ final class Reality {
                     run.fail("LEFT-OFFLINE", World.roomKey(speaker.number) + " answers, and is left online="
                         + state.online() + " apiDisabled=" + state.apiDisabled() + " " + state);
                 }
-            } else {
+            } else if (!run.oracle.topologyDropped || run.service.seams.tracks(Wiring.id(speaker.number))) {
+                // else BACKLOG "A speaker named back by a dropped grouping": health was never told of it
                 run.fail("LEFT-GONE", World.roomKey(speaker.number) + " answers, and is left " + published);
             }
         }

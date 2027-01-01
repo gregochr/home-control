@@ -224,6 +224,13 @@ final class Claims {
             }
             return;
         }
+        // BACKLOG "A speaker named back by a dropped grouping", its second order: the dropped publication swapped
+        // the whole household, and nothing of the one served is ever followed. It ends with a grouping told
+        if (run.oracle.topologyDropped && java.util.Collections.disjoint(run.oracle.toldPlayers,
+                run.world.served.boots().keySet())) {
+            run.ambiguous.merge("BACKLOG the whole household swapped in a dropped change", 1L, Long::sum);
+            return;
+        }
         overdue();
         if (settled) {
             // a story may leave a speaker broken, or out of the grouping, on purpose: nothing of it can be heard
