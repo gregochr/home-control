@@ -10,6 +10,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.KeptVersions;
 import org.gregochr.home.sonos.room.RelayKey;
@@ -37,6 +39,8 @@ final class RelayRoom {
     static final Duration IN_FLIGHT = Duration.ofSeconds(30);
     /** The favourite versions last sent to the relay that shutdown still looks for: each costs one queued reload. */
     static final int REMEMBERED = 4;
+    /** How long late reports are waited for after a group change, before a debt is given up. */
+    static final Duration GRACE = Duration.ofSeconds(10);
 
     /** A favourite this service played here. */
     record Intent(String favouriteId, String uri, boolean relayed, boolean seen) {
@@ -56,26 +60,54 @@ final class RelayRoom {
     record Given(RelayKey key, RelayStation station) {
     }
 
-    /** A speaker given a relay address that has not yet been seen to connect. */
-    record Check(RelayKey key, RelayStation station, long since, Deadline due, BooleanSupplier unchanged,
-                 boolean counted, boolean restamped) {
+    /**
+     * A speaker given a relay address that has not yet been seen to connect.
+     *
+     * @param since when the send began, to look for a connection from
+     * @param load the load's stamp
+     * @param group the players of the group when the check was made
+     * @param pressed whether it follows a press of play, which the connection test says nothing of
+     */
+    record Check(RelayKey key, RelayStation station, long since, Mark load, Deadline due, Set<PlayerId> group,
+                 boolean counted, boolean pressed) {
+
+        /** Whether the time the speaker had to connect in was over by then. */
+        boolean over(Mark stop) {
+            return stop.at() - load.at() > Ticker.nanos(RelayPlays.CONNECT_WITHIN);
+        }
 
         /** The check after its miss has been counted. */
         Check missed() {
-            return new Check(key, station, since, due, unchanged, true, restamped);
-        }
-
-        /** The check guarded from now: the room has been commanded since, so nothing may start it. */
-        Check restamp(BooleanSupplier fromNow) {
-            return new Check(key, station, since, due, fromNow, counted, true);
+            return new Check(key, station, since, load, due, group, true, pressed);
         }
     }
 
+    /** The last report of the room playing a relay address: which, and when. */
+    record Heard(RelayKey key, Mark at) {
+    }
+
     /** Music this service stopped and has not started again. */
-    record Owed(RelayKey key, BooleanSupplier unchanged, int tries) {
+    record Owed(RelayKey key, RecoveryGate.Cause cause, int tries, Standing standing) {
 
         Owed tried() {
-            return new Owed(key, unchanged, tries + 1);
+            return new Owed(key, cause, tries + 1, standing);
+        }
+
+        Owed standing(Standing next) {
+            return new Owed(key, cause, tries, next);
+        }
+    }
+
+    /**
+     * How a debt stands. {@code known} are the players that have been in its owner's group, {@code group} the group
+     * last seen. After the group changed, the address went from the owner or a direct read found it gone
+     * ({@code doubted}), reports are waited for until {@code grace} has passed; null if none of these has happened.
+     * {@code away}: the owner was last seen led by another.
+     */
+    record Standing(Set<PlayerId> group, Set<PlayerId> known, Deadline grace, boolean doubted, boolean away) {
+
+        boolean waiting() {
+            return grace != null && !grace.hasPassed();
         }
     }
 
@@ -86,6 +118,8 @@ final class RelayRoom {
     /** The moves to the relay one play allows, however long it lasts. */
     static final int MOVES_MOST = 2;
 
+    /** What its speaker has been known to do, and what our own loads have done to it. */
+    final SpeakerHistory speaker = new SpeakerHistory();
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
     private final Set<RelayKey> sent = new LinkedHashSet<>();
@@ -111,8 +145,13 @@ final class RelayRoom {
     volatile Check check;
     volatile Owed owed;
     volatile Pending pending;
+    /** The last press of play, by number, that a check has been made for. */
+    long pressSeen;
+    /** The number of the stop being judged, or last judged. */
+    long judging;
     /** The name a play or a move of the room's was last offered, or null. */
     volatile RelayKey offered;
+    private Heard heard;
     /** The station the room last came off, or could not reach: it is not moved to that one again. */
     volatile RelayStation left;
     /** After a read of this room's that failed or did not match, when the same station may be read for it again. */
@@ -201,6 +240,26 @@ final class RelayRoom {
         return new LinkedHashSet<>(sent);
     }
 
+    /** Notes a report that the room plays this relay address. */
+    synchronized void heard(RelayKey key, Mark at) {
+        heard = new Heard(key, at);
+    }
+
+    /** Counts a try at starting a room left over from an earlier run. */
+    synchronized void countRecovery() {
+        recoveries++;
+    }
+
+    /** Gives back a try that was none: nothing was queued, or the reload had to wait. */
+    synchronized void giveBackRecovery() {
+        recoveries--;
+    }
+
+    /** Whether the room has reported that it plays what the check is of, since the check's load. */
+    synchronized boolean heardSince(Check check) {
+        return heard != null && heard.key().equals(check.key()) && heard.at().seq() > check.load().seq();
+    }
+
     /** Changes the check, unless another has taken its place. */
     synchronized void swapCheck(Check expected, Check next) {
         if (check == expected) {
@@ -219,7 +278,6 @@ final class RelayRoom {
         movesOut = 0;
         leftOver = false;
         check = null;
-        owed = null;
         pending = null;
         inFlight = null;
         settled();
@@ -271,10 +329,28 @@ final class RelayRoom {
         owed = null;
     }
 
-    /** Remembers that the room is owed its music; the tries already made at it are kept. */
-    synchronized void owe(RelayKey key, BooleanSupplier unchanged) {
-        if (owed == null || !owed.key().equals(key) || !owed.unchanged().getAsBoolean()) {
-            owed = new Owed(key, unchanged, 0);
+    /**
+     * Takes on a debt. One already open for the same station stays, with its age and tries, unless the room has since
+     * been told something ({@code told}: the number of the last play, pause or stop here), which ended it.
+     */
+    synchronized void owe(Owed debt, long told) {
+        if (owed == null || !owed.key().equals(debt.key()) || told > owed.cause().since().seq()) {
+            owed = debt;
+        }
+    }
+
+    /** A direct read found the room without what it is owed: reports are waited for once, then the debt is over. */
+    synchronized void foundGone() {
+        Owed debt = owed;
+        if (debt == null) {
+            return;
+        }
+        Standing now = debt.standing();
+        if (!now.doubted()) {
+            owed = debt.standing(new Standing(now.group(), now.known(), Deadline.after(ticker, GRACE), true,
+                now.away()));
+        } else if (!now.waiting()) {
+            owed = null;
         }
     }
 

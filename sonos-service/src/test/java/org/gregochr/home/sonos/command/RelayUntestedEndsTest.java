@@ -156,7 +156,7 @@ class RelayUntestedEndsTest {
     void aTickThatSendsAnOwedRoomSendsItNothingElse(TransportState transport, int tries) {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = heard(script, script.relay.relayUri(), transport);
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, tries);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), tries);
             // A ramp's answer releases the room at once, so only the tick's own end stops a second send.
             script.answer(ReloadSpec.Result.RAMP);
 
@@ -170,8 +170,7 @@ class RelayUntestedEndsTest {
     void givingUpOnADebtStillLooksAtWhatTheRoomIsHeardOnNow() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = heard(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(RelayKeys.other(),
-                () -> true, RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.other(), RelayFallbacks.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 

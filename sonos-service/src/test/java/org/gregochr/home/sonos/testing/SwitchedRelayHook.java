@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Waiter;
+import org.gregochr.home.sonos.command.Mark;
 import org.gregochr.home.sonos.command.PlaySpec;
 import org.gregochr.home.sonos.command.RelayHook;
 import org.gregochr.home.sonos.command.ReloadWindows;
@@ -16,6 +17,7 @@ import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayKey;
 
 /** The relay of a rig: none, until a test gives it one. */
@@ -57,6 +59,46 @@ public final class SwitchedRelayHook implements RelayHook {
     @Override
     public void took(String favouriteId, String alias, Favourite favourite) {
         hook.took(favouriteId, alias, favourite);
+    }
+
+    @Override
+    public Mark loading(PlayerId coordinator, String target) {
+        return hook.loading(coordinator, target);
+    }
+
+    @Override
+    public void begin(PlayerId coordinator, String target) {
+        hook.begin(coordinator, target);
+    }
+
+    @Override
+    public void stamp(PlayerId coordinator) {
+        hook.stamp(coordinator);
+    }
+
+    @Override
+    public void unstamp(PlayerId coordinator) {
+        hook.unstamp(coordinator);
+    }
+
+    @Override
+    public void ended(PlayerId coordinator, boolean took) {
+        hook.ended(coordinator, took);
+    }
+
+    @Override
+    public void ended(PlayerId coordinator, boolean took, boolean played) {
+        hook.ended(coordinator, took, played);
+    }
+
+    @Override
+    public void found(PlayerId coordinator, TransportState state, String uri) {
+        hook.found(coordinator, state, uri);
+    }
+
+    @Override
+    public boolean seenSince(PlayerId coordinator, Mark since) {
+        return hook.seenSince(coordinator, since);
     }
 
     /** The executor of a rig, which asks this relay. */

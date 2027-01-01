@@ -24,18 +24,19 @@ class RelayHandBackDecisionTest {
 
     @ParameterizedTest
     @CsvSource({"PLAYING, false, true", "PLAYING, true, false", "STOPPED, false, false", "PAUSED, false, false"})
-    void aStoppedRoomIsStartedOnlyIfItWasPlayingAndNobodyHasCommandedIt(TransportState first, boolean commanded,
-                                                                         boolean started) {
+    void aStoppedRoomIsStartedOnlyIfItWasPlayingAndNothingHasToldItToBeQuiet(TransportState first, boolean told,
+                                                                              boolean started) {
         try (RelayScript script = new RelayScript(1)) {
             leftOver(script).firstTransport = first;
-            if (commanded) {
-                script.relay.counts.accepted(Set.of(RelayScript.player(1)));
+            if (told) {
+                Debts.silencing(script.relay.counts, RelayScript.player(1));
             }
 
             script.handBack.recover();
 
             assertThat(script.sent).singleElement().satisfies(spec ->
-                assertThat(spec.move().playIn().contains(TransportState.STOPPED)).isEqualTo(started));
+                assertThat(spec.move().playIn().contains(TransportState.STOPPED)
+                    && spec.recovery().ask() == Recovery.Answer.START).isEqualTo(started));
         }
     }
 
@@ -61,6 +62,34 @@ class RelayHandBackDecisionTest {
 
             assertThat(room.leftOver).isEqualTo(still);
             assertThat(room.recoveries).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void aReloadThatHasToWaitIsNoTry() {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayRoom room = leftOver(script);
+            script.answer(ReloadSpec.Result.WAIT);
+
+            script.handBack.recover();
+
+            assertThat(room.recoveries).isZero();
+            assertThat(room.leftOver).isTrue();
+        }
+    }
+
+    @Test
+    void aRampOrAGroupingPressSinceTheStartDoesNotKeepALeftOverRoomStopped() {
+        try (RelayScript script = new RelayScript(1)) {
+            leftOver(script).firstTransport = TransportState.PLAYING;
+            script.relay.counts.accepted(Set.of(RelayScript.player(1)));
+
+            script.handBack.recover();
+
+            assertThat(script.sent).singleElement().satisfies(spec -> {
+                assertThat(spec.move().playIn()).contains(TransportState.STOPPED);
+                assertThat(spec.recovery().ask()).isEqualTo(Recovery.Answer.START);
+            });
         }
     }
 
@@ -93,7 +122,8 @@ class RelayHandBackDecisionTest {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.room(1);
             room.media = RelayRig.URI;
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> false, 0);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
+            Debts.silencing(script.relay.counts, RelayScript.player(1));
 
             script.handBack.handBack();
 

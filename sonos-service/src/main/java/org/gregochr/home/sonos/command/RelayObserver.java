@@ -63,13 +63,39 @@ final class RelayObserver implements DeviceListener {
             if (room.firstTransport == null) {
                 room.firstTransport = now;
             }
-            TransportState before = room.transport;
-            room.transport = now;
-            if (now == TransportState.PLAYING) {
-                room.paid();
-            }
-            RelayUris.key(room.media).ifPresent(key -> log(player, room, key, before, now));
+            transportReported(player, room, now);
         }
+    }
+
+    @Override
+    public void statusChanged(PlayerId player) {
+        if (!transport.status(player).online()) {
+            plays.rooms().of(player).speaker.unknown();
+        }
+    }
+
+    private void transportReported(PlayerId player, RelayRoom room, TransportState now) {
+        TransportState before = room.transport;
+        room.transport = now;
+        // A report of what our load replaces says nothing of the load.
+        Mark at = plays.mark();
+        SpeakerHistory.Change change = room.speaker.observed(now, at, room.media);
+        if (change == SpeakerHistory.Change.STALE) {
+            return;
+        }
+        plays.rooms().notes.heard(player, now, change, at);
+        boolean seen = now == TransportState.PLAYING || now == TransportState.PAUSED;
+        RelayUris.key(room.media).ifPresent(key -> {
+            if (seen) {
+                room.heard(key, plays.mark());
+                // Its own station plays again: a debt of another's is left for a room that takes it over.
+                RelayRoom.Owed owed = room.owed;
+                if (owed != null && owed.key().equals(key)) {
+                    room.paid();
+                }
+            }
+            log(player, room, key, before, now);
+        });
     }
 
     private void log(PlayerId player, RelayRoom relayed, RelayKey key, TransportState before, TransportState now) {

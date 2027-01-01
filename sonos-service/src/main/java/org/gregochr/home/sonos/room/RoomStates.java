@@ -170,6 +170,16 @@ public final class RoomStates implements DeviceListener {
     }
 
     /**
+     * Whether a player's group is shown playing: its coordinator last reported playing, or on the way to it.
+     *
+     * @param player any player of the group
+     * @return true if it is
+     */
+    public boolean showsPlaying(PlayerId player) {
+        return Showing.playing(built.topology(), parts, player);
+    }
+
+    /**
      * A player's volume as last reported, which may lag the speaker: a level to tolerate in a report, never a base to
      * ramp from.
      *

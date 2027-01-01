@@ -101,7 +101,8 @@ public final class SonosExecutor implements CommandExecutor {
         this.states = states;
         RampRunners ramps = new RampRunners(transport, states, locks, ramp, counts);
         this.runners = new CommandRunners(transport, states, locks, ramps, new TopologyRunners(transport, states,
-            locks, refreshFavourites, waiter, timing.verifyCap(), ramps.ramps(), relay), refreshFavourites);
+            locks, refreshFavourites, waiter, timing.verifyCap(), ramps.ramps(), relay,
+            counts), refreshFavourites);
     }
 
     @Override

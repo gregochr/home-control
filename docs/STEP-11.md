@@ -36,11 +36,12 @@ Nobody lists stations. A source is relayed when it proves suitable, and otherwis
 ### 3.1 One internal command: reload
 Everything that moves a playing room between the station and the relay is one new command, `reload`, to the relay or to the
 station directly. It is queued on the coordinator's queue like any command and holds the usual locks.
-- **Guard, checked under the coordinator lock right before sending:** a direct read says the coordinator, the favourite and
-  `PLAYING` are as they were, and the coordinator's command count is unchanged. That count is new: every transport, play,
-  ramp and grouping command on any room of the group raises it when the queue accepts it: under the queue's lock, after the
-  last thing that can refuse it and before it can run. A command answered 404, 429 or 503, and a ramp posted again, raise
-  nothing. If the guard fails, nothing is sent.
+- **Guard, checked under the coordinator lock right before sending:** a direct read says the coordinator and the favourite
+  are as they were. A move **to** the relay also needs `PLAYING` and an unchanged command count: every transport, play,
+  ramp and grouping command on any room of the group raises that count when the queue accepts it (under the queue's lock,
+  after the last thing that can refuse it and before it can run; a command answered 404, 429 or 503, and a ramp posted
+  again, raise nothing). If the guard fails, nothing is sent. What holds a recovery back is not the count but the gate
+  (3.5).
 - **Order:** the browse and the household read; for a move to the relay the shutdown gate, the hand-back copy and state's
   note of the address; then the direct read of what the speaker is doing, the last thing that may wait, so a stop or pause
   pressed in the Sonos app during an earlier wait is seen (no command counts it); then the checks, none of which waits
@@ -124,7 +125,74 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   address. After 3 such misses with no speaker ever having connected (a missing firewall rule), the relay
   is `unreachable`: one warning is logged, and it is tried again after an hour. The check stays until the speaker connects,
   the room is found to hold something else, or the reload to the station has been sent; a failed reload, or a command to the
-  group, does not drop it. After a command the reload still moves the room off the relay but no longer starts a stopped room.
+  group, does not drop it. Whether that reload may also start a stopped room is the gate's to say (below).
+- **Connected and not playing:** a speaker may connect and still play nothing. The check then lasts until the room has
+  reported `PLAYING` or `PAUSED`. The load's stamp is taken just before it is sent, so a `PLAYING` report made while the
+  call is still out (or one read after it failed) counts as heard; a report from before does not. A room that reads
+  `STOPPED`, or has not reported `PLAYING` within 10 s, is given its station's own address, and played if the gate
+  allows. The station is not blamed. A speaker that a direct read finds `PLAYING` counts as heard, and nothing is sent to
+  it.
+- **When a stopped room may be started (owner decision, 28 Dec 2026).** A silent speaker gets its music back, within two
+  limits.
+- **One record of intents per room** (28 Dec 2026). An intent is **silence** or **music**, with the moment of the press,
+  or of the report for a stop or a start made in the Sonos app. Intents are compared only with each other, by that order,
+  and **the last one decides**: after silence nothing starts the room (but for the 30 s below), after music the rest of
+  this section applies. Recovery loads, moves and retries are no intents, and nothing is compared with the time of a load
+  or an expiry.
+  - A press is written down when the command arrives, before anything can refuse it, for the rooms of the group as it is
+    then: offline (503), a full queue (429), the queue's own offline check, expiry, a drop and a failure on the wire all
+    leave it. When the command runs, what was really sent replaces it, at the same press moment.
+  - Silence: a pause, a stop seen made in the Sonos app, the final pause of a fade with `thenOff` (written when it is
+    sent). Music: play, next, previous, any play of a favourite, item or stream, and a start seen in the Sonos app.
+  - **Play-or-pause** is what was shown: what a command still waiting asks, else what the speaker last reported.
+    `PLAYING` or `TRANSITIONING` means pause (silence), anything else means play (music). If it runs and sends the other
+    one, that counts.
+  - A command that loaded something new has that load's own recovery; one that loaded nothing leaves the old recovery
+    running, counted from the press: the room is given **10 s** to bring the music first.
+
+  | The last intent | How its command ended | The room |
+  |---|---|---|
+  | pause; play-or-pause shown playing | ran, 503, 429, expired or failed | stays silent |
+  | play, next, previous; play-or-pause shown stopped | ran, 503, 429, expired or failed | may be given its music |
+  | stop seen in the app | (a report) | stays silent, but for the 30 s below |
+  | start seen in the app (`PLAYING` after a stop or pause reported since the silence) | (a report) | may be given its music |
+
+  `RelayIntentTableTest` walks every pair of intents and ways of ending against this table.
+- **A stop in the Sonos app** is a change into `STOPPED` from `PLAYING` or `TRANSITIONING`, reported or read by the
+  room's coordinator (a member's is the grouping's), that our own load did not cause. A **start** is a change into
+  `PLAYING` after a `STOPPED` or `PAUSED` reported since the silence, so a `PLAYING` from before a pause was carried out
+  ends nothing. `STOPPED` after a state nobody knows and `STOPPED` repeated are no change.
+- **A speaker that never got our stream** (28 Dec 2026). While a move's connection check is open and no speaker has
+  connected to the station since the move, a `STOPPED` is our failed move, no one's stop: the station is given back and
+  played, through the gate (a pause still wins). A speaker the relay turned away did not get the stream either. Once a
+  listener has connected since the move, or any listener that cannot be told to be another's (a shared station, a pair's
+  other speaker), or the check has closed, a `STOPPED` is someone's. One give-back per move; the 10 minutes bound it.
+- **A load without a `Play`** (a room not playing is given its address and left so) stops nothing that was playing, so no
+  later `STOPPED` of it is judged as anyone's stop of that load.
+- **Our own load's `STOPPED`:**
+  - between `SetAVTransportURI` and the answer to our `Play` it is ours, unless `TRANSITIONING` or `PLAYING` of the load
+    has been seen;
+  - after that it is someone's;
+  - if none was seen during the load and nothing has been seen moving since, the first `STOPPED` may be ours arriving
+    late: the speaker is read once, away from the tick and holding no lock. Found `PLAYING` or `TRANSITIONING`, the
+    report was the late one; found `STOPPED`, or not read, it is someone's stop of when it was reported;
+  - a load that failed or had no answer, whose address arrives later: the first `STOPPED` showing that address is ours.
+- **The owner's limits** (decisions of 28 Dec 2026, not to be raised again):
+  - **Quick stop, 30 s.** A stop in the Sonos app may be undone only if it came within 30 s of a play pressed here
+    whose music has not been seen playing, and **once** per play, whichever room the music has moved to since. Once the
+    music has been seen playing, a stop is never undone; so a room we move, which was playing, is never started after a
+    person's stop.
+  - **Silent speaker, 10 minutes.** Music still owed because our own move or way back failed is owed for 10 minutes from
+    when the debt was made. An heir, a ramp or a refused try never starts that afresh.
+  - **Unreachable speaker** ("Gets music back"). A speaker the service could not reach, back `STOPPED`, is given the music
+    it is owed, within the 10 minutes, even though someone might have stopped it in the Sonos app meanwhile, unseen by us.
+  - Once `PLAYING` or `PAUSED` has been seen of a load (reported, or read directly), a load not yet heard is over.
+  - A pause or stop through this API is **never** undone, at any stage of a recovery, also when the speaker was
+    unreachable at the press: a pause refused for that, or dropped, expired or failed before it was sent, is silence all
+    the same, unless music was asked of the room after the press.
+- **What a report of the replaced address says.** Until a report shows another address, one that still shows the address a
+  load replaces is of what was there before: its `PLAYING` or `PAUSED` is not the load seen. A `STOPPED` in it is judged as
+  above.
 - **A speaker turned away** because four other stations held all the places (a room that was paused): the room is given its
   station, and played only if it is still heard.
 - **A room is judged by the station its own speakers are connected to now**, any of its group's, bonded ones included (in
@@ -137,6 +205,45 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   no longer be served (its version replaced, or unsuitable), or that is stale with nobody listening, is given the
   favourite's own address without playing. Not while a connection check or a debt is open for it, asked again just before
   sending: either would then find the address gone and give the room up.
+- **A room left stopped is owed its music** until it is heard again, or found playing by a direct read, or silence is
+  asked of it or seen on it. A volume, mute or grouping command, or a fade that has not ended, says nothing of that, and
+  none of them stops a recovery's reload under way (only a move to the relay gives way to any command for the room's
+  group). If the room is still stopped holding what was set, it is paid on the ordinary back-off.
+- **The gate.** Whether a recovery may load and start a room is answered in one place, by the reload itself, with the
+  coordinator's lock held and after every wait, right before the load is sent, and again before a second `Play`. Every
+  recovery goes through it: the way back, a send back, a debt, a room that takes a debt over, the hand-back of a room
+  left by an earlier run, and shutdown's start of a room left stopped. Earlier checks only save work.
+  - **Refused** if the last intent is silence (but for the 30 s above); if a load not yet heard has been seen playing
+    or paused; or if a debt is more than 10 minutes old. A move's second `Play` and shutdown's hand-back of a playing room
+    ask the same, and load without playing after silence.
+  - **Wait.** While a play or pause is accepted but has not run, in the queue of any room of the group, while a stop is
+    still to be read, or music was asked
+    under 10 s ago with nothing loaded since, the recovery sends nothing and ends that try: it holds no lock and no place
+    in a queue, queues no command, counts neither as a failed try nor against the 3 reloads in 15 minutes, and asks
+    everything again later. Once the command has run, been refused, merged, dropped or expired, the gate answers. The
+    10 minutes and the 30 s still run.
+  - A recovery that may no longer start a room, where its address must be replaced all the same, loads it and does not
+    play it. After silence it never plays, whatever the speaker reads, and a load that does not play makes no debt.
+- **What cannot be told apart** (a list to keep honest):
+  - a speaker that gives up by itself and a person's stop: nothing received marks an error (`LastChange` carries only the
+    transport state). So one that connected to the relay and then gave up stays silent;
+  - a person who presses stop in the app before the speaker has connected after a move gets the music back once;
+  - an unreachable speaker stopped in the app meanwhile: it is given its music within the 10 minutes (owner);
+  - a stop made in the app while our load is under way, before the load is seen to start: taken for ours;
+  - our own stop arriving after a report of the address it replaced: taken for a person's;
+  - the address a failed load replaced, chosen again in the app, reads as the old one and is not "seen";
+  - stops made before a restart of the service are unknown.
+- **A debt ends 10 minutes after it was made** (above), so a room that was offline for hours never starts by itself. A
+  try may keep a debt, but never makes one afresh after it expired or was paid.
+- **After a group change** (or once the address is seen to have left the room, or a direct read finds it gone) reports are
+  waited for **10 s** before a debt is given up, so that they count in whatever order they come. The room's own retry
+  finding something else in those 10 s does not end it. When the owner no longer holds the address or no longer leads a
+  group, the heir is looked for first: a player that was in the group, leads one, holds the address, is `STOPPED` and has
+  been told nothing is then owed in its place, for what is left of the 10 minutes. An owner that joined another group and
+  did not come back within the 10 s is owed nothing.
+- **A check whose room stops leading, or loses the address with a group change, before `PLAYING` was seen** becomes such a
+  debt, and goes the same way. At shutdown, an open check on a `STOPPED` room is treated as a
+  debt: its station is loaded, and played if the gate allows.
 - **Shutdown:** before the queues stop, a room still owed its music (below) is queued to be started, and every room playing
   the relay is queued for a reload to the station (both for a room that is owed and on the relay: the `Play` that seemed
   to fail may have worked). So is every room this run has sent a relay address to: a play or a move notes the coordinator
@@ -147,12 +254,16 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   does. The queues' own 8 s drain runs them and the relay is closed after it, so hand-backs finish by about 10 s of the
   20 s grace period. Shutdown first waits, at most 2 s, for relay addresses already being sent; it does not wait for a
   tick. A play or move that had not yet passed the gate goes direct or is dropped.
+- **A press still to run at shutdown** does not stop the owed room being queued: the reload asks the gate again when it
+  runs, behind that press. If the press is still to run then, or under 10 s old, the room is left silent: there is no
+  later try.
 - **What the hand-back cannot reach** is left to start-up recovery (below): a command still running when the drain ends;
   a speaker that acts on a call that timed out after the hand-back has read it; a room regrouped during the drain, so
   that another room takes over the stream; and a hand-back whose own reads fail, or whose room's queue is full.
 - **Start-up after a crash:** once favourites are loaded, any room holding a relay address, in any transport state, is given
-  the favourite instead. It plays only if the first report said `PLAYING` and no command for the room has been
-  accepted since start-up; a room found `STOPPED` stays stopped but works when play is next pressed. The room stops being
+  the favourite instead. It plays only if the first report said `PLAYING` and the gate allows: no silence asked of the room
+  since start-up with no music after it (a ramp, grouping or volume command does not count); else a room found `STOPPED`
+  stays stopped but works when play is next pressed. The room stops being
   "left over" as soon as this service plays there.
 - The two above also run with `sonos.relay.enabled: false`. **Rolling back to a release without the relay** therefore needs
   nothing by hand after a clean stop.
@@ -176,14 +287,14 @@ move to the relay that still fails, the station is loaded in the same hold.
 The load and its first `Play` are one unit, with no check between them: a command accepted meanwhile waits for the
 coordinator's lock, so it runs after both and wins, and skipping that `Play` would leave a waiting play-or-pause to find
 the room `STOPPED` and start it. Every further send (the second `Play`, the station) is made only if, looked at after the
-read and right before the send, the player still leads its group and no room of it has been commanded since; if not,
-nothing more is sent and nothing is owed. During a shutdown the relay address is not played a second time, but the station
+read and right before the send, the player still leads its group, no room of it has been commanded since and the gate
+allows; if not, nothing more is sent, and the room is left owed for the gate to decide. During a shutdown the relay address is not played a second time, but the station
 is still loaded. A room still not playing is **owed its music**,
 and so is one that does not show the new address after a failure that may yet have been delivered (a timeout, a reset). The
-debt is paid from the tick, only while no command has been accepted for the group and only if a direct read finds the room
+debt is paid from the tick, as the gate allows and only if a direct read finds the room
 `STOPPED` on what was set (or still heard on a station that has failed): at most 5 tries, then one warning. A try the queue
-refuses (an offline speaker, a full queue) is not counted. The debt ends as soon as the room reports `PLAYING`, so a room
-stopped later is never restarted. A favourite **play** that fails through the relay is played directly once, in the same
+refuses (an offline speaker, a full queue) is not counted. The debt ends as soon as the room reports `PLAYING` or is read so, so
+a room stopped later is never restarted. A favourite **play** that fails through the relay is played directly once, in the same
 command, and counts as a miss towards `unreachable`.
 
 **Limits.** A reload that fails or is skipped is tried again after 5, 10, 20, 40 and then every 60 s for that room, until one

@@ -142,12 +142,19 @@ class RelaySurvivorTest {
     @Test
     void anOwedRoomThatNowHoldsSomethingElseIsOwedNothing() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.moved(1);
+            // Found stopped on the relay's address, never heard playing it: no one's stop.
+            relay.listed();
+            relay.shows(1, TransportState.STOPPED, relay.relayUri());
             RelayRoom room = relay.plays.rooms().of(RelayScript.player(1));
-            relay.shows(1, TransportState.STOPPED, relay.rig.sonos.mediaNow(1));
-            room.owe(RelayKeys.listed(), relay.counts.unchanged(RelayScript.player(1)));
+            Debts.owe(relay, RelayScript.player(1), RelayKeys.listed());
             relay.rig.sonos.loadedOf(1, "x-rincon-queue:1", null);
 
+            relay.tick();
+            relay.advance(Duration.ofSeconds(10));
+            relay.tick();
+            // Found gone, and waited for once, in case its reports are late.
+            assertThat(room.owed).isNotNull();
+            relay.advance(Duration.ofSeconds(10));
             relay.tick();
 
             assertThat(room.owed).isNull();

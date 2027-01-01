@@ -1,7 +1,10 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.function.Supplier;
+import java.util.Set;
 import org.gregochr.home.sonos.device.FavouritePlay;
+import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -22,12 +25,35 @@ final class PlayRelay {
     }
 
     /** Opens the favourite's station if it can be relayed, which waits: call it before any lock is taken. */
-    CoordinatorHold.PlayMark open(Run run, PlaySpec spec) {
+    /** The steps of a play from which on the speaker may hold something new. */
+    private static final Set<Step> LOADING = Set.of(Step.SET_URI, Step.PLAY, Step.SEEK, Step.ADD_TO_QUEUE,
+        Step.REMOVE_TRACKS, Step.SET_PLAY_MODE);
+
+    private static boolean neverLoaded(CallResult.Failure<?> failure) {
+        return !LOADING.contains(failure.step())
+            || failure.step() == Step.SET_URI && DeviceOutcomes.notDelivered(failure);
+    }
+
+    PlayMark open(Run run, PlaySpec spec) {
         RelayHook.Offer offer = offer(run, spec);
         if (offer != null) {
             note(coordinator(run), (FavouriteSpec) spec, offer.source().favouriteUri());
         }
-        return new CoordinatorHold.PlayMark() {
+        return new PlayMark() {
+            @Override
+            public void begin(PlayerId coordinator) {
+                relay.begin(coordinator, offer == null ? null : offer.source().relayUri());
+            }
+
+            @Override
+            public void end(PlayerId coordinator, CallResult<FavouritePlay> result) {
+                relay.ended(coordinator, result instanceof CallResult.Ok<FavouritePlay>);
+                // One that failed before anything was loaded loaded nothing: what it was to replace goes on.
+                if (result instanceof CallResult.Failure<FavouritePlay> failure && neverLoaded(failure)) {
+                    relay.unstamp(coordinator);
+                }
+            }
+
             @Override
             public RelaySource relay() {
                 return offer == null ? null : offer.source();
@@ -37,7 +63,11 @@ final class PlayRelay {
             public <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct) {
                 // Only a favourite is offered the relay.
                 RelayKey key = RelayKey.of(((FavouriteSpec) spec).favouriteId(), offer.source().favouriteUri());
-                return relay.send(coordinator, key, relayed, direct);
+                return relay.send(coordinator, key, () -> {
+                    // The load's stamp, taken before its Play can go out.
+                    relay.stamp(coordinator);
+                    return relayed.get();
+                }, direct);
             }
 
             @Override

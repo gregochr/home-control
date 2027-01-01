@@ -45,14 +45,19 @@ final class ReloadGuard {
     static Optional<ReloadSpec.Result> refusal(ReloadSpec spec, Playing now) {
         ReloadSpec.Move move = spec.move();
         TransportState state = now.transport();
-        // A paused room was stopped by someone. One still heard may yet run out of audio, so it stays owed.
-        if (!loaded(spec, now) || move.resume() && state == TransportState.PAUSED) {
+        if (!loaded(spec, now)) {
             return Optional.of(ReloadSpec.Result.MOVED_ON);
         }
-        // Playing the favourite itself, it needs nothing: a load would only interrupt it.
-        if (move.resume() && state == TransportState.PLAYING
-                && RelayUris.favouriteId(now.mediaUri()).isEmpty()) {
-            return Optional.of(ReloadSpec.Result.SKIPPED);
+        // Found playing or paused: it needs nothing, and a later stop is someone's own. One that plays the favourite
+        // itself is such, whatever the move was to do.
+        boolean seen = state == TransportState.PLAYING || state == TransportState.PAUSED;
+        boolean done = !move.from().contains(state) || move.resume() && state == TransportState.PLAYING
+            && RelayUris.favouriteId(now.mediaUri()).isEmpty();
+        if (!move.relayed() && seen && done) {
+            return Optional.of(ReloadSpec.Result.HEARD);
+        }
+        if (move.resume() && state == TransportState.PAUSED) {
+            return Optional.of(ReloadSpec.Result.MOVED_ON);
         }
         return move.from().contains(state) ? Optional.empty() : Optional.of(ReloadSpec.Result.SKIPPED);
     }

@@ -91,7 +91,7 @@ class CoordinatorHoldTest {
 
     private CoordinatorHold.Result<CallResult<Void>> play(PlayerId first, CoordinatorHold.Source source)
         throws Exception {
-        return hold.transport(run, first, source, deadline(), TransportSpec.Action.PLAY, new AtomicBoolean());
+        return hold.transport(run, first, source, deadline(), TransportSpec.Action.PLAY, CoordinatorHold.Sending.NONE);
     }
 
     @Test

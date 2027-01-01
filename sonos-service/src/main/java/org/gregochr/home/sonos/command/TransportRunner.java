@@ -31,7 +31,7 @@ final class TransportRunner {
     TransportRunner(SonosTransport transport, HouseholdLocks locks, SonosRamps ramps, CommandCounts counts) {
         this.ramps = ramps;
         this.latePause = new LatePause(counts, transport);
-        this.hold = new CoordinatorHold(locks, transport);
+        this.hold = new CoordinatorHold(locks, transport, counts);
         this.transport = transport;
         this.locks = locks;
     }
@@ -78,7 +78,7 @@ final class TransportRunner {
     private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator, AtomicBoolean paused)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         CoordinatorHold.Result<CallResult<Void>> held = hold.transport(run, coordinator,
-            CoordinatorHold.Source.CACHE, run.lockDeadline(), spec.action(), paused);
+            CoordinatorHold.Source.CACHE, run.lockDeadline(), spec.action(), (as, on, music) -> paused.set(true));
         if (held.failure() != null) {
             return held.failure();
         }
@@ -102,9 +102,11 @@ final class TransportRunner {
             return outcome(refusal);
         }
         CoordinatorHold.Result<CallResult<Void>> retry;
+        // The retry chooses afresh.
+        paused.set(false);
         try {
             retry = hold.transport(run, current.get(), CoordinatorHold.Source.DIRECT, run.commandDeadline(),
-                spec.action(), paused);
+                spec.action(), (as, on, music) -> paused.set(true));
         } catch (HouseholdLocks.LockWaitException e) {
             // Something has been sent already, so this ends the command: it must not be tried again from the start.
             return DeviceOutcomes.lockWait();

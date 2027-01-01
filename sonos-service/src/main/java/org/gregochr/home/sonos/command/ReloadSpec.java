@@ -23,9 +23,18 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param windows told while the reload stops and starts the rooms
  * @param gate asked before a relay address is sent
  * @param done told what became of it, before the gate is let go
+ * @param recovery for a reload that gives a room its music again, what says whether it still may; null for a move to
+ *     the relay, which the stamp of the command counts guards
  */
 public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, BooleanSupplier unchanged,
-                         ReloadWindows windows, RelayGate gate, Done done) implements SonosSpec {
+                         ReloadWindows windows, RelayGate gate, Done done,
+                         Recovery recovery) implements SonosSpec {
+
+    /** A reload that is no recovery: a move to the relay, or shutdown's hand-back of a room that plays. */
+    public ReloadSpec(PlayerId coordinator, Target favourite, Move move, BooleanSupplier unchanged,
+                      ReloadWindows windows, RelayGate gate, Done done) {
+        this(coordinator, favourite, move, unchanged, windows, gate, done, null);
+    }
 
     /** The client a reload is queued as. */
     public static final String CLIENT = "sonos-service";
@@ -130,9 +139,12 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Bool
         /** A speaker call failed, and the room is left stopped: it is owed its music. */
         OWED,
         /** The room no longer holds what the reload moves it from, so there is nothing left to do. */
-        MOVED_ON
+        MOVED_ON,
+        /** Nothing was sent: the room was found, read directly, to need nothing. */
+        HEARD,
+        /** Nothing was sent: a play, pause or stop is still to run, so the recovery is asked again later. */
+        WAIT
     }
-
     @Override
     public String name() {
         return "reload";

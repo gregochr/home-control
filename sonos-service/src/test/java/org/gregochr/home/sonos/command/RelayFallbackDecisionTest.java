@@ -38,20 +38,22 @@ class RelayFallbackDecisionTest {
         RelayRoom room = script.room(1);
         room.media = media;
         room.transport = transport;
-        room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, 0);
+        room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
         return room;
     }
 
     @Test
-    void aDebtSomeoneHasOvertakenIsDroppedAndTheRoomIsStillWatched() {
+    void aDebtSomeoneHasOvertakenIsDroppedAndNothingStartsTheRoom() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> false, 0);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
+            Debts.silencing(script.relay.counts, RelayScript.player(1));
 
+            script.fallbacks.passOnDebts();
             script.fallbacks.watch(RelayScript.player(1));
 
             assertThat(room.owed).isNull();
-            assertThat(script.sent).singleElement().satisfies(spec -> assertThat(spec.move().resume()).isFalse());
+            assertThat(script.sent).isEmpty();
         }
     }
 
@@ -74,7 +76,7 @@ class RelayFallbackDecisionTest {
     void aCommandThatArrivesDuringTheLastSilentReloadKeepsThatTickFromSendingAgain() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.STOPPED);
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayFallbacks.OWED_TRIES);
             script.then = spec -> {
                 script.relay.counts.accepted(Set.of(RelayScript.player(1)));
                 spec.done().accept(ReloadSpec.Result.SKIPPED);
@@ -92,9 +94,9 @@ class RelayFallbackDecisionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"SENT, false", "MOVED_ON, false", "FAILED, true", "SKIPPED, true", "FELL_BACK, true",
+    @CsvSource({"SENT, false", "HEARD, false", "MOVED_ON, true", "FAILED, true", "SKIPPED, true", "FELL_BACK, true",
         "OWED, true", "RAMP, true"})
-    void aDebtIsPaidOnlyWhenTheRoomWasSentItsMusicOrHasMovedOn(ReloadSpec.Result result, boolean stillOwed) {
+    void aTryEndsTheDebtOnlyIfTheRoomWasSentItsMusicOrFoundToNeedNothing(ReloadSpec.Result result, boolean stillOwed) {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, RelayRig.URI, TransportState.STOPPED);
             script.answer(result);
@@ -127,7 +129,7 @@ class RelayFallbackDecisionTest {
     void givingUpOnARoomHeardPlayingItsOwnStationLeavesItWatchedAsBefore() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, RelayRig.URI, TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayFallbacks.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -141,7 +143,7 @@ class RelayFallbackDecisionTest {
     void givingUpOnARoomHeardOnAFailedStationSendsItNothingNotEvenInTheSameTick() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, RelayFallbacks.OWED_TRIES);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), RelayFallbacks.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -194,8 +196,8 @@ class RelayFallbackDecisionTest {
     }
 
     private static RelayRoom.Check due(RelayScript script, FakeStation station) {
-        script.relay.plays.check(RelayScript.player(1), RelayKeys.listed(), station, 0L,
-            script.relay.counts.unchanged(RelayScript.player(1)));
+        script.relay.plays.loading(RelayScript.player(1), RelayRig.URI);
+        script.relay.plays.check(RelayScript.player(1), RelayKeys.listed(), station, 0L);
         script.relay.advance(RelayPlays.CONNECT_WITHIN.plusSeconds(1));
         return script.room(1).check;
     }

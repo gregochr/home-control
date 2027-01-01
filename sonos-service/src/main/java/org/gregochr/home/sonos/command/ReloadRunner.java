@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RoomStates;
 
@@ -118,10 +119,11 @@ final class ReloadRunner {
 
     /**
      * Finds what the ramp check reads, reads what the speaker is doing, then makes the final checks, none of which
-     * waits for anything, and sends: nothing that can block comes between that read and the send. Looking a room's
-     * queue up takes the queues' registry monitor, so it is done before the read; the reads found then read the
-     * queues' published views, so a ramp accepted during any earlier wait is seen. A group member whose room was not
-     * in the catalogue then has nothing prepared, so nothing is sent to the relay.
+     * waits for a device or a queue, and sends: of what can block, only a recovery's short look-up of commands still
+     * to run (the command queues' monitor) comes between that read and the send. Looking a room's queue up takes the
+     * queues' registry monitor, so it is done before the read; the reads found then read the queues' published views,
+     * so a ramp accepted during any earlier wait is seen. A group member whose room was not in the catalogue then has
+     * nothing prepared, so nothing is sent to the relay.
      */
     private Attempt onPlayback(Run run, ReloadSpec spec, Optional<Favourite> favourite, Optional<Group> group,
                                ReloadOnce done) {
@@ -133,13 +135,31 @@ final class ReloadRunner {
             return Attempt.failed(failure);
         }
         Playing now = ((CallResult.Ok<Playing>) playing).value();
+        spec.gate().found(spec.coordinator(), now.transport(), now.mediaUri());
         Optional<ReloadSpec.Result> held = held(spec, favourite, group, now, catalogue, ramps);
         if (held.isPresent()) {
             return Attempt.skipped(held.get());
         }
+        // Asked last: what a recovery may do is decided here and nowhere earlier.
+        Recovery.Answer may = spec.recovery() == null ? Recovery.Answer.START : spec.recovery().ask();
+        if (may == Recovery.Answer.WAIT || may.refused()) {
+            return Attempt.skipped(may == Recovery.Answer.WAIT ? ReloadSpec.Result.WAIT : ReloadSpec.Result.SKIPPED);
+        }
+        boolean play = starts(spec, now.transport(), may);
         List<String> rooms = group.orElseThrow().members().stream()
             .flatMap(player -> catalogue.roomOf(player).stream()).map(Catalogue.RoomEntry::id).toList();
-        return send(run, spec, favourite.orElse(null), rooms, now, done);
+        return send(run, spec, favourite.orElse(null), rooms, play, done);
+    }
+
+    /** Whether the load is to start the room; a stop that a recovery undoes by it is noted. */
+    private static boolean starts(ReloadSpec spec, TransportState now, Recovery.Answer may) {
+        boolean stopped = now == TransportState.STOPPED;
+        boolean play = spec.move().playIn().contains(now) && may != Recovery.Answer.HUSH
+            && !(may == Recovery.Answer.QUIET && stopped);
+        if (play && stopped && spec.recovery() != null) {
+            spec.recovery().starting();
+        }
+        return play;
     }
 
     /** The final checks, none of which waits for anything: why nothing is sent, or empty to send. */
@@ -182,13 +202,13 @@ final class ReloadRunner {
             .collect(Collectors.toMap(Function.identity(), run.context().ledger()::reads));
     }
 
-    private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, Playing now,
+    private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, boolean play,
                          ReloadOnce done) {
         ReloadSend.Sent sent;
         spec.windows().begin(rooms);
         try {
             sent = favourite == null ? sends.clear(run, spec.coordinator())
-                : sends.load(run, spec, favourite, spec.move().playIn().contains(now.transport()));
+                : sends.load(run, spec, favourite, play);
         } finally {
             spec.windows().sent(rooms);
         }

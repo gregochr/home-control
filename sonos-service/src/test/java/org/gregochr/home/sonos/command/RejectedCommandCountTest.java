@@ -151,13 +151,15 @@ class RejectedCommandCountTest {
             relay.listed();
             relay.shows(1, TransportState.STOPPED, RelayRig.URI);
             RelayRoom room = relay.plays.rooms().of(RelayScript.player(1));
-            room.owe(RelayKeys.listed(), relay.counts.unchanged(RelayScript.player(1)));
+            Debts.owe(relay, RelayScript.player(1), RelayKeys.listed());
             Filled full = fill(relay, "favourite");
             assertThatThrownBy(() -> post(relay, "favourite")).isInstanceOf(CommandRejectedException.class);
             full.parked().release();
             relay.rig.await(full.last());
             relay.rig.sonos.clearCalls();
 
+            // The refused press was a press all the same: it has its ten seconds.
+            relay.advance(Duration.ofSeconds(10));
             relay.tick();
 
             assertThat(relay.loads()).containsExactly("load(1,own,play)");

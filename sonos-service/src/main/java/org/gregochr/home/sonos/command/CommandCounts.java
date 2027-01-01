@@ -1,20 +1,26 @@
 package org.gregochr.home.sonos.command;
 
+import org.gregochr.home.sonos.device.Topology;
+import java.net.InetAddress;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -32,12 +38,16 @@ import org.gregochr.home.sonos.device.SonosTransport;
  * <p>It also remembers, per room, the newest accepted command that wished for music (a play, a play-or-pause, a
  * favourite, a stream or an item), so that a pause which has waited can tell that it is the older wish.
  */
-public final class CommandCounts {
+public final class CommandCounts implements CoordinatorHold.Sending {
 
     /** How long after the last command accepted for a room of its group a room is left where it is. */
     static final Duration SETTLE = Duration.ofSeconds(10);
     /** The newest commands of a room that are still asked about; older ones are long since run. */
     private static final int ASKED = 32;
+    /** More than a room's queue can hold unrun. */
+    private static final int TRANSPORTS = 64;
+    /** The most presses whose moment is kept for when they are sent. */
+    private static final int PRESSED = 256;
 
     private final SonosTransport transport;
     private final AtomicLong sequence = new AtomicLong();
@@ -47,6 +57,16 @@ public final class CommandCounts {
     private final Map<PlayerId, Wish> wishes = new ConcurrentHashMap<>();
     private final Map<PlayerId, Press> presses = new ConcurrentHashMap<>();
     private final LongSupplier ticker;
+    private final Intents intents = new Intents();
+    /** The moment of each press still to be sent, the oldest forgotten first. */
+    private final Map<CommandId, Mark> moments = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<CommandId, Mark> eldest) {
+            return size() > PRESSED;
+        }
+    };
+    /** The plays, pauses and stops accepted for each player, to be asked whether they have run. */
+    private final Map<PlayerId, ConcurrentLinkedDeque<CommandId>> toRun = new ConcurrentHashMap<>();
 
     /** What was last asked of a room: until when it is left alone, and the commands that may not have run yet. */
     private record Press(Deadline until, List<CommandId> commands) {
@@ -132,6 +152,139 @@ public final class CommandCounts {
         });
     }
 
+    /** The next moment in the one order. */
+    Mark mark() {
+        return new Mark(sequence.incrementAndGet(), ticker.getAsLong());
+    }
+
+    /**
+     * A transport command or a play has arrived for the rooms: written down before anything can refuse it, for the
+     * group of each as it is now.
+     *
+     * @param players the rooms pressed, the one asked first
+     * @param wants what it asks, read in one step with the writing
+     * @return the moment of the press
+     */
+    Mark press(List<PlayerId> players, Supplier<Intents.Wants> wants) {
+        Mark now = mark();
+        intents.press(() -> {
+            Set<PlayerId> all = new LinkedHashSet<>();
+            players.forEach(player -> all.addAll(group(player)));
+            return new Intents.Intent(wants.get(), now, false, leader(players.getFirst()), all);
+        });
+        return now;
+    }
+
+    /** The command of a press was queued: what it really sends will be written at the press's moment. */
+    void queued(CommandId command, Mark pressed) {
+        synchronized (moments) {
+            moments.put(command, pressed);
+        }
+    }
+
+    @Override
+    public void note(Run run, PlayerId coordinator, boolean music) {
+        intents.press(intent(coordinator, music ? Intents.Wants.MUSIC : Intents.Wants.SILENCE,
+            moment(run.command().id())));
+    }
+
+    private Intents.Intent intent(PlayerId player, Intents.Wants wants, Mark at) {
+        return new Intents.Intent(wants, at, false, leader(player), group(player));
+    }
+
+    private Mark moment(CommandId command) {
+        synchronized (moments) {
+            Mark pressed = moments.get(command);
+            return pressed != null ? pressed : mark();
+        }
+    }
+
+    private PlayerId leader(PlayerId player) {
+        return transport.topology().flatMap(topology -> topology.groupOf(player)).map(Group::coordinator)
+            .orElse(player);
+    }
+
+    /** The addresses of every known speaker. */
+    Set<InetAddress> speakers() {
+        return transport.topology().map(Topology::speakers).orElse(Set.of());
+    }
+
+    /** Whether the player leads its group, or no group is known. */
+    boolean leads(PlayerId player) {
+        return leader(player).equals(player);
+    }
+
+    /** A stop seen in the app, at the coordinator. */
+    void appStopped(PlayerId coordinator, Mark at) {
+        intents.appStop(group(coordinator), coordinator, at);
+    }
+
+    /** A change into playing seen at the coordinator. */
+    void appStarted(PlayerId coordinator, Mark quiet, Mark at) {
+        intents.appStart(group(coordinator), coordinator, quiet, at);
+    }
+
+    /** The coordinator's music was seen playing. */
+    void seenPlaying(PlayerId coordinator) {
+        group(coordinator).forEach(intents::seen);
+    }
+
+    /** The app's stop of the player's group is undone. */
+    void undoStop(PlayerId player) {
+        group(player).forEach(intents::undo);
+    }
+
+    /** What is wanted of the player. */
+    Optional<Intents.Held> intent(PlayerId player) {
+        return intents.of(player);
+    }
+
+    /** Whether the last intent for the player is silence. */
+    boolean silent(PlayerId player) {
+        return intents.of(player).filter(held -> held.last().wants() == Intents.Wants.SILENCE).isPresent();
+    }
+
+    /** The last time music was asked of the player, if after the mark numbered {@code after}. */
+    Optional<Mark> sounded(PlayerId player, long after) {
+        return intents.of(player).map(Intents.Held::play).map(Intents.Intent::at)
+            .filter(asked -> asked.seq() > after);
+    }
+
+    /** The number of the last silence asked of the player, or zero. */
+    long quietedAt(PlayerId player) {
+        return intents.of(player).map(Intents.Held::quiet).orElse(0L);
+    }
+
+    /**
+     * A play, pause or stop was accepted for the players. It is kept before it can be seen as finished, and every one
+     * is kept: an older one may still be to run when a newer one has ended.
+     */
+    void asked(Collection<PlayerId> players, CommandId command) {
+        players.forEach(player -> {
+            ConcurrentLinkedDeque<CommandId> commands = toRun.computeIfAbsent(player,
+                key -> new ConcurrentLinkedDeque<>());
+            commands.add(command);
+            if (commands.size() > TRANSPORTS) {
+                commands.pollFirst();
+            }
+        });
+    }
+
+    /** Whether a play, pause or stop accepted for any player of the group has still to run. */
+    boolean pending(PlayerId coordinator, Predicate<CommandId> unfinished) {
+        return group(coordinator).stream().map(toRun::get).filter(Objects::nonNull)
+            .anyMatch(commands -> commands.stream().anyMatch(unfinished));
+    }
+
+    /** The players of the player's group now, or none if it is in no known group. */
+    Set<PlayerId> groupOf(PlayerId player) {
+        return members(player).orElse(Set.of());
+    }
+
+    private Set<PlayerId> group(PlayerId player) {
+        return members(player).orElse(Set.of(player));
+    }
+
     /** Remembers an accepted command that wished for music in the rooms it names. */
     void wished(QueuedCommand command, Collection<PlayerId> players) {
         Wish wish = new Wish(command.sequence(), command.id());
@@ -144,11 +297,6 @@ public final class CommandCounts {
         return players.stream().map(wishes::get).filter(Objects::nonNull)
             .filter(wish -> wish.sequence() > sequence)
             .max(Comparator.comparingLong(Wish::sequence)).map(Wish::id);
-    }
-
-    /** Whether no room of the player's group has been commanded since the service started. */
-    boolean uncommanded(PlayerId player) {
-        return unchangedSince(player, 0L).getAsBoolean();
     }
 
     /**
@@ -184,5 +332,22 @@ public final class CommandCounts {
     private Optional<Set<PlayerId>> members(PlayerId player) {
         return transport.topology().flatMap(topology -> topology.groupOf(player)).map(Group::members)
             .map(Set::copyOf);
+    }
+
+    /** A command that asks for something to play: written down as it arrives. */
+    Mark pressMusic(List<PlayerId> players) {
+        return press(players, () -> Intents.Wants.MUSIC);
+    }
+
+    /**
+     * A transport command, written down as it arrives, before anything can refuse it. A play-or-pause goes by what was
+     * shown.
+     */
+    Mark press(TransportSpec.Action action, PlayerId player, BooleanSupplier shownPlaying) {
+        return press(List.of(player), () -> switch (action) {
+            case PAUSE -> Intents.Wants.SILENCE;
+            case PLAYPAUSE -> shownPlaying.getAsBoolean() ? Intents.Wants.SILENCE : Intents.Wants.MUSIC;
+            case PLAY, NEXT, PREVIOUS -> Intents.Wants.MUSIC;
+        });
     }
 }

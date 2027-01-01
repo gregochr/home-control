@@ -81,10 +81,10 @@ class RelayRecordDecisionTest {
     void onlyTheDebtThatWasReadIsReplaced() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.room(1);
-            var newer = new RelayRoom.Owed(RelayKeys.listed(), () -> true, 0);
+            var newer = Debts.debt(script.relay, RelayKeys.listed(), 0);
             room.owed = newer;
 
-            room.swapOwed(new RelayRoom.Owed(RelayKeys.other(), () -> true, 0), null);
+            room.swapOwed(Debts.debt(script.relay, RelayKeys.other(), 0), null);
 
             assertThat(room.owed).isSameAs(newer);
         }
@@ -105,13 +105,10 @@ class RelayRecordDecisionTest {
     }
 
     @Test
-    void aRoomIsCommandedOnlyOnceACommandNamesIt() {
+    void withNoPlayAcceptedSinceMeansFromNow() {
         try (RelayScript script = new RelayScript(1)) {
-            assertThat(script.relay.counts.uncommanded(ONE)).isTrue();
-
             script.relay.counts.accepted(Set.of(ONE));
 
-            assertThat(script.relay.counts.uncommanded(ONE)).isFalse();
             assertThat(script.relay.counts.unchangedSincePlay(ONE).getAsBoolean())
                 .as("with no play accepted, counted from now").isTrue();
         }
@@ -185,7 +182,7 @@ class RelayRecordDecisionTest {
             RelayRoom room = script.room(1);
             room.failed(() -> true);
             room.failed(() -> true);
-            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, 0);
+            room.owed = Debts.debt(script.relay, RelayKeys.listed(), 0);
             script.answer(ReloadSpec.Result.SENT);
 
             send(script, nothing());

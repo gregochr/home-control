@@ -483,6 +483,18 @@ no-op) if anything has been done to the room's group since it was decided on, an
 towards the relay waits for a ramp over the group to end, and a ramp carries on through a reload back to the station.
 A station started in the Sonos app is left as it is.
 
+If a room falls silent because of such a move, the service starts it again by itself, within limits. What was last
+asked of the room decides: after a pause it stays silent until music is asked for again, also when the pause could not be
+delivered (503, 429, expired or failed); `play`, `next`, `previous` or a new favourite, item or stream never stop it. A
+`playpause` that cannot be delivered counts by what the room was showing: playing (or starting) counts as a pause,
+anything else as a play. A stop made in the Sonos app is left alone too, except that one made within 30 s of a play whose
+music was not yet heard may be undone once; starting again in the app counts as a play. Music owed after a failed move is
+owed for 10 minutes. A speaker the service could not reach, which comes back stopped, is given the music it is owed within
+those 10 minutes, even if someone stopped it in the Sonos app meanwhile, unseen by the service (decisions of 28 Dec
+2026). A room still opening 10 s after its
+load is given its station's own address and started again. A ramp with `thenOff` counts as a pause only once it completes
+and pauses the room: one still waiting or running, or cancelled or replaced, does not stop the music being put back.
+
 The relay keeps what it has learned of a Global Player station by the station (service 279 and its number), so favourites
 of one station share it, two under different accounts included: one learned address, one verdict on whether the station
 can be relayed, and one spell of being left alone after silence, for all of them. An address that stops working is
