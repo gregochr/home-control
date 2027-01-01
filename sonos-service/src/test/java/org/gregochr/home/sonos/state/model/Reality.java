@@ -38,7 +38,7 @@ final class Reality {
      * and whose every NOTIFY of that source has been delivered, is what the speaker has. The settled end heals
      * everything and tells it again first, which would hide a value left stale until then.
      */
-    static void atAQuietPoint(Run run, int p, int c, RoomState state, Map<String, Oracle.Verdict> expected) {
+    static void atAQuietPoint(Run run, int p, int c, RoomState state, Map<String, Verdict> expected) {
         World.Speaker speaker = run.world.speaker(p);
         Map<String, Object> said = said(state);
         List<String> unknown = state.unknown() == null ? List.of() : state.unknown().names();
@@ -49,7 +49,7 @@ final class Reality {
                 default -> null;
             };
             if (source == null || source.svc() == Oracle.Svc.AV && speaker.leader != c
-                    || expected.get(member) != Oracle.Verdict.KNOWN || unknown.contains(member)
+                    || expected.get(member) != Verdict.KNOWN || unknown.contains(member)
                     || !caughtUp(run, source)) {
                 return;
             }
@@ -95,12 +95,21 @@ final class Reality {
                 1L, Long::sum);
             return;
         }
+        if (excepted(run, leader, state)) {
+            return;
+        }
+        run.fail("WRONG-AS-KNOWN streamTitle", World.roomKey(speaker.number) + ".streamTitle is said "
+            + state.streamTitle() + " and what is loaded is " + leader.loadedTitle);
+    }
+
+    /** Whether one of the ADR's exceptions covers the title said, which is then counted. */
+    private static boolean excepted(Run run, World.Speaker leader, RoomState state) {
         // "one loaded by an earlier run, on a player whose first word comes after this run has sent it elsewhere"
         if (state.streamTitle() == null && leader.loadedRun < run.world.serviceRun
                 && run.oracle.media.sentAndNotFound(run.world.uri(leader))
                 && run.oracle.media.sentBeforeTheFirstWord(leader.number, run.world.uri(leader))) {
             run.ambiguous.merge("truth: ADR exception, an earlier run's, sent before its first word", 1L, Long::sum);
-            return;
+            return true;
         }
         // "a title is stood by only for the coordinator's own play of an address sent under that one title": one that
         // somebody else starts there again later is not told apart from it
@@ -108,10 +117,9 @@ final class Reality {
                 && run.oracle.media.ownPlay(leader.number, run.world.uri(leader), state.streamTitle())) {
             run.ambiguous.merge("truth: ADR exception, the coordinator's own play's address started again by another",
                 1L, Long::sum);
-            return;
+            return true;
         }
-        run.fail("WRONG-AS-KNOWN streamTitle", World.roomKey(speaker.number) + ".streamTitle is said "
-            + state.streamTitle() + " and what is loaded is " + leader.loadedTitle);
+        return false;
     }
 
     private static Map<String, Object> real(World world, World.Speaker speaker) {

@@ -22,22 +22,30 @@ final class HomeClaims {
 
     void judge(HomeState state) {
         Oracle oracle = run.oracle;
-        Oracle.Verdict topology = oracle.of(Oracle.Svc.ZGT, 1);
+        Verdict topology = oracle.of(Oracle.Svc.ZGT, 1);
         List<Integer> served = List.copyOf(run.world.served.boots().keySet());
         // the household's flags are said of the players the service has read of; a served one it has not is no
         // player of its yet. That the list it holds catches up with the served one is checked on its own.
         List<Integer> players = oracle.named.get().isEmpty() ? served : List.copyOf(oracle.named.get());
         boolean usable = players.stream().anyMatch(p -> oracle.contacted.contains(p) && !oracle.offline.contains(p)
             && !oracle.refusing.contains(p));
-        Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
-        expected.put("id", Oracle.Verdict.KNOWN);
-        expected.put("discovery", Oracle.Verdict.KNOWN);
+        Map<String, Verdict> expected = new LinkedHashMap<>();
+        expected.put("id", Verdict.KNOWN);
+        expected.put("discovery", Verdict.KNOWN);
         expected.put("playersFound", topology);
         expected.put("unresolved", topology.and(RoomClaims.favouritesVerdict(oracle)));
-        expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Oracle.Verdict.KNOWN
-            : Oracle.Verdict.UNKNOWN);
+        expected.put("online", usable || players.stream().allMatch(oracle.contacted::contains) ? Verdict.KNOWN
+            : Verdict.UNKNOWN);
         heldIsServed(topology);
-        expected.put("apiDisabled", everyApi(players) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
+        expected.put("apiDisabled", everyApi(players) ? Verdict.KNOWN : Verdict.UNKNOWN);
+        droppedChange(state, served, expected);
+        expected.put("relay", Verdict.UNKNOWN);
+        claims.expect(state, "household/home", expected);
+    }
+
+    /** The household's flags and {@code eventsSilent}, which a dropped change of grouping may leave behind. */
+    private void droppedChange(HomeState state, List<Integer> served, Map<String, Verdict> expected) {
+        Oracle oracle = run.oracle;
         // only a queue of a few calls, this run's own, stays behind: the real one holds 1024 (ListenerHub) and the
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
         // ADR-0045: from a dropped change until the read that recovers from it, said from players that have left, or
@@ -47,18 +55,16 @@ final class HomeClaims {
         boolean justDropped = run.droppedAt >= 0 && (run.loop.nanos() - run.droppedAt <= Oracle.EXPIRY_NOTICED
             || run.service.link.transport().topology().map(t -> t.readSeq() > run.heardGrouping).orElse(false));
         if (justDropped && oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))) {
-            expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
-            expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
+            expected.put("online", Verdict.either("household counted from before a dropped change"));
+            expected.put("apiDisabled", Verdict.either("household counted from before a dropped change"));
         }
-        Oracle.Verdict silent = eventsSilent(state.eventsSilent());
+        Verdict silent = eventsSilent(state.eventsSilent());
         // until the grouping's listeners are told who left, the link still holds their subscriptions, silent ones too
         if (justDropped && oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))
                 && silent.label() == Oracle.Label.UNKNOWN) {
-            silent = Oracle.Verdict.either("subscriptions of players a dropped change had left out may be held still");
+            silent = Verdict.either("subscriptions of players a dropped change had left out may be held still");
         }
         expected.put("eventsSilent", silent);
-        expected.put("relay", Oracle.Verdict.UNKNOWN);
-        claims.expect(state, "household/home", expected);
     }
 
     /** ADR-0045: "enough players have answered a check to say it" - "none" needs one that answered. */
@@ -73,8 +79,8 @@ final class HomeClaims {
      * The grouping held must be the one served: once a full read has taken the latest answer in and the grouping is
      * vouched for, its players and who leads them are that answer's.
      */
-    private void heldIsServed(Oracle.Verdict topology) {
-        if (topology == Oracle.Verdict.KNOWN && run.world.listRead == run.world.served.stamp()
+    private void heldIsServed(Verdict topology) {
+        if (topology == Verdict.KNOWN && run.world.listRead == run.world.served.stamp()
                 && !groupingHeld().equals(run.world.served.leaders())) {
             run.fail("STALE-GROUPING", "the grouping held is " + groupingHeld() + " though "
                 + run.world.served.leaders() + " was read");
@@ -97,10 +103,10 @@ final class HomeClaims {
      * held while their lease runs, offline and refusing or not; the household's two only by the anchor, the link
      * giving them up without a word to a player the anchor has left. With eventing off there is none to wait for.
      */
-    private Oracle.Verdict eventsSilent(boolean toldSilent) {
+    private Verdict eventsSilent(boolean toldSilent) {
         Oracle oracle = run.oracle;
         if (!oracle.eventing) {
-            return Oracle.Verdict.KNOWN;
+            return Verdict.KNOWN;
         }
         Integer anchor = oracle.anchored.get();
         long now = run.loop.nanos();
@@ -111,15 +117,15 @@ final class HomeClaims {
             .filter(e -> !Oracle.household(e.getKey().svc()) || Integer.valueOf(e.getKey().player()).equals(anchor))
             .mapToLong(e -> e.getValue().leaseEnd).max().orElse(Long.MIN_VALUE);
         if (latest >= now) {
-            return justGranted() ? Oracle.Verdict.either("subscriptions just granted and unheard: not yet told of")
-                : Oracle.Verdict.KNOWN;
+            return justGranted() ? Verdict.either("subscriptions just granted and unheard: not yet told of")
+                : Verdict.KNOWN;
         }
         if (latest != Long.MIN_VALUE && now <= latest + Oracle.EXPIRY_NOTICED) {
-            return Oracle.Verdict.leaseJustOver(latest);
+            return Verdict.leaseJustOver(latest);
         }
         // "held, live or known to be silent": that none arrive may be known with none held. "Not silent" may not
-        return toldSilent ? Oracle.Verdict.either("no subscription held, and said to be silent")
-            : Oracle.Verdict.UNKNOWN;
+        return toldSilent ? Verdict.either("no subscription held, and said to be silent")
+            : Verdict.UNKNOWN;
     }
 
     /**

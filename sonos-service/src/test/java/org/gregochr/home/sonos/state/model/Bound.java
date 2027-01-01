@@ -29,7 +29,7 @@ final class Bound {
     }
 
     private boolean expected(Oracle.Svc svc, int player, Oracle.Source source) {
-        Oracle.Verdict live = Oracle.household(svc) ? oracle.liveHousehold(svc)
+        Verdict live = Oracle.household(svc) ? oracle.liveHousehold(svc)
             : oracle.live(new Oracle.Key(player, svc));
         // only a player there is to ask can be expected to have been asked
         boolean unanswering = Oracle.household(svc) ? oracle.players.nobodyUsable()

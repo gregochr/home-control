@@ -28,16 +28,16 @@ final class RoomClaims {
 
     void judge(int p, RoomState state) {
         int c = leader(p, state);
-        Oracle.Verdict topology = run.oracle.of(Oracle.Svc.ZGT, p);
-        Oracle.Verdict shared = shared(p, c, topology);
-        Oracle.Verdict rendering = run.oracle.of(Oracle.Svc.RC, p);
+        Verdict topology = run.oracle.of(Oracle.Svc.ZGT, p);
+        Verdict shared = shared(p, c, topology);
+        Verdict rendering = run.oracle.of(Oracle.Svc.RC, p);
         String uri = run.oracle.heardUri.get(c);
-        Oracle.Verdict media = media(c, uri, shared);
-        Map<String, Oracle.Verdict> expected = new LinkedHashMap<>();
-        expected.put("id", Oracle.Verdict.KNOWN);
-        expected.put("online", run.oracle.contacted.contains(p) ? Oracle.Verdict.KNOWN : Oracle.Verdict.UNKNOWN);
-        expected.put("apiDisabled", run.oracle.apiAnswered.contains(p) ? Oracle.Verdict.KNOWN
-            : Oracle.Verdict.UNKNOWN);
+        Verdict media = media(c, uri, shared);
+        Map<String, Verdict> expected = new LinkedHashMap<>();
+        expected.put("id", Verdict.KNOWN);
+        expected.put("online", run.oracle.contacted.contains(p) ? Verdict.KNOWN : Verdict.UNKNOWN);
+        expected.put("apiDisabled", run.oracle.apiAnswered.contains(p) ? Verdict.KNOWN
+            : Verdict.UNKNOWN);
         expected.put("coordinator", topology);
         expected.put("members", topology);
         expected.put("playback", shared);
@@ -52,10 +52,10 @@ final class RoomClaims {
         expected.put("art", shared);
         // one rule for every report: an offline or refusing room stands by nothing it plays, whoever leads it
         if (Judge.unusable(state)) {
-            STOOD_BY_BY_NOBODY.forEach(member -> expected.put(member, Oracle.Verdict.UNKNOWN));
+            STOOD_BY_BY_NOBODY.forEach(member -> expected.put(member, Verdict.UNKNOWN));
         }
         if (run.judge.leaderUnusable(World.roomKey(p), state)) {
-            SHARED.forEach(member -> expected.put(member, Oracle.Verdict.UNKNOWN));
+            SHARED.forEach(member -> expected.put(member, Verdict.UNKNOWN));
         }
         claims.expect(state, "rooms/" + World.roomKey(p), expected);
         Reality.atAQuietPoint(run, p, c, state, expected);
@@ -75,18 +75,18 @@ final class RoomClaims {
      * its own transport only where its last word contradicts. A room that leads itself by its own transport needs that
      * alone.
      */
-    private Oracle.Verdict shared(int p, int c, Oracle.Verdict topology) {
-        Oracle.Verdict led = run.oracle.of(Oracle.Svc.AV, c);
-        Oracle.Verdict shared = c != p ? topology.and(led) : led;
+    private Verdict shared(int p, int c, Verdict topology) {
+        Verdict led = run.oracle.of(Oracle.Svc.AV, c);
+        Verdict shared = c != p ? topology.and(led) : led;
         // "while the topology and a player's own transport disagree about who leads, or the coordinator itself says it
         // follows another, they are unknown". The member's last word counts whether or not its transport has been lost
         // since: two words differ and it cannot be asked again yet. One that agrees, or none, leaves the coordinator's
         if (contradicts(p, c)) {
-            shared = shared.and(Oracle.Verdict.UNKNOWN);
+            shared = shared.and(Verdict.UNKNOWN);
         }
         String headSaid = run.oracle.heardUri.get(c);
         if (c != p && headSaid != null && headSaid.startsWith("x-rincon:")) {
-            shared = shared.and(Oracle.Verdict.UNKNOWN);
+            shared = shared.and(Verdict.UNKNOWN);
         }
         return shared;
     }
@@ -103,30 +103,30 @@ final class RoomClaims {
         return uri != null && uri.startsWith("x-rincon-queue:");
     }
 
-    private Oracle.Verdict media(int c, String uri, Oracle.Verdict shared) {
+    private Verdict media(int c, String uri, Verdict shared) {
         boolean unsaid = uri == null || queue(uri) && (!run.oracle.originHeard.containsKey(c)
             || run.oracle.originLost.contains(c));
-        return shared.and(unsaid ? Oracle.Verdict.UNKNOWN : Oracle.Verdict.KNOWN);
+        return shared.and(unsaid ? Verdict.UNKNOWN : Verdict.KNOWN);
     }
 
-    private Oracle.Verdict favourite(int c, String uri, Oracle.Verdict media) {
+    private Verdict favourite(int c, String uri, Verdict media) {
         // a queue filled from nothing has no favourite whatever the list holds; one filled from a container has
         // the one the list says, so it needs the list
         boolean blank = uri != null && uri.isEmpty() || queue(uri) && "".equals(run.oracle.originHeard.get(c));
         // "two or more favourites in the list held that play from one address are never told apart"
         if (run.oracle.twinHeld && World.RADIO.equals(uri)) {
-            return media.and(Oracle.Verdict.UNKNOWN);
+            return media.and(Verdict.UNKNOWN);
         }
-        return media.and(blank ? Oracle.Verdict.KNOWN : favouritesVerdict(run.oracle));
+        return media.and(blank ? Verdict.KNOWN : favouritesVerdict(run.oracle));
     }
 
-    static Oracle.Verdict favouritesVerdict(Oracle oracle) {
-        return oracle.favouritesRead ? oracle.of(Oracle.Svc.CD, 0) : Oracle.Verdict.UNKNOWN;
+    static Verdict favouritesVerdict(Oracle oracle) {
+        return oracle.favouritesRead ? oracle.of(Oracle.Svc.CD, 0) : Verdict.UNKNOWN;
     }
 
-    private Oracle.Verdict title(int c, String uri, Oracle.Verdict media) {
+    private Verdict title(int c, String uri, Verdict media) {
         boolean live = uri != null && (uri.startsWith("x-sonosapi-") || uri.startsWith("http"));
-        Oracle.Verdict title = run.oracle.title(c);
+        Verdict title = run.oracle.title(c);
         return live ? media.and(title) : media;
     }
 }

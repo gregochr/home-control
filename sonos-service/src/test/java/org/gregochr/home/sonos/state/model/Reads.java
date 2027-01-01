@@ -31,7 +31,7 @@ final class Reads {
     Oracle.Read start(Oracle.Key key) {
         Oracle.Source source = oracle.source(key.svc(), key.player());
         source.inFlight++;
-        Oracle.Verdict live = liveFor(key);
+        Verdict live = liveFor(key);
         Oracle.Read read = new Oracle.Read(key, oracle.stamp(), live, oracle.delivered.getOrDefault(key, 0L),
             oracle.anchor(key.svc()));
         if (!Oracle.household(key.svc())) {
@@ -40,7 +40,7 @@ final class Reads {
         return read;
     }
 
-    private Oracle.Verdict liveFor(Oracle.Key key) {
+    private Verdict liveFor(Oracle.Key key) {
         return Oracle.household(key.svc()) ? oracle.liveHousehold(key.svc()) : oracle.live(key);
     }
 
@@ -205,7 +205,7 @@ final class Reads {
         if (told != null && (oracle.offline.contains(told) || oracle.refusing.contains(told))) {
             return;
         }
-        Oracle.Verdict after = liveFor(read.key);
+        Verdict after = liveFor(read.key);
         if (sureThroughout(read, after)) {
             restoreIfUsable(source, read);
         } else if (!source.heard() && read.liveAtStart.label() != Oracle.Label.UNKNOWN
@@ -214,7 +214,7 @@ final class Reads {
         }
     }
 
-    private boolean sureThroughout(Oracle.Read read, Oracle.Verdict after) {
+    private boolean sureThroughout(Oracle.Read read, Verdict after) {
         return read.liveAtStart.label() == Oracle.Label.KNOWN && after.label() == Oracle.Label.KNOWN
             && (!Oracle.household(read.key.svc())
                 || java.util.Objects.equals(read.anchor, oracle.anchor(read.key.svc())));

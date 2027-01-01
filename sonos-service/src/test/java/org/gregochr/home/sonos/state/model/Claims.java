@@ -25,7 +25,7 @@ final class Claims {
         return String.valueOf(last.get(resource));
     }
 
-    void expect(Record state, String resource, Map<String, Oracle.Verdict> expected) {
+    void expect(Record state, String resource, Map<String, Verdict> expected) {
         last.put(resource, state);
         List<String> unknown = unknownOf(state);
         List<String> members = java.util.Arrays.stream(state.getClass().getRecordComponents())
@@ -37,7 +37,7 @@ final class Claims {
         expected.forEach((member, verdict) -> claim(resource, unknown, member, verdict));
     }
 
-    private void claim(String resource, List<String> unknown, String member, Oracle.Verdict verdict) {
+    private void claim(String resource, List<String> unknown, String member, Verdict verdict) {
         boolean named = unknown.contains(member);
         run.judged++;
         // eventsSilent stands on a subscription being held, which an ended lease leaves it until the sweep
@@ -62,10 +62,22 @@ final class Claims {
                 Long::sum);
         } else if (notYetPublishedAgain(resource)) {
             run.ambiguous.merge("not yet published since the clock went back", 1L, Long::sum);
+        } else if (GROUPING.contains(member) && justRestored()) {
+            // ADR-0045: a source found not to be vouched for is counted lost and asked for after 1 s, "the look that
+            // found it may be out of date by then"; a read already on its way does not spare that wait
+            run.ambiguous.merge("grouping asked again a second after a look that was out of date", 1L, Long::sum);
         } else {
             run.fail("UNKNOWN-ON-HEALTHY " + member, resource + "." + member + " is named unknown; " + unknown
                 + why(resource));
         }
+    }
+
+    private static final java.util.Set<String> GROUPING =
+        java.util.Set.of("coordinator", "members", "playersFound", "unresolved");
+
+    private boolean justRestored() {
+        Oracle.Source grouping = run.oracle.source(Oracle.Svc.ZGT, 1);
+        return grouping.restoredAt >= 0 && run.loop.nanos() - grouping.restoredNanos <= 2_000_000_000L;
     }
 
     /** A member stood by that the table has as unknown. */
@@ -248,7 +260,7 @@ final class Claims {
 
     private void unknownAfterSettle(World.Speaker speaker) {
         for (Oracle.Svc svc : Oracle.Svc.values()) {
-            Oracle.Verdict verdict = run.oracle.of(svc, speaker.number);
+            Verdict verdict = run.oracle.of(svc, speaker.number);
             // a subscription granted and then silent is unknown steadily, however healthy the speaker is
             if (verdict.label() == Oracle.Label.UNKNOWN && !run.oracle.silent(svc, speaker.number)) {
                 run.fail("UNKNOWN-AFTER-SETTLE " + svc, describe(svc, speaker.number) + " subs="

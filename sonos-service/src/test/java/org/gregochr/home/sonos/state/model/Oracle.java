@@ -5,43 +5,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
-
 /**
  * The reference model, written from ADR-0045 (its table, its bullets and the planning rulings of 2026-12-29) and
- * docs/BACKLOG.md; a few rules follow what the link is seen to do around them, each saying so. It is fed only with what happens at the network and in the world, and answers, for a member of a resource,
- * whether it must be known, must be unknown, or whether the table allows either.
+ * docs/BACKLOG.md; a few rules follow what the link is seen to do around them, each saying so. It is fed only with
+ * what happens at the network and in the world, and answers, for a member of a resource, whether it must be
+ * known, must be unknown, or whether the table allows either.
  */
 final class Oracle {
 
     enum Label { KNOWN, UNKNOWN, EITHER }
-
-    /** A verdict with the reason it is "either", so that ambiguous cases can be counted by kind. */
-    /** {@code ended}: for a lease that has just run out, when it did; a report made since must name the loss. */
-    record Verdict(Label label, String why, long ended) {
-
-        static final Verdict KNOWN = new Verdict(Label.KNOWN, "", Long.MAX_VALUE);
-        static final Verdict UNKNOWN = new Verdict(Label.UNKNOWN, "", Long.MAX_VALUE);
-
-        static Verdict either(String why) {
-            return new Verdict(Label.EITHER, why, Long.MAX_VALUE);
-        }
-
-        static Verdict leaseJustOver(long ended) {
-            return new Verdict(Label.EITHER, "lease just run out, not yet noticed", ended);
-        }
-
-        /** "A member worked out from several sources is known only when all of them are." */
-        Verdict and(Verdict other) {
-            if (label == Label.UNKNOWN || other.label == Label.UNKNOWN) {
-                return UNKNOWN;
-            }
-            if (other.label != Label.EITHER) {
-                return label == Label.EITHER ? this : other;
-            }
-            // of two doubts the one that binds: the lease that ended first
-            return label == Label.EITHER && ended <= other.ended ? this : other;
-        }
-    }
 
     enum Svc { AV, RC, ZGT, CD }
 
@@ -54,6 +26,7 @@ final class Oracle {
         /** "from a successful read or event, until ... that would have told of a change is lost". */
         long lostAt;
         long restoredAt = -1;
+        long restoredNanos;
         long lostNanos;
         String doubt;
         /** When the doubt ends of itself. */
@@ -322,6 +295,7 @@ final class Oracle {
         if (at > source.lostAt) {
             note.accept("model: restore " + source.name);
             source.restoredAt = at;
+            source.restoredNanos = now.getAsLong();
             source.doubt = null;
         }
     }

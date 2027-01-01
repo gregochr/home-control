@@ -22,9 +22,12 @@ final class Media {
     private final Map<Integer, Long> firstAnswered = new HashMap<>();
     private final Map<Integer, Long> emptyUntil = new HashMap<>();
 
-    /** Whether a queue filled from nothing was named anew at this very instant: the service may not be there yet. */
+    /**
+     * Whether a queue said to be filled from nothing has been named anew within the time a lane is held for a full
+     * read: the event that did may not be applied yet, and a report made from the words before it is right.
+     */
     boolean filledFromNothingJustNow(int player) {
-        return emptyUntil.getOrDefault(player, -1L) == oracle.time();
+        return emptyUntil.containsKey(player) && oracle.time() - emptyUntil.get(player) <= 3_000_000_000L;
     }
 
     private final Map<String, Long> firstSent = new HashMap<>();
@@ -90,13 +93,13 @@ final class Media {
      * "A title is stood by only for the coordinator's own play of an address sent under that one title, and is known
      * to be none only where the address was never sent under one."
      */
-    Oracle.Verdict title(int player) {
+    Verdict title(int player) {
         String uri = oracle.heardUri.get(player);
         Set<String> titles = sent.getOrDefault(uri, Set.of());
         if (found.contains(uri) || titles.size() > 1 || titles.size() == 1 && !uri.equals(lastOk.get(player))) {
-            return Oracle.Verdict.UNKNOWN;
+            return Verdict.UNKNOWN;
         }
-        return Oracle.Verdict.KNOWN;
+        return Verdict.KNOWN;
     }
 
     /** What an event or a read says a player is loaded with. */
