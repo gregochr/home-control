@@ -339,13 +339,19 @@ final class Oracle {
         return anchor == null ? Verdict.UNKNOWN : live(new Key(anchor, svc));
     }
 
-    /** What the table says of a source now. */
-    Verdict of(Svc svc, int player) {
-        // docs/BACKLOG.md, "A silent subscription renewed before its first-event check is held as live": until its
-        // first event or the next SUBSCRIBE, either may be said
+    /**
+     * docs/BACKLOG.md, "A silent subscription renewed before its first-event check is held as live": until its first
+     * event or the next SUBSCRIBE, either may be said.
+     */
+    private boolean heldUnchecked(Svc svc, int player) {
         Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);
         Sub sub = owner == null ? null : subs.get(new Key(owner, svc));
-        if (sub != null && sub.unchecked && !sub.heard && !offline.contains(owner) && !refusing.contains(owner)) {
+        return sub != null && sub.unchecked && !sub.heard && !offline.contains(owner) && !refusing.contains(owner);
+    }
+
+    /** What the table says of a source now. */
+    Verdict of(Svc svc, int player) {
+        if (heldUnchecked(svc, player)) {
             return Verdict.either("BACKLOG silent subscription renewed before its first-event check");
         }
         Verdict live = household(svc) ? liveHousehold(svc) : live(new Key(player, svc));
