@@ -78,6 +78,10 @@ final class Notifies {
         if (gap || event.garbled()) {
             gapWaiting.add(key);
             oracle.lose(key, gap ? "SEQ gap" : "unreadable NOTIFY");
+            // what an event after a gap does say is shown all the same, where a queue was filled from included
+            if (!event.garbled() && event.enqueued() != null && key.svc() == Oracle.Svc.AV) {
+                oracle.originHeard.put(key.player(), event.enqueued());
+            }
             return false;
         }
         return true;

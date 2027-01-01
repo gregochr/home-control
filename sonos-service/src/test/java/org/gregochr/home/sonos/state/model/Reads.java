@@ -87,7 +87,8 @@ final class Reads {
         }
         Oracle.Key key = new Oracle.Key(anchor, asked.svc());
         Oracle.Sub sub = oracle.subs.get(key);
-        return sub != null && sub.readOk && oracle.live(key).label() == Oracle.Label.KNOWN;
+        // one whose first event is still due is live as the table has it; should it stay silent, that is a loss then
+        return sub != null && sub.readOk && oracle.live(key).label() != Oracle.Label.UNKNOWN;
     }
 
     /**

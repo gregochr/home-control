@@ -7,6 +7,8 @@ final class Bound {
     /** The net at the probe tick asks for what is lost and could be read; then the read. */
     static final long TICK_AND_A_READ = 66 * Oracle.SECOND;
 
+    private static final long RETURN_SPACING = 10 * Oracle.SECOND;
+
     private final Oracle oracle;
     private final LongClock now;
 
@@ -24,8 +26,15 @@ final class Bound {
         if (!expected(svc, player, source)) {
             return null;
         }
-        return now.nanos() - since(svc, player, source) > wait(svc, source)
+        return now.nanos() - since(svc, player, source) > wait(svc, source) && !justBack(svc, player)
             ? source.name + " lost by " + source.lossWhy + ", failures=" + source.failures : null;
+    }
+
+    // ADR-0043: a player that comes back within 10 s of its last return's read is read again when those 10 s are over,
+    // "so `unknown` may stand up to 10 s longer"; that read stands for the others meanwhile
+    private boolean justBack(Oracle.Svc svc, int player) {
+        long back = Oracle.household(svc) ? oracle.players.somebodySince() : oracle.players.answeringSince(player);
+        return now.nanos() - back <= RETURN_SPACING + Oracle.SECOND;
     }
 
     private boolean expected(Oracle.Svc svc, int player, Oracle.Source source) {
