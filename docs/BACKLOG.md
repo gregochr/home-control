@@ -279,3 +279,6 @@ grouping is never read again. **It lasts until a restart**, and the grouping and
 its tick searches only when no tracked speaker is online, and its sweep and resync read the grouping only from an anchor
 health holds usable). It takes a full queue and every speaker of the household changing at once. The mend above would
 cover it.
+
+The same drop hides a speaker's restart: until the next grouping is heard, the subscriptions it lost by restarting are
+held as live, and a word it sent before restarting can have its state stood by.

@@ -243,6 +243,7 @@ final class Soap {
                 run.judge.forgotten(x.number);
             } else if (here && before != null && before.boots().containsKey(x.number)
                     && !before.boots().get(x.number).equals(next.boots().get(x.number))) {
+                world.oracle.media.rebootedUntold.add(x.number);
                 for (Oracle.Svc svc : Oracle.Svc.values()) {
                     world.oracle.ended(new Oracle.Key(x.number, svc), "rebooted");
                 }

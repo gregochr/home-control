@@ -34,6 +34,9 @@ final class Media {
             || emptyUntil.containsKey(player) && oracle.time() - emptyUntil.get(player) <= 3_000_000_000L;
     }
 
+    /** Whose restart a grouping has been read to say, and the listeners have not yet been told one since. */
+    final Set<Integer> rebootedUntold = new HashSet<>();
+
     /** A full queue drops what the listeners had yet to be told: nothing waits for it any more. */
     void dropped() {
         untold.clear();

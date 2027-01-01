@@ -82,7 +82,11 @@ final class Claims {
 
     /** A member stood by that the table has as unknown. */
     private void stoodBy(String resource, List<String> unknown, String member) {
-        if (notYetNoticed(resource, member)) {
+        if (run.oracle.topologyDropped && !run.oracle.media.rebootedUntold.isEmpty()) {
+            // a speaker restarted and the queue dropped the grouping that said so: the service holds its
+            // subscriptions as live until it is told one. It ends with that grouping
+            run.ambiguous.merge("a restart only a dropped grouping has said", 1L, Long::sum);
+        } else if (notYetNoticed(resource, member)) {
             run.ambiguous.merge(STOOD_BY_BEFORE_THE_JUMP, 1L, Long::sum);
         } else {
             run.fail("KNOWN-ON-DEAD " + member, resource + "." + member + " is stood by; " + unknown + why(resource));

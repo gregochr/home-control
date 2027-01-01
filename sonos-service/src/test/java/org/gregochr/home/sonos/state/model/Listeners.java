@@ -121,6 +121,7 @@ final class Listeners {
         // the grouping told from a read begun after the last drop: the hub's own book has caught up
         if (run.world.listReadSent > run.droppedAt) {
             run.oracle.topologyDropped = false;
+            run.oracle.media.rebootedUntold.clear();
         }
     }
 
