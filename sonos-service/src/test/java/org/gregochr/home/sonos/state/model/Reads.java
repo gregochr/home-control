@@ -100,9 +100,14 @@ final class Reads {
         }
     }
 
-    /** The one order: the event arrived before the read began, and still waits to be applied as the read ends. */
+    /**
+     * The one order: the event arrived before the read began, and still waits to be applied as the read ends. An old
+     * or duplicate one gives nothing when it is applied, so the read's answer stands.
+     */
     private boolean olderEventOverRead(Oracle.Read read) {
+        Oracle.Sub sub = oracle.subs.get(read.key);
         return !Oracle.household(read.key.svc()) && oracle.eventsWaiting.test(read.key)
+            && (sub == null || !sub.passedOver)
             && oracle.delivered.getOrDefault(read.key, 0L) == read.delivered;
     }
 
@@ -133,6 +138,11 @@ final class Reads {
         }
         // "no read of the grouping restores it while that lasts"
         if (Oracle.household(read.key.svc()) && !oracle.players.somebodyToRead()) {
+            // without events the table asks for "a player usable or not yet checked" once the read is answered, and
+            // this answer may be what makes the player asked usable
+            if (!oracle.eventing) {
+                waiting.add(new Waiting(source, read.key.player(), read.startStamp));
+            }
             return;
         }
         restoreBySubscription(read, source);
