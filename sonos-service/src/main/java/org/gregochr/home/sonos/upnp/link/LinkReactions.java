@@ -6,8 +6,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
+import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Player;
@@ -18,7 +21,7 @@ import org.gregochr.home.sonos.device.Topology;
  * How the link reacts to its own changes. It is the first listener on the hub, so it runs on the hub's thread and
  * only enqueues: a new topology tracks its players and probes the new ones, and any topology or status change brings
  * the subscriptions in line (an online player is subscribed, the anchor moves when it goes). A player that comes
- * back online gets a full read of each service it holds.
+ * back online gets a full read of each service it holds, no more often than {@link ReturnReads} lets it.
  */
 final class LinkReactions implements DeviceListener {
 
@@ -33,20 +36,30 @@ final class LinkReactions implements DeviceListener {
     private final SubscriptionManager subscriptions;
     private final Consumer<LinkKey> reads;
     private final Consumer<PlayerId> probeNew;
+    private final ReturnReads returns;
 
     LinkReactions(PlayerHealth health, TopologyCache cache, Anchors anchors, SubscriptionManager subscriptions,
-                  Consumer<LinkKey> reads, Consumer<PlayerId> probeNew) {
+                  Consumer<LinkKey> reads, Consumer<PlayerId> probeNew, LongSupplier ticker, Scheduler scheduler,
+                  Executor executor) {
         this.health = health;
         this.cache = cache;
         this.anchors = anchors;
         this.subscriptions = subscriptions;
         this.reads = reads;
         this.probeNew = probeNew;
+        this.returns = new ReturnReads(ticker, scheduler, executor, health::usable, this::readFully);
+    }
+
+    /** No read that is waiting to be made is made after this. */
+    void stop() {
+        returns.stop();
     }
 
     @Override
     public void topologyChanged(Topology topology) {
-        health.retain(topology.players().stream().map(Player::id).collect(Collectors.toSet()));
+        Set<PlayerId> named = topology.players().stream().map(Player::id).collect(Collectors.toSet());
+        health.retain(named);
+        returns.retain(named);
         for (Player player : topology.players()) {
             boolean appeared = health.track(player.id());
             health.located(player.id(), player.address(), player.bootSeq());
@@ -59,20 +72,27 @@ final class LinkReactions implements DeviceListener {
 
     @Override
     public void statusChanged(PlayerId player) {
-        Optional<Player> anchor = resync();
+        resync();
         if (health.usable(player)) {
-            PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
-            if (anchor.isPresent() && anchor.get().id().equals(player)) {
-                ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
-            }
+            returns.returned(player);
         }
     }
 
-    /** Brings the subscriptions in line with the topology; returns the anchor it chose (the one place it moves). */
-    private Optional<Player> resync() {
+    /** A full read of each service a player holds, as the anchor it is or is not as this is asked. */
+    private void readFully(PlayerId player) {
+        PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
+        boolean anchoring = cache.current().flatMap(topology -> anchors.peek(topology, health::usable))
+            .filter(anchor -> anchor.id().equals(player)).isPresent();
+        if (anchoring) {
+            ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
+        }
+    }
+
+    /** Brings the subscriptions in line with the topology, and moves the anchor (the one place it moves). */
+    private void resync() {
         Topology topology = cache.current().orElse(null);
         if (topology == null) {
-            return Optional.empty();
+            return;
         }
         Map<LinkKey, SubscriptionManager.Want> wanted = new HashMap<>();
         Set<LinkKey> online = new HashSet<>();
@@ -82,7 +102,6 @@ final class LinkReactions implements DeviceListener {
         Optional<Player> anchor = anchors.of(topology, health::usable);
         anchor.ifPresent(chosen -> add(wanted, online, chosen, ANCHORED, true));
         subscriptions.sync(wanted, online);
-        return anchor;
     }
 
     private static void add(Map<LinkKey, SubscriptionManager.Want> wanted, Set<LinkKey> online, Player player,

@@ -623,7 +623,8 @@ command's timeout used never to count, and a SUBSCRIBE's counted at once.)
   never ends on "back online" for an offline player. A player that was never online since it was tracked logs
   nothing. A hashed id maps to a room through `GET /v1/catalogue` (for reading these logs in the 4e session).
 - On every change, `statusChanged(player)` goes to the listeners; returning online also triggers `ensure` for its
-  subscriptions and a full read of each service.
+  subscriptions and a full read of each service. The full reads are at least 10 s apart for each player
+  (ADR-0043): more returns inside that time become one read at its end.
 
 ### Subscriptions (GENA, PLAN §5.7)
 

@@ -43,6 +43,21 @@ the next 60 s probe even when it is back within seconds.
   (`AGENTS.md`, final checks). What an early mark costs is answered by the check asked for.
 - The detail is in `docs/STEP-4.md`.
 
+## Amended, 2027-01-01: a returning player is not read without end
+
+A speaker that fails one request and answers the rest goes offline on that request (a reset is a hard failure) and
+online on the next answer. Each return asked for the full reads, and the full reads made the failing request again.
+Measured against a speaker that failed one request for ever, in 40 s: over 4,000 requests with 401, which did not stop, and up to
+400 with a reset, in bursts that ended by chance. A healthy speaker gets about 20.
+
+So the full reads a player's return asks for are spaced, for each player. The first is made at once. More within 10 s
+of the last become one, made when the 10 s are over, if the player is then usable and still in the topology; whether it
+asks for the anchor's two as well is decided then. A forgotten player starts afresh. Subscriptions are still brought
+in line at every change, and reads asked for by anything else are as before.
+
+Not changed: `online` may still change twice in 10 s while one request is reset or answered 401, and a read asked for
+by a check that found a difference may repeat as often.
+
 ## Options considered
 
 - **Mend the deadline comparison** (count a command's timeout when it ran long enough). One stall seen by two
