@@ -315,6 +315,10 @@ public final class ModelSeams {
     }
 
     /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */
+    public boolean live(PlayerId player, EventService service) {
+        return ((LinkCore) get(link, "core")).sources.live(new LinkKey(player, service));
+    }
+
     public String sources(PlayerId player) {
         LinkCore core = (LinkCore) get(link, "core");
         StringBuilder text = new StringBuilder();

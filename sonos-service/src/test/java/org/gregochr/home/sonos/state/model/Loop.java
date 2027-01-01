@@ -76,6 +76,12 @@ final class Loop implements Executor, Scheduler {
         return ready.size();
     }
 
+    /** Whether work is queued, or a timer has fallen due while a slow call held the host: neither has run yet. */
+    boolean workStillToRun() {
+        return !ready.isEmpty() || timers.stream()
+            .anyMatch(timer -> !timer.cancelled && timer.period == null && !timer.due.isAfter(clock.instant()));
+    }
+
     /** Checks of speakers now on the stack: the probe would wait for ever for one of them. */
     private int checking;
 

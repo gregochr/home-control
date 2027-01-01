@@ -89,9 +89,31 @@ final class Claims {
             run.ambiguous.merge("a restart only a dropped grouping has said", 1L, Long::sum);
         } else if (notYetNoticed(resource, member)) {
             run.ambiguous.merge(STOOD_BY_BEFORE_THE_JUMP, 1L, Long::sum);
+        } else if (silenceCheckStillToRun()) {
+            run.ambiguous.merge("a silent subscription whose check has fallen due and not yet run", 1L, Long::sum);
         } else {
             run.fail("KNOWN-ON-DEAD " + member, resource + "." + member + " is stood by; " + unknown + why(resource));
         }
+    }
+
+    /**
+     * The check of a first event has fallen due and its work still waits, with the link holding the source live yet.
+     * Only while work waits: with none left, a silence nobody noticed fails as before.
+     */
+    private boolean silenceCheckStillToRun() {
+        long wait = LinkTimings.production().initialEventWait().toNanos();
+        return run.loop.workStillToRun() && run.oracle.subs.entrySet().stream().anyMatch(entry -> !entry.getValue().heard
+            && run.loop.nanos() - entry.getValue().grantedAt > wait
+            && run.service.seams.live(Wiring.id(entry.getKey().player()), service(entry.getKey().svc())));
+    }
+
+    private static EventService service(Oracle.Svc svc) {
+        return switch (svc) {
+            case AV -> EventService.AV_TRANSPORT;
+            case RC -> EventService.RENDERING_CONTROL;
+            case ZGT -> EventService.ZONE_GROUP_TOPOLOGY;
+            case CD -> EventService.CONTENT_DIRECTORY;
+        };
     }
 
     /** Told of every report as it is made, not only of those judged after a step. */
