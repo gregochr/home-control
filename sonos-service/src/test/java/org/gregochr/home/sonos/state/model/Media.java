@@ -27,7 +27,15 @@ final class Media {
      * read: the event that did may not be applied yet, and a report made from the words before it is right.
      */
     boolean filledFromNothingJustNow(int player) {
-        return emptyUntil.containsKey(player) && oracle.time() - emptyUntil.get(player) <= 3_000_000_000L;
+        if (!emptyUntil.containsKey(player)) {
+            return false;
+        }
+        // held longer while its lane is held: the time then runs from when it was last seen waiting, and the report
+        // made as it is taken is still of the words before it
+        if (oracle.eventsWaiting.test(new Oracle.Key(player, Oracle.Svc.AV))) {
+            emptyUntil.put(player, oracle.time());
+        }
+        return oracle.time() - emptyUntil.get(player) <= 3_000_000_000L;
     }
 
     private final Map<String, Long> firstSent = new HashMap<>();
@@ -102,7 +110,6 @@ final class Media {
         return Verdict.KNOWN;
     }
 
-    /** What an event or a read says a player is loaded with. */
     /**
      * Whose event of a queue filled from nothing reached a subscription the model has none of: one not yet answered,
      * or one the model has ended with the player that left, which the service may end only a step later and take the
@@ -110,14 +117,22 @@ final class Media {
      */
     final java.util.Set<Integer> unplacedFromNothing = new java.util.HashSet<>();
 
+    /** An event has said where a queue was filled from; answers whether that had never been said. */
+    boolean named(int player, String enqueued) {
+        String before = oracle.originHeard.put(player, enqueued);
+        if ("".equals(before) && !enqueued.isEmpty()) {
+            emptyUntil.put(player, oracle.time());
+        }
+        return before == null;
+    }
+
+    /** What an event or a read says a player is loaded with. */
     void loaded(int player, World.Event event) {
         if (event.uri() != null) {
             heard(player, event.uri());
         }
         if (event.enqueued() != null) {
-            if ("".equals(oracle.originHeard.put(player, event.enqueued())) && !event.enqueued().isEmpty()) {
-                emptyUntil.put(player, oracle.time());
-            }
+            named(player, event.enqueued());
             oracle.originLost.remove(player);
             oracle.reads.originEither.remove(player);
         }
