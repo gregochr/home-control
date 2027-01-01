@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
 
 /** One state's names against their verdicts, and how long anything may stay lost. */
@@ -265,6 +266,11 @@ final class Claims {
      */
     private String overdue(Oracle.Svc svc, int player, String resource, String member) {
         Record said = run.published(resource);
+        // a room that follows another says its coordinator's transport, and nothing of its own
+        if (svc == Oracle.Svc.AV && said instanceof RoomState room
+                && !room.coordinator().equals(World.roomKey(player))) {
+            return null;
+        }
         boolean named = said == null || unknownOf(said).contains(member);
         String late = named ? run.oracle.overdue(svc, player) : null;
         if (late != null && Oracle.household(svc) && grownWait(svc)) {
