@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
@@ -97,10 +99,17 @@ class EventProcessorTest {
         assertThat(applied.get(RC)).isEqualTo(1);
     }
 
-    @Test
-    void theWordsOfASubscriptionThatIsNotLiveAsTheyAreAppliedGiveValuesAndAreNotStoodBy() {
+    /**
+     * Neither of a subscription that is not live nor of a player that cannot be heard. Only the first is a loss to
+     * count here: a later event says only what changed, so nothing else would say that something was missed.
+     */
+    @ParameterizedTest
+    @CsvSource({"false,true,true", "true,false,false"})
+    void theWordsOfASourceThatIsNotToBeHeardGiveValuesAndAreNotStoodBy(boolean live, boolean usable,
+            boolean counted) {
         Sources sources = new Sources(hub, new TopologyCache(topology -> { }));
-        sources.liveness(key -> false);
+        sources.liveness(key -> live);
+        sources.readsFrom(() -> true, player -> usable);
         EventProcessor lapsed = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied, told,
             sources, fullReads::add);
 
@@ -123,6 +132,7 @@ class EventProcessorTest {
         lapsed.handle(AV, event(Fixtures.text("propertyset/propertyset-lastchange.xml")));
 
         assertThat(old).hasSize(1);
+        assertThat(sources.unheard(AV)).isEqualTo(counted);
     }
 
     @Test

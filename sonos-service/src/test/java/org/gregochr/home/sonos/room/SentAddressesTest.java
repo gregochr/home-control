@@ -66,6 +66,8 @@ class SentAddressesTest {
         assertThat(sent.wasFound("a")).isTrue();
         assertThat(sent.titled("a")).isFalse();
         assertThat(sent.onlyTitled("a", null)).isFalse();
+        sent.sent("b", "one");
+        assertThat(sent.wasFound("b")).as("a send is no finding").isFalse();
     }
 
     @Test

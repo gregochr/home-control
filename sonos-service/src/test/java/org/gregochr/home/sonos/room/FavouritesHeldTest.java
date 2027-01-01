@@ -189,4 +189,16 @@ class FavouritesHeldTest {
 
         assertThat(held.current()).isTrue();
     }
+
+    @Test
+    void theAddressIsThatOfTheFavouriteAskedForWhereverItStandsInTheList() {
+        held.loaded(List.of(at("FV:2/1", "x-uri:One"), at("FV:2/2", "x-uri:Two")));
+
+        assertThat(held.uriOf(FavouriteIds.of("FV:2/2"))).contains("x-uri:Two");
+        assertThat(held.uriOf(FavouriteIds.of("FV:2/3"))).isEmpty();
+    }
+
+    private static Favourite at(String id, String uri) {
+        return new Favourite(id, "Invented", FavouriteType.INSTANT_PLAY, uri, "", "", "", null);
+    }
 }

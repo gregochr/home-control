@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.room;
 
+import org.gregochr.home.sonos.device.FavouriteIds;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
@@ -457,5 +458,33 @@ class RoomUnknownTest {
         assertThat(answers).isEmpty();
         assertThat(room(ROOM_1).favourite()).isEqualTo("invented_radio");
         assertThat(unknown()).contains("favourite");
+    }
+
+    /** Followed another in between, what it is loaded with next is not its first word. */
+    @Test
+    void whatAPlayerLoadsAfterFollowingAnotherWasNotFoundLoaded() {
+        states.favouritesLoaded(List.of());
+        sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE, null));
+        sonos.report(1, playing("x-rincon:" + FakeIds.PLAYER_2, SourceKind.MEMBER, null));
+
+        sonos.report(1, playing(STATION, SourceKind.RADIO, null));
+
+        assertThat(unknown()).isEmpty();
+    }
+
+    /** A room on a relay's address is on the favourite's own, so what is sent there changes what it says at once. */
+    @Test
+    void aSendOfAFavouritesOwnAddressIsSaidAtOnceOfTheRoomPlayingItThroughTheRelay() {
+        states.favouritesLoaded(List.of(favourite("FV:1", "Morning")));
+        sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE, null));
+        sonos.report(1, playing("x-rincon-mp3radio://192.0.2.5:8791/radio/" + FavouriteIds.of("FV:1")
+            + "-0123456789abcdef", SourceKind.RADIO, null));
+        assertThat(unknown()).doesNotContain("streamTitle");
+
+        states.sending(STATION, "Morning");
+
+        assertThat(unknown()).contains("streamTitle");
     }
 }

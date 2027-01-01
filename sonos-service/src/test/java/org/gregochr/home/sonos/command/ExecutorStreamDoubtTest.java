@@ -1,16 +1,16 @@
 package org.gregochr.home.sonos.command;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.media.MusicItem;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.ItemTarget;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.SourceKind;
@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * What this run has sent an address as is only ever added to, so no order of events, plays and moves can make it name
@@ -297,5 +298,19 @@ class ExecutorStreamDoubtTest {
 
     private static StreamSpec radio(String title) {
         return new StreamSpec(StreamUrls.target("http://h.example.com/" + title, title), null, null);
+    }
+
+    /** An item is sent too, so a player whose first word is its address has not found it there. */
+    @Test
+    void aPlayerWhoseFirstWordIsAnItemThisRunSentHasNotFoundIt() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            ItemSpec item = new ItemSpec(new ItemTarget(new MusicItem(MusicItem.Provider.APPLE_MUSIC,
+                MusicItem.Type.PLAYLIST, "pl.00000000000000000000000000000000"), "Dinner"), null, null);
+            assertThat(rig.run(1, item)).isEqualTo(new Outcome.Succeeded(false, null));
+
+            rig.sonos.report(1, playing(item.uri()));
+
+            assertThat(reported(rig, 1).unknown().names()).doesNotContain("streamTitle");
+        }
     }
 }

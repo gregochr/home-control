@@ -68,6 +68,12 @@ public final class LossSpeaker {
         return post(speaker, port, EventService.RENDERING_CONTROL, "uuid:FAKE-SID-1", seq, body.length(), body);
     }
 
+    /** An event of the sound, next in order, that cannot be read: only a full read makes up for it. */
+    static int sendsUnreadable(FakeSpeaker speaker, int port, long seq) {
+        String body = lastChange("&lt;&lt;not xml");
+        return post(speaker, port, EventService.RENDERING_CONTROL, "uuid:FAKE-SID-1", seq, body.length(), body);
+    }
+
     /**
      * The first event of each new subscription, which says everything: the next track of the same album, at the
      * volume given.
