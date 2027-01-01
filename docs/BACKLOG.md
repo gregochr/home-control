@@ -237,3 +237,14 @@ SUBSCRIBE.
    change would be heard.
 
 The likely mend: arm the first-event check again when it finds the entry renewing.
+
+## Retries with no speaker to call still double the wait (only with eventing off)
+
+Found by the model; bounded by the sweep, and only with eventing switched off.
+
+1. A read of the grouping or favourites fails, and then no speaker can be called for some minutes (a router restart).
+2. Each retry finds no address, makes no call and doubles the wait all the same, up to the sweep's 5 min.
+3. The speakers return, and the first read of it fails once.
+4. The retry already waiting stands for that failure, so the source stays `unknown` up to 5 min, not a few seconds.
+
+The likely mend: a retry that makes no call does not double the wait.
