@@ -65,6 +65,20 @@ class RelayStationSharingTest {
     }
 
     @Test
+    void anObjectMadeAgainForAStationIsToldItIsTheSameStation() {
+        both();
+        FakeStation first = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);
+        directory.noAudioInTime(StationIds.of(ONE, ONE_URI), first);
+
+        directory.learn(TWO, TWO_URI, new StationAddress("https://stream.example.com/moved"));
+        directory.learn(OTHER, OTHER_URI, ADDRESS);
+
+        assertThat(made).hasSize(3);
+        assertThat(made.get(1).identity).isEqualTo(first.identity).isEqualTo(StationIds.of(ONE, ONE_URI));
+        assertThat(made.get(2).identity).isNotEqualTo(first.identity);
+    }
+
+    @Test
     void aStationLearnedFromOneFavouriteIsOfferedToTheOtherAtItsOwnName() {
         both();
         FakeStation station = learnedFrom(ONE, ONE_URI, Verdict.SUITABLE);

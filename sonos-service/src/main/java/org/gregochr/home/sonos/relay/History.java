@@ -8,7 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** What a station remembers of its joins and listeners. Not thread safe: the station's lock guards it. */
+/** What a station remembers of its joins, listeners and cuts. Not thread safe: the station's lock guards it. */
 final class History {
 
     /** The window failed joins are counted over. */
@@ -18,6 +18,12 @@ final class History {
     private final Deque<Long> failedJoins = new ArrayDeque<>();
     private final Deque<Ending> endings = new ArrayDeque<>();
     private final Map<InetAddress, Long> connected = new HashMap<>();
+    /** The station's open cut. */
+    final CutTracker cuts;
+
+    History(long station, Stations stations) {
+        this.cuts = new CutTracker(station, stations);
+    }
 
     void joinFailed(long now) {
         forgetOldJoins(now);

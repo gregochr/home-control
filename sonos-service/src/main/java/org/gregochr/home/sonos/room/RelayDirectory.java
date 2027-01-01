@@ -305,6 +305,8 @@ public final class RelayDirectory {
             return known.station;
         }
         RelayStation station = stations.apply(address);
+        // So that its cuts are counted with those of any object made for it before.
+        station.identified(identity);
         entries.put(identity, new Entry(favouriteId, favouriteUri, address, station));
         return station;
     }
