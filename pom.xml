@@ -71,7 +71,7 @@
         <!-- The JDK test servers close a response still going after this many seconds, the limit the Sonos NOTIFY
              listener runs with. A module whose fake streams a response for as long as the test needs overrides it. -->
         <test.httpserver.maxRspTime>5</test.httpserver.maxRspTime>
-        <!-- PIT shards (CI runs one per module, hue-service in two and sonos-service in five): the classes to
+        <!-- PIT shards (CI runs one per module, hue-service in two and sonos-service in six): the classes to
              mutate, and four extra exclusions on top of the fixed list below. The defaults leave a plain local run
              exactly as it was: everything is mutated, and the extra patterns match no class. pit.targetClasses takes
              comma-separated globs; each extra exclusion is one glob, as a list item is not split at commas. -->

@@ -206,7 +206,10 @@ in, a refused grouping did not stop: 657 requests in 40 s, about 20 a second, ag
 changing 312 times.
 
 The mend: keep the last anchor's two subscriptions while nobody is usable. It reaches into who the anchor is, and needs a
-test over one speaker with the two answers in that order (`FirstEvents.answerLast` sets that up).
+test over one speaker with the two answers in that order (`FirstEvents.answerLast` sets that up). Tried once, in
+`resync()` alone: the requests stayed in bounds, but with events on the household subscriptions were then never dropped, so
+their loss was not counted (ADR-0045) and `EveryoneBackWithEventsTest` failed. The loss would have to be counted some
+other way, where the speaker is silenced or in `LinkCore`'s wiring.
 
 PR 221 makes it 657 requests in 40 s and steady, against 145 in bursts without it. Holding the two subscriptions stops the loop, but then nothing counts the household lost with events on
 (`SubscriptionManager.drop` does it today): the mend needs `Sources.silenced` to count it there too, and its own review.
