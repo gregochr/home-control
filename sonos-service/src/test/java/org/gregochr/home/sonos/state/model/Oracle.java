@@ -72,6 +72,9 @@ final class Oracle {
         boolean heard;
         /** The latest to arrive was dropped as old: the count alone does not say the latest state was given. */
         boolean passedOver;
+        /** The clocks passed its lease while its first event was still due; and it was then renewed, still silent. */
+        boolean jumpedBeforeItsFirst;
+        boolean unchecked;
         boolean readOk;
         /** The speaker's start the grant was made in: a subscription does not outlive it. */
         long boot;
@@ -338,6 +341,13 @@ final class Oracle {
 
     /** What the table says of a source now. */
     Verdict of(Svc svc, int player) {
+        // docs/BACKLOG.md, "A silent subscription renewed before its first-event check is held as live": until its
+        // first event or the next SUBSCRIBE, either may be said
+        Integer owner = household(svc) ? anchor(svc) : Integer.valueOf(player);
+        Sub sub = owner == null ? null : subs.get(new Key(owner, svc));
+        if (sub != null && sub.unchecked && !sub.heard && !offline.contains(owner) && !refusing.contains(owner)) {
+            return Verdict.either("BACKLOG silent subscription renewed before its first-event check");
+        }
         Verdict live = household(svc) ? liveHousehold(svc) : live(new Key(player, svc));
         Source source = source(svc, player);
         if (live.label() == Label.UNKNOWN) {
@@ -374,6 +384,8 @@ final class Oracle {
                 sub.endBeforeTheJump = sub.leaseEnd;
                 sub.toldMeanwhile = false;
             }
+            sub.jumpedBeforeItsFirst |= !sub.heard
+                && jumpedNanos - sub.grantedAt <= INITIAL_WAIT + Loop.PAST_A_LEASE.toNanos();
             sub.leaseEnd = jumpedNanos - 1;
             // what was stood by before may stay until a probe (Claims); nothing read or heard since vouches
             sub.jumped = true;
@@ -446,6 +458,8 @@ final class Oracle {
         if (late) {
             lose(key, "renewed after the lease's end");
         }
+        // a new SID has its own first-event check
+        sub.unchecked = sub.jumpedBeforeItsFirst && !sub.heard && sid.equals(oldSid);
         if (!sid.equals(oldSid)) {
             sub.sid = sid;
             sub.nextSeq = 0;

@@ -302,6 +302,13 @@ public final class ModelSeams {
             || !((Deque<?>) get(lane, "held")).isEmpty());
     }
 
+    /** Has a subscription renewed now, as its timer or the probe would: for a story that must hold that moment. */
+    public void renewNow(PlayerId player, EventService service) {
+        SubscriptionManager subscriptions = (SubscriptionManager) get(get(link, "eventing"), "subscriptions");
+        Object entry = ((Map<?, ?>) get(get(subscriptions, "book"), "entries")).get(new LinkKey(player, service));
+        subscriptions.renew(new LinkKey(player, service), (Long) get(entry, "generation"));
+    }
+
     /** For reading a fault by hand only, never judged: what the link holds of a speaker's sources. */
     public String sources(PlayerId player) {
         LinkCore core = (LinkCore) get(link, "core");

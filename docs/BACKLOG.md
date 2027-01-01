@@ -223,3 +223,17 @@ refused subscription back, so it needs, with it:
 3. a refused or reset SUBSCRIBE being retried on its own clock;
 4. a speaker that resets everything still going offline (two silent checks), and commands to it still answering 503;
 5. the same for 401 or 403 to one request only: the API is disabled only if no call of a check was answered.
+
+## A silent subscription renewed before its first-event check is held as live
+
+Also on `main`; found by the model. Not an ordinary home: it needs the clocks to jump past a lease within 10 s of a
+SUBSCRIBE.
+
+1. A speaker grants a SUBSCRIBE and sends no first event.
+2. Within 10 s the clocks jump past the lease (the host sleeps).
+3. The renewal runs before the first-event check.
+4. `checkInitial` finds the entry renewing, not active, skips it, and is never armed again.
+5. The renewal is answered, the subscription counts as live and a full read restores: the state is stood by, though no
+   change would be heard.
+
+The likely mend: arm the first-event check again when it finds the entry renewing.
