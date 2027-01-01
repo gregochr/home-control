@@ -22,8 +22,9 @@ import org.gregochr.home.sonos.testing.RawHttp;
  * everything. By default they are sent one at a time, each left to have its effect.
  *
  * <p>Two of them ask for something: the grouping's for the grouping, the favourites' for the favourites. With
- * {@link #answerLast} the speaker's next answer to one of those two is kept back until the events of the same round
- * have had their effect, so it arrives after whatever the other was answered.
+ * {@link #answerLast} the speaker's next answer to one of those two is kept back: its event is sent first, the others
+ * only once the speaker is holding that request, and the answer goes out only once the speaker has had the other
+ * request and nothing but the held one is still running. So it arrives after whatever the other was answered.
  */
 final class FirstEvents {
 
@@ -33,22 +34,23 @@ final class FirstEvents {
 
     private final int port;
     private final Runnable idle;
-    private final BooleanSupplier allButOneIdle;
+    private final BooleanSupplier onlyOneRunning;
     private final Map<FakeSpeaker, Integer> seen = new LinkedHashMap<>();
     private FakeSpeaker held;
     private String heldAction;
     private EventService askingFirst = EventService.ZONE_GROUP_TOPOLOGY;
     private FakeSpeaker.Answer heldAnswer;
+    private int answeredLast;
 
     /**
-     * @param port          where the link takes events
-     * @param idle          waits until nothing the link set going is still running
-     * @param allButOneIdle whether nothing but the one kept-back request is still running
+     * @param port           where the link takes events
+     * @param idle           waits until nothing the link set going is still running
+     * @param onlyOneRunning whether exactly one thing the link set going is still running
      */
-    FirstEvents(int port, Runnable idle, BooleanSupplier allButOneIdle) {
+    FirstEvents(int port, Runnable idle, BooleanSupplier onlyOneRunning) {
         this.port = port;
         this.idle = idle;
-        this.allButOneIdle = allButOneIdle;
+        this.onlyOneRunning = onlyOneRunning;
     }
 
     /** Sends the events of this speaker's subscriptions too. */
@@ -67,6 +69,11 @@ final class FirstEvents {
         askingFirst = "Browse".equals(action) ? EventService.CONTENT_DIRECTORY : EventService.ZONE_GROUP_TOPOLOGY;
     }
 
+    /** In how many rounds the kept-back answer went out after the other request had been made and dealt with. */
+    int answeredLast() {
+        return answeredLast;
+    }
+
     /** Sends the event of every subscription granted since the last, and of those they lead to, up to a limit. */
     void deliver(int endless) {
         for (List<FakeSpeaker.Recorded> round = granted(); !round.isEmpty() && requests() <= endless;
@@ -77,15 +84,50 @@ final class FirstEvents {
                     idle.run();
                 });
             } else {
-                CountDownLatch gate = held.gate();
-                held.once(heldAction, new FakeSpeaker.Held(gate, heldAnswer));
-                round.forEach(this::send);
-                Eventually.await("all but the kept-back answer",
-                    () -> allButOneIdle.getAsBoolean() || requests() > endless);
-                gate.countDown();
-                idle.run();
+                sendKeepingOneBack(round, endless);
             }
         }
+    }
+
+    private void sendKeepingOneBack(List<FakeSpeaker.Recorded> round, int endless) {
+        String other = "Browse".equals(heldAction) ? "GetZoneGroupState" : "Browse";
+        CountDownLatch gate = held.gate();
+        long keptBack = asked(heldAction);
+        long others = asked(other);
+        held.once(heldAction, new FakeSpeaker.Held(gate, heldAnswer));
+        // the round is sorted: the event that asks for what is kept back comes first, if the round has it
+        FakeSpeaker.Recorded first = round.getFirst();
+        boolean has = first.path().equals(GenaClient.path(askingFirst));
+        boolean holding = has && send(first) == 200;
+        if (holding) {
+            Eventually.await("the request to be kept back",
+                () -> asked(heldAction) > keptBack || requests() > endless);
+        }
+        boolean otherAsks = sendAll(has ? round.subList(1, round.size()) : round);
+        if (holding && otherAsks) {
+            Eventually.await("the other request to be made and dealt with",
+                () -> asked(other) > others && onlyOneRunning.getAsBoolean() || requests() > endless);
+            answeredLast++;
+        }
+        gate.countDown();
+        idle.run();
+    }
+
+    /** Sends each event, and says whether the link took one that has it ask for the grouping or the favourites. */
+    private boolean sendAll(List<FakeSpeaker.Recorded> events) {
+        boolean asks = false;
+        for (FakeSpeaker.Recorded event : events) {
+            boolean taken = send(event) == 200;
+            asks |= taken && (event.path().equals(GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY))
+                || event.path().equals(GenaClient.path(EventService.CONTENT_DIRECTORY)));
+        }
+        return asks;
+    }
+
+    private long asked(String action) {
+        return held.requests().stream()
+            .filter(request -> request.soapAction() != null && request.soapAction().endsWith("#" + action + "\""))
+            .count();
     }
 
     int requests() {
@@ -105,7 +147,8 @@ final class FirstEvents {
         return granted;
     }
 
-    private void send(FakeSpeaker.Recorded subscribed) {
+    /** Sends a subscription's first event and returns what the link answered. */
+    private int send(FakeSpeaker.Recorded subscribed) {
         EventService service = List.of(EventService.values()).stream()
             .filter(candidate -> subscribed.path().equals(GenaClient.path(candidate))).findFirst().orElseThrow();
         String body = Fixtures.text("propertyset/propertyset-" + BODIES.get(service) + ".xml").strip();
@@ -118,6 +161,7 @@ final class FirstEvents {
                 + body).status();
             // 412: the link has given the subscription up already, as it may before a real speaker's event arrives
             assertThat(status).isIn(200, 412);
+            return status;
         }
     }
 }

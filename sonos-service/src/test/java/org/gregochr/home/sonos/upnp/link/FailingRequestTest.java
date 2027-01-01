@@ -41,6 +41,9 @@ import org.junit.jupiter.params.provider.CsvSource;
  *
  * <p>Not here, because it is not bounded: one speaker alone that answers 401 to its grouping or to its favourites,
  * with the other of the two answered after the refusal (ADR-0043, docs/BACKLOG.md).
+ *
+ * <p>The {@code @Timeout} is a hang guard on the whole test, not a wait for anything: time here is the manual clock's
+ * and every real wait inside is {@link TestPatience}'s, so it is not patience and PIT does not shorten it.
  */
 @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class FailingRequestTest {
@@ -100,6 +103,7 @@ class FailingRequestTest {
         takeOfflineAndBack(action);
 
         assertThat(asked(60)).isLessThan(150);
+        assertThat(events.answeredLast()).as("rounds with the other's answer after the reset").isPositive();
     }
 
     /** Two speakers: the anchor moves to the other, and the one that refuses is asked nothing more of the kind. */
@@ -109,15 +113,28 @@ class FailingRequestTest {
         startHealthy();
         FakeSpeaker second = joins();
         speaker.always(action, how.equals("reset") ? new FakeSpeaker.Reset() : new FakeSpeaker.Answer(401, ""));
-        answerTheOtherLast(action);
+        long before = askedOfTheFirst(action);
 
-        takeOfflineAndBack(action);
+        // what a command's own call would do: the anchor is asked
+        if ("Browse".equals(action)) {
+            link.transport().favourites(later());
+        } else {
+            link.transport().readTopology(FakeIds.player(1), later());
+        }
         asked(10);
+        long refused = askedOfTheFirst(action);
 
+        assertThat(refused).as("the anchor was asked, and failed").isGreaterThan(before);
         assertThat(asked(60)).isLessThan(150);
+        assertThat(askedOfTheFirst(action)).isEqualTo(refused);
         assertThat(second.requests()).as("the other speaker has taken the grouping over")
             .anyMatch(request -> "SUBSCRIBE".equals(request.method()) && request.path()
                 .equals(GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY)));
+    }
+
+    private long askedOfTheFirst(String action) {
+        return speaker.requests().stream().filter(request -> request.soapAction() != null
+            && request.soapAction().endsWith("#" + action + "\"")).count();
     }
 
     @Test
@@ -234,7 +251,7 @@ class FailingRequestTest {
         link.transport().addListener(new FavouritesCache(counted, link.transport()::favourites, ticker,
             TestPatience.NETWORK, favourites -> { }));
         link.start();
-        events = new FirstEvents(link.eventPort(), this::idle, () -> running.get() <= 1);
+        events = new FirstEvents(link.eventPort(), this::idle, () -> running.get() == 1);
         events.of(speaker);
         asked(30);
     }
