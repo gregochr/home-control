@@ -112,6 +112,7 @@ final class Media {
                 emptyUntil.put(player, oracle.time());
             }
             oracle.originLost.remove(player);
+            oracle.reads.originEither.remove(player);
         }
     }
 }

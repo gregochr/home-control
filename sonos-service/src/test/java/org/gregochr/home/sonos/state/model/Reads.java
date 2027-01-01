@@ -18,6 +18,12 @@ final class Reads {
     private final LongClock now;
     private final List<Waiting> waiting = new ArrayList<>();
     private final Set<Integer> namedWhileUnusable = new java.util.HashSet<>();
+    /**
+     * Whose queue was named by an event that was still waiting as the player became usable: the service vouches for
+     * the name if it is applied after that and does not if before, and which is the order of two steps of one moment.
+     * Either, until a usable player names it or it is lost again.
+     */
+    final Set<Integer> originEither = new java.util.HashSet<>();
 
     Reads(Oracle oracle, LongClock now) {
         this.oracle = oracle;
@@ -271,7 +277,7 @@ final class Reads {
         // the event that gave it is still to be applied
         if (oracle.players.usable(player) && namedWhileUnusable.remove(player)
                 && oracle.eventsWaiting.test(new Oracle.Key(player, Oracle.Svc.AV))) {
-            oracle.originLost.remove(player);
+            originEither.add(player);
         }
         if (oracle.players.usable(player) && waiting.stream().anyMatch(read -> read.player() == player)) {
             List<Waiting> mine = waiting.stream().filter(read -> read.player() == player).toList();

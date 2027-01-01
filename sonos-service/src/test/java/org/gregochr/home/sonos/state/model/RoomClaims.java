@@ -106,6 +106,9 @@ final class RoomClaims {
     private Verdict media(int c, String uri, Verdict shared) {
         boolean unsaid = uri == null || queue(uri) && (!run.oracle.originHeard.containsKey(c)
             || run.oracle.originLost.contains(c));
+        if (queue(uri) && run.oracle.reads.originEither.contains(c)) {
+            return shared.and(Verdict.either("a queue named just as its player became usable"));
+        }
         return shared.and(unsaid ? Verdict.UNKNOWN : Verdict.KNOWN);
     }
 

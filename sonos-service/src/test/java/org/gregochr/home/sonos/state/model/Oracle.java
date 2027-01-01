@@ -259,6 +259,7 @@ final class Oracle {
         lose(source(key.svc(), key.player()), why);
         if (key.svc() == Svc.AV) {
             originLost.add(key.player());
+            reads.originEither.remove(key.player());
         }
     }
 
