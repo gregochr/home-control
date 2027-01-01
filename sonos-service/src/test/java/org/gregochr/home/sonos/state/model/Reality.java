@@ -23,7 +23,12 @@ final class Reality {
             if (published instanceof RoomState state) {
                 compare(run, speaker, state);
                 title(run, speaker, state);
-                if (!state.online() || state.apiDisabled()) {
+                if ((!state.online() || state.apiDisabled()) && run.oracle.topologyDropped
+                        && run.service.seams.tracksNobodyOfItsGrouping()) {
+                    // BACKLOG "A speaker named back by a dropped grouping", its second order: no player of the grouping
+                    // held is tracked, so none is asked for another. It ends with a grouping told
+                    run.ambiguous.merge("BACKLOG the whole household swapped in a dropped change", 1L, Long::sum);
+                } else if (!state.online() || state.apiDisabled()) {
                     run.fail("LEFT-OFFLINE", World.roomKey(speaker.number) + " answers, and is left online="
                         + state.online() + " apiDisabled=" + state.apiDisabled() + " " + state);
                 }

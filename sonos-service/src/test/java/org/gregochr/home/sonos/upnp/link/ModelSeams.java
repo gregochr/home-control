@@ -73,6 +73,14 @@ public final class ModelSeams {
         return ((PlayerHealth) get(get(link, "core"), "health")).tracks(player);
     }
 
+    /** Whether health was told of none of the players in the grouping the link holds. */
+    public boolean tracksNobodyOfItsGrouping() {
+        LinkCore core = (LinkCore) get(link, "core");
+        TopologyCache cache = (TopologyCache) get(core, "cache");
+        return cache.current().map(topology -> topology.players().stream().noneMatch(player -> tracks(player.id())))
+            .orElse(false);
+    }
+
     /** Tells of every call the listener hub's queue drops, as it is dropped and ahead of what the hub does. */
     public void observeDrops(Runnable drop) {
         Object queue = get(get(get(link, "core"), "hub"), "queue");
