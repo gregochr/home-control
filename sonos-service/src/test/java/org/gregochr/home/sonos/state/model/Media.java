@@ -54,6 +54,10 @@ final class Media {
         }
     }
 
+    boolean ownPlay(int player, String uri, String title) {
+        return uri.equals(lastOk.get(player)) && Set.of(title == null ? "" : title).equals(sent.get(uri));
+    }
+
     boolean sentAndNotFound(String uri) {
         return sent.containsKey(uri) && !found.contains(uri);
     }

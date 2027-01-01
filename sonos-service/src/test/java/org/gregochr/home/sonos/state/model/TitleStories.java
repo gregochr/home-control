@@ -61,6 +61,37 @@ class TitleStories {
         assertThat(run.fault).isNull();
     }
 
+    /**
+     * "An address this run had noted as sent before that word is not found by it": a speaker that answers only after
+     * this run sent the address to another leaves that other's title stood by.
+     */
+    @Test
+    void aFirstWordAfterTheAddressWasSentDoesNotFindIt() {
+        boolean[] set = {false};
+        Run run = Run.story(1, where -> {
+            if (!set[0]) {
+                set[0] = true;
+                World.Speaker late = Run.starting.world().speaker(2);
+                late.playedUri = World.PLAYED;
+                late.media = World.Media.HTTP_STREAM;
+                late.mode = World.Mode.REFUSED;
+            }
+        }, ran -> {
+            ran.pass(40, false);
+            ran.play(1, World.PLAYED);
+            ran.world().log("story: the speaker that was loaded with it all along answers");
+            ran.world().speaker(2).mode = World.Mode.OK;
+            ran.pass(700, false);
+        });
+        assertThat(run.fault).isNull();
+        assertThat(((RoomState) run.published("rooms/" + World.roomKey(1))).streamTitle()).isEqualTo("Played here");
+        assertThat(unknownOf(run, 1)).doesNotContain("streamTitle");
+    }
+
+    private static List<String> unknownOf(Run run, int player) {
+        return ((RoomState) run.published("rooms/" + World.roomKey(player))).unknown().names();
+    }
+
     private interface Then {
         void on(Run run);
     }

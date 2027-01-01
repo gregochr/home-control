@@ -58,6 +58,14 @@ final class Reality {
             run.ambiguous.merge("truth: ADR exception, an earlier run's, sent before its first word", 1L, Long::sum);
             return;
         }
+        // "a title is stood by only for the coordinator's own play of an address sent under that one title": one that
+        // somebody else starts there again later is not told apart from it
+        if (leader.loadedTitle == null
+                && run.oracle.media.ownPlay(leader.number, run.world.uri(leader), state.streamTitle())) {
+            run.ambiguous.merge("truth: ADR exception, the coordinator's own play's address started again by another",
+                1L, Long::sum);
+            return;
+        }
         run.fail("WRONG-AS-KNOWN streamTitle", World.roomKey(speaker.number) + ".streamTitle is said "
             + state.streamTitle() + " and what is loaded is " + leader.loadedTitle);
     }

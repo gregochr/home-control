@@ -116,8 +116,12 @@ final class Steps {
     private void atTheApp(Script.Kind kind, World.Speaker speaker, int value) {
         switch (kind) {
             case APP_MEDIA -> {
-                speaker.media = World.Media.values()[value % World.Media.values().length];
-                speaker.loadedTitle = null;
+                World.Media next = World.Media.values()[value % World.Media.values().length];
+                // what is loaded again at the same address is what was there: nothing tells them apart
+                if (next != speaker.media) {
+                    speaker.media = next;
+                    speaker.loadedTitle = null;
+                }
                 speaker.playing = true;
                 run.world.changed(speaker, Oracle.Svc.AV, true);
             }
