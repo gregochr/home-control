@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.DeviceStatus;
@@ -33,6 +34,8 @@ final class LinkCore {
     final Sources sources;
     private final FullReads fullReads;
     private final ReadAgain again;
+    /** Whether a player's return has a full read waiting, which is then on its way. */
+    private Predicate<PlayerId> returning = player -> false;
     final HouseholdReads householdReads;
 
     LinkCore(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, Executor executor,
@@ -60,7 +63,17 @@ final class LinkCore {
             settings.timings().callTimeout(), again);
         sources.asks(reads::request);
         sources.asksSoon(again::soon);
-        this.householdReads = new HouseholdReads(sources, again::waiting, reads::request);
+        this.householdReads = new HouseholdReads(sources, this::putOff, reads::request);
+    }
+
+    /** Where a return's waiting read is asked about; called once, before the link starts. */
+    void returnsAwaited(Predicate<PlayerId> awaited) {
+        returning = awaited;
+    }
+
+    /** Whether a read of the source is to be made later: as a retry, or as its player's return. */
+    private boolean putOff(LinkKey key) {
+        return again.waiting(key) || returning.test(key.player());
     }
 
     /**
@@ -68,7 +81,7 @@ final class LinkCore {
      * report stands by goes by a lease's end too, which only the clocks say: a clock put back is published by this.
      */
     void askForWhatIsLeft() {
-        sources.askForWhatIsLeft(key -> again.waiting(key) || reads.busy(key));
+        sources.askForWhatIsLeft(key -> putOff(key) || reads.busy(key));
         hub.reportAgain();
     }
 
