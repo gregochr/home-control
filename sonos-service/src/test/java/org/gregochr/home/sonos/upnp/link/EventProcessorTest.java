@@ -135,6 +135,36 @@ class EventProcessorTest {
         assertThat(sources.unheard(AV)).isEqualTo(counted);
     }
 
+    /**
+     * The subscription ended and the loss is counted already, with this event received since: nothing counts it again,
+     * and what the event names is still not stood by.
+     */
+    @Test
+    void anEventUnderAnEndedSubscriptionIsOldWordsThoughItsLossIsCountedAlready() {
+        Sources sources = new Sources(hub, new TopologyCache(topology -> { }));
+        sources.liveness(key -> false);
+        sources.readsFrom(() -> true, player -> true);
+        sources.lost(AV);
+        EventProcessor lapsed = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied, told,
+            sources, fullReads::add);
+        List<PlayerReport> old = new ArrayList<>();
+        hub.add(new DeviceListener() {
+            @Override
+            public void topologyChanged(Topology topology) {
+            }
+
+            @Override
+            public void oldPlayerReport(PlayerId player, PlayerReport report) {
+                old.add(report);
+            }
+        });
+
+        lapsed.handle(AV, new Lane.Event("uuid:FAKE-SID-1", 1,
+            event(Fixtures.text("propertyset/propertyset-lastchange.xml")).body(), sources.losses(AV)));
+
+        assertThat(old).hasSize(1);
+    }
+
     @Test
     void anEventWithNoLastChangeDoesNothing() {
         processor.handle(AV, event(propertySet("Other", "x")));

@@ -96,4 +96,18 @@ class SourcesAsksTest {
 
         assertThat(asked).containsExactly(key(EventService.ZONE_GROUP_TOPOLOGY));
     }
+
+    /** A look can find them lost with the last speaker just gone: asking then would be asking nobody. */
+    @Test
+    void theNetAsksForNothingOfTheHouseholdsWhileNobodyIsLeft() {
+        sources.anchor(() -> Optional.of(FakeIds.player(1)));
+        sources.asks(asked::add);
+        sources.lost(key(EventService.ZONE_GROUP_TOPOLOGY));
+        asked.clear();
+        sources.readsFrom(() -> false, player -> false);
+
+        sources.askForWhatIsLeft(key -> false);
+
+        assertThat(asked).isEmpty();
+    }
 }

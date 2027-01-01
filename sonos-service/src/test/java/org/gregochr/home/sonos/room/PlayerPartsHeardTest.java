@@ -8,6 +8,7 @@ import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -72,6 +73,17 @@ class PlayerPartsHeardTest {
         assertThat(lost.merge(loaded(QUEUE, null)).heard().originLost()).isTrue();
         assertThat(lost.merge(loaded(QUEUE, STATION)).heard().originLost()).isFalse();
         assertThat(PlayerParts.EMPTY.merge(loaded(QUEUE, null)).heard().originLost()).isFalse();
+    }
+
+    /** A member's address names its leader, not media: it is not kept among the addresses found loaded. */
+    @Test
+    void thatAPlayerFollowsAnotherIsNoAddressFoundLoaded() {
+        HeardPlayers players = new HeardPlayers(uri -> uri);
+        String joined = "x-rincon:RINCON_00000000000201400";
+
+        players.reported(FakeIds.player(1), loaded(joined, null));
+
+        assertThat(players.sent().wasFound(MediaUris.key(joined))).isFalse();
     }
 
     @Test
