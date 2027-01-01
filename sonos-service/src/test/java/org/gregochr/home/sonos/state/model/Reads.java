@@ -90,6 +90,18 @@ final class Reads {
         return sub != null && sub.readOk && oracle.live(key).label() == Oracle.Label.KNOWN;
     }
 
+    /**
+     * docs/BACKLOG.md: "A full read is discarded only if an event was applied while it ran". One that has only arrived
+     * is applied after the read's answer, which is taken.
+     */
+    private void overtaken(Oracle.Read read, Oracle.Source source) {
+        if (!appliedDuring(read) && oracle.eventsWaiting.test(read.key)) {
+            olderOnTop(read, source);
+        } else {
+            doubtWhileLost(source, "read overtaken by an event");
+        }
+    }
+
     /** The one order: the event arrived before the read began, and still waits to be applied as the read ends. */
     private boolean olderEventOverRead(Oracle.Read read) {
         return !Oracle.household(read.key.svc()) && oracle.eventsWaiting.test(read.key)
@@ -101,13 +113,7 @@ final class Reads {
         oracle.arrivedUnderAnEndedLease(read.key);
         if (!Oracle.household(read.key.svc())
                 && oracle.delivered.getOrDefault(read.key, 0L) != read.delivered) {
-            // docs/BACKLOG.md: "A full read is discarded only if an event was applied while it ran". One that has
-            // only arrived is applied after the read's answer, which is taken
-            if (!appliedDuring(read) && oracle.eventsWaiting.test(read.key)) {
-                olderOnTop(read, source);
-            } else {
-                doubtWhileLost(source, "read overtaken by an event");
-            }
+            overtaken(read, source);
             return;
         }
         if (appliedDuring(read)) {
