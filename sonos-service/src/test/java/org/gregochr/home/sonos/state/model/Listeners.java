@@ -10,6 +10,8 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
@@ -93,9 +95,14 @@ final class Listeners {
                 }
                 if (method.getName().equals("topologyChanged")) {
                     run.heardGrouping = ((Topology) args[0]).readSeq();
-                    run.oracle.toldPlayers = ((Topology) args[0]).players().stream()
-                        .map(player -> Wiring.number(player.id())).collect(java.util.stream.Collectors.toSet());
+                    told(run, (Topology) args[0]);
                     topologyTold(run);
+                }
+                for (int i = 1; args != null && i < args.length; i++) {
+                    if (args[i] instanceof PlayerReport report) {
+                        run.oracle.media.told(Wiring.number((PlayerId) args[0]), report.avTransportUri(),
+                            report.enqueuedUri());
+                    }
                 }
                 run.hook("heard " + method.getName());
                 return null;
@@ -114,5 +121,19 @@ final class Listeners {
         if (run.world.listReadSent > run.droppedAt) {
             run.oracle.topologyDropped = false;
         }
+    }
+
+    /**
+     * The listeners are told a grouping. One a player was in and this is not has it forgotten and its sources lost
+     * here, as late as that is: "a player that had left the topology" is lost until read again.
+     */
+    private static void told(Run run, Topology topology) {
+        java.util.Set<Integer> named = topology.players().stream()
+            .map(player -> Wiring.number(player.id())).collect(java.util.stream.Collectors.toSet());
+        run.oracle.toldPlayers.stream().filter(p -> !named.contains(p)).sorted().forEach(p -> {
+            run.oracle.lose(new Oracle.Key(p, Oracle.Svc.AV), "left in a grouping only now told");
+            run.oracle.lose(new Oracle.Key(p, Oracle.Svc.RC), "left in a grouping only now told");
+        });
+        run.oracle.toldPlayers = named;
     }
 }

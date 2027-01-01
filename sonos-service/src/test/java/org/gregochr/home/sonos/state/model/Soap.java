@@ -85,22 +85,29 @@ final class Soap {
     /** A play of this service's: the load is taken before the call that is to time out does so. */
     private FakeHttp.Answer played(World.Speaker s, String action) {
         world.log(action + " " + s.number + " " + s.play);
-        if (!s.present || s.mode != World.Mode.OK) {
+        World.Mode mode = s.present ? s.mode : World.Mode.REFUSED;
+        if (mode != World.Mode.OK) {
+            world.called(s.number, mode);
             throw World.fail(new ConnectException("refused"));
         }
         boolean set = action.equals("SetAVTransportURI");
         // a refusal takes nothing
         if (s.play == World.Play.REFUSED) {
+            world.called(s.number, mode);
             return new FakeHttp.Answer(500, Map.of(), "");
         }
         if (set) {
             s.media = World.Media.HTTP_STREAM;
             s.playedUri = s.asked;
+            s.loadedTitle = s.askedTitle;
+            s.loadedRun = world.serviceRun;
             world.changed(s, Oracle.Svc.AV, true);
         }
         if (set && s.play == World.Play.SET_TIMED_OUT_THOUGH_TAKEN || !set && s.play == World.Play.PLAY_TIMED_OUT) {
+            world.called(s.number, World.Mode.SILENT);
             throw World.fail(new HttpTimeoutException("silent"));
         }
+        world.called(s.number, mode);
         return World.ok(SoapAnswers.response(action, "AVTransport", ""));
     }
 

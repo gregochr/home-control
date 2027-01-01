@@ -117,6 +117,7 @@ final class Steps {
         switch (kind) {
             case APP_MEDIA -> {
                 speaker.media = World.Media.values()[value % World.Media.values().length];
+                speaker.loadedTitle = null;
                 speaker.playing = true;
                 run.world.changed(speaker, Oracle.Svc.AV, true);
             }

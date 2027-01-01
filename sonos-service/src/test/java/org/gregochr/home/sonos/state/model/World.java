@@ -82,6 +82,11 @@ final class World {
         Media media;
         /** A stream loaded by a play of this service, over {@link #media}. */
         String playedUri;
+        /** The title the speaker's load really has: this service's own play's, none where anyone else loaded it. */
+        String loadedTitle;
+        /** Which run of the service gave that title. */
+        int loadedRun;
+        String askedTitle;
         /** The address the play under way asks for. */
         String asked = PLAYED;
         Play play = Play.OK;
@@ -108,7 +113,11 @@ final class World {
     private final Loop loop;
     private final Thread thread = Thread.currentThread();
     /** A second favourite at the station's own address. */
+    /** How many times the service has been started afresh. */
+    int serviceRun;
     boolean twinFavourite;
+    /** Whether the last list a browse answered with had the twin. */
+    boolean answeredTwin;
     boolean secondFavourite = true;
     Served served;
     int sids;

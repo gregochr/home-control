@@ -75,6 +75,7 @@ final class Run {
         this.interleaved = interleaved;
         this.oracle = new Oracle(loop::nanos);
         this.world = new World(loop, oracle, this, seed);
+        oracle.answeredTwin = () -> world.answeredTwin;
         this.judge = new Judge(this);
         this.steps = new Steps(this);
         world.logging = logging;
@@ -155,7 +156,9 @@ final class Run {
         loop.kill();
         oracle = null;
         Oracle fresh = new Oracle(loop::nanos);
+        fresh.answeredTwin = () -> world.answeredTwin;
         oracle = fresh;
+        world.serviceRun++;
         world.restarted(fresh);
         judge.restarted();
         Wiring.start(this);
@@ -241,6 +244,7 @@ final class Run {
 
     void play(int player, String stream, String title) {
         world.speaker(player).asked = stream;
+        world.speaker(player).askedTitle = title;
         oracle.media.playSent(stream, title);
         service.states.sending(stream, title);
         CallResult<Void> result = service.link.transport().playStream(Wiring.id(player),

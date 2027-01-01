@@ -46,7 +46,13 @@ final class HomeClaims {
             expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
             expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
         }
-        expected.put("eventsSilent", eventsSilent());
+        Oracle.Verdict silent = eventsSilent();
+        // until the grouping's listeners are told who left, the link still holds their subscriptions, silent ones too
+        if (oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))
+                && silent.label() == Oracle.Label.UNKNOWN) {
+            silent = Oracle.Verdict.either("subscriptions of players a dropped change had left out may be held still");
+        }
+        expected.put("eventsSilent", silent);
         expected.put("relay", Oracle.Verdict.UNKNOWN);
         claims.expect(state, "household/home", expected);
     }

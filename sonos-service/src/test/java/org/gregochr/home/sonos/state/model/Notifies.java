@@ -33,7 +33,6 @@ final class Notifies {
     void notified(Oracle.Key key, String token, String sid, long seq, World.Event event) {
         Oracle.Sub sub = oracle.subs.get(key);
         if (sub == null || !sub.token.equals(token) || !sub.sid.equals(sid)) {
-            untaken(key, event);
             early.computeIfAbsent(sid, s -> new ArrayList<>()).add(() -> notified(key, token, sid, seq, event));
             return;
         }
@@ -58,12 +57,6 @@ final class Notifies {
             if (seq == 0) {
                 firstEvent(key);
             }
-        }
-    }
-
-    private void untaken(Oracle.Key key, World.Event event) {
-        if (key.svc() == Oracle.Svc.AV && event.uri() != null) {
-            oracle.media.saidElsewhere(key.player(), event.uri());
         }
     }
 
@@ -97,7 +90,7 @@ final class Notifies {
             return;
         }
         if (event.uri() != null) {
-            oracle.media.heard(key.player(), event.uri(), event.enqueued());
+            oracle.media.heard(key.player(), event.uri());
         }
         if (event.enqueued() != null) {
             oracle.reads.namedWhileUnusable(key.player());

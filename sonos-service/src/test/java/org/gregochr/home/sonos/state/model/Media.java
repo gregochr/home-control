@@ -13,11 +13,8 @@ final class Media {
     private final Map<String, Set<String>> sent = new HashMap<>();
     /** The addresses loaded at a player's first word, not sent before it. Only ever added to. */
     private final Set<String> found = new HashSet<>();
-    /** The same, of a word the model did not take and the service may have. */
-    private final Set<String> maybeFound = new HashSet<>();
     /** Who has said what it is loaded with; a member's word of whom it follows is not such a word. */
     private final Set<Integer> spoken = new HashSet<>();
-    private final Set<Integer> maybeSpoken = new HashSet<>();
     /** The address of the last play to each player that answered Ok. */
     private final Map<Integer, String> lastOk = new HashMap<>();
 
@@ -37,15 +34,28 @@ final class Media {
         lastOk.put(player, uri);
     }
 
+    /** What a report or a read taken by the model says a player is loaded with. */
+    void heard(int player, String uri) {
+        oracle.heardUri.put(player, uri);
+    }
+
     /**
      * ADR-0045: an address loaded at any player's first word about what it is loaded with is found, unless this run
-     * had sent it, to anybody, before that word; once found its title stays unknown.
+     * had sent it, to anybody, before that word; once found its title stays unknown. A player's words are those the
+     * service's listeners are told: which of the speaker's it got, and in what order, no rule says. A queue's address
+     * is its source, and "a queue whose source is said only later was seen first".
      */
-    void heard(int player, String uri, String enqueued) {
-        if (!uri.startsWith("x-rincon:") && spoken.add(player) && !sent.containsKey(uri)) {
-            (maybeSpoken.contains(player) ? maybeFound : found).add(uri);
+    void told(int player, String uri, String enqueued) {
+        if (uri != null && !uri.startsWith("x-rincon:") && spoken.add(player)) {
+            String loaded = uri.startsWith("x-rincon-queue:") ? enqueued : uri;
+            if (loaded != null && !sent.containsKey(loaded)) {
+                found.add(loaded);
+            }
         }
-        oracle.heardUri.put(player, uri);
+    }
+
+    boolean sentAndNotFound(String uri) {
+        return sent.containsKey(uri) && !found.contains(uri);
     }
 
     /**
@@ -58,39 +68,13 @@ final class Media {
         if (found.contains(uri) || titles.size() > 1 || titles.size() == 1 && !uri.equals(lastOk.get(player))) {
             return Oracle.Verdict.UNKNOWN;
         }
-        return maybeFound.contains(uri)
-            ? Oracle.Verdict.either("an event the model did not take may have been a player's first word")
-            : Oracle.Verdict.KNOWN;
-    }
-
-    /**
-     * An event the model does not take, of a subscription it holds no longer, may still be applied by the service,
-     * and so be the first word it hears of the player.
-     */
-    void saidElsewhere(int player, String uri) {
-        mayHaveSaid(player, uri);
-    }
-
-    /** A read said another address and an older event went on top of it (docs/BACKLOG.md). */
-    void olderOnTop(int player, String uri) {
-        if (uri != null) {
-            mayHaveSaid(player, uri);
-        }
-    }
-
-    private void mayHaveSaid(int player, String uri) {
-        if (!uri.startsWith("x-rincon:") && !spoken.contains(player)) {
-            maybeSpoken.add(player);
-            if (!sent.containsKey(uri)) {
-                maybeFound.add(uri);
-            }
-        }
+        return Oracle.Verdict.KNOWN;
     }
 
     /** What an event or a read says a player is loaded with. */
     void loaded(int player, World.Event event) {
         if (event.uri() != null) {
-            heard(player, event.uri(), event.enqueued());
+            heard(player, event.uri());
         }
         if (event.enqueued() != null) {
             oracle.originHeard.put(player, event.enqueued());

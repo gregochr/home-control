@@ -143,6 +143,9 @@ final class Oracle {
      */
     final Set<Integer> originRaced = new java.util.HashSet<>();
     boolean favouritesRead;
+    java.util.function.BooleanSupplier answeredTwin = () -> false;
+    /** Whether the list held, the last a browse answered with, has two favourites at the station. */
+    boolean twinHeld;
     /**
      * A full queue has dropped a change of the grouping, and none has been told since the queue could hold one again.
      * The link's own book of who is in the household hears it from that queue, so it may count players that have left.
@@ -494,5 +497,4 @@ final class Oracle {
             subs.remove(key);
         }
     }
-
 }

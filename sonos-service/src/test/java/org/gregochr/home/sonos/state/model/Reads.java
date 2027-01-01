@@ -56,6 +56,10 @@ final class Reads {
             + " offline=" + oracle.offline + (Oracle.household(read.key.svc()) ? " asked=p" + read.key.player()
                 + " anchor=p" + oracle.anchor(read.key.svc()) : ""));
         if (ok) {
+            if (read.key.svc() == Oracle.Svc.CD) {
+                // a list is shown whatever is known of its source
+                oracle.twinHeld = oracle.answeredTwin.getAsBoolean();
+            }
             source.seenAt = Math.max(source.seenAt, read.startStamp);
             answered(read, source, said);
         } else {
@@ -106,7 +110,7 @@ final class Reads {
             return;
         }
         if (olderEventOverRead(read)) {
-            olderOnTop(read, source, said);
+            olderOnTop(read, source);
             return;
         }
         if (read.key.svc() == Oracle.Svc.AV) {
@@ -131,14 +135,11 @@ final class Reads {
      * same, begun after whatever was lost; the older event may show a gap the model counted on arrival, so for a
      * while either may be said.
      */
-    private void olderOnTop(Oracle.Read read, Oracle.Source source, World.Event said) {
+    private void olderOnTop(Oracle.Read read, Oracle.Source source) {
         boolean wasLost = !source.heard();
         restoreBySubscription(read, source);
         if (wasLost) {
             doubt(source, BACKLOG_APPLIED_NOT_ARRIVED);
-        }
-        if (said != null && read.key.svc() == Oracle.Svc.AV) {
-            oracle.media.olderOnTop(read.key.player(), said.uri());
         }
     }
 

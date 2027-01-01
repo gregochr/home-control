@@ -21,6 +21,7 @@ final class Reality {
                 World.roomKey(speaker.number))));
             if (published instanceof RoomState state) {
                 compare(run, speaker, state);
+                title(run, speaker, state);
             }
         }
     }
@@ -34,6 +35,31 @@ final class Reality {
                     + said.get(member) + " and the speaker has " + value);
             }
         });
+    }
+
+    /**
+     * A title said as known, none included, is the true one of what the coordinator is loaded with, or one of the
+     * exceptions ADR-0045 names, which are counted.
+     */
+    private static void title(Run run, World.Speaker speaker, RoomState state) {
+        World.Speaker leader = run.world.speaker(speaker.leader);
+        boolean stream = leader.media == World.Media.HTTP_STREAM || leader.media == World.Media.RADIO_FAV;
+        if (!stream || state.unknown() != null && state.unknown().names().contains("streamTitle")) {
+            return;
+        }
+        if (Objects.equals(leader.loadedTitle, state.streamTitle())) {
+            run.ambiguous.merge("truth: title said and true" + (leader.loadedTitle == null ? ", none" : ""),
+                1L, Long::sum);
+            return;
+        }
+        // "one loaded by an earlier run, on a player whose first word comes after this run has sent it elsewhere"
+        if (state.streamTitle() == null && leader.loadedRun < run.world.serviceRun
+                && run.oracle.media.sentAndNotFound(run.world.uri(leader))) {
+            run.ambiguous.merge("truth: ADR exception, an earlier run's, sent before its first word", 1L, Long::sum);
+            return;
+        }
+        run.fail("WRONG-AS-KNOWN streamTitle", World.roomKey(speaker.number) + ".streamTitle is said "
+            + state.streamTitle() + " and what is loaded is " + leader.loadedTitle);
     }
 
     private static Map<String, Object> real(World world, World.Speaker speaker) {

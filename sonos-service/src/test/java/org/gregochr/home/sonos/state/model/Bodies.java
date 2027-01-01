@@ -59,6 +59,7 @@ final class Bodies {
         if (world.secondFavourite) {
             didl.append(favourite(2, "Playlist Two", World.CONTAINER));
         }
+        world.answeredTwin = world.twinFavourite;
         if (world.twinFavourite) {
             didl.append(favourite(3, "Radio Twin", World.RADIO));
         }
