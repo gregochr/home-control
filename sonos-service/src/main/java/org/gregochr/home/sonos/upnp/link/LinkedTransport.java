@@ -45,6 +45,7 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
     private volatile Predicate<Object> countedLost = source -> false;
     private volatile Consumer<PlayerId> beforeAGrouping = from -> { };
     private volatile Consumer<PlayerId> failedGrouping = from -> { };
+    private volatile Consumer<PlayerId> answeredGrouping = from -> { };
 
     LinkedTransport(SonosCalls calls, PlayerHealth health, TopologyCache cache, ListenerHub hub,
                     Consumer<LinkKey> refresh, Runnable topologyTrigger, Supplier<Optional<PlayerId>> anchor,
@@ -79,6 +80,11 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
         this.failedGrouping = look;
     }
 
+    /** Says what to do when any read of the grouping is answered, whoever made it, on that reader's thread. */
+    void looksAtAnAnsweredGrouping(Consumer<PlayerId> look) {
+        this.answeredGrouping = look;
+    }
+
     /** The read a command makes. The link's own reads take a number and see to their failures themselves. */
     @Override
     public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
@@ -105,6 +111,8 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
         CallResult<Topology> result = tracked(from, () -> calls.readTopology(from, deadline));
         if (result instanceof CallResult.Ok<Topology> ok) {
             Topology numbered = ok.value().withReadSeq(seq);
+            // ahead of the publish, which may ask for a read: a failure of that one is the first since this answer
+            answeredGrouping.accept(from);
             // again, ahead of the publish: what was live as the call was made may not be by now
             beforeAGrouping.accept(from);
             cache.offer(numbered);

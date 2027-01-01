@@ -87,8 +87,8 @@ final class FullReads {
     private void readTopology(LinkKey key, Deadline deadline, boolean certain, long losses) {
         if (!transport.addressable(key.player())) {
             // its player has left, so no call would be made and nothing is learnt: the anchor is asked in its place
-            if (!sources.askedOfTheAnchor(key)) {
-                failed(key);
+            if (!sources.askedOfTheAnchor(key) && unread(key)) {
+                again.notMade(key);
             }
             return;
         }
@@ -98,18 +98,21 @@ final class FullReads {
             failed(key);
             return;
         }
-        again.answered(key);
         // looked at once the answer is noted: a player that goes from here on is a loss counted since the read began
         if (certain && sources.live(key) && sources.mayBeHeard()) {
             sources.topologyRead(key, losses, before);
         }
     }
 
-    /** A source that is lost though its subscription is live has only a read to restore it. */
     private void failed(LinkKey key) {
-        if (sources.unheard(key) && sources.live(key)) {
+        if (unread(key)) {
             again.failed(key);
         }
+    }
+
+    /** A source that is lost though its subscription is live has only a read to restore it. */
+    private boolean unread(LinkKey key) {
+        return sources.unheard(key) && sources.live(key);
     }
 
     /** A read restores only if the source was certain all the way through: else it gives values and no more. */

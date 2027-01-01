@@ -70,6 +70,15 @@ final class ReadAgain {
         ask(key, wait);
     }
 
+    /** No call could be made, for want of an address: it is asked again after the same wait, which no failure grew. */
+    void notMade(LinkKey key) {
+        Duration wait;
+        synchronized (this) {
+            wait = waits.getOrDefault(Sources.source(key), shortest);
+        }
+        ask(key, wait);
+    }
+
     /** Whether a read of the source is already waiting to be made. */
     synchronized boolean waiting(LinkKey key) {
         return waiting.containsKey(Sources.source(key));

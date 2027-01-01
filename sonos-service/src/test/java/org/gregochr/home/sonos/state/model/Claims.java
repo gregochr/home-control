@@ -295,27 +295,7 @@ final class Claims {
             return null;
         }
         boolean named = said == null || unknownOf(said).contains(member);
-        String late = named ? run.oracle.overdue(svc, player) : null;
-        if (late != null && Oracle.household(svc) && grownWait(svc)) {
-            run.ambiguous.merge("BACKLOG the wait for a failed read is not started over", 1L, Long::sum);
-            return null;
-        }
-        return late;
-    }
-
-    /**
-     * BACKLOG "The wait for a failed read is not started over": after a time with nobody to ask, the retry still to
-     * come was set to wait longer than the failures counted here make it. It ends with that retry, a sweep at most.
-     */
-    private boolean grownWait(Oracle.Svc svc) {
-        Oracle.Source source = run.oracle.source(svc, 1);
-        long now = run.loop.nanos();
-        long table = Math.min(Bound.SWEEP, Oracle.SECOND << Math.min(Math.max(source.failures, 1) - 1, 9));
-        EventService service = svc == Oracle.Svc.ZGT
-            ? EventService.ZONE_GROUP_TOPOLOGY : EventService.CONTENT_DIRECTORY;
-        return run.oracle.players.somebodySince() > source.restoredNanos
-            && now - Math.max(source.lostNanos, source.lastReadNanos) <= Bound.SWEEP + 6 * Oracle.SECOND
-            && run.service.seams.pendingWait(service, now, callTimeoutNanos()) > table;
+        return named ? run.oracle.overdue(svc, player) : null;
     }
 
     private void unknownAfterSettle(World.Speaker speaker) {
