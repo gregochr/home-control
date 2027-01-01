@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.room;
 
+import org.gregochr.home.sonos.device.FavouriteIds;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
@@ -142,7 +143,8 @@ class RoomUnknownTest {
         assertThat(unknown()).isEmpty();
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
 
-        assertThat(unknown()).as("it had stopped everywhere, so this start was seen").isEmpty();
+        assertThat(unknown()).as("once found, always in doubt: no order of events is relied on")
+            .containsExactly("streamTitle");
     }
 
     /** This run saw something else loaded first, so it knows it did not start the stream: it has no title. */
@@ -158,6 +160,32 @@ class RoomUnknownTest {
 
         assertThat(unknown()).isEmpty();
         assertThat(room(ROOM_1).streamTitle()).isNull();
+    }
+
+    /** An entry left out for want of a key is still a favourite at that address, and may be the one playing. */
+    @Test
+    void aTwinThatHasNoKeyStillSharesTheAddress() {
+        states.favouritesLoaded(List.of(favourite("FV:1", "Morning"), favourite("FV:2", "???")));
+        sonos.report(1, sound());
+
+        sonos.report(1, playing(STATION, SourceKind.RADIO, null));
+
+        assertThat(unknown()).contains("favourite");
+        assertThat(room(ROOM_1).favourite()).isEqualTo("morning");
+    }
+
+    /** That a member follows another says nothing of what is loaded, so what it takes over is its first word. */
+    @Test
+    void aStreamAMemberTakesOverIsItsFirstWordOfWhatIsLoaded() {
+        states.favouritesLoaded(List.of());
+        sonos.publish(Topologies.grouped(2, 1, 2));
+        sonos.report(2, sound());
+        sonos.report(2, playing("x-rincon:" + FakeIds.PLAYER_1, SourceKind.MEMBER, null));
+        sonos.publish(Topologies.of(3, 1, 2));
+
+        sonos.report(2, playing(STATION, SourceKind.RADIO, null));
+
+        assertThat(room(ROOM_2).unknown().names()).containsExactly("streamTitle");
     }
 
     @Test
@@ -279,14 +307,14 @@ class RoomUnknownTest {
     }
 
     @Test
-    void whatThisRunPlayedItKnowsEvenIfItWasThereBefore() {
+    void whatWasThereBeforeStaysInDoubtThoughThisRunHasPlayedItSince() {
         states.favouritesLoaded(List.of());
         sonos.report(1, sound());
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
 
         states.playedStream(FakeIds.player(1), "A title", STATION);
 
-        assertThat(unknown()).isEmpty();
+        assertThat(unknown()).containsExactly("streamTitle");
         assertThat(room(ROOM_1).streamTitle()).isEqualTo("A title");
     }
 
@@ -302,7 +330,7 @@ class RoomUnknownTest {
     }
 
     @Test
-    void twoFavouritesForOneStationThatWasThereBeforeAreUnknownNotNone() {
+    void twoFavouritesForOneStationAreUnknownWhoeverPlayedOne() {
         states.favouritesLoaded(List.of(favourite("FV:1", "Morning"), favourite("FV:2", "Evening")));
         sonos.report(1, sound());
         sonos.report(1, playing(STATION, SourceKind.RADIO, null));
@@ -310,7 +338,7 @@ class RoomUnknownTest {
 
         states.playedFavourite(FakeIds.player(1), "evening", STATION);
 
-        assertThat(unknown()).isEmpty();
+        assertThat(unknown()).containsExactly("favourite", "streamTitle");
         assertThat(room(ROOM_1).favourite()).isEqualTo("evening");
     }
 
@@ -430,5 +458,33 @@ class RoomUnknownTest {
         assertThat(answers).isEmpty();
         assertThat(room(ROOM_1).favourite()).isEqualTo("invented_radio");
         assertThat(unknown()).contains("favourite");
+    }
+
+    /** Followed another in between, what it is loaded with next is not its first word. */
+    @Test
+    void whatAPlayerLoadsAfterFollowingAnotherWasNotFoundLoaded() {
+        states.favouritesLoaded(List.of());
+        sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE, null));
+        sonos.report(1, playing("x-rincon:" + FakeIds.PLAYER_2, SourceKind.MEMBER, null));
+
+        sonos.report(1, playing(STATION, SourceKind.RADIO, null));
+
+        assertThat(unknown()).isEmpty();
+    }
+
+    /** A room on a relay's address is on the favourite's own, so what is sent there changes what it says at once. */
+    @Test
+    void aSendOfAFavouritesOwnAddressIsSaidAtOnceOfTheRoomPlayingItThroughTheRelay() {
+        states.favouritesLoaded(List.of(favourite("FV:1", "Morning")));
+        sonos.report(1, sound());
+        sonos.report(1, playing("", SourceKind.NONE, null));
+        sonos.report(1, playing("x-rincon-mp3radio://192.0.2.5:8791/radio/" + FavouriteIds.of("FV:1")
+            + "-0123456789abcdef", SourceKind.RADIO, null));
+        assertThat(unknown()).doesNotContain("streamTitle");
+
+        states.sending(STATION, "Morning");
+
+        assertThat(unknown()).contains("streamTitle");
     }
 }

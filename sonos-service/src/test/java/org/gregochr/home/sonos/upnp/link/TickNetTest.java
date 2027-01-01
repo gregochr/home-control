@@ -216,4 +216,35 @@ class TickNetTest {
                 || request.soapAction() != null && request.soapAction().endsWith("#" + action + "\""))
             .count();
     }
+
+    /** A read that is on its way is not asked for again: the tick would have the speaker read a second time. */
+    @Test
+    void aSourceWhoseReadIsStillOnItsWayAtATickIsReadOnce() {
+        heardAndAnsweredAlike();
+        long before = requests("GetOutputFixed");
+        assertThat(LossSpeaker.sendsUnreadable(rig.speaker, rig.link.eventPort(), 1)).isEqualTo(200);
+        Eventually.await("the event to be handed over", rig.link::listenerIdle);
+        // of what applying the event sets going, the first tells the listeners and the second is the read
+        rig.gate.holdAfter(1);
+        rig.gate.drain();
+        rig.gate.assertHeld(1);
+        rig.advance(PAST_A_TICK);
+        assertThat(requests("GetOutputFixed")).isEqualTo(before);
+
+        rig.gate.runNext();
+
+        assertThat(requests("GetOutputFixed")).isEqualTo(before + 1);
+    }
+
+    /** What a browse is told of the count it began with: a list counted lost since is not to be stood by. */
+    @Test
+    void aBrowseBegunBeforeTheListWasLastCountedLostIsNotToBeStoodBy() {
+        heard();
+        long since = rig.link.favouritesLosses();
+        askedUnderALapse(() -> rig.favourites.request());
+        assertThat(rig.link.favouritesLosses()).isGreaterThan(since);
+
+        assertThat(rig.link.favouritesHeard(since)).isFalse();
+        assertThat(rig.link.favouritesHeard(rig.link.favouritesLosses())).isTrue();
+    }
 }

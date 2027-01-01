@@ -65,6 +65,8 @@ final class ReloadRunner {
         try {
             // From here its end is certain to be told, however long its waits and calls take.
             spec.done().started();
+            // Noted before the locks and the checks: a load that is not answered may have been taken.
+            states.sending(spec.favourite().uri(), null);
             Attempt attempt = locks.underTopologyRead(run.lockDeadline(),
                 () -> locks.underCoordinator(spec.coordinator(), run.lockDeadline(), () -> attempt(run, spec, done)));
             done.accept(attempt.result());

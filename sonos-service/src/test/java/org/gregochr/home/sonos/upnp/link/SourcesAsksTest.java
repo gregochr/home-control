@@ -71,4 +71,29 @@ class SourcesAsksTest {
 
         assertThat(asked).isEmpty();
     }
+
+    /** A player's own source needs that player; the grouping and the favourites need anybody at all. */
+    @Test
+    void theHouseholdsSourcesAreAskedForWhileAnybodyIsLeftAndAPlayersOnlyWhileItIs() {
+        sources.readsFrom(() -> true, player -> false);
+
+        sources.lostIfHeard(key(EventService.AV_TRANSPORT));
+        sources.lostIfHeard(key(EventService.ZONE_GROUP_TOPOLOGY));
+
+        assertThat(asked).containsExactly(key(EventService.ZONE_GROUP_TOPOLOGY));
+    }
+
+    @Test
+    void theNetAsksForTheHouseholdsSourcesWhileAnybodyIsLeftAndForAPlayersOnlyWhileItIs() {
+        sources.anchor(() -> Optional.of(FakeIds.player(1)));
+        sources.asks(asked::add);
+        sources.lost(key(EventService.AV_TRANSPORT));
+        sources.lost(key(EventService.ZONE_GROUP_TOPOLOGY));
+        asked.clear();
+        sources.readsFrom(() -> true, player -> false);
+
+        sources.askForWhatIsLeft(key -> false);
+
+        assertThat(asked).containsExactly(key(EventService.ZONE_GROUP_TOPOLOGY));
+    }
 }

@@ -85,6 +85,21 @@ public final class FavouriteRouting {
     }
 
     /**
+     * The address a favourite plays from once loaded: its route's own (one with no {@code res} is queued through a
+     * synthesised container address), else its raw {@code res}.
+     *
+     * @param favourite the favourite
+     * @return the address, or null if it has none
+     */
+    public static String loadedUri(Favourite favourite) {
+        return switch (of(favourite)) {
+            case Route.Direct direct -> direct.uri();
+            case Route.Queued queued -> queued.uri();
+            case Route.None _ -> favourite.uri();
+        };
+    }
+
+    /**
      * The provisional route for a favourite with no {@code res} (spike C3): a container of a music service goes
      * through the queue as {@code x-rincon-cpcontainer:<item id of its metadata>}, with its metadata. Hardware check
      * 11 confirms or replaces it.

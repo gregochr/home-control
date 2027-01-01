@@ -110,6 +110,21 @@ class CommandGroupingReadTest {
     }
 
     @Test
+    void aCommandsReadThatIsAnsweredSaysNothingAndAsksNoMore() {
+        int anchor = rig.numbers.get(0);
+        int other = rig.numbers.get(1);
+        long asked = rig.groupingAsks(anchor);
+
+        assertThat(read(other)).isInstanceOf(CallResult.Ok.class);
+        rig.pass(Duration.ZERO);
+
+        assertThat(rig.named()).isEmpty();
+        assertThat(rig.household).isEmpty();
+        rig.pass(Duration.ofSeconds(30));
+        assertThat(rig.groupingAsks(anchor)).isEqualTo(asked);
+    }
+
+    @Test
     void aReadThatWasNeverMadeSaysNothing() {
         long asked = rig.groupingAsks(rig.numbers.get(0));
 

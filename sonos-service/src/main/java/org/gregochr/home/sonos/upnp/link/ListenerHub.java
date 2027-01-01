@@ -207,12 +207,12 @@ final class ListenerHub implements DeviceListener {
         return named;
     }
 
-    /** Whether a loss of this source is flagged and not yet taken in. It takes no lock. */
     /** Has the listeners report what they hold: what has not changed is not published again. */
     void reportAgain() {
         dispatch(DeviceListener::lossesTakenIn);
     }
 
+    /** Whether a loss of this source is flagged and not yet taken in. It takes no lock. */
     boolean untold(Object source) {
         return untold.contains(source);
     }
