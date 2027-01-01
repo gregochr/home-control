@@ -177,6 +177,13 @@ final class HueOracle {
 
     /** At the settled end every member a state stands by is what the bridge really has. */
     void agrees(Map<String, Object> said, Map<String, Object> truth) {
+        // the bridge is healthy by now: what it has is published, and as there
+        truth.keySet().forEach(resource -> {
+            Record state = (Record) said.get(resource);
+            if (state == null || Boolean.TRUE.equals(component(state, "gone"))) {
+                failNow("LEFT-GONE", resource + " is on the bridge, and is left " + state);
+            }
+        });
         int compared = 0;
         for (Map.Entry<String, Object> entry : said.entrySet()) {
             Record state = (Record) entry.getValue();

@@ -7,8 +7,8 @@ import java.util.function.LongSupplier;
 
 
 /**
- * The reference model, written from the table of ADR-0045 (and the planning rulings of 2026-12-29), not from the
- * code. It is fed only with what happens at the network and in the world, and answers, for a member of a resource,
+ * The reference model, written from ADR-0045 (its table, its bullets and the planning rulings of 2026-12-29) and
+ * docs/BACKLOG.md; a few rules follow what the link is seen to do around them, each saying so. It is fed only with what happens at the network and in the world, and answers, for a member of a resource,
  * whether it must be known, must be unknown, or whether the table allows either.
  */
 final class Oracle {

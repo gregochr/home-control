@@ -229,7 +229,8 @@ final class Claims {
                 late.add(overdue(Oracle.Svc.RC, speaker.number, "rooms/" + World.roomKey(speaker.number), "volume"));
             }
         }
-        late.add(overdue(Oracle.Svc.ZGT, 1, "rooms/" + World.roomKey(1), "coordinator"));
+        // the grouping by a member that hangs on it alone, whichever players there are
+        late.add(overdue(Oracle.Svc.ZGT, 1, "household/home", "playersFound"));
         late.add(overdue(Oracle.Svc.CD, 1, "household/home", "unresolved"));
         late.stream().filter(java.util.Objects::nonNull).findFirst().ifPresent(
             what -> run.fail("OVERDUE " + what.substring(0, what.indexOf(' ')).replaceAll("\\d", ""), what));
