@@ -211,9 +211,6 @@ test over one speaker with the two answers in that order (`FirstEvents.answerLas
 their loss was not counted (ADR-0045) and `EveryoneBackWithEventsTest` failed. The loss would have to be counted some
 other way, where the speaker is silenced or in `LinkCore`'s wiring.
 
-PR 221 makes it 657 requests in 40 s and steady, against 145 in bursts without it. Holding the two subscriptions stops the loop, but then nothing counts the household lost with events on
-(`SubscriptionManager.drop` does it today): the mend needs `Sources.silenced` to count it there too, and its own review.
-
 ## A speaker that fails one request still goes offline and back (only if it is ever seen)
 Not seen at home. A speaker that resets one request, and answers the rest, is marked offline by it and online again by
 the next answer. How often a return has it read is bounded (ADR-0043), but `online` still changes, up to twice in 10 s.
