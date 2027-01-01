@@ -62,7 +62,11 @@ final class ChangedValues implements DeviceReports {
         stoodBy(wrong, unknown, grouping, "coordinator", "members");
         stoodBy(wrong, unknown, playing, "playback", "source", "track", "item", "streamTitle", "art", "favourite");
         // the list is what names it: nothing loaded needs none
-        if (now.favourite() != null) {
+        // "no favourite" needs none where the report has nothing loaded, or a queue was filled from nothing. The
+        // report's own source says the first: what arrived may not be applied yet
+        boolean blank = "none".equals(now.source())
+            || "queue".equals(now.source()) && "".equals(run.oracle.originHeard.get(c));
+        if (now.favourite() != null || !blank) {
             stoodBy(wrong, unknown, household(EventService.CONTENT_DIRECTORY), "favourite");
         }
         said("rooms/" + key, wrong, now);

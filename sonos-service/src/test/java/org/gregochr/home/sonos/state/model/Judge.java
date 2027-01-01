@@ -229,9 +229,11 @@ final class Judge {
     private static boolean agrees(World.Calls how, PlayerStatus status) {
         boolean offline = status.reachable().said() && !status.reachable().value();
         boolean refusing = status.refuses().said() && status.refuses().value();
-        return how == World.Calls.ANSWERED
-            ? status.reachable().said() && status.reachable().value() && !refusing
-            : offline || refusing;
+        return switch (how) {
+            case ANSWERED -> status.reachable().said() && status.reachable().value() && !refusing;
+            case FAILED -> offline;
+            case DISABLED -> refusing;
+        };
     }
 
     static Object component(Record record, RecordComponent component) {

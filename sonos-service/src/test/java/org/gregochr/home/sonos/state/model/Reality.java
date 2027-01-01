@@ -19,11 +19,54 @@ final class Reality {
         for (World.Speaker speaker : run.world.speakers) {
             Object published = run.service.reports.latest().get(SonosKinds.room(ResourceKey.of(
                 World.roomKey(speaker.number))));
+            // every speaker is present, listed and answering by now: each has a room, online and not refusing
             if (published instanceof RoomState state) {
                 compare(run, speaker, state);
                 title(run, speaker, state);
+                if (!state.online() || state.apiDisabled()) {
+                    run.fail("LEFT-OFFLINE", World.roomKey(speaker.number) + " answers, and is left online="
+                        + state.online() + " apiDisabled=" + state.apiDisabled() + " " + state);
+                }
+            } else {
+                run.fail("LEFT-GONE", World.roomKey(speaker.number) + " answers, and is left " + published);
             }
         }
+    }
+
+    /**
+     * The same at a quiet point, for what cannot be excused: a member the table calls known, whose player is answering
+     * and whose every NOTIFY of that source has been delivered, is what the speaker has. The settled end heals
+     * everything and tells it again first, which would hide a value left stale until then.
+     */
+    static void atAQuietPoint(Run run, int p, int c, RoomState state, Map<String, Oracle.Verdict> expected) {
+        World.Speaker speaker = run.world.speaker(p);
+        Map<String, Object> said = said(state);
+        List<String> unknown = state.unknown() == null ? List.of() : state.unknown().names();
+        real(run.world, speaker).forEach((member, value) -> {
+            Oracle.Key source = switch (member) {
+                case "volume", "muted", "fixedVolume" -> new Oracle.Key(p, Oracle.Svc.RC);
+                case "playback", "source" -> new Oracle.Key(c, Oracle.Svc.AV);
+                default -> null;
+            };
+            if (source == null || source.svc() == Oracle.Svc.AV && speaker.leader != c
+                    || expected.get(member) != Oracle.Verdict.KNOWN || unknown.contains(member)
+                    || !caughtUp(run, source)) {
+                return;
+            }
+            run.ambiguous.merge("truth: compared at a quiet point", 1L, Long::sum);
+            if (!Objects.equals(value, said.get(member))) {
+                run.fail("STALE-AS-KNOWN " + member, World.roomKey(p) + "." + member + " is " + said.get(member)
+                    + " and the speaker has " + value + ", with every NOTIFY of " + source + " delivered");
+            }
+        });
+    }
+
+    private static boolean caughtUp(Run run, Oracle.Key source) {
+        World.Speaker speaker = run.world.speaker(source.player());
+        Oracle.Sub sub = run.oracle.subs.get(source);
+        return sub != null && speaker.present && speaker.mode == World.Mode.OK
+            && !run.oracle.eventsWaiting.test(source)
+            && speaker.subs.stream().anyMatch(s -> s.sid.equals(sub.sid) && s.seq == sub.nextSeq);
     }
 
     private static void compare(Run run, World.Speaker speaker, RoomState state) {

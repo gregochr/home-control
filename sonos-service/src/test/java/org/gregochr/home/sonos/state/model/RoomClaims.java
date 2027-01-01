@@ -58,6 +58,7 @@ final class RoomClaims {
             SHARED.forEach(member -> expected.put(member, Oracle.Verdict.UNKNOWN));
         }
         claims.expect(state, "rooms/" + World.roomKey(p), expected);
+        Reality.atAQuietPoint(run, p, c, state, expected);
     }
 
     private static int leader(int p, RoomState state) {
@@ -105,9 +106,6 @@ final class RoomClaims {
     private Oracle.Verdict media(int c, String uri, Oracle.Verdict shared) {
         boolean unsaid = uri == null || queue(uri) && (!run.oracle.originHeard.containsKey(c)
             || run.oracle.originLost.contains(c));
-        if (queue(uri) && run.oracle.originRaced.contains(c)) {
-            return shared.and(Oracle.Verdict.either("queue named as its player became usable"));
-        }
         return shared.and(unsaid ? Oracle.Verdict.UNKNOWN : Oracle.Verdict.KNOWN);
     }
 

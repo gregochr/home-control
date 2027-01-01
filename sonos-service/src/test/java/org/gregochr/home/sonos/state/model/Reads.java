@@ -252,7 +252,6 @@ final class Reads {
             }
         });
         waiting.clear();
-        namedWhileUnusable.stream().filter(oracle.players::usable).forEach(oracle.originRaced::add);
         // a lane holds its events while a full read of the player is out: those are not yet applied
         namedWhileUnusable.removeIf(player -> oracle.players.usable(player)
             || oracle.source(Oracle.Svc.AV, player).inFlight == 0 && !oracle.offline.contains(player));
@@ -260,6 +259,12 @@ final class Reads {
 
     /** A player has become usable: what waited for that is restored. */
     void restoreWaiting(int player) {
+        // a queue named by a player that was not usable: the status changes at once, so the name counts exactly when
+        // the event that gave it is still to be applied
+        if (oracle.players.usable(player) && namedWhileUnusable.remove(player)
+                && oracle.eventsWaiting.test(new Oracle.Key(player, Oracle.Svc.AV))) {
+            oracle.originLost.remove(player);
+        }
         if (oracle.players.usable(player) && waiting.stream().anyMatch(read -> read.player() == player)) {
             List<Waiting> mine = waiting.stream().filter(read -> read.player() == player).toList();
             waiting.removeAll(mine);

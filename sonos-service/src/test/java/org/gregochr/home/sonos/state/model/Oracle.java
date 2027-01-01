@@ -137,11 +137,6 @@ final class Oracle {
     final Map<Integer, String> heardUri = new HashMap<>();
     final Map<Integer, String> originHeard = new HashMap<>();
     final Set<Integer> originLost = new java.util.HashSet<>();
-    /**
-     * A NOTIFY named the queue's source while its player was not usable, and the player was usable once the NOTIFY had
-     * been dealt with: the table asks "as an event is applied", which falls between the two and is not seen here.
-     */
-    final Set<Integer> originRaced = new java.util.HashSet<>();
     boolean favouritesRead;
     java.util.function.BooleanSupplier answeredTwin = () -> false;
     /** Whether the list held, the last a browse answered with, has two favourites at the station. */
@@ -273,7 +268,6 @@ final class Oracle {
         lose(source(key.svc(), key.player()), why);
         if (key.svc() == Svc.AV) {
             originLost.add(key.player());
-            originRaced.remove(key.player());
         }
     }
 

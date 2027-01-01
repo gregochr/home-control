@@ -83,7 +83,6 @@ final class Media {
         if (event.enqueued() != null) {
             oracle.originHeard.put(player, event.enqueued());
             oracle.originLost.remove(player);
-            oracle.originRaced.remove(player);
         }
     }
 }

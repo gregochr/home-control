@@ -145,7 +145,6 @@ final class Players {
             }
         }
         oracle.originLost.add(player);
-        oracle.originRaced.remove(player);
     }
 
     /** The player is no longer in the household's topology: "asleep or gone". */
@@ -156,7 +155,6 @@ final class Players {
         oracle.lose(oracle.source(Oracle.Svc.AV, player), "player gone");
         oracle.lose(oracle.source(Oracle.Svc.RC, player), "player gone");
         oracle.originLost.add(player);
-        oracle.originRaced.remove(player);
         oracle.contacted.remove(player);
         oracle.apiAnswered.remove(player);
         oracle.offline.remove(player);
