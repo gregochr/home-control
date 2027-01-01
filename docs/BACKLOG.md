@@ -272,5 +272,10 @@ The test that shows it: `HubDropStories` (sonos-service).
 
 A second order of the same, found by the long run (2027-01-01): the dropped publication swaps the whole household, so
 every speaker health tracks has left it and every speaker it names is new to health. Then nothing need be silent: the
-speaker health knows answers, so no search is made, and no speaker of the held grouping may be the anchor, so the
-grouping and the favourites stay `unknown` until a restart. It takes every speaker to change at once.
+speaker health knows still answers, so no search is made, and no speaker of the held grouping may be the anchor, so the
+grouping is never read again. **It lasts until a restart**, and the grouping and the favourites stay `unknown`.
+
+`main` is stuck with the old grouping in the same order, and says it as if it were sure (read from its code, not run:
+its tick searches only when no tracked speaker is online, and its sweep and resync read the grouping only from an anchor
+health holds usable). It takes a full queue and every speaker of the household changing at once. The mend above would
+cover it.
