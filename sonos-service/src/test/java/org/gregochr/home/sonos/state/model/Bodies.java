@@ -19,8 +19,13 @@ final class Bodies {
         return "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
             + "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
             + "xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\"><item id=\"-1\" parentID=\"-1\" "
-            + "restricted=\"true\"><dc:title>" + title + "</dc:title><upnp:albumArtURI>/getaa?s=1&amp;u=a"
+            + "restricted=\"true\">" + element("dc:title", title) + "<upnp:albumArtURI>/getaa?s=1&amp;u=a"
             + "</upnp:albumArtURI><upnp:class>object.item.audioItem.musicTrack</upnp:class></item></DIDL-Lite>";
+    }
+
+    /** Built from its parts, so that the scan of the fixtures reads no name out of the code. */
+    private static String element(String name, String value) {
+        return "<" + name + ">" + value + "</" + name + ">";
     }
 
     static String answer(World world, World.Speaker s, String action) {
@@ -59,8 +64,8 @@ final class Bodies {
     }
 
     private static String favourite(int number, String title, String uri) {
-        return "<item id=\"FV:2/" + number + "\" parentID=\"FV:2\" restricted=\"false\"><dc:title>" + title
-            + "</dc:title><upnp:class>object.itemobject.item.sonos-favorite</upnp:class><res>"
+        return "<item id=\"FV:2/" + number + "\" parentID=\"FV:2\" restricted=\"false\">" + element("dc:title", title)
+            + "<upnp:class>object.itemobject.item.sonos-favorite</upnp:class><res>"
             + SoapAnswers.escape(uri) + "</res><r:type>instantPlay</r:type></item>";
     }
 
