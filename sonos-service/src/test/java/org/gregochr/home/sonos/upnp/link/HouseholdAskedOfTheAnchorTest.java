@@ -49,7 +49,8 @@ class HouseholdAskedOfTheAnchorTest {
     void theAnchorThatMovedDuringAnotherPlayersTurnIsAskedForTheHousehold() {
         health.onUnusable(sources::silenced);
         hub.add(new LinkReactions(health, cache, new Anchors(), harness.manager, reads::add, player -> { },
-            new HouseholdReads(sources, key -> false, reads::add)));
+            new HouseholdReads(sources, key -> false, reads::add), harness.clock.ticker(), harness.scheduler,
+            Runnable::run));
         Topology both = Topologies.of(1, Map.of(1, harness.address().getPort(), 2, harness.address().getPort()), 1, 2);
         PlayerId first = new Anchors().of(both, id -> true).orElseThrow().id();
         PlayerId other = first.equals(FakeIds.player(1)) ? FakeIds.player(2) : FakeIds.player(1);
@@ -95,13 +96,16 @@ class HouseholdAskedOfTheAnchorTest {
     void anAnchorThatStaysTheAnchorIsStillAskedAtEachChangeOfItsStatus() {
         sources.liveness(key -> true);
         LinkReactions reactions = new LinkReactions(health, cache, new Anchors(), harness.manager, reads::add,
-            player -> { }, new HouseholdReads(sources, key -> false, reads::add));
+            player -> { }, new HouseholdReads(sources, key -> false, reads::add), harness.clock.ticker(),
+            harness.scheduler, Runnable::run);
         cache.offer(Topologies.of(1, Map.of(1, harness.address().getPort()), 1));
         PlayerId anchor = FakeIds.player(1);
         health.track(anchor);
         health.reachable(anchor, health.mark(anchor));
         reactions.statusChanged(anchor);
         reads.clear();
+        // a return's reads are spaced (ADR-0043); past the spacing they are made at once
+        harness.clock.advance(ReturnReads.SPACING);
 
         reactions.statusChanged(anchor);
 
@@ -116,7 +120,8 @@ class HouseholdAskedOfTheAnchorTest {
             sources.liveness(key -> true);
         }
         LinkReactions reactions = new LinkReactions(health, cache, new Anchors(), harness.manager, reads::add,
-            player -> { }, new HouseholdReads(sources, key -> false, reads::add));
+            player -> { }, new HouseholdReads(sources, key -> false, reads::add), harness.clock.ticker(),
+            harness.scheduler, Runnable::run);
         Topology alone = Topologies.of(1, Map.of(1, harness.address().getPort()), 1);
         cache.offer(alone);
         PlayerId anchor = FakeIds.player(1);
@@ -132,6 +137,7 @@ class HouseholdAskedOfTheAnchorTest {
         reads.clear();
         sources.lost(zones);
         sources.lost(favourites);
+        harness.clock.advance(ReturnReads.SPACING);
         reactions.statusChanged(anchor);
         assertThat(reads).contains(zones, favourites).doesNotHaveDuplicates();
 

@@ -198,56 +198,25 @@ still waiting in its lane is applied after the read's answer, so the older value
 old, new, and if the newer change's own event was lost, the old value stands as known until the next event shows the
 gap or a sweep reads. The read should be marked by what has arrived. Also on `main`; found by the model.
 
-## Sonos link: a speaker that fails one action flaps in bursts
+## One speaker alone that refuses its grouping or favourites is asked without pause (only if it is ever seen)
+Not seen at home. It takes a home with a single speaker that answers 401 to one of those two requests, and answers the
+other after the refusal: the household subscriptions are dropped and taken again at once, and their first events ask for
+both again (ADR-0043). A test rig reached its limit of 2,000 requests with no time passing. Timed, with ADR-0045's reads
+in, a refused grouping did not stop: 657 requests in 40 s, about 20 a second, against 13 when healthy, with `online`
+changing 312 times.
 
-**Fix before any release that contains `reported.unknown`.** Found 2026-12-31 while reviewing PR 221. It is a fault of
-the health rules as released (also in `79c7a3cf`), and PR 221's read retries make it worse. It needs a design of its
-own: what a change of a player's status may set off, and how often.
+The mend: keep the last anchor's two subscriptions while nobody is usable. It reaches into who the anchor is, and needs a
+test over one speaker with the two answers in that order (`FirstEvents.answerLast` sets that up).
 
-The cycle: one action fails hard, so the player is offline; the next call of the same read or check answers, so it is
-online again; that change of status asks for the full reads; the action fails again. A burst ends when another answer
-lands between the failing call's start and its failure, since the failure is then only a reason to ask. So a burst dies
-by chance. It is started again by the 10 s checks after a change (each change opens their 2 minute window anew, so by
-the code they need never stop) and, with PR 221, by the retries of a failed read. `online` flaps in the room reports.
+## A speaker that fails one request still goes offline and back (only if it is ever seen)
+Not seen at home. A speaker that resets one request, and answers the rest, is marked offline by it and online again by
+the next answer. How often a return has it read is bounded (ADR-0043), but `online` still changes, up to twice in 10 s.
 
-Measured with the whole link, a real clock and virtual threads over one fake speaker: the failing action reset at once,
-the others answering after 30 ms, 40 s each. A healthy speaker got 21 requests on both.
-
-| Failing action | Requests, PR 221 at `790538a8` / `main` | Changes of `online`, 221 / `main` |
-| --- | --- | --- |
-| GetVolume | 172 / 146 | 23 / 23 |
-| GetTransportInfo | 1146 / 420 (about 120 a second for 5 s) | 243 / 141 |
-| GetMute | 169 / 139 | 23 / 21 |
-| GetOutputFixed | 95 / 35 | 9 / 1 |
-
-Between bursts it is about 15 requests in 10 s, against 3 when healthy. With no timers there is one burst of 14.
-
-Hard failures, the only ones that cycle: a connection refused, no route, and a reset before any answer byte (of a call
-that may be repeated, tried twice). Not hard: an HTTP 500 and other bad statuses, a UPnP fault and a timeout. Not
-tested: 401 or 403 to one action only, which by the code could flip `apiDisabled` the same way. A refused connection
-cannot hit one action only, so in practice this needs a speaker that resets one action. The box's log from 27 December
-shows a speaker going offline nine times and coming back, never enough at once to be such a burst.
-
-## A speaker named back by a dropped grouping
-
-*Found by the random runs of PR 221's reference model, 2026-12-31. `main` has it too.*
-
-sonos-service learns which players to check from the published grouping, and the listener hub drops a publication when
-its queue is full. In this order a speaker is never said to be reachable or offline again, while it does not answer:
-
-1. The household is settled.
-2. A speaker leaves the grouping, and that is heard.
-3. It is named back, and the hub's queue is full for exactly that publication.
-4. Before the next grouping is read, no speaker answers.
-
-The grouping held names it and player health does not, so what its checks find is thrown away and a command for it is
-not refused at once. **This is not only an honest "unknown": a stale value is said as known.** The speaker's room stays
-published as `gone: true, online: false`, as it was last heard, though the grouping names it again; a gone room carries
-no `unknown` list, so a reader of the room alone cannot tell. Only the household says its grouping is not known
-(`playersFound` in its `unknown`). It lasts while a full queue and nobody answering have come together, and heals by
-itself: once the speaker answers, discovery reads the grouping from it and health follows.
-
-It takes a full queue on that one publication and then nobody at all answering. The likely mend: at each tick, have
-health `follow` the held grouping when the two name different players.
-
-The test that shows it: `HubDropStoriesTest` (sonos-service).
+The change looked at and not made: a reset only asks for a check, as a timeout does, and a check with one answer is not
+silent. Review found that it takes away what moves the anchor, what makes a failed read be made again and what brings a
+refused subscription back, so it needs, with it:
+1. the anchor still moving away from a speaker whose grouping cannot be read;
+2. a failed full read being made again, since no change of status would ask for it;
+3. a refused or reset SUBSCRIBE being retried on its own clock;
+4. a speaker that resets everything still going offline (two silent checks), and commands to it still answering 503;
+5. the same for 401 or 403 to one request only: the API is disabled only if no call of a check was answered.

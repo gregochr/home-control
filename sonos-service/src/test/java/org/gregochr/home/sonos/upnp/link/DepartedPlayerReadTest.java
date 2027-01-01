@@ -30,6 +30,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * Leaving the topology counts a player's sources lost (ADR-0045), so that a read begun before it left, and answered
  * after it came back, gives values and makes nothing known.
+ *
+ * <p>The {@code @Timeout} is a hang guard on the whole test, not a wait for anything: every real wait inside is
+ * {@link TestPatience}'s, so it is not patience and PIT does not shorten it.
  */
 @Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class DepartedPlayerReadTest {

@@ -226,3 +226,5 @@ The tests of the rows of the first table:
 - Two or more favourites in the list held that play from one address are never told apart, whoever played one.
 - Also accepted: a favourite edited in the Sonos app to an address this service has sent under a title, whose play is
   not answered before the list is read again, is not noted under its new address.
+- The reads a player's return asks for are at least 10 s apart (ADR-0043), so a second return within 10 s of the first
+  leaves what that player, and as anchor the household, lost in between unknown for up to 10 s longer.
