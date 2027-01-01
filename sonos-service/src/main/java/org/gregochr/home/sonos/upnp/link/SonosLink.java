@@ -34,6 +34,7 @@ public final class SonosLink implements AutoCloseable {
     private final Eventing eventing;
     private final Bootstrap bootstrap;
     private final Recovery recovery;
+    private final LinkReactions reactions;
     private final List<ScheduledHandle> handles = new CopyOnWriteArrayList<>();
     private volatile boolean stopped;
 
@@ -46,8 +47,9 @@ public final class SonosLink implements AutoCloseable {
         this.core = new LinkCore(settings, clocks, executor, policy, this::householdStatus, this::deviceStatus);
         this.eventing = new Eventing(settings, clocks, scheduler, executor, addresses, core.health, core.cache,
             core.hub, core.reads::request, core.applied, core.told);
-        core.hub.add(new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(),
-            core.reads::request, this::probeNew));
+        this.reactions = new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(),
+            core.reads::request, this::probeNew, clocks.ticker(), scheduler, executor);
+        core.hub.add(reactions);
         this.liveness = new LinkLiveness(clocks.ticker(), timings.livenessWindow());
         HouseholdFinder finder = Finders.of(settings, clocks, channel, core.calls, policy, addresses,
             core.health::signOfLife);
@@ -120,6 +122,7 @@ public final class SonosLink implements AutoCloseable {
         stopped = true;
         bootstrap.stop();
         recovery.stop();
+        reactions.stop();
         handles.forEach(ScheduledHandle::cancel);
         handles.clear();
     }

@@ -183,3 +183,25 @@ from hue-service: the event stream, the commands and the ramps cover it.
   Hue has a natural-light scene of its own (not checked recently). If Apple Home becomes a client of these services,
   exactly one thing must own adaptive behaviour per room, or they will fight.
 - Which rooms, the curve's end points, and whether brightness follows too: owner decisions.
+
+## One speaker alone that refuses its grouping or favourites is asked without pause (only if it is ever seen)
+Not seen at home. It takes a home with a single speaker that answers 401 to one of those two requests, and answers the
+other after the refusal: the household subscriptions are dropped and taken again at once, and their first events ask for
+both again (ADR-0043). A test rig reached its limit of 2,000 requests with no time passing; timed, it sent 145 requests in
+40 s against 13 when healthy.
+
+The mend: keep the last anchor's two subscriptions while nobody is usable. It reaches into who the anchor is, and needs a
+test over one speaker with the two answers in that order (`FirstEvents.answerLast` sets that up).
+
+## A speaker that fails one request still goes offline and back (only if it is ever seen)
+Not seen at home. A speaker that resets one request, and answers the rest, is marked offline by it and online again by
+the next answer. How often a return has it read is bounded (ADR-0043), but `online` still changes, up to twice in 10 s.
+
+The change looked at and not made: a reset only asks for a check, as a timeout does, and a check with one answer is not
+silent. Review found that it takes away what moves the anchor, what makes a failed read be made again and what brings a
+refused subscription back, so it needs, with it:
+1. the anchor still moving away from a speaker whose grouping cannot be read;
+2. a failed full read being made again, since no change of status would ask for it;
+3. a refused or reset SUBSCRIBE being retried on its own clock;
+4. a speaker that resets everything still going offline (two silent checks), and commands to it still answering 503;
+5. the same for 401 or 403 to one request only: the API is disabled only if no call of a check was answered.

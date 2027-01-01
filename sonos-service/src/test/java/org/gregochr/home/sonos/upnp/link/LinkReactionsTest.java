@@ -34,7 +34,7 @@ class LinkReactionsTest {
             h.speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
         }
         reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add,
-            probed::add);
+            probed::add, h.clock.ticker(), h.scheduler, Runnable::run);
         topology = Topologies.of(1, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
     }
 
@@ -91,6 +91,63 @@ class LinkReactionsTest {
         reactions.statusChanged(other);
         assertThat(reads).containsExactlyInAnyOrder(new LinkKey(other, EventService.AV_TRANSPORT),
             new LinkKey(other, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void aPlayerBackAgainWithinTenSecondsIsReadOnceMoreWhenTheyAreOver() {
+        publish();
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+        reactions.statusChanged(SubHarness.PLAYER);
+        reads.clear();
+
+        reactions.statusChanged(SubHarness.PLAYER);
+        reactions.statusChanged(SubHarness.PLAYER);
+        assertThat(reads).isEmpty();
+        h.scheduler.advance(ReturnReads.SPACING);
+
+        assertThat(reads).hasSize(4);
+    }
+
+    @Test
+    void aPlayerThatLeftTheTopologyAndCameBackIsReadAtOnce() {
+        publish();
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+        reactions.statusChanged(SubHarness.PLAYER);
+        reactions.statusChanged(SubHarness.PLAYER);
+        Topology without = Topologies.of(2, Map.of(2, h.address().getPort()), 2);
+        cache.offer(without);
+        reactions.topologyChanged(without);
+        topology = Topologies.of(3, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
+        publish();
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+        reads.clear();
+
+        reactions.statusChanged(SubHarness.PLAYER);
+
+        assertThat(reads).hasSize(4);
+    }
+
+    /** Which player anchors is asked as the read is made, not as it was asked for. */
+    @Test
+    void aReadThatWaitedAsksForTheAnchorsTwoOnlyOfWhoeverAnchorsThen() {
+        publish();
+        PlayerId first = lowerHashed();
+        PlayerId second = higherHashed();
+        h.health.reachable(second, h.health.mark(second));
+        reactions.statusChanged(second);
+        // asked again inside its ten seconds, as the anchor: this one waits
+        reactions.statusChanged(second);
+        h.health.reachable(first, h.health.mark(first));
+        h.health.hardFailure(second, h.health.mark(second));
+        reactions.statusChanged(second);
+        h.health.reachable(second, h.health.mark(second));
+        reactions.statusChanged(second);
+        reads.clear();
+
+        h.scheduler.advance(ReturnReads.SPACING);
+
+        assertThat(reads).containsExactlyInAnyOrder(new LinkKey(second, EventService.AV_TRANSPORT),
+            new LinkKey(second, EventService.RENDERING_CONTROL));
     }
 
     private static PlayerId lowerHashed() {
