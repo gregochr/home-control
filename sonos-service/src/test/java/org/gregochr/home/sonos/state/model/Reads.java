@@ -101,7 +101,13 @@ final class Reads {
         oracle.arrivedUnderAnEndedLease(read.key);
         if (!Oracle.household(read.key.svc())
                 && oracle.delivered.getOrDefault(read.key, 0L) != read.delivered) {
-            doubtWhileLost(source, "read overtaken by an event");
+            // docs/BACKLOG.md: "A full read is discarded only if an event was applied while it ran". One that has
+            // only arrived is applied after the read's answer, which is taken
+            if (!appliedDuring(read) && oracle.eventsWaiting.test(read.key)) {
+                olderOnTop(read, source);
+            } else {
+                doubtWhileLost(source, "read overtaken by an event");
+            }
             return;
         }
         if (appliedDuring(read)) {
