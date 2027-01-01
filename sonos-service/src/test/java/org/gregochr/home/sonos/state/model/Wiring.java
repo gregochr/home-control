@@ -26,7 +26,10 @@ final class Wiring {
     }
 
     static void start(Run run) {
-        run.swallowed = Swallowed.watch();
+        // one watcher a run: a restart must neither drop what was caught nor leave the first one attached
+        if (run.swallowed == null) {
+            run.swallowed = Swallowed.watch();
+        }
         run.loop.revive();
         run.service = new Run.Service();
         run.judge.newStart();

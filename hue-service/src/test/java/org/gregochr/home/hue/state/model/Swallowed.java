@@ -20,6 +20,10 @@ final class Swallowed extends AppenderBase<ILoggingEvent> {
         "What the bridge status listener was to be told could not be read: {}",
         "The bridge status listener threw {}");
 
+    /** The run's own thread: what another logs meanwhile is none of this run's. */
+    private final String thread = Thread.currentThread().getName();
+    private Level levelBefore;
+    private boolean additiveBefore;
     private String first;
 
     static Swallowed watch() {
@@ -27,6 +31,8 @@ final class Swallowed extends AppenderBase<ILoggingEvent> {
         swallowed.setContext((ch.qos.logback.classic.LoggerContext) LoggerFactory.getILoggerFactory());
         swallowed.start();
         Logger logger = logger();
+        swallowed.levelBefore = logger.getLevel();
+        swallowed.additiveBefore = logger.isAdditive();
         logger.setLevel(Level.WARN);
         logger.setAdditive(false);
         logger.addAppender(swallowed);
@@ -38,7 +44,10 @@ final class Swallowed extends AppenderBase<ILoggingEvent> {
     }
 
     void unwatch() {
-        logger().detachAppender(this);
+        Logger logger = logger();
+        logger.detachAppender(this);
+        logger.setLevel(levelBefore);
+        logger.setAdditive(additiveBefore);
     }
 
     /** The first of them, or null. */
@@ -48,7 +57,8 @@ final class Swallowed extends AppenderBase<ILoggingEvent> {
 
     @Override
     protected void append(ILoggingEvent event) {
-        if (first == null && (event.getThrowableProxy() != null || CAUGHT.contains(event.getMessage()))) {
+        boolean told = event.getThrowableProxy() != null || CAUGHT.contains(event.getMessage());
+        if (first == null && told && thread.equals(event.getThreadName())) {
             first = event.getFormattedMessage();
         }
     }

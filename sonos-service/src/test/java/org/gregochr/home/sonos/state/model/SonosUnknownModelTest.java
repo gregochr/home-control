@@ -11,10 +11,9 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /** ADR-0045's table as a model, against the real link over random runs. */
-// a real thread that waits for a lock no one will give up must fail the run, not hang it
-@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class SonosUnknownModelTest {
 
     /** For long runs without the build: {@code java -Dmodel.seeds=20000 ... SonosUnknownModelTest}. */
@@ -23,61 +22,22 @@ class SonosUnknownModelTest {
         System.exit(0);
     }
 
-    /** The browse of the favourites that failed once waited for the next poll. */
+    /**
+     * The random runs, on demand only: a seed is another story by machine and by what ran before it, so the build
+     * keeps the stories told by hand. Run them with
+     *
+     * <pre>./mvnw -o -pl sonos-service -am test -Dtest=SonosUnknownModelTest -Dsurefire.failIfNoSpecifiedTests=false
+     *     -Djacoco.skip -Dmodel.random=true -Dmodel.seeds=200</pre>
+     *
+     * <p>With {@code -Dmodel.base}, and {@code -Dmodel.trace=<seed>} to shrink and show one.
+     */
     @Test
-    void aFailedBrowseOfTheFavouritesIsAskedAgain() {
-        clean(null, 2);
-    }
-
-    /** The old anchor's late failure was counted after the new anchor had been granted and read. */
-    @Test
-    void theOldAnchorsLateFailureSaysNothingOfTheNewOne() {
-        clean(null, 44, 210);
-    }
-
-    /** A loss queued behind reports, and a lease that had run out taken as live. */
-    @Test
-    void aLossIsNotBehindTheReportsAndARunOutLeaseIsNotLive() {
-        clean(null, 37, 69);
-    }
-
-    /** A read begun before its player left the topology ended after it, and was shown when the player came back. */
-    @Test
-    void aReadThatOutlivesItsPlayerRestoresNothing() {
-        clean("e", 420);
-        clean("f", 27);
-    }
-
-    /** Nobody to ask, two players back together, and the anchor failing before its turn was read. */
-    @Test
-    void theHouseholdIsAskedOfTheOtherWhenTheAnchorFails() {
-        clean("f", 444);
-    }
-
-    /** The rest of the build's runs: a fixed few of the general draws and of each aimed one. */
-    @Test
+    @Timeout(value = 2, unit = TimeUnit.HOURS)
+    @EnabledIfSystemProperty(named = "model.random", matches = "true")
     void everyLabelIsTheTables() {
-        // 5 goes red if a player's first word is told to the listeners and never written
-        clean(null, 1, 3, 5, 9);
-        clean("e", 1);
-        clean("f", 1);
+        longRun();
     }
 
-    private static void clean(String aim, long... seeds) {
-        String before = Script.aim;
-        Script.aim = aim;
-        try {
-            for (long seed : seeds) {
-                Run run = Run.play(seed, Script.of(seed), true, false);
-                assertThat(run.fault).as("seed %s, aim %s", seed, aim).isNull();
-                assertThat(run.judged).isPositive();
-            }
-        } finally {
-            Script.aim = before;
-        }
-    }
-
-    /** Longer runs: {@code -Dmodel.seeds=20000}, {@code -Dmodel.base}, {@code -Dmodel.trace=<seed>}. */
     private void longRun() {
         long base = Long.getLong("model.base", 1L);
         int seeds = Integer.getInteger("model.seeds", 200);

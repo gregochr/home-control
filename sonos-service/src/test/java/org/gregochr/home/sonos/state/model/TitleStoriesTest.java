@@ -1,15 +1,19 @@
 package org.gregochr.home.sonos.state.model;
 
+import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import org.gregochr.home.sonos.room.RoomState;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * ADR-0045, what this service has sent: a stream's title is stood by only for the coordinator's own play of an address
  * sent under that one title, and two favourites at one address are never told apart.
  */
+// a story that spins must fail the run, not hang it
+@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class TitleStoriesTest {
 
     @Test

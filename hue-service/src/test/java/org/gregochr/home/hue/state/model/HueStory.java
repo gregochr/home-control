@@ -8,6 +8,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import org.gregochr.home.hue.catalogue.Catalogue;
@@ -73,6 +74,33 @@ final class HueStory {
         run.life.seams.countALoss();
         Catalogue.Group group = run.life.catalogue.catalogue().orElseThrow().rooms().getFirst();
         run.life.catalogue.snapshotTaken(group, new Snapshot(run.clock.instant(), Map.of()));
+    }
+
+    /** The timer being cancelled as this hook is called. */
+    Timer cancelling() {
+        return run.cancelling;
+    }
+
+    /** Whether this is the stale-stream timer, armed for the longest wait between two attempts. */
+    boolean stale(Timer timer) {
+        return timer.due - run.now() >= TimeUnit.SECONDS.toNanos(50);
+    }
+
+    /** The bridge refuses every connection from now. */
+    void refuse() {
+        run.bridge.mode(HueBridge.Mode.REFUSED);
+    }
+
+    /** What the clock has made due is run: the probe, the reconciliation and the timers. */
+    void runDue() {
+        while (!run.life.started.isEmpty()) {
+            run.life.started.removeFirst().run();
+        }
+    }
+
+    /** The last line of the run's log. */
+    String last() {
+        return run.log().getLast();
     }
 
     void dropStream() {

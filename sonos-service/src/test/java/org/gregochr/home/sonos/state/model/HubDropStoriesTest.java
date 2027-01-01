@@ -1,15 +1,19 @@
 package org.gregochr.home.sonos.state.model;
 
+import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.room.HomeState;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * What the listener hub's full queue loses of the grouping. The drop is ordered by hand: the hub holds nothing for
  * the one change, so it is as old as the hub and no matter of what is unknown.
  */
+// a story that spins must fail the run, not hang it
+@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class HubDropStoriesTest {
 
     /**

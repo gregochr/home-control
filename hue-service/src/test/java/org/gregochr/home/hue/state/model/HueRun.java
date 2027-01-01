@@ -51,6 +51,8 @@ final class HueRun implements Waiter, Scheduler {
     private long lastJudged;
     /** What the service caught and only logged. */
     private Swallowed swallowed;
+    /** The timer being cancelled, for a story to have it fire all the same. */
+    Timer cancelling;
     private long advanceLeft;
     private int depth;
     private boolean restart;

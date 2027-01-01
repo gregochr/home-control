@@ -11,10 +11,9 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /** ADR-0045's table as a model, against the real stream loop over random runs. */
-// a real thread that waits for a lock no one will give up must fail the run, not hang it
-@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class HueUnknownModelTest {
 
     /** For long runs without the build: {@code java -Dmodel.seeds=20000 ... HueUnknownModelTest}. */
@@ -23,33 +22,22 @@ class HueUnknownModelTest {
         System.exit(0);
     }
 
-    /** A stale timer's task ran before the catch-up raised the generation: a healthy stream was unknown for days. */
+    /**
+     * The random runs, on demand only: a seed is another story by machine and by what ran before it, so the build
+     * keeps the stories told by hand. Run them with
+     *
+     * <pre>./mvnw -o -pl hue-service -am test -Dtest=HueUnknownModelTest -Dsurefire.failIfNoSpecifiedTests=false
+     *     -Djacoco.skip -Dmodel.random=true -Dmodel.seeds=200</pre>
+     *
+     * <p>With {@code -Dmodel.base}, and {@code -Dmodel.trace=<seed>} to shrink and show one.
+     */
     @Test
-    void aStaleTimerThatLosesTheRaceSaysNothingOfAHealthyStream() {
-        clean(2381);
-    }
-
-    /** Offline was told ahead of the loss of the stream, so members were known on a bridge told offline. */
-    @Test
-    void offlineIsToldAfterTheLossOfTheStream() {
-        clean(2);
-    }
-
-    /** The rest of the build's runs. */
-    @Test
+    @Timeout(value = 2, unit = TimeUnit.HOURS)
+    @EnabledIfSystemProperty(named = "model.random", matches = "true")
     void everyLabelIsTheTables() {
-        for (long seed = 3; seed <= 40; seed++) {
-            clean(seed);
-        }
+        longRun();
     }
 
-    private static void clean(long seed) {
-        HueRun run = HueRun.play(seed, HueScript.of(seed), true, false);
-        assertThat(run.fault()).as("seed %s", seed).isNull();
-        assertThat(run.judged()).isPositive();
-    }
-
-    /** Longer runs: {@code -Dmodel.seeds=20000}, {@code -Dmodel.base}, {@code -Dmodel.trace=<seed>}. */
     private void longRun() {
         long base = Long.getLong("model.base", 1L);
         int seeds = Integer.getInteger("model.seeds", 200);

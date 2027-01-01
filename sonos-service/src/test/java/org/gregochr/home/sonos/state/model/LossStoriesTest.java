@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.state.model;
 
+import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
@@ -18,8 +19,11 @@ import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.room.HomeState;
 import org.gregochr.home.sonos.room.RoomState;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** A loss counted and not yet told, or told late: nothing it covers may be stood by. */
+// a story that spins must fail the run, not hang it
+@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class LossStoriesTest {
 
     /**
@@ -53,8 +57,10 @@ class LossStoriesTest {
             world.secondFavourite = true;
             world.log("story: an event of the list is missed; the list is browsed before the listeners are told");
             gap(world, anchor, Oracle.Svc.CD);
+            int told = run.log().size();
             run.service.favourites.request();
             aheadOfTheListeners(run);
+            run.expect(run.log().stream().skip(told).anyMatch(line -> line.contains(" Browse ")), "browsed untold");
             run.pass(60, false);
         });
     }
@@ -67,7 +73,7 @@ class LossStoriesTest {
     void aGroupingReadBeforeItsLossIsToldIsNotStoodBy() {
         AtomicReference<HomeState> was = new AtomicReference<>();
         AtomicReference<HomeState> said = new AtomicReference<>();
-        aGroupingReadAheadOfTheTelling(was, said);
+        assertThat(aGroupingReadAheadOfTheTelling(was, said).fault).isNull();
         assertThat(said.get().unknown().names().contains("playersFound")
             || said.get().playersFound() == was.get().playersFound())
             .as("playersFound was %s and is said as known to be %s", was.get().playersFound(),
@@ -414,13 +420,14 @@ class LossStoriesTest {
         world.wire.removeIf(n -> n.key().svc() == svc);
         speaker.subs.stream().filter(sub -> sub.svc == svc).forEach(sub -> sub.seq += 3);
         world.changed(speaker, svc, true);
-        while (world.wire.stream().anyMatch(n -> n.key().svc() == svc)) {
+        for (int i = 0; i < 100 && world.wire.stream().anyMatch(n -> n.key().svc() == svc); i++) {
             world.deliver(0, false, false);
         }
+        assertThat(world.wire).noneMatch(n -> n.key().svc() == svc);
     }
 
     private static void aheadOfTheListeners(Run run) {
-        while (run.loop.runAheadOfTheListeners()) {
+        for (int turn = 0; turn < 1_000 && run.loop.runAheadOfTheListeners(); turn++) {
             run.world().log("story: ran ahead of the listeners");
         }
     }
@@ -449,6 +456,7 @@ class LossStoriesTest {
             world.changed(anchor, Oracle.Svc.CD, true);
             world.deliver(0, false, false);
             run.pass(60, false);
+            run.expect(once.get(), "an event of the list was missed while it was browsed");
         });
     }
 
@@ -460,7 +468,7 @@ class LossStoriesTest {
     @Test
     void aDepartedPlayersLateReadDoesNotLoseTheGrouping() {
         AtomicReference<RoomState> said = new AtomicReference<>();
-        aDepartedPlayersRead(said);
+        assertThat(aDepartedPlayersRead(said).fault).isNull();
         assertThat(said.get().unknown().names()).doesNotContain("coordinator", "members");
     }
 
@@ -476,9 +484,10 @@ class LossStoriesTest {
             world.log("story: p" + goes.number + " leaves before the read asked of it has run");
             goes.listed = false;
             run.call(anchor);
-            while (run.loop.ready() > 1) {
+            for (int i = 0; i < 1_000 && run.loop.ready() > 1; i++) {
                 run.loop.run(1);
             }
+            run.expect(run.loop.ready() <= 1, "all but one of what was queued has run");
             RoomState read = (RoomState) run.published("rooms/" + World.roomKey(anchor));
             run.expect(!read.unknown().names().contains("coordinator"), "the anchor's read made the grouping known");
             world.log("story: the grouping is read without it; now its own read runs");

@@ -18,6 +18,7 @@ final class Timer implements ScheduledHandle {
 
     @Override
     public void cancel() {
+        run.cancelling = this;
         run.hook("cancelling a timer");
         cancelled = true;
     }

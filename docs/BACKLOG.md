@@ -196,7 +196,7 @@ reconciliation that the stream never told. Its own PR, before the history goes l
 A full read is discarded only if an event was applied while it ran. An event that arrived before the read began and is
 still waiting in its lane is applied after the read's answer, so the older value goes on top: a history shows new,
 old, new, and if the newer change's own event was lost, the old value stands as known until the next event shows the
-gap or a sweep reads. The read should be marked by what has arrived. Also on `main`; found by the model, seed 161.
+gap or a sweep reads. The read should be marked by what has arrived. Also on `main`; found by the model.
 
 ## Sonos link: a speaker that fails one action flaps in bursts
 
@@ -250,4 +250,4 @@ itself: once the speaker answers, discovery reads the grouping from it and healt
 It takes a full queue on that one publication and then nobody at all answering. The likely mend: at each tick, have
 health `follow` the held grouping when the two name different players.
 
-The test that shows it: `HubDropStories` (sonos-service).
+The test that shows it: `HubDropStoriesTest` (sonos-service).

@@ -1,14 +1,18 @@
 package org.gregochr.home.sonos.state.model;
 
+import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.gregochr.home.sonos.device.Group;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * ADR-0045, "A search's failed read says nothing": what makes that safe is that the grouping's age stays bounded by
  * the periodic read, however long a search goes on failing.
  */
+// a story that spins must fail the run, not hang it
+@Timeout(value = 120, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class SearchStoriesTest {
 
     /** The sweep's period and the time of one read. */

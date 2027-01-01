@@ -449,6 +449,8 @@
                             </excludedClasses>
                             <excludedTestClasses>
                                 <param>*ArchitectureTest</param>
+                                <!-- the reference models judge the services; PIT scores what the units' own tests kill -->
+                                <param>org.gregochr.home.*.state.model.*</param>
                             </excludedTestClasses>
                             <excludedGroups>
                                 <excludedGroup>spring</excludedGroup>

@@ -8,8 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.gregochr.home.hue.bridge.LogCapture;
+import org.slf4j.LoggerFactory;
 
 /**
  * The two windows the random runs do not judge: what is published for a moment while a reconciliation is half done,
@@ -24,7 +27,9 @@ class HueStoryTest {
         HueStoryTest stories = new HueStoryTest();
         for (Runnable story : List.<Runnable>of(stories::aCorrectionIsNotToldAsKnownWhileTheReadThatFoundItGoesOn,
                 stories::aReadWhoseCatchUpIsRefusedIsStillShown,
-                stories::aReportMadeBeforeACountedLossIsToldStandsByNothing)) {
+                stories::aReportMadeBeforeACountedLossIsToldStandsByNothing,
+                stories::aStaleTimerThatLosesTheRaceSaysNothingOfAHealthyStream,
+                stories::offlineIsToldAfterTheLossOfTheStream)) {
             try {
                 story.run();
                 System.out.println("STORY green");
@@ -37,6 +42,76 @@ class HueStoryTest {
 
     /** Stands a topology read makes before its sixth request: by then the grouped lights are merged. */
     private static final int GROUPS_MERGED = 11;
+
+    /** A run that left our loggers cut off from the root would let "no secret was logged" pass unchecked. */
+    @Test
+    void afterARunALogCaptureSeesOurLines() {
+        HueRun.play(1, List.of(), false, false);
+        try (LogCapture log = LogCapture.ofRoot()) {
+            LoggerFactory.getLogger("org.gregochr.home.hue.after").info("a line of ours");
+            assertThat(log.everything()).anyMatch(line -> line.startsWith("a line of ours"));
+        }
+    }
+
+    /**
+     * A stale-stream timer that is already firing when the catch-up cancels it runs once the catch-up gives up its
+     * lock, and says nothing of the stream.
+     */
+    @Test
+    void aStaleTimerThatLosesTheRaceSaysNothingOfAHealthyStream() {
+        AtomicReference<Runnable> firing = new AtomicReference<>();
+        AtomicBoolean ran = new AtomicBoolean();
+        Map<String, String> said = new LinkedHashMap<>();
+        HueStory.tell(run -> {
+            run.turn(() -> {
+                run.at(where -> {
+                    if (where.equals("cancelling a timer") && run.stale(run.cancelling())) {
+                        firing.set(run.cancelling().task);
+                    } else if (where.equals("told caughtUp") && firing.get() != null
+                            && ran.compareAndSet(false, true)) {
+                        firing.get().run();
+                    }
+                });
+                run.dropStream();
+            });
+            // the wait before the next attempt takes a turn; what the timer said is delivered after its callback
+            run.turn(() -> {
+            });
+            run.turn(() -> {
+            });
+            run.turn(() -> said.putAll(run.said("on")));
+        });
+
+        assertThat(ran).as("the timer ran once the catch-up was done").isTrue();
+        assertThat(said.values()).isNotEmpty().noneMatch(value -> value.endsWith("unknown"));
+    }
+
+    /** Nothing is stood by once the bridge has been said to be offline: the loss of the stream is told first. */
+    @Test
+    void offlineIsToldAfterTheLossOfTheStream() {
+        AtomicBoolean offline = new AtomicBoolean();
+        Map<String, String> said = new LinkedHashMap<>();
+        HueStory.tell(run -> {
+            run.turn(() -> {
+                run.at(where -> {
+                    if (where.equals("told online") && run.last().endsWith("online false")
+                            && offline.compareAndSet(false, true)) {
+                        said.putAll(run.said("on"));
+                    }
+                });
+                run.refuse();
+            });
+            for (int turn = 0; turn < 40; turn++) {
+                run.turn(() -> {
+                    run.runDue();
+                    run.onward(100);
+                });
+            }
+        });
+
+        assertThat(offline).as("the bridge was said to be offline").isTrue();
+        assertThat(said.values()).isNotEmpty().allMatch(value -> value.endsWith("unknown"));
+    }
 
     @Test
     void aCorrectionIsNotToldAsKnownWhileTheReadThatFoundItGoesOn() {
@@ -85,7 +160,7 @@ class HueStoryTest {
                     } else if (where.equals("sent /clip/v2/resource") && reading.compareAndSet(false, true)) {
                         run.quietly(1);
                         run.startTopologyRead();
-                        while (!stood.get()) {
+                        for (int turn = 0; turn < 1_000 && !stood.get(); turn++) {
                             run.onward(1);
                         }
                         corrected.putAll(run.said("on"));

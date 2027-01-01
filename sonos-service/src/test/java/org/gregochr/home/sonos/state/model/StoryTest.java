@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.state.model;
 
+import org.slf4j.LoggerFactory;
+import org.gregochr.home.sonos.testing.LogCapture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Timeout;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -10,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.room.HomeState;
 import org.junit.jupiter.api.Test;
 
 /** Stories written by hand for faults found by reading, told through the model's own harness. */
@@ -49,6 +52,36 @@ class StoryTest {
         System.out.println("STORY " + name + (run.fault == null ? " no fault" : " " + run.fault.kind() + ": "
             + run.fault.detail()));
         run.log().forEach(line -> System.out.println("   " + line));
+    }
+
+    /** A browse of the favourites that failed once is asked again in seconds, not at the next poll. */
+    @Test
+    void aFailedBrowseOfTheFavouritesIsAskedAgainSoon() {
+        Run run = Run.story(1, ran -> {
+            World world = ran.world();
+            ran.pass(700, false);
+            world.speakers.forEach(speaker -> speaker.failBrowse = 1);
+            world.secondFavourite = !world.secondFavourite;
+            world.log("story: the list changes, and the first browse of it fails");
+            world.speakers.forEach(speaker -> world.changed(speaker, Oracle.Svc.CD, true));
+            ran.deliverAll();
+            ran.drain();
+            ran.expect(world.speakers.stream().anyMatch(speaker -> speaker.failBrowse == 0), "a browse failed");
+            ran.pass(15, false);
+        });
+        assertThat(run.fault).isNull();
+        assertThat(((HomeState) run.published("household/home")).unknown().names()).doesNotContain("unresolved");
+    }
+
+    /** A run that left our loggers cut off from the root would let "no secret was logged" pass unchecked. */
+    @Test
+    void afterARunALogCaptureSeesOurLines() {
+        Run.story(1, where -> {
+        }, ran -> ran.pass(1, false));
+        try (LogCapture log = new LogCapture()) {
+            LoggerFactory.getLogger("org.gregochr.home.sonos.after").info("a line of ours");
+            assertThat(log.messages()).contains("a line of ours");
+        }
     }
 
     @Test
