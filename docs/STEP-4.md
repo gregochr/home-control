@@ -1721,7 +1721,8 @@ any parser change the real responses demand. It may be empty.
   | `sonos-service-upnp` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*` | 4a |
   | `sonos-service-rest` | `sonos-service` | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.* -Dpit.excludedClasses.extra3=org.gregochr.home.sonos.relay.* -Dpit.excludedClasses.extra4=org.gregochr.home.sonos.device.*` | 4a |
   | `sonos-service-relay` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.relay.*,org.gregochr.home.sonos.device.*` | PR 221 |
-  | `sonos-service-link` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.*` | 4b |
+  | `sonos-service-link` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.S* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.upnp.link.Mdns*` | 4b |
+  | `sonos-service-link-s` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.S*,org.gregochr.home.sonos.upnp.link.Mdns*` | PR 221 |
 
   Each property holds **one glob**, so nothing depends on whether a list property splits commas. Every class lands
   in exactly one shard. Each PR's description records each shard's CI time; a shard nearing **35 minutes** (of its
@@ -1729,6 +1730,8 @@ any parser change the real responses demand. It may be empty.
   (`-Dpit.targetClasses=org.gregochr.home.sonos.command.*`) took `command` out of it, with the second exclusion
   property `pit.excludedClasses.extra2`, which defaults to the no-such-package glob (a build change, not a gate
   change). `sonos-service-relay` later took `relay` and `device` out of it the same way, with `extra3` and `extra4`.
+  `link` was split last, by time and not by package, as it is one: `sonos-service-link-s` takes the `S*` and `Mdns*`
+  classes and `sonos-service-link` all the others.
 - **ArchUnit**: the module rules above, from 4a.
 - **Network tests** are few and thin (the listener, the SOAP client, `DeadlineExchange`, the SSDP channel): every
   rule they serve is also tested without a socket, so the `link` shard's time stays bounded.
