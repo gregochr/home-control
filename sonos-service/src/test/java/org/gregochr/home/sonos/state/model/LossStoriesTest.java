@@ -20,7 +20,7 @@ import org.gregochr.home.sonos.room.RoomState;
 import org.junit.jupiter.api.Test;
 
 /** A loss counted and not yet told, or told late: nothing it covers may be stood by. */
-class LossStories {
+class LossStoriesTest {
 
     /**
      * Known fault (i): a ContentDirectory loss is counted while the favourites are being browsed, and the browse ends

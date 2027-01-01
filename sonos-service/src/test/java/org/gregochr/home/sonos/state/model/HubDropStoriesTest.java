@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
  * What the listener hub's full queue loses of the grouping. The drop is ordered by hand: the hub holds nothing for
  * the one change, so it is as old as the hub and no matter of what is unknown.
  */
-class HubDropStories {
+class HubDropStoriesTest {
 
     /**
      * The hub's full queue drops the change of the grouping that names a speaker back, and no speaker answers from

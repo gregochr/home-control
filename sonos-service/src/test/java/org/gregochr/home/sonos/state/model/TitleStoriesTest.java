@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
  * ADR-0045, what this service has sent: a stream's title is stood by only for the coordinator's own play of an address
  * sent under that one title, and two favourites at one address are never told apart.
  */
-class TitleStories {
+class TitleStoriesTest {
 
     @Test
     void theTitleOfAPlayThatAnsweredIsStoodBy() {

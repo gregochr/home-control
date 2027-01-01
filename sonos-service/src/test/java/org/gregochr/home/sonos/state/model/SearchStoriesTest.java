@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
  * ADR-0045, "A search's failed read says nothing": what makes that safe is that the grouping's age stays bounded by
  * the periodic read, however long a search goes on failing.
  */
-class SearchStories {
+class SearchStoriesTest {
 
     /** The sweep's period and the time of one read. */
     private static final int PERIOD_AND_A_READ = 305;
