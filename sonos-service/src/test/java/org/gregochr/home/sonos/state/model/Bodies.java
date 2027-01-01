@@ -59,7 +59,10 @@ final class Bodies {
         if (world.secondFavourite) {
             didl.append(favourite(2, "Playlist Two", World.CONTAINER));
         }
-        int count = world.secondFavourite ? 2 : 1;
+        if (world.twinFavourite) {
+            didl.append(favourite(3, "Radio Twin", World.RADIO));
+        }
+        int count = 1 + (world.secondFavourite ? 1 : 0) + (world.twinFavourite ? 1 : 0);
         return SoapAnswers.browseOf(didl.append("</DIDL-Lite>").toString(), count, count);
     }
 

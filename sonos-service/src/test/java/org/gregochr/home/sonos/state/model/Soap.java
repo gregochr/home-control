@@ -95,7 +95,7 @@ final class Soap {
         }
         if (set) {
             s.media = World.Media.HTTP_STREAM;
-            s.playedUri = World.PLAYED;
+            s.playedUri = s.asked;
             world.changed(s, Oracle.Svc.AV, true);
         }
         if (set && s.play == World.Play.SET_TIMED_OUT_THOUGH_TAKEN || !set && s.play == World.Play.PLAY_TIMED_OUT) {

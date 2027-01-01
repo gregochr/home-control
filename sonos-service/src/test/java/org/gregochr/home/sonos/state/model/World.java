@@ -82,6 +82,8 @@ final class World {
         Media media;
         /** A stream loaded by a play of this service, over {@link #media}. */
         String playedUri;
+        /** The address the play under way asks for. */
+        String asked = PLAYED;
         Play play = Play.OK;
         final List<SpeakerSub> subs = new ArrayList<>();
         final Map<Oracle.Svc, Deque<Gena>> answers = new HashMap<>();
@@ -105,6 +107,8 @@ final class World {
     Oracle oracle;
     private final Loop loop;
     private final Thread thread = Thread.currentThread();
+    /** A second favourite at the station's own address. */
+    boolean twinFavourite;
     boolean secondFavourite = true;
     Served served;
     int sids;

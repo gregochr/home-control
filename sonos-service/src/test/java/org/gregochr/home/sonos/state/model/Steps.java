@@ -97,8 +97,20 @@ final class Steps {
             case DELIVER, DELIVER_ALL, LOSE, GARBLE, ADVANCE, RUN, DRAIN -> inTime(s.kind(), value);
             case ANSWER, SPEAKER, OUTAGE, RECOVER -> health(s.kind(), speaker, value);
             case GROUP, UNGROUP, LEAVE, RETURN -> grouping(s, speaker);
+            case PLAY -> play(speaker, value);
             default -> breaking(s.kind(), speaker, value);
         }
+    }
+
+    /**
+     * This service plays one of two addresses, one of them a station the app may load too, under one of two titles:
+     * answered, refused, or taken and then timed out at either of its calls.
+     */
+    private void play(World.Speaker speaker, int value) {
+        speaker.play = World.Play.values()[value % World.Play.values().length];
+        run.play(speaker.number, value / 4 % 2 == 0 ? World.PLAYED : World.HTTP,
+            value / 8 % 3 == 0 ? "Played again" : "Played here");
+        speaker.play = World.Play.OK;
     }
 
     private void atTheApp(Script.Kind kind, World.Speaker speaker, int value) {
@@ -121,7 +133,11 @@ final class Steps {
                 run.world.changed(speaker, Oracle.Svc.RC, false);
             }
             case FAVOURITES_EDIT -> {
-                run.world.secondFavourite = !run.world.secondFavourite;
+                if (value % 3 == 0) {
+                    run.world.twinFavourite = !run.world.twinFavourite;
+                } else {
+                    run.world.secondFavourite = !run.world.secondFavourite;
+                }
                 run.world.speakers.forEach(x -> run.world.changed(x, Oracle.Svc.CD, true));
             }
             default -> throw new IllegalStateException(kind.name());

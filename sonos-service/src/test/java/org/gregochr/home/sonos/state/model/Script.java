@@ -19,7 +19,9 @@ final class Script {
         /** The wall clock alone is put forward by more than a lease. */
         CLOCK_STEP,
         /** The wall clock, put forward, is put back again. */
-        CLOCK_BACK
+        CLOCK_BACK,
+        /** This service plays a stream. */
+        PLAY
     }
 
     private static final int[] WEIGHTS = {
@@ -30,7 +32,9 @@ final class Script {
         3, 4, 3, 1,
         3, 3,
         // the two that move the clocks are drawn apart, so that they leave every other draw of a seed as it was
-        0, 0, 0
+        0, 0, 0,
+        // the plays are drawn apart too
+        0
     };
 
     /** {@code drain}: whether what is queued is run before the next step, or left for it to fall among. */
@@ -71,6 +75,7 @@ final class Script {
         int length = 8 + random.nextInt(40);
         List<Step> steps = new ArrayList<>();
         Random jumps = new Random(seed * 0x9E3779B97F4A7C15L + 7);
+        Random plays = new Random(seed * 0x9E3779B97F4A7C15L + 11);
         int sum = java.util.Arrays.stream(WEIGHTS).sum();
         while (steps.size() < length) {
             int pick = random.nextInt(sum);
@@ -87,6 +92,9 @@ final class Script {
             afterFailedRead(random, kind, steps);
             afterChange(random, kind, steps);
             jump(jumps, steps);
+            if (plays.nextInt(12) == 0) {
+                steps.add(step(plays, Kind.PLAY));
+            }
         }
         return steps;
     }

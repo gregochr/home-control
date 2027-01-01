@@ -115,6 +115,10 @@ final class RoomClaims {
         // a queue filled from nothing has no favourite whatever the list holds; one filled from a container has
         // the one the list says, so it needs the list
         boolean blank = uri != null && uri.isEmpty() || queue(uri) && "".equals(run.oracle.originHeard.get(c));
+        // "two or more favourites in the list held that play from one address are never told apart"
+        if (run.world.twinFavourite && World.RADIO.equals(uri)) {
+            return media.and(Oracle.Verdict.UNKNOWN);
+        }
         return media.and(blank ? Oracle.Verdict.KNOWN : favouritesVerdict(run.oracle));
     }
 
