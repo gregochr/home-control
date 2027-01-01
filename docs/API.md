@@ -493,8 +493,8 @@ settling).
 - `favourite` until the favourites have been read, unless nothing is loaded or this service loaded it; and always while
   two or more favourites share the loaded address.
 - `streamTitle` for an address that was loaded already when the service first heard what a speaker plays. Otherwise,
-  where this service's own play is what is loaded, if it has also sent that address under another title or with none;
-  and where it is not, if the service has ever sent that address under a title. Either lasts until a restart.
+  where this service's own play is what is loaded, if it has also sent that address under another title or with none
+  (the same address started again on that speaker from elsewhere counts as that play); and where it is not, if the service has ever sent that address under a title. Either lasts until a restart.
 - `online` until a first contact with the speaker has succeeded or failed (one that accepts connections and says
   nothing is offline after two silent checks 10 s apart), and `apiDisabled` until the speaker has answered.
 - Everything a speaker that is offline, refusing, asleep or gone held or played, until it is heard whole again (a

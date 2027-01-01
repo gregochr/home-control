@@ -88,6 +88,56 @@ class TitleStories {
         assertThat(unknownOf(run, 1)).doesNotContain("streamTitle");
     }
 
+    /**
+     * ADR-0045, accepted: something else is loaded where this service played an address, and somebody else starts the
+     * address there again. The title of that play, the only one the address was ever given, is said.
+     */
+    @Test
+    void theAddressStartedAgainWhereItWasPlayedHasThePlaysTitle() {
+        Run run = played(ran -> {
+            World world = ran.world();
+            World.Speaker player = world.speaker(ran.anchor());
+            for (World.Media media : new World.Media[] {World.Media.RADIO_FAV, World.Media.HTTP_STREAM}) {
+                world.log("story: the app loads " + media);
+                player.media = media;
+                world.changed(player, Oracle.Svc.AV, true);
+                ran.deliverAll();
+                ran.pass(10, false);
+            }
+        });
+        RoomState room = (RoomState) run.published("rooms/" + World.roomKey(run.anchor()));
+        assertThat(room.streamTitle()).isEqualTo("Played here");
+        assertThat(room.unknown().names()).doesNotContain("streamTitle");
+    }
+
+    /**
+     * "A member's word of whom it follows is not one": the first address such a speaker says once it leads itself is
+     * found, and its title is not stood by.
+     */
+    @Test
+    void aMembersFirstWordOfItsOwnIsTheOneThatFindsAnAddress() {
+        boolean[] set = {false};
+        Run run = Run.story(1, where -> {
+            if (!set[0]) {
+                set[0] = true;
+                World.Speaker member = Run.starting.world().speaker(2);
+                member.leader = 1;
+                member.media = World.Media.RADIO_FAV;
+            }
+        }, ran -> {
+            ran.pass(700, false);
+            World world = ran.world();
+            world.log("story: the speaker leaves the group and plays what it was left with");
+            world.speaker(2).leader = 2;
+            world.topologyChanged();
+            world.changed(world.speaker(2), Oracle.Svc.AV, true);
+            ran.deliverAll();
+            ran.pass(700, false);
+        });
+        assertThat(run.fault).isNull();
+        assertThat(unknownOf(run, 2)).contains("streamTitle");
+    }
+
     private static List<String> unknownOf(Run run, int player) {
         return ((RoomState) run.published("rooms/" + World.roomKey(player))).unknown().names();
     }

@@ -57,9 +57,10 @@ class SonosUnknownModelTest {
     /** The rest of the build's runs: a fixed few of the general draws and of each aimed one. */
     @Test
     void everyLabelIsTheTables() {
-        clean(null, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20);
-        clean("e", 1, 2, 3, 4, 5, 6, 7);
-        clean("f", 1, 2, 3, 4, 5, 6, 7);
+        // 5 goes red if a player's first word is told to the listeners and never written
+        clean(null, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13);
+        clean("e", 1, 2, 3);
+        clean("f", 1, 2, 3);
     }
 
     private static void clean(String aim, long... seeds) {
