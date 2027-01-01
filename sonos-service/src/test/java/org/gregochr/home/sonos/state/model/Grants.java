@@ -84,9 +84,6 @@ final class Grants {
         world.log("SUBSCRIBE " + key + " -> " + answer + (granted == null ? "" : " " + granted.sid));
         boolean told = asked && run.service.seams.current(token);
         if (granted == null) {
-            if (told) {
-                world.oracle.refusedSubscribe.add(key);
-            }
             failedCall(s, answer);
             return refusal(answer);
         }

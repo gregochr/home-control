@@ -97,8 +97,6 @@ final class Reads {
     private void overtaken(Oracle.Read read, Oracle.Source source) {
         if (!appliedDuring(read) && oracle.eventsWaiting.test(read.key)) {
             olderOnTop(read, source);
-        } else {
-            doubtWhileLost(source, "read overtaken by an event");
         }
     }
 
@@ -117,8 +115,7 @@ final class Reads {
             return;
         }
         if (appliedDuring(read)) {
-            // the service drops such a read and asks again a second later: it may be judged before that
-            doubtWhileLost(source, "an event was applied while the read ran");
+            // the service drops such a read: whatever was lost stays so until the next one
             return;
         }
         if (olderEventOverRead(read)) {

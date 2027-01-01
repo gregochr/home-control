@@ -37,14 +37,15 @@ final class ChangedValues implements DeviceReports {
 
     @Override
     public void report(ResourceId resource, ReportsOnline reported) {
-        reports.report(resource, reported);
-        run.judge.reported(resource.path(), (Record) reported);
-        run.history.add(java.util.Map.entry(resource.path(), reported));
+        // looked at first: whoever hears the report may lose a source, which says nothing of what it was made from
         if (reported instanceof RoomState now) {
             room(resource.path().substring(resource.path().indexOf('/') + 1), now);
         } else if (reported instanceof HomeState now) {
             home(now);
         }
+        reports.report(resource, reported);
+        run.judge.reported(resource.path(), (Record) reported);
+        run.history.add(java.util.Map.entry(resource.path(), reported));
     }
 
     private void room(String key, RoomState now) {
@@ -65,7 +66,9 @@ final class ChangedValues implements DeviceReports {
         // "no favourite" needs none where the report has nothing loaded, or a queue was filled from nothing. The
         // report's own source says the first: what arrived may not be applied yet
         boolean blank = "none".equals(now.source())
-            || "queue".equals(now.source()) && "".equals(run.oracle.originHeard.get(c));
+            || "queue".equals(now.source()) && ("".equals(run.oracle.originHeard.get(c))
+                // the report may be made from the words before the ones that have just arrived
+                || run.oracle.media.filledFromNothingJustNow(c));
         if (now.favourite() != null || !blank) {
             stoodBy(wrong, unknown, household(EventService.CONTENT_DIRECTORY), "favourite");
         }

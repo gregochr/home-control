@@ -136,6 +136,7 @@ final class Judge {
         }
         judgedSettled |= settled;
         run.oracle.answersAreIn();
+        eventsApplied();
         if (run.interleaved) {
             judgeHealth();
             tellStatuses();
@@ -144,6 +145,12 @@ final class Judge {
         if (run.interleaved && run.fault == null) {
             claims.judgeBound(settled);
         }
+    }
+
+    /** With nothing left to run, every event that arrived has been applied: none is left in its lane. */
+    private void eventsApplied() {
+        run.oracle.subs.keySet().stream().filter(run.oracle.eventsWaiting).findFirst()
+            .ifPresent(key -> run.fail("EVENT-LEFT-WAITING", key + " has an event not applied with nothing to run"));
     }
 
     /** What is held of each speaker's health is not always told: a first failed contact changes no value. */

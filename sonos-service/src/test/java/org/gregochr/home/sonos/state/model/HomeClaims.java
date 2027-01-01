@@ -42,13 +42,17 @@ final class HomeClaims {
         // full read that follows an overflow brings the grouping again (ADR-0045, "a full queue ... its own drops")
         // ADR-0045: from a dropped change until the read that recovers from it, said from players that have left, or
         // without players the dropped change had named: only while the list the states count from is not the served one
-        if (oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))) {
+        // it ends within a minute, when the tick's net has asked; or, as docs/BACKLOG.md has it, with the next
+        // grouping that is heard, where the newest one was the dropped one
+        boolean justDropped = run.droppedAt >= 0 && (run.loop.nanos() - run.droppedAt <= Oracle.EXPIRY_NOTICED
+            || run.service.link.transport().topology().map(t -> t.readSeq() > run.heardGrouping).orElse(false));
+        if (justDropped && oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))) {
             expected.put("online", Oracle.Verdict.either("household counted from before a dropped change"));
             expected.put("apiDisabled", Oracle.Verdict.either("household counted from before a dropped change"));
         }
-        Oracle.Verdict silent = eventsSilent();
+        Oracle.Verdict silent = eventsSilent(state.eventsSilent());
         // until the grouping's listeners are told who left, the link still holds their subscriptions, silent ones too
-        if (oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))
+        if (justDropped && oracle.topologyDropped && !oracle.toldPlayers.equals(java.util.Set.copyOf(served))
                 && silent.label() == Oracle.Label.UNKNOWN) {
             silent = Oracle.Verdict.either("subscriptions of players a dropped change had left out may be held still");
         }
@@ -93,7 +97,7 @@ final class HomeClaims {
      * held while their lease runs, offline and refusing or not; the household's two only by the anchor, the link
      * giving them up without a word to a player the anchor has left. With eventing off there is none to wait for.
      */
-    private Oracle.Verdict eventsSilent() {
+    private Oracle.Verdict eventsSilent(boolean toldSilent) {
         Oracle oracle = run.oracle;
         if (!oracle.eventing) {
             return Oracle.Verdict.KNOWN;
@@ -111,11 +115,10 @@ final class HomeClaims {
                 : Oracle.Verdict.KNOWN;
         }
         if (latest != Long.MIN_VALUE && now <= latest + Oracle.EXPIRY_NOTICED) {
-            return Oracle.Verdict.either("lease just run out, not yet noticed");
+            return Oracle.Verdict.leaseJustOver(latest);
         }
-        boolean retrying = oracle.refusedSubscribe.stream()
-            .anyMatch(key -> oracle.named.get().contains(key.player()));
-        return retrying ? Oracle.Verdict.either("no subscription held, a refused one is to be tried again")
+        // "held, live or known to be silent": that none arrive may be known with none held. "Not silent" may not
+        return toldSilent ? Oracle.Verdict.either("no subscription held, and said to be silent")
             : Oracle.Verdict.UNKNOWN;
     }
 

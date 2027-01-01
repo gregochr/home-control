@@ -16,13 +16,18 @@ final class Oracle {
     enum Label { KNOWN, UNKNOWN, EITHER }
 
     /** A verdict with the reason it is "either", so that ambiguous cases can be counted by kind. */
-    record Verdict(Label label, String why) {
+    /** {@code ended}: for a lease that has just run out, when it did; a report made since must name the loss. */
+    record Verdict(Label label, String why, long ended) {
 
-        static final Verdict KNOWN = new Verdict(Label.KNOWN, "");
-        static final Verdict UNKNOWN = new Verdict(Label.UNKNOWN, "");
+        static final Verdict KNOWN = new Verdict(Label.KNOWN, "", Long.MAX_VALUE);
+        static final Verdict UNKNOWN = new Verdict(Label.UNKNOWN, "", Long.MAX_VALUE);
 
         static Verdict either(String why) {
-            return new Verdict(Label.EITHER, why);
+            return new Verdict(Label.EITHER, why, Long.MAX_VALUE);
+        }
+
+        static Verdict leaseJustOver(long ended) {
+            return new Verdict(Label.EITHER, "lease just run out, not yet noticed", ended);
         }
 
         /** "A member worked out from several sources is known only when all of them are." */
@@ -30,7 +35,11 @@ final class Oracle {
             if (label == Label.UNKNOWN || other.label == Label.UNKNOWN) {
                 return UNKNOWN;
             }
-            return label == Label.EITHER ? this : other;
+            if (other.label != Label.EITHER) {
+                return label == Label.EITHER ? this : other;
+            }
+            // of two doubts the one that binds: the lease that ended first
+            return label == Label.EITHER && ended <= other.ended ? this : other;
         }
     }
 
@@ -88,6 +97,8 @@ final class Oracle {
         long grantedStamp;
         long nextSeq;
         boolean heard;
+        /** The latest to arrive was dropped as old: the count alone does not say the latest state was given. */
+        boolean passedOver;
         boolean readOk;
         /** The speaker's start the grant was made in: a subscription does not outlive it. */
         long boot;
@@ -213,6 +224,10 @@ final class Oracle {
         return bound.overdue(svc, player);
     }
 
+    long time() {
+        return now.getAsLong();
+    }
+
     long stamp() {
         return ++stamp;
     }
@@ -330,7 +345,7 @@ final class Oracle {
         }
         if (time > sub.leaseEnd) {
             return time > sub.leaseEnd + EXPIRY_NOTICED ? Verdict.UNKNOWN
-                : Verdict.either("lease just run out, not yet noticed");
+                : Verdict.leaseJustOver(sub.leaseEnd);
         }
         if (!sub.heard) {
             return time > sub.grantedAt + INITIAL_WAIT ? Verdict.UNKNOWN
@@ -429,9 +444,6 @@ final class Oracle {
         });
     }
 
-    /** The subscriptions whose last SUBSCRIBE was refused and which have had no grant since. */
-    final Set<Key> refusedSubscribe = new java.util.HashSet<>();
-
     /** A SUBSCRIBE's grant has reached the service. */
     void granted(Key key, String token, String sid, long leaseSeconds, long sentAt) {
         Sub sub = new Sub();
@@ -442,7 +454,6 @@ final class Oracle {
         sub.leaseEnd = sentAt + leaseSeconds * SECOND;
         subs.put(key, sub);
         sub.grantedStamp = stamp();
-        refusedSubscribe.remove(key);
         lose(key, "new subscription");
         notifies.replay(sid);
     }

@@ -64,7 +64,7 @@ final class Reality {
     private static boolean caughtUp(Run run, Oracle.Key source) {
         World.Speaker speaker = run.world.speaker(source.player());
         Oracle.Sub sub = run.oracle.subs.get(source);
-        return sub != null && speaker.present && speaker.mode == World.Mode.OK
+        return sub != null && !sub.passedOver && speaker.present && speaker.mode == World.Mode.OK
             && !run.oracle.eventsWaiting.test(source)
             && speaker.subs.stream().anyMatch(s -> s.sid.equals(sub.sid) && s.seq == sub.nextSeq);
     }
@@ -97,7 +97,8 @@ final class Reality {
         }
         // "one loaded by an earlier run, on a player whose first word comes after this run has sent it elsewhere"
         if (state.streamTitle() == null && leader.loadedRun < run.world.serviceRun
-                && run.oracle.media.sentAndNotFound(run.world.uri(leader))) {
+                && run.oracle.media.sentAndNotFound(run.world.uri(leader))
+                && run.oracle.media.sentBeforeTheFirstWord(leader.number, run.world.uri(leader))) {
             run.ambiguous.merge("truth: ADR exception, an earlier run's, sent before its first word", 1L, Long::sum);
             return;
         }

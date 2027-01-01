@@ -37,6 +37,7 @@ final class Notifies {
             return;
         }
         sub.heard = true;
+        oracle.media.answered(key.player(), event.uri());
         sub.toldMeanwhile |= sub.jumped;
         // a gap still waiting in the lane is counted only as it is applied: what arrives behind it arrived before
         // that loss, and "does not say where a queue was filled from" (EventProcessor: losses == event.losses())
@@ -68,9 +69,11 @@ final class Notifies {
         long ahead = seq - (sub.nextSeq - 1) & (1L << 32) - 1;
         // before any has been taken there is nothing for one to be older than
         if (gap && sub.nextSeq != 0 && (ahead == 0 || ahead >= 1L << 31)) {
+            sub.passedOver = true;
             return false;
         }
         sub.nextSeq = seq + 1;
+        sub.passedOver = false;
         oracle.delivered.merge(key, 1L, Long::sum);
         if (gap || event.garbled()) {
             gapWaiting.add(key);

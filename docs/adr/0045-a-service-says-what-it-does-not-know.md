@@ -87,7 +87,7 @@ up for a counted loss only if nothing has been counted since it began, the brows
 | Hue `tlsFailed` | a handshake has answered or failed its check, a full read named another bridge, or the stream caught up | (never lost: the last verdict holds) | the first of those |
 | Hue `keyRejected` | a call has succeeded or been answered 401 or 403, or the stream caught up | (never lost: the last answer holds) | the first of those |
 | `relay` | the relay has given its status | (never lost) | the first status |
-| `eventsSilent` | at least one subscription is held, live or known to be silent, or eventing is off | no subscription being left | the next subscription |
+| `eventsSilent` | at least one subscription is held (live, or its lease over and not yet found so by the tick, 60 s at most), or eventing is off. "Silent" is also said while a silent one is being tried again, though none is held | no subscription being left; "not silent" with none held is unknown | the next subscription |
 | Music `artist` | the item has been looked up, or is of a kind that has no artist | (never lost) | a successful look-up; with no country set, never |
 
 **How long a Sonos loss can last** (eventing on, production timings). Seconds unless said; "next subscription" is a
@@ -157,6 +157,9 @@ The tests of the rows of the first table:
   anchor of the time is asked in its place at once.
 - With eventing on or off, a topology read made for something else (a command or a search, say) need not restore a
   lost grouping: the source's own next read, due within its wait, does.
+- Where the listeners' queue is full, the household's `online`, `apiDisabled` and `eventsSilent` may still be counted
+  from the players held before the dropped change: for a minute at most, or until a grouping is next heard where the
+  newest one was the one dropped (docs/BACKLOG.md).
 - A loss is never queued work. It is a flag, told with every other one found since, before the next queued change, so
   that a queue that is full cannot be filled by the news of its own drops. A loss can therefore overtake what was queued
   before it: that restores nothing.

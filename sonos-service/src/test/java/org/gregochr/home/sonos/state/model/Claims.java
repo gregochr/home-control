@@ -40,7 +40,13 @@ final class Claims {
     private void claim(String resource, List<String> unknown, String member, Oracle.Verdict verdict) {
         boolean named = unknown.contains(member);
         run.judged++;
-        if (verdict.label() == Oracle.Label.EITHER) {
+        // eventsSilent stands on a subscription being held, which an ended lease leaves it until the sweep
+        if (verdict.label() == Oracle.Label.EITHER && !named && !member.equals("eventsSilent")
+                && reportedAt.getOrDefault(resource, 0L) > verdict.ended()) {
+            // "a value rightly known before it ended ... stays as it was last reported": a new report says the loss
+            run.fail("KNOWN-ON-ENDED-LEASE " + member, resource + "." + member + " is stood by in a report made after"
+                + " the lease ended; " + unknown + why(resource));
+        } else if (verdict.label() == Oracle.Label.EITHER) {
             run.ambiguous.merge(verdict.why(), 1L, Long::sum);
         } else if (verdict.label() == Oracle.Label.KNOWN && named) {
             named(resource, unknown, member);
@@ -74,6 +80,7 @@ final class Claims {
     /** Told of every report as it is made, not only of those judged after a step. */
     void noteFirst(String resource) {
         reportedSinceJump.add(resource);
+        reportedAt.put(resource, run.loop.nanos());
         reportedAfterPutBack.put(resource, run.oracle.putBacks);
     }
 
@@ -82,8 +89,10 @@ final class Claims {
         // what the old service said is not the new one's word, and its art ids were its own
         last.clear();
         beforeTheJump.clear();
+        reportedAt.clear();
     }
 
+    private final Map<String, Long> reportedAt = new java.util.HashMap<>();
     private final java.util.Set<String> reportedSinceJump = new java.util.HashSet<>();
     private final Map<String, Integer> reportedAfterPutBack = new java.util.HashMap<>();
 

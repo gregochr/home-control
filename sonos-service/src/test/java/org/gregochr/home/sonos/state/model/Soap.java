@@ -157,6 +157,9 @@ final class Soap {
     }
 
     private void heard(World.Speaker s, Oracle.Key key, String action, boolean full, Taken taken) {
+        if (taken.said() != null) {
+            world.oracle.media.answered(s.number, taken.said().uri());
+        }
         if (taken.said() != null && full) {
             lastMedia.put(s.number, taken.said());
         }

@@ -160,7 +160,6 @@ final class Players {
         oracle.offline.remove(player);
         oracle.refusing.remove(player);
         departed.add(player);
-        oracle.refusedSubscribe.removeIf(key -> key.player() == player);
         lastGone();
     }
 }

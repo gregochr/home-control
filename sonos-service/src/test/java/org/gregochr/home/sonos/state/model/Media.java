@@ -18,12 +18,24 @@ final class Media {
     /** The address of the last play to each player that answered Ok. */
     private final Map<Integer, String> lastOk = new HashMap<>();
 
+    /** When the service was first answered or sent an event of what each player is loaded with. */
+    private final Map<Integer, Long> firstAnswered = new HashMap<>();
+    private final Map<Integer, Long> emptyUntil = new HashMap<>();
+
+    /** Whether a queue filled from nothing was named anew at this very instant: the service may not be there yet. */
+    boolean filledFromNothingJustNow(int player) {
+        return emptyUntil.getOrDefault(player, -1L) == oracle.time();
+    }
+
+    private final Map<String, Long> firstSent = new HashMap<>();
+
     Media(Oracle oracle) {
         this.oracle = oracle;
     }
 
     /** Noted before the send, whatever becomes of it. */
     void playSent(String uri, String title) {
+        firstSent.putIfAbsent(uri, oracle.stamp());
         Set<String> titles = sent.computeIfAbsent(uri, x -> new HashSet<>());
         if (title != null) {
             titles.add(title);
@@ -54,6 +66,18 @@ final class Media {
         }
     }
 
+    void answered(int player, String uri) {
+        if (uri != null && !uri.startsWith("x-rincon:")) {
+            firstAnswered.putIfAbsent(player, oracle.stamp());
+        }
+    }
+
+    /** "On a player whose first word comes after this run has sent it elsewhere". */
+    boolean sentBeforeTheFirstWord(int player, String uri) {
+        return firstSent.containsKey(uri)
+            && firstSent.get(uri) < firstAnswered.getOrDefault(player, Long.MAX_VALUE);
+    }
+
     boolean ownPlay(int player, String uri, String title) {
         return uri.equals(lastOk.get(player)) && Set.of(title == null ? "" : title).equals(sent.get(uri));
     }
@@ -81,7 +105,9 @@ final class Media {
             heard(player, event.uri());
         }
         if (event.enqueued() != null) {
-            oracle.originHeard.put(player, event.enqueued());
+            if ("".equals(oracle.originHeard.put(player, event.enqueued())) && !event.enqueued().isEmpty()) {
+                emptyUntil.put(player, oracle.time());
+            }
             oracle.originLost.remove(player);
         }
     }
