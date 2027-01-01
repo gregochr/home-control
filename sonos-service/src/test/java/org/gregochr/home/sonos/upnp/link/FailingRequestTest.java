@@ -21,7 +21,6 @@ import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.EventService;
-import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.Fixtures;
@@ -248,8 +247,7 @@ class FailingRequestTest {
         link = SonosLink.create(settings, new LinkClocks(clock, ticker), scheduler, counted, channel,
             new SpeakerAddresses(), address -> address.getPort() == port
                 || other != null && address.getPort() == other.address().getPort());
-        link.transport().addListener(new FavouritesCache(counted, link.transport()::favourites, ticker,
-            TestPatience.NETWORK, () -> result -> { }));
+        OneSpeaker.listensAsTheServiceDoes(link, counted, ticker);
         link.start();
         events = new FirstEvents(link.eventPort(), this::idle, () -> running.get() == 1);
         events.of(speaker);

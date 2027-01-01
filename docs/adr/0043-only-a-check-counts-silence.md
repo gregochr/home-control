@@ -64,7 +64,8 @@ household subscriptions are dropped. The other answer clears it, they are subscr
 of each asks for both again. These asks are not a return's reads, so the spacing does not cover them. Over a fake speaker
 on a test clock, 2,000 requests, the rig's limit, were made with no time passing. Timed on the real clock, with
 favourites 200 ms slower than the rest, it ran in bursts that ended by chance: 145 requests in 40 s, where a healthy
-speaker got 13. With two speakers the anchor moves to the other one and the refusing speaker is asked nothing more, and a
+speaker got 13. With what ADR-0045 asks for added, the timed run with a refused grouping did not end: 657 requests in
+40 s. With two speakers the anchor moves to the other one and the refusing speaker is asked nothing more, and a
 reset instead of a 401 is bounded with one speaker or two.
 
 The mend, not made: keep the last anchor's two subscriptions while nobody is usable, so that a recovery adds no new
