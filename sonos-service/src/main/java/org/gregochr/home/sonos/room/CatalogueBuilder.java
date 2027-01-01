@@ -148,8 +148,9 @@ public final class CatalogueBuilder {
                 ArtRef art = fetchableArt(favourite, artIds.rules());
                 favourites.add(new Catalogue.FavouriteEntry(ResourceKey.of(key), favouriteId(favourite),
                     DeviceText.sanitize(favourite.title(), NAME_LENGTH),
-                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), mediaUri(favourite),
-                    result.pinned().contains(favouriteId(favourite)), art, StateProjector.idOf(art, artIds)));
+                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(),
+                    FavouriteRouting.loadedUri(favourite), result.pinned().contains(favouriteId(favourite)), art,
+                    StateProjector.idOf(art, artIds)));
             }
         }
         favourites.sort(Comparator.comparing(favourite -> favourite.key().value()));
@@ -159,18 +160,6 @@ public final class CatalogueBuilder {
     /** The favourite's art reference, or null when it has none, breaks the shape rules or the setting refuses it. */
     private static ArtRef fetchableArt(Favourite favourite, ArtRules rules) {
         return rules.parse(favourite.artUri()).isPresent() ? new ArtRef(favourite.artUri()) : null;
-    }
-
-    /**
-     * The address the favourite plays from once loaded: the route's own (a favourite with no {@code res} is queued
-     * through a synthesised container address), else the raw {@code res}, or null.
-     */
-    private static String mediaUri(Favourite favourite) {
-        return switch (FavouriteRouting.of(favourite)) {
-            case FavouriteRouting.Route.Direct direct -> direct.uri();
-            case FavouriteRouting.Route.Queued queued -> queued.uri();
-            case FavouriteRouting.Route.None _ -> favourite.uri();
-        };
     }
 
     private static String favouriteId(Favourite favourite) {

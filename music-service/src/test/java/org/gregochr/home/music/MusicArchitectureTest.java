@@ -1,5 +1,8 @@
 package org.gregochr.home.music;
 
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import java.util.Set;
@@ -8,6 +11,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.music.library.EntryState;
 import org.gregochr.home.music.library.LibraryService;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.testing.ServiceRules;
@@ -49,4 +53,10 @@ class MusicArchitectureTest {
 
     @ArchTest
     static final ArchRule THE_CODING_RULES_HOLD = ServiceRules.codingRules();
+
+    /** Only {@code of(Said)} makes a reported state, so no code can say what is unknown beside the members. */
+    @ArchTest
+    static final ArchRule ONLY_A_STATE_ITSELF_CALLS_ITS_CONSTRUCTOR = noClasses()
+        .that().doNotBelongToAnyOf(EntryState.class)
+        .should().callConstructorWhere(target(owner(equivalentTo(EntryState.class))));
 }

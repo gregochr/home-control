@@ -7,6 +7,7 @@ import static org.gregochr.home.platform.web.openapi.FieldSpec.number;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.object;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.string;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.strings;
+import static org.gregochr.home.platform.web.openapi.FieldSpec.unknownMembers;
 
 import java.util.List;
 import java.util.Map;
@@ -146,7 +147,8 @@ final class HueApiSchemas {
                 + "lit lights that show one; null if none does"),
             string("activeScene").nullable().describe("The key of the scene active in the group"),
             dateTime("snapshotAt").nullable().describe("When the group's snapshot was taken; null if it has none"),
-            bool("gone").describe("Only when true: the group has been deleted"))
+            bool("gone").describe("Only when true: the group has been deleted"),
+            unknownMembers())
             .describe("A room's or zone's reported state; a group that has gone is exactly id, online false and "
                 + "gone true");
     }
@@ -165,8 +167,9 @@ final class HueApiSchemas {
             bool("online").required().describe("Commands can work"),
             bool("tlsFailed").required().describe("The bridge's certificate, pin or identity did not verify"),
             bool("keyRejected").required().describe("The bridge refused the app key"),
-            bool("on").nullable().describe("Whether the whole home is on, or null if unknown"),
-            strings(UNRESOLVED).required().describe("What has no usable key, and pins that matched nothing"))
+            bool("on").nullable().describe("Whether the whole home is on, or null if the bridge reports none"),
+            strings(UNRESOLVED).required().describe("What has no usable key, and pins that matched nothing"),
+            unknownMembers())
             .describe("The service's status");
     }
 

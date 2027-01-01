@@ -44,7 +44,7 @@
             "type" : "boolean"
           },
           "on" : {
-            "description" : "Whether the whole home is on, or null if unknown",
+            "description" : "Whether the whole home is on, or null if the bridge reports none",
             "type" : [ "boolean", "null" ]
           },
           "online" : {
@@ -54,6 +54,13 @@
           "tlsFailed" : {
             "description" : "The bridge's certificate, pin or identity did not verify",
             "type" : "boolean"
+          },
+          "unknown" : {
+            "description" : "The members the service does not know, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "unresolved" : {
             "description" : "What has no usable key, and pins that matched nothing",
@@ -237,6 +244,13 @@
             "description" : "When the group's snapshot was taken; null if it has none",
             "format" : "date-time",
             "type" : [ "string", "null" ]
+          },
+          "unknown" : {
+            "description" : "The members the service does not know, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "required" : [ "id", "online" ],

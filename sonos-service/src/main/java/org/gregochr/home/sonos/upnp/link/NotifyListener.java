@@ -71,6 +71,7 @@ final class NotifyListener {
     private final Supplier<Collection<InetAddress>> playerHosts;
     private final Target target;
     private final Semaphore permits;
+    private final int allPermits;
     private final long maxBody;
     private final LongSupplier ticker;
     /** When having had no free permit counts as stuck; null while a permit is free. Never a tick of 0. */
@@ -85,7 +86,8 @@ final class NotifyListener {
         this.expectedHost = expectedHost;
         this.playerHosts = playerHosts;
         this.target = target;
-        this.permits = new Semaphore(timings.listenerPermits());
+        this.allPermits = timings.listenerPermits();
+        this.permits = new Semaphore(allPermits);
         this.maxBody = timings.maxBodyBytes();
         this.ticker = ticker;
     }
@@ -117,6 +119,11 @@ final class NotifyListener {
 
     synchronized int port() {
         return server.getAddress().getPort();
+    }
+
+    /** Whether no request is being handled: each one answered so far has been handed over. */
+    boolean idle() {
+        return permits.availablePermits() == allPermits;
     }
 
     /**

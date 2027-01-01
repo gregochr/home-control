@@ -44,6 +44,8 @@ final class StreamSession {
     private final EventStreamSubscriber subscriber;
     private volatile long caughtUpTick;
     private volatile boolean caughtUp;
+    /** The connection this session is, as the health counts them. */
+    private long connection;
 
     StreamSession(BridgeClient client, BridgeCache cache, BridgeHealth health, StreamControl control,
             MonitorEnvironment environment, StreamSettings settings) {
@@ -73,7 +75,10 @@ final class StreamSession {
     }
 
     End run() throws InterruptedException {
+        // Cleared before the count is read: a reconnect forced between the two is then either still to be acted on or
+        // already counted, and never thrown away while this session goes on to refuse its own read.
         control.takeForced();
+        connection = health.connection();
         control.touch();
         control.attach(() -> {
             subscriber.cancel();
@@ -82,6 +87,7 @@ final class StreamSession {
         try {
             return connect();
         } finally {
+            health.streamLost();
             control.detach();
             subscriber.cancel();
         }
@@ -103,6 +109,8 @@ final class StreamSession {
 
     /** Reads everything and catches up. Returns why the connection must end, or null once it has caught up. */
     private End resync() throws InterruptedException {
+        // a loss from here on may be of something the read does not have; a new connection follows every loss
+        long losses = health.losses();
         BridgeResult<JsonNode> read = client.getAll(client.backgroundDeadline());
         End interrupted = interrupted();
         if (interrupted != null) {
@@ -121,13 +129,21 @@ final class StreamSession {
             health.identityMismatch();
             return End.RETRY;
         }
+        if (!health.caughtUp(cache::current, connection, losses, this::noteCaughtUp)) {
+            // the cache holds what was read, so it is shown; the loss that ended the connection keeps it from being
+            // stood by
+            health.cacheChanged(cache::current);
+            End ended = interrupted();
+            return ended != null ? ended : End.RETRY;
+        }
+        LOG.info("The Hue event stream has caught up");
+        return null;
+    }
+
+    private void noteCaughtUp() {
         caughtUpTick = ticker.getAsLong();
         caughtUp = true;
         control.disarmStale();
-        health.cacheChanged(cache::current);
-        health.caughtUp();
-        LOG.info("The Hue event stream has caught up");
-        return null;
     }
 
     private End follow() throws InterruptedException {

@@ -177,7 +177,7 @@ class SubscriptionBookTest {
         assertThat(book.anySilent()).isTrue();
 
         entry.state = new SubState.Active("new", "t", lease(Duration.ZERO));
-        assertThat(entry.lane.adopt("new")).as("the adoption found the held event").isTrue();
+        assertThat(entry.lane.adopt("new", -1, -1)).as("the adoption found the held event").isTrue();
         entry.lane.resume();
         assertThat(sink.applied).containsExactly(0L);
         assertThat(entry.notified).as("the held event was not counted by the book").isFalse();

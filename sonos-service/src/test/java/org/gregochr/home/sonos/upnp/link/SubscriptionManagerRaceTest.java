@@ -64,16 +64,18 @@ class SubscriptionManagerRaceTest {
     }
 
     @Test
-    void anEventWithAnotherSidThanTheOneGrantedIsDiscardedAsAGap() {
+    void anEventWithAnotherSidThanTheOneGrantedIsDiscardedWithNoGap() {
         start(Duration.ofSeconds(2));
         CountDownLatch gate = h.speaker.gate();
         h.speaker.always(FakeSpeaker.subscribe(PATH), new Held(gate, granted(SID_1, 1800)));
         h.ensure();
         awaitSubscribes(1);
-        h.manager.deliver(h.token(0), event(SID_2, 0));
+        h.manager.deliver(h.token(0), event(SID_2, 7));
+        h.manager.deliver(h.token(0), event(SID_1, 0));
         gate.countDown();
-        Eventually.await("the gap", () -> h.sink().gaps.get() == 1);
-        assertThat(h.sink().applied).isEmpty();
+        Eventually.await("the granted SID's event to be applied", () -> h.sink().applied.size() == 1);
+        assertThat(h.sink().applied).containsExactly(0L);
+        assertThat(h.sink().gaps.get()).isZero();
     }
 
     @Test

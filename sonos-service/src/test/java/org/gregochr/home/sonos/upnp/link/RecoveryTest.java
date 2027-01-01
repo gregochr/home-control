@@ -14,6 +14,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+import org.gregochr.home.sonos.testing.Topologies;
+import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
@@ -21,6 +23,8 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
@@ -373,5 +377,60 @@ class RecoveryTest {
         assertThat(rig.count("GetTransportInfo")).isZero();
         assertThat(rig.topologyTriggers).hasValue(0);
         refused.stop();
+    }
+
+    @Test
+    void theSweepAlsoReadsAMemberWhoseOwnWordContradictsTheTopology() {
+        rig.cache.offer(Topologies.grouped(100, 1, 2));
+        rig.told.update(rig.player(2), new PlayerReport(null, "", SourceKind.NONE, null, null, null,
+            org.gregochr.home.sonos.device.TrackState.ABSENT, null, null, null));
+
+        recovery.reconcile();
+        scheduler.advance(TestTimings.normal().reconcilePeriod());
+
+        assertThat(requested).contains(key(2, EventService.AV_TRANSPORT));
+    }
+
+    @Test
+    void theSweepLeavesAMemberThatSaysItFollowsAlone() {
+        rig.cache.offer(Topologies.grouped(100, 1, 2));
+        rig.told.update(rig.player(2), new PlayerReport(null, "x-rincon:" + rig.player(1).uuid(), SourceKind.MEMBER,
+            null, null, null, org.gregochr.home.sonos.device.TrackState.ABSENT, null, null, null));
+
+        recovery.reconcile();
+        scheduler.advance(TestTimings.normal().reconcilePeriod());
+
+        assertThat(requested).contains(key(1, EventService.AV_TRANSPORT))
+            .doesNotContain(key(2, EventService.AV_TRANSPORT));
+    }
+
+    @Test
+    void aCoordinatorThatSaysItFollowsAnotherIsReadOnceInASweep() {
+        rig.cache.offer(Topologies.grouped(100, 1, 2));
+        rig.told.update(rig.player(1), following(2));
+
+        recovery.reconcile();
+        scheduler.advance(TestTimings.normal().reconcilePeriod());
+
+        assertThat(requested).filteredOn(key(1, EventService.AV_TRANSPORT)::equals).hasSize(1);
+    }
+
+    @Test
+    void aGroupWithNoCoordinatorHasNoMemberContradictingIt() {
+        rig.cache.offer(new Topology(Topologies.of(100, 1, 2).players(),
+            List.of(new Group(null, List.of(rig.player(1), rig.player(2)))), List.of(), List.of(), 100));
+        rig.told.update(rig.player(2), following(1));
+
+        recovery.reconcile();
+        scheduler.advance(TestTimings.normal().reconcilePeriod());
+
+        assertThat(requested).contains(key(1, EventService.RENDERING_CONTROL))
+            .doesNotContain(key(2, EventService.AV_TRANSPORT));
+    }
+
+    private org.gregochr.home.sonos.device.PlayerReport following(int leader) {
+        return new org.gregochr.home.sonos.device.PlayerReport(null, "x-rincon:" + rig.player(leader).uuid(),
+            org.gregochr.home.sonos.device.SourceKind.MEMBER, null, null, null,
+            org.gregochr.home.sonos.device.TrackState.ABSENT, null, null, null);
     }
 }

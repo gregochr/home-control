@@ -167,6 +167,11 @@ final class Recovery {
         });
         topology.groups().stream().map(Group::coordinator).filter(Objects::nonNull)
             .forEach(id -> keys.add(new LinkKey(id, EventService.AV_TRANSPORT)));
+        // a member whose own transport says otherwise than the topology holds its group's state back until read
+        topology.groups().forEach(group -> group.members().stream()
+            .filter(id -> group.coordinator() != null && !id.equals(group.coordinator())
+                && told.contradicts(id, group.coordinator()))
+            .forEach(id -> keys.add(new LinkKey(id, EventService.AV_TRANSPORT))));
         topology.players().stream().map(Player::id)
             .forEach(id -> keys.add(new LinkKey(id, EventService.RENDERING_CONTROL)));
         return keys;

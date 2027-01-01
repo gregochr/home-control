@@ -27,7 +27,7 @@ class BridgeHealthTest {
 
     private BridgeHealthTest online() {
         health.onForcedReconnect(reconnects::incrementAndGet);
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         return this;
     }
 
@@ -71,7 +71,7 @@ class BridgeHealthTest {
     void aSecondCatchUpSaysNothingNew() {
         online();
 
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         assertThat(listener.log()).containsExactly("online:true");
     }
@@ -169,7 +169,7 @@ class BridgeHealthTest {
     void a503RecordedAfterAReplacementStreamHasCaughtUpIsIgnored() {
         online();
         long since = health.mark();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         health.record(unreachable(Reason.BOOTING), since);
 
@@ -182,7 +182,7 @@ class BridgeHealthTest {
     void aLateHardFailureRecordedAfterACatchUpIsIgnoredToo(Reason reason) {
         online();
         long since = health.mark();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         health.record(unreachable(reason), since);
 
@@ -194,7 +194,7 @@ class BridgeHealthTest {
     void lateResetsAndTimeoutsAfterACatchUpDoNotCountTowardsAHardFailure() {
         online();
         long since = health.mark();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         health.record(unreachable(Reason.RESET), since);
         health.record(unreachable(Reason.RESET), since);
@@ -210,7 +210,7 @@ class BridgeHealthTest {
     void anAnswerThatArrivesLateIsStillRecorded() {
         online();
         long since = health.mark();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         health.record(new BridgeErrors<>(401, List.of()), since);
 
@@ -243,7 +243,7 @@ class BridgeHealthTest {
     void a503ThatFollowsACatchUpAgainForcesAReconnectAgain() {
         online();
         health.record(unreachable(Reason.BOOTING));
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         health.record(unreachable(Reason.BOOTING));
 
@@ -407,7 +407,7 @@ class BridgeHealthTest {
         health.record(ok());
         assertThat(listener.log()).containsExactly("online:true", "online:false");
 
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         assertThat(listener.log()).containsExactly("online:true", "online:false", "online:true");
     }
 
@@ -436,7 +436,7 @@ class BridgeHealthTest {
         online();
         health.record(unreachable(Reason.TLS));
 
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         assertThat(listener.log()).containsExactly("online:true", "tls:true", "online:false", "tls:false",
             "online:true");
@@ -469,7 +469,7 @@ class BridgeHealthTest {
         health.record(ok());
         assertThat(listener.log()).containsExactly("tls:true");
 
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         assertThat(listener.log()).containsExactly("tls:true", "tls:false", "online:true");
     }
 

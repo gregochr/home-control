@@ -185,7 +185,7 @@ class LinkedTransportTest {
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
              GenaClient gena = new GenaClient(TestPatience.SOCKET, 1000)) {
             SubscriptionManager manager = new SubscriptionManager(gena, rig.clocks, scheduler, pool,
-                TestTimings.normal(), rig.health, new SubscriptionManager.Owner() {
+                TestTimings.normal(), rig.health, new SubscriptionOwner() {
                     @Override
                     public Optional<String> callbackBase() {
                         return Optional.of(SubHarness.BASE);
@@ -202,12 +202,18 @@ class LinkedTransportTest {
                     }
 
                     @Override
+                    public long lost(LinkKey key) {
+                        return Sources.NOT_COUNTED;
+                    }
+
+                    @Override
                     public void silenceChanged() {
                         // not of interest
                     }
                 });
             LinkReactions reactions = new LinkReactions(rig.health, rig.cache, new Anchors(), manager, key -> { },
-                player -> { }, rig.ticker, scheduler, Runnable::run);
+                player -> { },
+                UnaskedHousehold.of(rig), rig.ticker, scheduler, Runnable::run);
             Topology topology = rig.cache.current().orElseThrow();
             rig.health.reachable(rig.player(1), rig.health.mark(rig.player(1)));
             rig.health.reachable(rig.player(2), rig.health.mark(rig.player(2)));

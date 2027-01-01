@@ -34,7 +34,9 @@ class LinkReactionsTest {
             h.speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
         }
         reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add,
-            probed::add, h.clock.ticker(), h.scheduler, Runnable::run);
+            probed::add,
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, key -> { }),
+            h.clock.ticker(), h.scheduler, Runnable::run);
         topology = Topologies.of(1, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
     }
 
@@ -274,5 +276,88 @@ class LinkReactionsTest {
         topology = Topologies.of(2, Map.of(1, h.address().getPort() + 1, 2, h.address().getPort()), 1, 2);
         publish();
         assertThat(asked.calls).contains("at once");
+    }
+
+    @Test
+    void aPlayerWhoseLeaderChangedIsReadOnceAndNotAgainUntilItChangesAgain() {
+        publish();
+        LinkKey member = new LinkKey(FakeIds.player(2), EventService.AV_TRANSPORT);
+        assertThat(reads).as("the first topology is no change").isEmpty();
+
+        reactions.topologyChanged(Topologies.grouped(2, 1, 2));
+        reactions.topologyChanged(Topologies.grouped(3, 1, 2));
+        assertThat(reads).containsExactly(member);
+
+        reactions.topologyChanged(Topologies.of(4, 1, 2));
+        assertThat(reads).containsExactly(member, member);
+    }
+
+    @Test
+    void aTopologyThatFindsAnotherAnchorHasItAskedForTheHouseholds() {
+        List<LinkKey> household = new ArrayList<>();
+        LinkReactions asking = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add, probed::add,
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, household::add),
+            h.clock.ticker(), h.scheduler, Runnable::run);
+        cache.offer(topology);
+        asking.topologyChanged(topology);
+        h.health.reachable(SubHarness.PLAYER, h.health.mark(SubHarness.PLAYER));
+
+        asking.topologyChanged(topology);
+
+        assertThat(household).containsExactly(new LinkKey(SubHarness.PLAYER, EventService.ZONE_GROUP_TOPOLOGY),
+            new LinkKey(SubHarness.PLAYER, EventService.CONTENT_DIRECTORY));
+    }
+
+    /** A check may be over before the next player is named, and nobody is left only once each has been checked. */
+    @Test
+    void everyNamedPlayerIsTrackedBeforeAnyIsChecked() {
+        List<Integer> trackedAtEachProbe = new ArrayList<>();
+        LinkReactions asking = new LinkReactions(h.health, cache, new Anchors(), h.manager, reads::add,
+            player -> trackedAtEachProbe.add(h.health.counts().players()),
+            new HouseholdReads(new Sources(new ListenerHub(Runnable::run), cache), key -> false, key -> { }),
+            h.clock.ticker(), h.scheduler, Runnable::run);
+        Topology others = Topologies.of(2, Map.of(3, h.address().getPort(), 4, h.address().getPort()), 3, 4);
+        cache.offer(others);
+
+        asking.topologyChanged(others);
+
+        assertThat(trackedAtEachProbe).containsExactly(2, 2);
+    }
+
+    /** A probe runs on a thread of its own: what it finds of one player must not come between the others. */
+    @Test
+    void aCheckThatEndsAsAPlayerIsForgottenFindsTheNewOnesTracked() {
+        PlayerId gone = FakeIds.player(3);
+        PlayerId settled = FakeIds.player(4);
+        PlayerId added = FakeIds.player(5);
+        h.health.track(gone);
+        h.health.track(settled);
+        List<Boolean> nobodyLeft = new ArrayList<>();
+        h.health.onUnusable((players, nobody) -> nobodyLeft.add(nobody));
+        h.health.watch(new HealthWatcher() {
+            @Override
+            public void ask(PlayerId player) {
+            }
+
+            @Override
+            public void askAtOnce(PlayerId player) {
+            }
+
+            @Override
+            public void turned(PlayerId player) {
+            }
+
+            @Override
+            public void forgotten(PlayerId player) {
+                h.health.hardFailure(settled, h.health.mark(settled));
+            }
+        });
+        Topology others = Topologies.of(2, Map.of(4, h.address().getPort(), 5, h.address().getPort()), 4, 5);
+        cache.offer(others);
+
+        reactions.topologyChanged(others);
+
+        assertThat(h.health.tracks(added)).isTrue();
+        assertThat(nobodyLeft).doesNotContain(true);
     }
 }

@@ -97,10 +97,22 @@ final class ReturnReads {
         }
     }
 
+    /** On the timer's thread. A read the executor turns away is no longer on its way. */
+    private void handOver(PlayerId player, Window waited) {
+        try {
+            executor.execute(() -> trail(player, waited));
+        } catch (RuntimeException e) {
+            LOG.warn("A waiting read of a returned player was turned away: {}", e.getClass().getSimpleName());
+            synchronized (this) {
+                waited.waiting = false;
+            }
+        }
+    }
+
     /** As {@link #readNow}, for a timer that takes nothing: the next return asks it again. */
     private boolean readLater(PlayerId player, Window waited, Duration wait) {
         try {
-            scheduler.schedule(() -> executor.execute(() -> trail(player, waited)), wait);
+            scheduler.schedule(() -> handOver(player, waited), wait);
             return true;
         } catch (RuntimeException e) {
             LOG.warn("A read of a returned player could not be put off: {}", e.getClass().getSimpleName());
@@ -109,6 +121,12 @@ final class ReturnReads {
             }
             return false;
         }
+    }
+
+    /** Whether a read of the player is waiting to be made. */
+    synchronized boolean waiting(PlayerId player) {
+        Window window = windows.get(player);
+        return !stopped && window != null && window.waiting;
     }
 
     /** Forgets the players that are not in the set: a read waiting for one is dropped, and it starts afresh. */

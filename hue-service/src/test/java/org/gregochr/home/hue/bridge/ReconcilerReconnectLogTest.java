@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.qos.logback.classic.Level;
@@ -91,6 +92,44 @@ class ReconcilerReconnectLogTest {
                 + "the topology read found a difference");
         }
         assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void theStreamIsSaidToBeLostBeforeTheCorrectedValuesAreTold() {
+        List<String> told = new CopyOnWriteArrayList<>();
+        BridgeHealth ordered = new BridgeHealth(new BridgeStatusListener() {
+            @Override
+            public void online(boolean online) {
+            }
+
+            @Override
+            public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
+            public void streamLost() {
+                told.add("lost");
+            }
+
+            @Override
+            public void cacheChanged(CacheView view) {
+                told.add("cache");
+            }
+        });
+        ordered.onForcedReconnect(reconnects::incrementAndGet);
+        serveGroupedLights(10.0, 20.0);
+        Reconciler second = new Reconciler(rig.client(ClientRig.timings(TestPatience.SOCKET)), cache, ordered);
+        second.run();
+        assertThat(told).containsExactly("cache");
+        told.clear();
+
+        second.run();
+
+        assertThat(told).startsWith("lost", "cache");
     }
 
     @Test

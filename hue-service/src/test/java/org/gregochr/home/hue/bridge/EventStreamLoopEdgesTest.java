@@ -41,7 +41,7 @@ class EventStreamLoopEdgesTest {
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         m.rig.fake.awaitRequestsTo(FakeStream.PATH, 2);
 
-        m.health.caughtUp();
+        BridgeKit.caughtUp(m.health);
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         release.countDown();
 
@@ -62,7 +62,7 @@ class EventStreamLoopEdgesTest {
         m.monitor.start();
         m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 1);
 
-        m.health.caughtUp();
+        BridgeKit.caughtUp(m.health);
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         release.countDown();
         second.awaitConnected();
@@ -202,5 +202,23 @@ class EventStreamLoopEdgesTest {
 
         assertThat(m.monitor.loop().awaitBuffered(1, Duration.ZERO)).isFalse();
         assertThat(m.monitor.loop().awaitStreamEnded(Duration.ZERO)).isFalse();
+    }
+
+    @Test
+    void theCacheIsLostWhenTheStreamDropsAndHeardAgainOnlyAfterAFullReadOnANewOne() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream second = new FakeStream();
+        FakeStream first = m.startOnline(MonitorRig.snapshot(), second);
+        assertThat(m.listener.stream()).containsExactly("heard");
+        Instant start = m.rig.clock.instant();
+
+        first.drop();
+        m.loopWaiter.awaitUntilRecorded(start.plus(SECOND));
+        assertThat(m.listener.stream()).containsExactly("heard", "lost");
+
+        m.rig.clock.advance(SECOND);
+        second.awaitConnected();
+        m.listener.awaitCount("cache", 2);
+        assertThat(m.listener.stream()).containsExactly("heard", "lost", "heard");
     }
 }

@@ -27,6 +27,7 @@ final class StreamControl {
     private volatile boolean stopped;
     private volatile long progress;
     private volatile Runnable abort = () -> { };
+    private volatile Runnable beforeTake = () -> { };
     private ScheduledHandle stale;
 
     StreamControl(LongSupplier ticker, Waiter waiter) {
@@ -64,8 +65,20 @@ final class StreamControl {
         abort.run();
     }
 
+    /**
+     * For tests: runs a task before the next {@link #takeForced()} looks, which is where a forced reconnect can slip
+     * in between a session's first two steps.
+     */
+    void beforeNextTake(Runnable task) {
+        beforeTake = () -> {
+            beforeTake = () -> { };
+            task.run();
+        };
+    }
+
     /** Returns whether a reconnect was forced, and clears the request. */
     boolean takeForced() {
+        beforeTake.run();
         return forced.getAndSet(false);
     }
 

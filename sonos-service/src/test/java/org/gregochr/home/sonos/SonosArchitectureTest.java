@@ -40,6 +40,8 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
+import org.gregochr.home.sonos.room.HomeState;
+import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.upnp.DidlWriter;
 import org.gregochr.home.sonos.upnp.SecureXml;
@@ -93,6 +95,13 @@ class SonosArchitectureTest {
     @ArchTest
     static final ArchRule ONLY_CONFIG_API_AND_SONOS_COMMANDS_USE_THE_COMMAND_QUEUES =
         ServiceRules.commandQueuesOnlyIn(BASE, SonosCommands.class);
+
+    /** Only {@code of(Said)} makes a reported state, so no code can say what is unknown beside the members. */
+    @ArchTest
+    static final ArchRule ONLY_A_STATE_ITSELF_CALLS_ITS_CONSTRUCTOR = noClasses()
+        .that().doNotBelongToAnyOf(RoomState.class, HomeState.class)
+        .should().callConstructorWhere(target(owner(equivalentTo(RoomState.class)
+            .or(equivalentTo(HomeState.class)))));
 
     @ArchTest
     static final ArchRule ONLY_CONFIG_USES_THE_RAMP_RUNNER = ServiceRules.rampRunnerOnlyIn(BASE);

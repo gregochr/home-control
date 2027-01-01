@@ -6,14 +6,22 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.room.FavouritesCache;
+import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.StateLock;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.SoapAnswers;
+import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.ZoneXml;
 
 /** A healthy speaker for {@link FailingRequestTest}: what it answers, and the search that finds it. */
@@ -45,6 +53,16 @@ final class OneSpeaker {
                 // nothing held
             }
         };
+    }
+
+    /** The rooms and the favourites' reader, wired as the service wires them: a list read is a list heard. */
+    static void listensAsTheServiceDoes(SonosLink link, Executor executor, LongSupplier ticker) {
+        RoomStates states = new RoomStates(link.transport(), new RecordingReports(), TestSettings.defaults(),
+            StateLock.plain());
+        link.transport().addListener(states);
+        link.transport().addListener(new FavouritesCache(executor, link.transport()::favourites, ticker,
+            TestPatience.NETWORK, () -> states.favourites().reading(link::browsedUnderALiveSubscription,
+                link::favouritesLosses, link::favouritesHeard, link::favouritesRead)));
     }
 
     /** The two favourites a healthy speaker lists. */

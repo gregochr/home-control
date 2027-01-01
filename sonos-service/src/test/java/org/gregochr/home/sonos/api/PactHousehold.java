@@ -259,6 +259,12 @@ final class PactHousehold {
             SourceKind.RADIO, null, null, null, TrackState.ABSENT, 20, false, false);
     }
 
+    /** What a room joined to the first speaker reports of itself: that speaker's address as its source. */
+    static PlayerReport followingTheFirst() {
+        return new PlayerReport(TransportState.PLAYING, "x-rincon:" + FakeIds.player(1).uuid(), SourceKind.MEMBER,
+            null, null, null, TrackState.ABSENT, 20, false, false);
+    }
+
     /**
      * The favourites list holds one favourite, whose address carries other flags than the speaker reports.
      *

@@ -146,8 +146,8 @@ class SubscriptionOrderTest {
         }
     }
 
-    private static SubscriptionManager.Owner owner(AtomicInteger silences) {
-        return new SubscriptionManager.Owner() {
+    private static SubscriptionOwner owner(AtomicInteger silences) {
+        return new SubscriptionOwner() {
             @Override
             public Optional<String> callbackBase() {
                 return Optional.of(SubHarness.BASE);
@@ -161,6 +161,11 @@ class SubscriptionOrderTest {
             @Override
             public void fullRead(LinkKey key) {
                 // Not of interest.
+            }
+
+            @Override
+            public long lost(LinkKey key) {
+                return Sources.NOT_COUNTED;
             }
 
             @Override

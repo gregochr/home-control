@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
@@ -34,7 +36,7 @@ class EventProcessorTest {
     private final LastTold told = new LastTold();
     private final ListenerHub hub = new ListenerHub(Runnable::run);
     private final EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), hub,
-        applied, told, fullReads::add);
+        applied, told, new Sources(hub, new TopologyCache(topology -> { })), fullReads::add);
 
     EventProcessorTest() {
         hub.add(new DeviceListener() {
@@ -46,6 +48,11 @@ class EventProcessorTest {
             @Override
             public void playerReport(PlayerId player, PlayerReport report) {
                 reports.add(report);
+            }
+
+            @Override
+            public void sourceLost(PlayerId player, EventService service) {
+                calls.add("lost " + service);
             }
 
             @Override
@@ -90,6 +97,72 @@ class EventProcessorTest {
         assertThat(reports.get(0).volume()).isEqualTo(25);
         assertThat(told.volume(PLAYER)).isEqualTo(25);
         assertThat(applied.get(RC)).isEqualTo(1);
+    }
+
+    /**
+     * Neither of a subscription that is not live nor of a player that cannot be heard. Only the first is a loss to
+     * count here: a later event says only what changed, so nothing else would say that something was missed.
+     */
+    @ParameterizedTest
+    @CsvSource({"false,true,true", "true,false,false"})
+    void theWordsOfASourceThatIsNotToBeHeardGiveValuesAndAreNotStoodBy(boolean live, boolean usable,
+            boolean counted) {
+        Sources sources = new Sources(hub, new TopologyCache(topology -> { }));
+        sources.liveness(key -> live);
+        sources.readsFrom(() -> true, player -> usable);
+        EventProcessor lapsed = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied, told,
+            sources, fullReads::add);
+
+        List<PlayerReport> old = new ArrayList<>();
+        hub.add(new DeviceListener() {
+            @Override
+            public void topologyChanged(Topology topology) {
+            }
+
+            @Override
+            public void playerReport(PlayerId player, PlayerReport report) {
+            }
+
+            @Override
+            public void oldPlayerReport(PlayerId player, PlayerReport report) {
+                old.add(report);
+            }
+        });
+
+        lapsed.handle(AV, event(Fixtures.text("propertyset/propertyset-lastchange.xml")));
+
+        assertThat(old).hasSize(1);
+        assertThat(sources.unheard(AV)).isEqualTo(counted);
+    }
+
+    /**
+     * The subscription ended and the loss is counted already, with this event received since: nothing counts it again,
+     * and what the event names is still not stood by.
+     */
+    @Test
+    void anEventUnderAnEndedSubscriptionIsOldWordsThoughItsLossIsCountedAlready() {
+        Sources sources = new Sources(hub, new TopologyCache(topology -> { }));
+        sources.liveness(key -> false);
+        sources.readsFrom(() -> true, player -> true);
+        sources.lost(AV);
+        EventProcessor lapsed = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied, told,
+            sources, fullReads::add);
+        List<PlayerReport> old = new ArrayList<>();
+        hub.add(new DeviceListener() {
+            @Override
+            public void topologyChanged(Topology topology) {
+            }
+
+            @Override
+            public void oldPlayerReport(PlayerId player, PlayerReport report) {
+                old.add(report);
+            }
+        });
+
+        lapsed.handle(AV, new Lane.Event("uuid:FAKE-SID-1", 1,
+            event(Fixtures.text("propertyset/propertyset-lastchange.xml")).body(), sources.losses(AV)));
+
+        assertThat(old).hasSize(1);
     }
 
     @Test
@@ -156,6 +229,15 @@ class EventProcessorTest {
         assertThat(reports).hasSize(1);
         sink.gap();
         assertThat(fullReads).containsExactly(AV);
+        assertThat(calls).as("what only events say may have been missed").contains("lost AV_TRANSPORT");
+    }
+
+    @Test
+    void whatIsLostOfTheRenderingControlTakesNothingFromWhatIsPlayed() {
+        processor.sinkFor(RC).gap();
+
+        assertThat(fullReads).containsExactly(RC);
+        assertThat(calls).containsExactly("lost RENDERING_CONTROL");
     }
 
     @Test

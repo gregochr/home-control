@@ -903,6 +903,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
   succeeded (step 10). `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
   settles `lighting` on `on` and `brightness` only (and on the settle timeout), so a mirek never holds `desired`
   open and never counts as a mismatch. Do not add it to settle matching.
+- **What a service does not know, it says; null means empty** (ADR-0045, part of the reported-state contract,
+  [docs/adr/0045-a-service-says-what-it-does-not-know.md](docs/adr/0045-a-service-says-what-it-does-not-know.md)).
+  `reported.unknown` names, sorted, the members not stood by; every other member is the service's word, null
+  included. **A named member's value is what it would be without `unknown`**, and **a member is known only while its
+  source is heard without a break** (ADR-0045's table says, per source, what loses and restores it; only something
+  complete restores a lost Sonos source, and with eventing on only while its subscription is live; with eventing
+  on or off nothing, read or first event, restores a source of a player that is not usable, and no read the grouping
+  once nobody is left to read from). One place marks a source lost (`Sources`; `CatalogueService` for Hue). Every new `reported` member says when
+  it is unknown, with tests for unread, read as empty and read as a value, and every future device service follows it with `platform-core`'s `Known` and `Unknown`:
+  each member is a `Known`, one builder per state type takes them all, and `unknown` is derived from them. It is
+  additive: it changes no other member, costs only the device reads ADR-0045 lists, and commands, `desired`, the deck
+  and admin-app do not read it.
 - Every production JVM runs with `-XX:+UseCompactObjectHeaders` (JEP 519, owner 2026-12-16), set in the Dockerfile's
   `ENTRYPOINT` so the image carries it wherever it runs, and in the Surefire `argLine` and PIT `jvmArgs` so the tests run
   as production does. Do not move it to `compose.yaml`, and do not drop it from the tests. The images have no AppCDS or

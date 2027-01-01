@@ -215,6 +215,43 @@ class ReturnReadsTest {
         assertThat(returns.returned(ONE)).isFalse();
     }
 
+    /** What is on its way is not asked for again by anyone else (ADR-0045). */
+    @Test
+    void aReadIsWaitingFromTheReturnThatPutItOffUntilItIsMade() {
+        returns.returned(ONE);
+        assertThat(returns.waiting(ONE)).isFalse();
+        returns.returned(ONE);
+        assertThat(returns.waiting(ONE)).isTrue();
+        assertThat(returns.waiting(TWO)).isFalse();
+
+        pass(10);
+
+        assertThat(returns.waiting(ONE)).isFalse();
+    }
+
+    @Test
+    void aWaitingReadThatIsTurnedAwayIsNoLongerOnItsWay() {
+        returns.returned(ONE);
+        returns.returned(ONE);
+        handOver = task -> {
+            throw new RejectedExecutionException("full");
+        };
+
+        pass(10);
+
+        assertThat(returns.waiting(ONE)).isFalse();
+    }
+
+    @Test
+    void nothingIsOnItsWayAfterAStop() {
+        returns.returned(ONE);
+        returns.returned(ONE);
+
+        returns.stop();
+
+        assertThat(returns.waiting(ONE)).isFalse();
+    }
+
     @Test
     void nothingIsReadAfterAStop() {
         returns.returned(ONE);

@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
@@ -26,7 +27,7 @@ class BridgeHealthDeliveryTest {
 
     private BridgeHealthDeliveryTest online() {
         health.onForcedReconnect(reconnects::incrementAndGet);
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         return this;
     }
 
@@ -90,7 +91,7 @@ class BridgeHealthDeliveryTest {
         });
         self.set(nested);
 
-        nested.caughtUp();
+        BridgeKit.caughtUp(nested);
 
         assertThat(seen).as("the nested change is delivered after the callback returns")
             .containsExactly("online:true", "returned", "online:false");
@@ -114,9 +115,47 @@ class BridgeHealthDeliveryTest {
         }));
         self.set(busy);
 
-        busy.caughtUp();
+        BridgeKit.caughtUp(busy);
 
         assertThat(otherFinished).as("record needs no lock the delivering thread holds").isTrue();
+    }
+
+    @Test
+    void theListenerIsGivenHowToAskForALossItHasNotTakenIn() {
+        AtomicReference<BooleanSupplier> untold = new AtomicReference<>();
+        List<Boolean> asked = new CopyOnWriteArrayList<>();
+        BridgeHealth health = new BridgeHealth(new BridgeStatusListener() {
+            @Override
+            public void online(boolean online) {
+            }
+
+            @Override
+            public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
+            public void lossesCountedBy(BooleanSupplier ask) {
+                untold.set(ask);
+            }
+
+            @Override
+            public void streamLost() {
+                asked.add(untold.get().getAsBoolean());
+            }
+
+            @Override
+            public void cacheChanged(CacheView view) {
+            }
+        });
+
+        health.streamLost();
+
+        assertThat(asked).containsExactly(true);
+        assertThat(untold.get().getAsBoolean()).isFalse();
     }
 
     @Test
@@ -199,14 +238,14 @@ class BridgeHealthDeliveryTest {
         });
         try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
             throwing.record(unreachable(Reason.TLS));
-            throwing.caughtUp();
+            BridgeKit.caughtUp(throwing);
             throwing.cacheChanged(CacheView::empty);
 
             assertThat(log.everything()).anyMatch(line -> line.contains("IllegalStateException"))
                 .noneMatch(line -> line.contains("secret detail"));
         }
 
-        assertThat(seen).containsExactly("tls:true", "tls:false", "cache");
+        assertThat(seen).containsExactly("tls:true", "cache", "tls:false", "cache");
     }
 
     // ---- close ----
@@ -217,7 +256,7 @@ class BridgeHealthDeliveryTest {
         health.close();
 
         health.record(unreachable(Reason.CONNECT_REFUSED));
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
         health.identityMismatch();
         health.cacheChanged(CacheView::empty);
         health.streamStale(health.generation());
@@ -233,7 +272,7 @@ class BridgeHealthDeliveryTest {
         self.set(closing);
         AtomicInteger forced = new AtomicInteger();
         closing.onForcedReconnect(forced::incrementAndGet);
-        closing.caughtUp();
+        BridgeKit.caughtUp(closing);
 
         closing.identityMismatch();
 
@@ -247,7 +286,7 @@ class BridgeHealthDeliveryTest {
         online();
 
         health.streamStale(health.generation());
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         assertThat(listener.log()).containsExactly("online:true", "online:false", "online:true");
         assertThat(reconnects).as("going stale forces nothing").hasValue(0);
@@ -257,7 +296,7 @@ class BridgeHealthDeliveryTest {
     void aStaleTimerThatFiresAfterACatchUpDoesNothing() {
         online();
         long before = health.generation();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
 
         health.streamStale(before);
 
@@ -275,9 +314,78 @@ class BridgeHealthDeliveryTest {
     void everyCatchUpCountsAsAGeneration() {
         long start = health.generation();
 
-        health.caughtUp();
-        health.caughtUp();
+        BridgeKit.caughtUp(health);
+        BridgeKit.caughtUp(health);
 
         assertThat(health.generation()).isEqualTo(start + 2);
+    }
+
+    @Test
+    void theCacheIsLostAsSoonAsTheStreamIsGivenUp() {
+        online();
+
+        health.forceReconnect();
+
+        assertThat(listener.stream()).containsExactly("heard", "lost");
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void aListenerThatTakesNoNoticeOfTheStreamIsStillToldTheView() {
+        List<CacheView> views = new CopyOnWriteArrayList<>();
+        CacheView read = CacheView.empty();
+        BridgeHealth plain = new BridgeHealth(new BridgeStatusListener() {
+            @Override
+            public void online(boolean online) {
+            }
+
+            @Override
+            public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
+            public void cacheChanged(CacheView view) {
+                views.add(view);
+            }
+        });
+
+        plain.streamLost();
+        BridgeKit.caughtUp(plain, () -> read, plain.connection());
+
+        assertThat(views).containsExactly(read);
+    }
+
+    @Test
+    void aFailureThatForcesAReconnectSaysTheCacheIsLost() {
+        online();
+
+        health.record(unreachable(Reason.CONNECT_REFUSED));
+
+        assertThat(listener.stream()).containsExactly("heard", "lost");
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void nothingOfAReadIsDeliveredOnceClosed() {
+        online();
+        health.close();
+
+        BridgeKit.caughtUp(health, CacheView::empty, health.connection());
+
+        assertThat(listener.stream()).as("only what was heard before").containsExactly("heard");
+    }
+
+    @Test
+    void aBridgeFoundStartingWhileTheStreamIsBelievedLiveHasTheStreamSaidLost() {
+        BridgeKit.caughtUp(health);
+        assertThat(listener.stream()).containsExactly("heard");
+
+        health.record(unreachable(Reason.BOOTING));
+
+        assertThat(listener.stream()).containsExactly("heard", "lost");
     }
 }

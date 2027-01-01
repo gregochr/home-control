@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.function.Consumer;
 
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -102,7 +103,8 @@ class CatalogueDetailsTest {
 
     private static GroupState room(CacheView view) {
         Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
-        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, true, null);
+        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, Known.of(true), true,
+            null);
     }
 
     private static CacheView withRoomScenes(Consumer<ObjectNode> first,
@@ -154,7 +156,9 @@ class CatalogueDetailsTest {
             CacheView view = Fx.changed(data -> ((ObjectNode) Fx.find(data, 24).path("on")).put("on", on));
             Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
 
-            assertThat(StateProjector.home(catalogue, view, true, false, false).on()).isEqualTo(on);
+            assertThat(StateProjector.home(catalogue, view, Known.of(true), Known.of(false), Known.of(false), true)
+                .on())
+                .isEqualTo(on);
         }
     }
 

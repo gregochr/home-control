@@ -54,6 +54,24 @@ class ReloadSendDecisionTest {
         reload(relay, ReloadSpec.Move.toRelay(relay.relayUri(), Set.of(TransportState.PLAYING)));
     }
 
+    /** A reload is noted before it is sent: a favourite has no title, so the stream's is no longer the only one. */
+    @Test
+    void aReloadThatIsNotAnsweredLeavesTheTitleUnknown() throws Exception {
+        try (RelayRig relay = twins()) {
+            SonosRig rig = relay.rig;
+            relay.shows(1, TransportState.PLAYING, "x-test:before");
+            rig.states.playedStream(RelayScript.player(1), "titled", RelayRig.URI);
+            relay.shows(1, TransportState.PLAYING, RelayRig.URI);
+            assertThat(relay.reported(1).unknown().names()).doesNotContain("streamTitle");
+            rig.sonos.failAlways(Step.SET_URI, 1, TIMED_OUT);
+            rig.sonos.failAlways(Step.PLAY, 1, TIMED_OUT);
+
+            reload(relay, ReloadSpec.Move.toRelay(relay.relayUri(), Set.of(TransportState.PLAYING)));
+
+            assertThat(relay.reported(1).unknown().names()).contains("streamTitle");
+        }
+    }
+
     private static void atPlay(RelayRig relay, int nth, Runnable action) {
         AtomicInteger plays = new AtomicInteger();
         relay.rig.sonos.onCall(call -> {

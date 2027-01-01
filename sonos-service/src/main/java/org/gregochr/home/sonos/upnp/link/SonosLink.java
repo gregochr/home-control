@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -44,11 +45,12 @@ public final class SonosLink implements AutoCloseable {
         this.scheduler = scheduler;
         this.executor = executor;
         LinkTimings timings = settings.timings();
-        this.core = new LinkCore(settings, clocks, executor, policy, this::householdStatus, this::deviceStatus);
+        this.core = new LinkCore(settings, clocks, scheduler, executor, policy, this::householdStatus,
+            this::deviceStatus);
         this.eventing = new Eventing(settings, clocks, scheduler, executor, addresses, core.health, core.cache,
-            core.hub, core.reads::request, core.applied, core.told);
-        this.reactions = new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(),
-            core.reads::request, this::probeNew, clocks.ticker(), scheduler, executor);
+            core.hub, core.reads::request, core.applied, core.told, core.sources);
+        this.reactions = LinkReactions.over(core, eventing.subscriptions(), this::probeNew, clocks.ticker(), scheduler,
+            executor);
         core.hub.add(reactions);
         this.liveness = new LinkLiveness(clocks.ticker(), timings.livenessWindow());
         HouseholdFinder finder = Finders.of(settings, clocks, channel, core.calls, policy, addresses,
@@ -57,7 +59,7 @@ public final class SonosLink implements AutoCloseable {
             core.transport::readTopology, scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,
             core.reads::request, executor, scheduler, clocks, timings);
-        core.hub.onOverflow(recovery::onOverflow);
+        core.hub.onOverflow(core::lostAll, recovery::onOverflow);
     }
 
     /**
@@ -66,7 +68,9 @@ public final class SonosLink implements AutoCloseable {
      * @param settings the configuration
      * @param clocks the wall clock and the monotonic ticker every deadline is measured on
      * @param scheduler runs the delayed and repeating work (each task only hands off to the executor)
-     * @param executor runs the link's work, on virtual threads in production
+     * @param executor runs the link's work, on virtual threads in production. It must never run a task on the
+     *                 caller's thread, also not one it refuses: the link and its listeners submit work while holding
+     *                 their locks, and a task run there takes other locks under them, which can deadlock
      * @param channel the SSDP socket
      * @param addresses the address check, whose own address the link sets
      * @param policy which speaker addresses and ports are accepted ({@code addresses.policy()} in production)
@@ -84,6 +88,45 @@ public final class SonosLink implements AutoCloseable {
      */
     public LinkedTransport transport() {
         return core.transport;
+    }
+
+    /**
+     * Told what became of one read of the favourites list: one that failed while a change would be heard is made
+     * again.
+     *
+     * @param answered whether the list was read
+     */
+    public void favouritesRead(boolean answered) {
+        core.favouritesRead(answered);
+    }
+
+    /**
+     * Whether a change of the favourites would be heard now, as a browse of them asks when it begins and when it ends.
+     * A no counts the list lost if it was heard, so that one read of it is asked for.
+     *
+     * @return true with a live subscription, and always with eventing off
+     */
+    public boolean browsedUnderALiveSubscription() {
+        return core.browsedUnderALiveSubscription();
+    }
+
+    /**
+     * How often the favourites have been counted lost, told to the listeners or not. It never blocks.
+     *
+     * @return the count
+     */
+    public long favouritesLosses() {
+        return core.sources.favouritesLosses();
+    }
+
+    /**
+     * Takes a browse of the favourites as heard through, unless they have been counted lost since it began.
+     *
+     * @param since {@link #favouritesLosses()} as it was when the browse began
+     * @return whether its list may be stood by
+     */
+    public boolean favouritesHeard(long since) {
+        return core.sources.favouritesHeard(since);
     }
 
     /** Tells the listeners the household changed (package-private so a test can overflow the hub's queue). */
@@ -173,12 +216,18 @@ public final class SonosLink implements AutoCloseable {
         return eventing.port();
     }
 
+    /** Whether the listener has handed over every event it has answered. */
+    boolean listenerIdle() {
+        return eventing.listenerIdle();
+    }
+
     private void tick() {
         if (stopped) {
             return;
         }
         liveness.tick();
         eventing.subscriptions().sweep();
+        core.askForWhatIsLeft();
         if (core.health.counts().online() == 0) {
             bootstrap.kick();
         }
@@ -191,7 +240,10 @@ public final class SonosLink implements AutoCloseable {
 
     private HouseholdStatus householdStatus() {
         int found = core.cache.current().map(topology -> topology.players().size()).orElse(0);
-        return household.status(found, eventing.silent(), eventing.off());
+        // with no subscription and nothing silent, whether events arrive is not yet known
+        Known<Boolean> silence = Known.of(eventing.silent())
+            .onlyIf(eventing.silent() || eventing.subscriptions().activeCount() > 0);
+        return household.status(found, silence, eventing.off());
     }
 
     private DeviceStatus deviceStatus() {

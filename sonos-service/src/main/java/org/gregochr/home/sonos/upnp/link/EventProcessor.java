@@ -26,14 +26,16 @@ final class EventProcessor {
     private final ListenerHub hub;
     private final AppliedCounters applied;
     private final LastTold told;
+    private final Sources sources;
     private final Consumer<LinkKey> fullRead;
 
     EventProcessor(LastChangeParser parser, ListenerHub hub, AppliedCounters applied, LastTold told,
-                   Consumer<LinkKey> fullRead) {
+                   Sources sources, Consumer<LinkKey> fullRead) {
         this.parser = parser;
         this.hub = hub;
         this.applied = applied;
         this.told = told;
+        this.sources = sources;
         this.fullRead = fullRead;
     }
 
@@ -46,13 +48,18 @@ final class EventProcessor {
     Lane.Sink sinkFor(LinkKey key) {
         return new Lane.Sink() {
             @Override
+            public long losses() {
+                return sources.losses(key);
+            }
+
+            @Override
             public void apply(Lane.Event event) {
                 handle(key, event);
             }
 
             @Override
             public void gap() {
-                fullRead.accept(key);
+                lost(key);
             }
         };
     }
@@ -63,7 +70,7 @@ final class EventProcessor {
             variables = PropertySetParser.parse(event.body());
         } catch (XmlRejectedException e) {
             LOG.warn("A NOTIFY body was rejected key={} size={}", key, event.body().length());
-            fullRead.accept(key);
+            lost(key);
             return;
         }
         switch (key.service()) {
@@ -87,14 +94,49 @@ final class EventProcessor {
             report = parser.parse(lastChange);
         } catch (XmlRejectedException e) {
             LOG.warn("A LastChange was rejected key={} size={}", key, event.body().length());
-            fullRead.accept(key);
+            lost(key);
             return;
         }
+        boolean overwrote;
         synchronized (applied.lock(key)) {
             applied.bump(key);
             told.update(key.player(), report);
-            hub.playerReport(key.player(), report);
+            boolean heard = stoodBy(key);
+            // The first event of a subscription says everything, so it makes up for a loss, unless there has been
+            // one since it arrived, or it may not be stood by (restore); any later one says only what changed.
+            if (event.seq() == 0 && sources.restore(key, event.losses(), report)) {
+                return;
+            }
+            // A read may have made up for a loss since this arrived, and these older words go over its newer ones.
+            overwrote = sources.losses(key) != event.losses() && !sources.unheard(key);
+            if (overwrote) {
+                // ahead of the words: a hub that keeps up would else tell them of a source still heard
+                sources.lost(key);
+            }
+            hub.playerReport(key.player(), report, () -> heard && sources.losses(key) == event.losses());
         }
+        if (overwrote) {
+            fullRead.accept(key);
+        }
+    }
+
+    /**
+     * Whether words of the source applied now may be stood by: not those of a player that is not usable, or of a
+     * subscription that is not live. The latter is counted lost here, ahead of the words: a later event says only what
+     * changed, so nothing else would say so.
+     */
+    private boolean stoodBy(LinkKey key) {
+        boolean live = sources.live(key);
+        if (!live) {
+            sources.lostIfHeard(key);
+        }
+        return live && sources.mayBeHeard(key.player());
+    }
+
+    /** Marks the source as lost, then reads it afresh. */
+    private void lost(LinkKey key) {
+        sources.lost(key);
+        fullRead.accept(key);
     }
 
     private static boolean namesFavourites(String containerUpdateIds) {

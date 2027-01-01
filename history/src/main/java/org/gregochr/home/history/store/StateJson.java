@@ -52,7 +52,7 @@ final class StateJson {
             .maxStringLength(MAX_SNAPSHOT_CHARS).build())
         .disable(TokenStreamFactory.Feature.CANONICALIZE_PROPERTY_NAMES)
         .build();
-    /** The member of {@code reported} that names those the service does not know yet. */
+    /** The member of {@code reported} that names those the service does not know. */
     static final String UNKNOWN = "unknown";
     private static final String REPORTED = "reported";
     private static final List<String> LIGHT_LEVELS = List.of("brightness", "mirek");

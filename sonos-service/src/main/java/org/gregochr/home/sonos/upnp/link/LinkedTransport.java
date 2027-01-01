@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
@@ -41,6 +42,9 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
     private final Supplier<Optional<PlayerId>> anchor;
     private final Supplier<HouseholdStatus> household;
     private final Supplier<DeviceStatus> status;
+    private volatile Predicate<Object> countedLost = source -> false;
+    private volatile Consumer<PlayerId> beforeAGrouping = from -> { };
+    private volatile Consumer<PlayerId> failedGrouping = from -> { };
 
     LinkedTransport(SonosCalls calls, PlayerHealth health, TopologyCache cache, ListenerHub hub,
                     Consumer<LinkKey> refresh, Runnable topologyTrigger, Supplier<Optional<PlayerId>> anchor,
@@ -61,9 +65,30 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
         return cache.current();
     }
 
+    /**
+     * Says what to look at as a grouping is read, whoever reads it: as the call is made, and again before what it
+     * brought is published, with the player read from. It is run on the reader's thread, which may hold a command's
+     * locks and none of the link's.
+     */
+    void looksBeforeAGrouping(Consumer<PlayerId> look) {
+        this.beforeAGrouping = look;
+    }
+
+    /** Says what to do when a command's read of the grouping is made and fails, on the command's thread. */
+    void looksAtAFailedGrouping(Consumer<PlayerId> look) {
+        this.failedGrouping = look;
+    }
+
+    /** The read a command makes. The link's own reads take a number and see to their failures themselves. */
     @Override
     public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
-        return readTopology(from, deadline, cache.startRead());
+        // with no address no call is made and nothing is learnt; a connect that times out is a call that failed
+        boolean asked = addressable(from);
+        CallResult<Topology> result = readTopology(from, deadline, cache.startRead());
+        if (asked && !(result instanceof CallResult.Ok<?>)) {
+            failedGrouping.accept(from);
+        }
+        return result;
     }
 
     /**
@@ -76,9 +101,12 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
      * @return the topology, numbered, or why there is none
      */
     CallResult<Topology> readTopology(PlayerId from, Deadline deadline, long seq) {
+        beforeAGrouping.accept(from);
         CallResult<Topology> result = tracked(from, () -> calls.readTopology(from, deadline));
         if (result instanceof CallResult.Ok<Topology> ok) {
             Topology numbered = ok.value().withReadSeq(seq);
+            // again, ahead of the publish: what was live as the call was made may not be by now
+            beforeAGrouping.accept(from);
             cache.offer(numbered);
             return new CallResult.Ok<>(numbered);
         }
@@ -190,6 +218,26 @@ public final class LinkedTransport extends LinkedPlays implements DeviceStatusPr
 
     CallResult<Boolean> outputFixed(PlayerId player, Deadline deadline) {
         return tracked(player, () -> calls.outputFixed(player, deadline));
+    }
+
+    /** Whether there is an address to call the player at: without one a call of it is not made. */
+    boolean addressable(PlayerId player) {
+        return cache.addressOf(player).isPresent();
+    }
+
+    /** Says how to ask whether a source is counted lost: from any thread, holding no lock. */
+    void readsLossesFrom(Predicate<Object> lost) {
+        this.countedLost = lost;
+    }
+
+    @Override
+    public boolean countedLost(PlayerId player, EventService service) {
+        return countedLost.test(new LinkKey(player, service));
+    }
+
+    @Override
+    public boolean countedLost(EventService service) {
+        return countedLost.test(service);
     }
 
     @Override
