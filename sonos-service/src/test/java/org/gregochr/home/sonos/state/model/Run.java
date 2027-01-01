@@ -76,6 +76,7 @@ final class Run {
         this.oracle = new Oracle(loop::nanos);
         this.world = new World(loop, oracle, this, seed);
         oracle.answeredTwin = () -> world.answeredTwin;
+        oracle.reads.tracked = player -> service.seams.tracks(Wiring.id(player));
         this.judge = new Judge(this);
         this.steps = new Steps(this);
         world.logging = logging;
@@ -157,6 +158,7 @@ final class Run {
         oracle = null;
         Oracle fresh = new Oracle(loop::nanos);
         fresh.answeredTwin = () -> world.answeredTwin;
+        fresh.reads.tracked = player -> service.seams.tracks(Wiring.id(player));
         oracle = fresh;
         world.serviceRun++;
         world.restarted(fresh);

@@ -25,6 +25,9 @@ final class Reads {
      */
     final Set<Integer> originEither = new java.util.HashSet<>();
 
+    /** Whether health has been told of a player: of one it has not, no read restores anything. */
+    java.util.function.IntPredicate tracked = player -> true;
+
     Reads(Oracle oracle, LongClock now) {
         this.oracle = oracle;
         this.now = now;
@@ -263,7 +266,8 @@ final class Reads {
     // are in". A read ends here before the service has taken its answers in: one of a player said unusable waits for
     // the answers, which make it usable (a status told) or do not (the step ends).
     private void restoreIfUsable(Oracle.Source source, Oracle.Read read) {
-        if (Oracle.household(read.key.svc()) || oracle.players.usable(read.key.player())) {
+        if (Oracle.household(read.key.svc())
+                || oracle.players.usable(read.key.player()) && tracked.test(read.key.player())) {
             oracle.restore(source, read.startStamp);
         } else {
             waiting.add(new Waiting(source, read.key.player(), read.startStamp));
@@ -273,7 +277,7 @@ final class Reads {
     /** The answers of every read ended so far are in. */
     void answersAreIn() {
         waiting.forEach(read -> {
-            if (oracle.players.usable(read.player())) {
+            if (oracle.players.usable(read.player()) && tracked.test(read.player())) {
                 oracle.restore(read.source(), read.startStamp());
             }
         });
