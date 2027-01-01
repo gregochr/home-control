@@ -88,6 +88,11 @@ final class RoomClaims {
         if (c != p && headSaid != null && headSaid.startsWith("x-rincon:")) {
             shared = shared.and(Verdict.UNKNOWN);
         }
+        // "A member with a usable player is known through its coordinator": of one not yet usable, and not yet said
+        // offline, nothing is promised. It ends with its first answer, or with its being said offline
+        if (c != p && !run.oracle.players.usable(p)) {
+            shared = shared.and(Verdict.either("a member whose player is not yet usable"));
+        }
         return shared;
     }
 
