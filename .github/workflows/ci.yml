@@ -251,6 +251,9 @@ jobs:
           - shard: platform-spring-boot-starter
             module: platform-spring-boot-starter
             extra: ''
+          - shard: platform-client
+            module: platform-client
+            extra: ''
           - shard: deck-adapter
             module: deck-adapter
             extra: ''

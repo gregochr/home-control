@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.UnaryOperator;
 
-import org.gregochr.home.deck.follow.LoopBench;
-import org.gregochr.home.deck.follow.StreamHandler;
-import org.gregochr.home.deck.follow.StreamSettings;
+import org.gregochr.home.platform.client.follow.LoopBench;
+import org.gregochr.home.platform.client.follow.StreamHandler;
+import org.gregochr.home.platform.client.follow.StreamSettings;
 import org.gregochr.home.platform.core.time.Waiter;
 
 /** The follower and the deck's half together, as the adapter wires them, against a fake event server. */

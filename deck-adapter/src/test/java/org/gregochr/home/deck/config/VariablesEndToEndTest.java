@@ -12,12 +12,12 @@ import java.util.List;
 import java.util.Map;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
-import org.gregochr.home.deck.testing.Envelopes;
-import org.gregochr.home.deck.testing.Envelopes.Cmd;
+import org.gregochr.home.platform.client.testing.Envelopes;
+import org.gregochr.home.platform.client.testing.Envelopes.Cmd;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanionServer;
-import org.gregochr.home.deck.testing.FakeEventServer;
-import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.client.testing.FakeEventServer;
+import org.gregochr.home.platform.client.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.junit.jupiter.api.AfterEach;

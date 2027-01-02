@@ -8,11 +8,11 @@ import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-import org.gregochr.home.deck.follow.Freshness;
-import org.gregochr.home.deck.follow.LinkState;
-import org.gregochr.home.deck.follow.StreamEnvironment;
-import org.gregochr.home.deck.follow.StreamLoop;
-import org.gregochr.home.deck.follow.StreamSettings;
+import org.gregochr.home.platform.client.follow.Freshness;
+import org.gregochr.home.platform.client.follow.LinkState;
+import org.gregochr.home.platform.client.follow.StreamEnvironment;
+import org.gregochr.home.platform.client.follow.StreamLoop;
+import org.gregochr.home.platform.client.follow.StreamSettings;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;

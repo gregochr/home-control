@@ -4,9 +4,9 @@ import java.net.URI;
 import java.util.HashSet;
 import java.util.Set;
 
-import org.gregochr.home.deck.follow.FollowedStream;
-import org.gregochr.home.deck.follow.StreamEvent;
-import org.gregochr.home.deck.follow.StreamHandler;
+import org.gregochr.home.platform.client.follow.FollowedStream;
+import org.gregochr.home.platform.client.follow.StreamEvent;
+import org.gregochr.home.platform.client.follow.StreamHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -11,11 +11,11 @@ import java.util.Map;
 
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.VariableFeed;
-import org.gregochr.home.deck.follow.EventReader;
-import org.gregochr.home.deck.follow.LinkState;
-import org.gregochr.home.deck.follow.StreamEvent;
-import org.gregochr.home.deck.follow.StreamHandler;
-import org.gregochr.home.deck.testing.Envelopes;
+import org.gregochr.home.platform.client.follow.EventReader;
+import org.gregochr.home.platform.client.follow.LinkState;
+import org.gregochr.home.platform.client.follow.StreamEvent;
+import org.gregochr.home.platform.client.follow.StreamHandler;
+import org.gregochr.home.platform.client.testing.Envelopes;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.junit.jupiter.api.Test;

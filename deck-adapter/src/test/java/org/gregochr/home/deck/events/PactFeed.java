@@ -6,9 +6,9 @@ import java.net.URI;
 import au.com.dius.pact.consumer.MockServer;
 import au.com.dius.pact.core.model.V4Interaction;
 import au.com.dius.pact.core.model.V4Pact;
-import org.gregochr.home.deck.follow.EventReader;
-import org.gregochr.home.deck.follow.FollowKit;
-import org.gregochr.home.deck.follow.StreamHandler;
+import org.gregochr.home.platform.client.follow.EventReader;
+import org.gregochr.home.platform.client.follow.FollowKit;
+import org.gregochr.home.platform.client.follow.StreamHandler;
 
 /**
  * Feeds the messages of a pact to the adapter's real reader, one at a time, the way a stream would: through the

@@ -104,6 +104,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0043](0043-only-a-check-counts-silence.md) | Only a check counts silence against a speaker | Accepted | 2026-12-27 |
 | [0044](0044-sqlite-event-history.md) | The event history is SQLite in its own module; a roll-back leaves a newer file alone | Accepted | 2026-12-27 |
 | [0045](0045-a-service-says-what-it-does-not-know.md) | A service says what it does not know; null means empty | Accepted | 2026-12-28 |
+| [0046](0046-platform-client-holds-what-clients-share.md) | platform-client holds what clients of the services share | Accepted | 2026-12-28 |
 
 ## Adding an ADR
 

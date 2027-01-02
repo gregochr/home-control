@@ -8,7 +8,7 @@ import java.util.Set;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.companion.PushBook.Push;
-import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.client.testing.LogCapture;
 import org.junit.jupiter.api.Test;
 
 /** Every rule about what is sent next: dedupe, coalescing, reversal, 404, 4xx, down, back, resync. */

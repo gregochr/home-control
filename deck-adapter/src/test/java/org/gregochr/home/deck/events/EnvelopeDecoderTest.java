@@ -6,8 +6,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-import org.gregochr.home.deck.testing.Envelopes;
-import org.gregochr.home.deck.testing.Envelopes.Cmd;
+import org.gregochr.home.platform.client.testing.Envelopes;
+import org.gregochr.home.platform.client.testing.Envelopes.Cmd;
 import org.junit.jupiter.api.Test;
 
 /** The tolerant reader: every field of every view, from envelopes in the services' real shapes. */

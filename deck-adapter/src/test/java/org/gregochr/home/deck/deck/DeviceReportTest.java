@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.List;
 
-import org.gregochr.home.deck.follow.LinkState;
+import org.gregochr.home.platform.client.follow.LinkState;
 import org.junit.jupiter.api.Test;
 
 /** What the informational devices component says: words and counts, in a stable order. */

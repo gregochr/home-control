@@ -11,7 +11,7 @@ import java.util.Map;
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanion.Gate;
-import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.client.testing.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -12,10 +12,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.events.MirrorFeed.Applied;
-import org.gregochr.home.deck.follow.EventReader;
-import org.gregochr.home.deck.follow.FollowedStream;
-import org.gregochr.home.deck.testing.Envelopes;
-import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.client.follow.EventReader;
+import org.gregochr.home.platform.client.follow.FollowedStream;
+import org.gregochr.home.platform.client.testing.Envelopes;
+import org.gregochr.home.platform.client.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;

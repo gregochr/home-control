@@ -55,9 +55,10 @@ pom.xml                         parent: Java 25, Spring Boot 4.1, every gate
 build-config/                   Checkstyle, SpotBugs, Dependency-Check suppressions
 platform-core/                  Spring-free: identity, problems, command queue and outcomes, state store, event log, codec, Clock/Scheduler seams, liveness, watchdog
 platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, events and commands endpoints, client-id filter, health
+platform-client/                Spring-free: follow/ (the event-stream follower); its test jar holds the fake event server (STEP-13 13a.2, ADR-0046)
 sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.link/ (Spring-free UPnP client) room/ command/ api/ config/ (STEP-4)
 hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
-deck-adapter/                   follow/ events/ deck/ companion/ api/ config/ (STEP-5; follow/ is STEP-13 13a.1)
+deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
 music-service/                  library/ apple/ provider/ api/ config/ (STEP-12B): the owner's list, port 8785, no device
 history/                        store/ (STEP-13, ADR-0044): the event history's SQLite store; no app yet
@@ -1402,10 +1403,10 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 - **Real devices:** `@Tag("real-device")` smoke tests, run by hand on `dockermacmini`, never in CI.
 - **Architecture (H4, ADR-0026):** every module has an explicit `layeredArchitecture()`, a rule that every class sits
   in a listed package, and `beFreeOfCycles` over one slice per package (`PackageSlices` in platform-core's test
-  fixtures, so the root package and nested packages count). A client may use only platform-core and the starter's
+  fixtures, so the root package and nested packages count). A client may use only platform-core, platform-client and the starter's
   public wiring (the `spi` types and `HomePlatformWebAutoConfiguration`): the shared `ClientRules` ArchUnit rule in
   platform-core's test fixtures, which deck-adapter uses, and an enforcer `bannedDependencies` rule in its pom that
-  bans every `org.gregochr.home` module except platform-core and the starter. `maven-dependency-plugin:analyze-only`
+  bans every `org.gregochr.home` module except platform-core, platform-client and the starter. `maven-dependency-plugin:analyze-only`
   with `failOnWarning` runs at
   `verify`; its ignore lists name exact artifacts, each with a reason beside it.
 - **Coverage:** every class 95% lines and 90% branches. Only `*Application` classes are excluded, with the reason in
@@ -1669,7 +1670,8 @@ is picked up when the later PR merges main in:
        GET, moved from step 8);
      - **D31** (added by STEP-8, 2026-12-11), in the hardening tail but taken only when a second stream consumer
        arrives (the admin app with live updates, or Apple Home): extract deck-adapter's stream follower (its loop,
-       session, resume and applier) into a `platform-client` module, rather than copy it (ADR-0029);
+       session, resume and applier) into a `platform-client` module, rather than copy it (ADR-0029; done as STEP-13
+       13a.2, ADR-0046);
      - owner decisions before the v1 tag: D18, D25 (D30 answered 2026-12-11: mute is in v1); D28 before any HomeKit
        (HAP) work.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.

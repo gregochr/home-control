@@ -44,8 +44,8 @@ it, and protocol errors follow the same rule. The 60 s are judged by signs of li
 nothing that would close its gap. **Any other throw** means "try again": the next connection resumes from the last event taken. A null `ts` is the handler's to judge. Once a connection is over, or the follower closed, nothing more of it reaches
 the handler. **Close** waits up to the join timeout and says whether the loop has ended; if a handler call outlasts it, nothing not yet begun (the `disconnected()` call too) is passed on, and `ended()` says when the handler's resources may be closed.
 
-**13a.2, the move**: the follower and its tests go to a new library module, `platform-client`, with `git mv` and nothing else. It depends on `platform-core` only; its tests also use the starter. The fake event server
-and the rig become its test jar. The proof for the deck: **its pact files don't change by a byte**, and its projection and start-up tests pass.
+**13a.2, the move**: the follower and its tests go to a new library module, `platform-client` (ADR-0046), with `git mv` and no change of logic (its package becomes `org.gregochr.home.platform.client.follow`). It depends on `platform-core` only, and its tests need nothing of the starter. The fake event
+server and the helpers with it become its test jar. The proof for the deck: **its pact files don't change by a byte**, and its projection and start-up tests pass.
 
 **The gates**: `platform-client` joins the enforcer's list of each client and `ClientRules` (ADR-0026 amended); it has its own layer, cycle and wall-clock rules and its own PIT shard, and deck-adapter's score is checked again,
 as it loses its best-covered classes. An ADR for the module.
