@@ -10,8 +10,13 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
 
 import org.gregochr.home.music.config.ManualTime;
 import org.gregochr.home.music.config.MusicFiles;
@@ -80,6 +85,9 @@ class MusicApiTest {
 
     @Autowired
     private StubApple apple;
+
+    @Autowired
+    private Clock clock;
 
     @BeforeEach
     void read() {
@@ -176,13 +184,18 @@ class MusicApiTest {
     void theEventStreamNeedsAClientId() throws Exception {
         mvc.perform(get("/v1/events")).andExpect(status().isBadRequest());
     }
+
     @Test
     void theStreamSendsTheServicesTimeBehindEachHeartbeat() throws Exception {
         MockHttpServletResponse response = mvc.perform(get("/v1/events").header("Accept", "text/event-stream")
             .header("X-Client-Id", "deck_adapter")).andReturn().getResponse();
         try {
-            Eventually.await("the heartbeat", () -> SseFraming.HEARTBEAT
-                .matcher(new String(response.getContentAsByteArray(), StandardCharsets.UTF_8)).find());
+            Supplier<String> text = () -> new String(response.getContentAsByteArray(), StandardCharsets.UTF_8);
+            Eventually.await("the heartbeat", () -> SseFraming.HEARTBEAT.matcher(text.get()).find());
+            Matcher heartbeat = SseFraming.HEARTBEAT.matcher(text.get());
+            assertThat(heartbeat.find()).isTrue();
+            // the service's clock stands still here, so the time said is exactly its own
+            assertThat(Instant.parse(heartbeat.group(1))).isEqualTo(clock.instant().truncatedTo(ChronoUnit.MILLIS));
         } finally {
             sessions.closeAll(Duration.ofSeconds(5));
         }

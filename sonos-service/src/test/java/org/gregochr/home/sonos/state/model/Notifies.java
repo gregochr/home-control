@@ -48,6 +48,10 @@ final class Notifies {
         if (!behind) {
             gapWaiting.remove(key);
         }
+        if (passedOver(sub, seq)) {
+            return;
+        }
+        // "a later event" (ADR-0045): the service drops a duplicate or an old one before it looks at the lease
         boolean lapsed = oracle.arrivedUnderAnEndedLease(key);
         if (taken(key, sub, seq, event)) {
             if (key.svc() == Oracle.Svc.AV) {
@@ -76,17 +80,25 @@ final class Notifies {
         }
     }
 
-    /** Whether the event gives anything: the count is kept, and a gap or an unreadable one is a loss. */
-    private boolean taken(Oracle.Key key, Oracle.Sub sub, long seq, World.Event event) {
-        // the count goes from its last number on to 1; "a wrap, a duplicate or an old one is none" of a gap
-        long expected = sub.nextSeq == 1L << 32 ? 1 : sub.nextSeq;
-        boolean gap = seq != expected;
+    /** Whether the event is a duplicate or an old one, which the service drops. */
+    private static boolean passedOver(Oracle.Sub sub, long seq) {
         long ahead = seq - (sub.nextSeq - 1) & (1L << 32) - 1;
         // before any has been taken there is nothing for one to be older than
-        if (gap && sub.nextSeq != 0 && (ahead == 0 || ahead >= 1L << 31)) {
+        boolean old = gap(sub, seq) && sub.nextSeq != 0 && (ahead == 0 || ahead >= 1L << 31);
+        if (old) {
             sub.passedOver = true;
-            return false;
         }
+        return old;
+    }
+
+    /** The count goes from its last number on to 1: "a wrap, a duplicate or an old one is none" of a gap. */
+    private static boolean gap(Oracle.Sub sub, long seq) {
+        return seq != (sub.nextSeq == 1L << 32 ? 1 : sub.nextSeq);
+    }
+
+    /** Whether the event gives anything: the count is kept, and a gap or an unreadable one is a loss. */
+    private boolean taken(Oracle.Key key, Oracle.Sub sub, long seq, World.Event event) {
+        boolean gap = gap(sub, seq);
         sub.nextSeq = seq + 1;
         sub.passedOver = false;
         oracle.delivered.merge(key, 1L, Long::sum);
