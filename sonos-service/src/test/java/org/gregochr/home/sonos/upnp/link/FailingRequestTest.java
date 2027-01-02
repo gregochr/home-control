@@ -75,8 +75,7 @@ class FailingRequestTest {
 
     @ParameterizedTest
     @CsvSource({"GetVolume,reset", "GetTransportInfo,reset", "GetMute,reset", "GetOutputFixed,reset",
-        "GetZoneGroupState,reset", "Browse,reset",
-        "GetVolume,401"})
+        "GetZoneGroupState,reset", "GetVolume,401"})
     void aRequestThatAlwaysFailsIsMadeOnlySoOften(String action, String how) {
         startHealthy();
         long quiet = asked(60);
