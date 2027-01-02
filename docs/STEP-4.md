@@ -45,7 +45,7 @@ Packages under `org.gregochr.home.sonos`:
 
 | Package | PR | Contents | May depend on | PIT shard |
 |---|---|---|---|---|
-| `device` | 4a | The seam: `SonosTransport`, `DeviceListener`, `CallResult`, `Refusal`, the neutral records (`PlayerId`, `Player`, `Topology`, `Group`, `TransportState`, `PlayerReport`, `Favourite`, `StreamTarget`) | JDK, `platform-core` | `sonos-service-rest` |
+| `device` | 4a | The seam: `SonosTransport`, `DeviceListener`, `CallResult`, `Refusal`, the neutral records (`PlayerId`, `Player`, `Topology`, `Group`, `TransportState`, `PlayerReport`, `Favourite`, `StreamTarget`) | JDK, `platform-core` | `sonos-service-relay` |
 | `upnp` | 4a, 4d | SOAP, secure XML, parsers and writers, fault mapping, the calls; 4d adds favourite routing and the play sequences | `device`, JDK (incl. `javax.xml`), slf4j, `platform-core` | `sonos-service-upnp` |
 | `upnp.link` | 4b | SSDP, address choice, topology cache, player health, subscriptions, the NOTIFY listener, SEQ, coalesced reads, probe, reconciliation, the `SonosTransport` implementation | `upnp`, `device`, the same libraries | `sonos-service-link` |
 | `room` | 4c | Keys, pins, the catalogue, the favourites cache, room and household state, the `FamilyProjection`, availability | `device`, `platform-core` | `sonos-service-rest` |
@@ -623,7 +623,8 @@ command's timeout used never to count, and a SUBSCRIBE's counted at once.)
   never ends on "back online" for an offline player. A player that was never online since it was tracked logs
   nothing. A hashed id maps to a room through `GET /v1/catalogue` (for reading these logs in the 4e session).
 - On every change, `statusChanged(player)` goes to the listeners; returning online also triggers `ensure` for its
-  subscriptions and a full read of each service.
+  subscriptions and a full read of each service. The full reads are at least 10 s apart for each player
+  (ADR-0043): more returns inside that time become one read at its end.
 
 ### Subscriptions (GENA, PLAN §5.7)
 
@@ -1718,15 +1719,19 @@ any parser change the real responses demand. It may be empty.
   | Shard | `module` | `extra` | Added in |
   |---|---|---|---|
   | `sonos-service-upnp` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*` | 4a |
-  | `sonos-service-rest` | `sonos-service` | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.*` | 4a |
-  | `sonos-service-link` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.*` | 4b |
+  | `sonos-service-rest` | `sonos-service` | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.* -Dpit.excludedClasses.extra3=org.gregochr.home.sonos.relay.* -Dpit.excludedClasses.extra4=org.gregochr.home.sonos.device.*` | 4a |
+  | `sonos-service-relay` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.relay.*,org.gregochr.home.sonos.device.*` | PR 221 |
+  | `sonos-service-link` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.S* -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.upnp.link.Mdns*` | 4b |
+  | `sonos-service-link-s` | `sonos-service` | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.S*,org.gregochr.home.sonos.upnp.link.Mdns*` | PR 221 |
 
   Each property holds **one glob**, so nothing depends on whether a list property splits commas. Every class lands
   in exactly one shard. Each PR's description records each shard's CI time; a shard nearing **35 minutes** (of its
   45) is split before the next PR adds to it. `rest` was split that way: `sonos-service-command`
   (`-Dpit.targetClasses=org.gregochr.home.sonos.command.*`) took `command` out of it, with the second exclusion
   property `pit.excludedClasses.extra2`, which defaults to the no-such-package glob (a build change, not a gate
-  change).
+  change). `sonos-service-relay` later took `relay` and `device` out of it the same way, with `extra3` and `extra4`.
+  `link` was split last, by time and not by package, as it is one: `sonos-service-link-s` takes the `S*` and `Mdns*`
+  classes and `sonos-service-link` all the others.
 - **ArchUnit**: the module rules above, from 4a.
 - **Network tests** are few and thin (the listener, the SOAP client, `DeadlineExchange`, the SSDP channel): every
   rule they serve is also tested without a socket, so the `link` shard's time stays bounded.

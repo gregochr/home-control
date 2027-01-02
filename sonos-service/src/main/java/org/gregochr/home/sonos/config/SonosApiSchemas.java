@@ -5,6 +5,7 @@ import static org.gregochr.home.platform.web.openapi.FieldSpec.integer;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.object;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.string;
 import static org.gregochr.home.platform.web.openapi.FieldSpec.strings;
+import static org.gregochr.home.platform.web.openapi.FieldSpec.unknownMembers;
 
 import java.util.List;
 import java.util.Map;
@@ -137,7 +138,8 @@ final class SonosApiSchemas {
                 + "started it; null after a restart until the speaker's first event, so no proof that a play worked"),
             string("streamTitle").nullable().describe("The title given to a stream started through the service"),
             string("art").nullable().describe("An opaque id of the artwork, also its ETag"),
-            bool("gone").describe("Only when true: the speaker has left the household"))
+            bool("gone").describe("Only when true: the speaker has left the household"),
+            unknownMembers())
             .describe("A room's reported state; a room that has gone is exactly id, online false and gone true");
     }
 
@@ -161,7 +163,8 @@ final class SonosApiSchemas {
             bool("apiDisabled").required().describe("Any player refuses the service"),
             bool("eventsSilent").required().describe("A speaker subscription delivered no event"),
             strings("unresolved").required().describe("What matched nothing or collided, as kind/key labels"),
-            string("relay").required().oneOf("on", "off", "unreachable").describe("The radio relay"))
+            string("relay").required().oneOf("on", "off", "unreachable").describe("The radio relay"),
+            unknownMembers())
             .describe("The service's status");
     }
 }

@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -32,10 +33,19 @@ class AdoptOrderTest {
     private final List<Long> applied = new CopyOnWriteArrayList<>();
     private final AtomicInteger gaps = new AtomicInteger();
     private final AtomicInteger silenceChanges = new AtomicInteger();
+    /** How often the source has been lost, as the test says, and what the applied events carried. */
+    private final AtomicLong lost = new AtomicLong();
+    private final List<Long> stamps = new CopyOnWriteArrayList<>();
     private final Lane lane = new Lane(16, Runnable::run, new Lane.Sink() {
+        @Override
+        public long losses() {
+            return lost.get();
+        }
+
         @Override
         public void apply(Lane.Event event) {
             applied.add(event.seq());
+            stamps.add(event.losses());
         }
 
         @Override
@@ -59,7 +69,7 @@ class AdoptOrderTest {
     /** What the renewal's answer does under the lock: the new SID becomes the active one and the lane adopts it. */
     private boolean adoptNewSid() {
         entry.state = new SubState.Active(NEW, TOKEN, lease());
-        return lane.adopt(NEW);
+        return lane.adopt(NEW, -1, -1);
     }
 
     private void deliver(Lane.Event event) {
@@ -94,19 +104,56 @@ class AdoptOrderTest {
         assertThat(gaps).hasValue(0);
     }
 
+    /** Decides a delivery with one loss counted, counts another, and only then lets the event reach the lane. */
+    private void deliveredAcrossALoss(String sid) {
+        lost.set(1);
+        Runnable delivery = book.deliveryOf(TOKEN, SubHarness.event(sid, 0), silenceChanges::incrementAndGet)
+            .orElseThrow();
+        lost.set(2);
+        delivery.run();
+    }
+
     @Test
-    void anOverflowOfTheHeldEventsIsAGapSignalledWhenTheDeliveryRuns() {
+    void anActiveSubscriptionsEventCarriesTheLossesOfWhenItsDeliveryWasDecided() {
+        renewing();
+        entry.state = new SubState.Active(OLD, TOKEN, lease());
+
+        deliveredAcrossALoss(OLD);
+
+        assertThat(stamps).containsExactly(1L);
+    }
+
+    @Test
+    void soDoesOneOfARenewingSubscriptionsOwnSid() {
+        renewing();
+
+        deliveredAcrossALoss(OLD);
+
+        assertThat(stamps).containsExactly(1L);
+    }
+
+    @Test
+    void soDoesOneThatArrivesWhileTheSubscribeIsInFlight() {
+        entry = book.begin(new LinkKey(FakeIds.player(1), EventService.AV_TRANSPORT), ADDRESS, 1, TOKEN, lane,
+            Duration.ofSeconds(1));
+
+        deliveredAcrossALoss(OLD);
+        lane.resolve(OLD);
+
+        assertThat(stamps).containsExactly(1L);
+    }
+
+    @Test
+    void anOverflowOfTheHeldEventsIsAGapSignalledAsItIsDecided() {
         renewing();
         for (long seq = 0; seq < 16; seq++) {
             deliver(SubHarness.event(NEW, seq));
         }
         assertThat(gaps).hasValue(0);
 
-        Runnable overflowing = book.deliveryOf(TOKEN, SubHarness.event(NEW, 16), silenceChanges::incrementAndGet)
-            .orElseThrow();
-        assertThat(gaps).as("the gap is signalled outside the lock, by the returned delivery").hasValue(0);
-        overflowing.run();
+        book.deliveryOf(TOKEN, SubHarness.event(NEW, 16), silenceChanges::incrementAndGet);
 
+        // counted under the book's lock, so that no adoption can come between the loss and its counting
         assertThat(gaps).hasValue(1);
     }
 

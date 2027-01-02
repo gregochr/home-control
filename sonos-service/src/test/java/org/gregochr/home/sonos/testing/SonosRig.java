@@ -12,6 +12,7 @@ import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.StateLock;
 import org.gregochr.home.sonos.room.SonosSettings;
 
 /**
@@ -46,6 +47,8 @@ public final class SonosRig extends RigCommands implements AutoCloseable {
     /** Watches every command a queue worker finishes, and can park one before it takes a lock. */
     public final CheckedExecutor checks;
     final RigWiring wiring = new RigWiring();
+    /** Run each time the rooms' lock is let go, as another thread could get in just then. */
+    public volatile Runnable afterRooms = () -> { };
 
     private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait) {
         this(settings, working, relativeLockWait, new ManualClock());
@@ -69,7 +72,11 @@ public final class SonosRig extends RigCommands implements AutoCloseable {
         this.scheduler = new ManualScheduler(clock);
         this.store = RigQueues.store(clock, time.ticker(), scheduler);
         this.settings = settings;
-        this.states = new RoomStates(sonos, wiring.sink(), settings, locks.stateLock());
+        StateLock rooms = locks.stateLock();
+        this.states = new RoomStates(sonos, wiring.sink(), settings, action -> {
+            rooms.run(action);
+            afterRooms.run();
+        });
         this.executor = SwitchedRelayHook.executor(wiring, this, clock, relativeLockWait, maxRamps);
         this.checks = new CheckedExecutor(executor, locks);
         var deps = RigQueues.dependencies(store, clock, time.ticker(), scheduler, checks);

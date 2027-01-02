@@ -41,6 +41,11 @@ final class CoalescedReads<K> {
         executor.execute(() -> run(key));
     }
 
+    /** Whether a read of this key is running or wanted. */
+    synchronized boolean busy(K key) {
+        return states.containsKey(key);
+    }
+
     private void run(K key) {
         do {
             try {

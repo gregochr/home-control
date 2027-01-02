@@ -1,0 +1,154 @@
+package org.gregochr.home.sonos.state.model;
+
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Timeout;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+/** ADR-0045's table as a model, against the real link over random runs. */
+class SonosUnknownModelTest {
+
+    /** For long runs without the build: {@code java -Dmodel.seeds=20000 ... SonosUnknownModelTest}. */
+    public static void main(String[] args) {
+        new SonosUnknownModelTest().longRun();
+        System.exit(0);
+    }
+
+    /**
+     * The random runs, on demand only: a seed is another story by machine and by what ran before it, so the build
+     * keeps the stories told by hand. Run them with
+     *
+     * <pre>./mvnw -o -pl sonos-service -am test -Dtest=SonosUnknownModelTest -Dsurefire.failIfNoSpecifiedTests=false
+     *     -Djacoco.skip -Dmodel.random=true -Dmodel.seeds=200</pre>
+     *
+     * <p>With {@code -Dmodel.base}, and {@code -Dmodel.trace=<seed>} to shrink and show one.
+     */
+    @Test
+    @Timeout(value = 2, unit = TimeUnit.HOURS)
+    @EnabledIfSystemProperty(named = "model.random", matches = "true")
+    void everyLabelIsTheTables() {
+        longRun();
+    }
+
+    private void longRun() {
+        long base = Long.getLong("model.base", 1L);
+        int seeds = Integer.getInteger("model.seeds", 200);
+        Long trace = Long.getLong("model.trace");
+        String several = System.getProperty("model.traces");
+        Long twice = Long.getLong("model.twice");
+        if (trace != null) {
+            show(trace, Shrinker.shrink(trace, Script.of(trace)));
+        } else if (twice != null) {
+            sameTwice(twice);
+        } else if (several != null) {
+            for (String seed : several.split(",")) {
+                show(Long.parseLong(seed), Shrinker.shrink(Long.parseLong(seed), Script.of(Long.parseLong(seed))));
+            }
+        } else {
+            new Tally(base, seeds).run();
+        }
+    }
+
+    /** Plays one seed again and again, and says where two logs of it first part. */
+    private static void sameTwice(long twice) {
+        List<String> first = Run.play(twice, Script.of(twice), true, true).log();
+        for (int i = 0; i < 6; i++) {
+            List<String> again = Run.play(twice, Script.of(twice), true, true).log();
+            int at = 0;
+            while (at < Math.min(first.size(), again.size()) && first.get(at).equals(again.get(at))) {
+                at++;
+            }
+            System.out.println("run " + i + ": " + first.size() + " and " + again.size() + " lines, same up to "
+                + at);
+            if (at < first.size()) {
+                for (int j = Math.max(0, at - 6); j < at + 4; j++) {
+                    System.out.println("   " + (j < first.size() ? first.get(j) : "-") + "   ||   "
+                        + (j < again.size() ? again.get(j) : "-"));
+                }
+                break;
+            }
+        }
+    }
+
+    /** Many seeds, and what was found among them. */
+    private static final class Tally {
+
+        private final long base;
+        private final int seeds;
+        private final Map<String, List<Long>> broken = new LinkedHashMap<>();
+        private final Map<String, Long> ambiguous = new TreeMap<>();
+        private long judged;
+        private final long started = System.nanoTime();
+
+        private Tally(long base, int seeds) {
+            this.base = base;
+            this.seeds = seeds;
+        }
+
+        private void run() {
+            for (long each = 0; each < seeds; each++) {
+                // backwards too, to show that no seed hangs on those before it
+                play(Boolean.getBoolean("model.reverse") ? base + seeds - 1 - each : base + each);
+            }
+            report();
+        }
+
+        private void play(long seed) {
+            Run run = Run.play(seed, Script.of(seed), true, Reds.wanted());
+            if (Boolean.getBoolean("model.each")) {
+                System.out.println("each " + seed + " " + run.judged + " "
+                    + (run.fault == null ? "-" : run.fault.kind() + " " + run.fault.step()));
+            }
+            judged += run.judged;
+            run.ambiguous.forEach((why, n) -> ambiguous.merge(why, n, Long::sum));
+            if (run.fault != null) {
+                Reds.keep("sonos-" + Script.aim + "-seed" + seed, run.log());
+                broken.computeIfAbsent(run.fault.kind(), k -> new ArrayList<>()).add(seed);
+            }
+            if ((seed - base) % 100 == 99) {
+                System.out.println("... " + (seed - base + 1) + " seeds, " + broken.size() + " kinds, "
+                    + (System.nanoTime() - started) / 1_000_000_000 + " s");
+                broken.forEach((kind, list) -> System.out.println("    " + kind + " x" + list.size() + " first "
+                    + list.subList(0, Math.min(5, list.size()))));
+            }
+        }
+
+        private void report() {
+            System.out.println("seeds " + base + ".." + (base + seeds - 1) + ", members judged " + judged + ", took "
+                + (System.nanoTime() - started) / 1_000_000 + " ms");
+            for (Map.Entry<String, Long> entry : ambiguous.entrySet()) {
+                System.out.printf("  either: %s %d (%.2f%%)%n", entry.getKey(), entry.getValue(),
+                    100.0 * entry.getValue() / Math.max(1, judged));
+            }
+            broken.forEach((kind, list) -> {
+                System.out.println("KIND " + kind + " order " + Hashes.ORDER + ": " + list.size() + " seed(s) "
+                    + list.subList(0, Math.min(10, list.size())));
+            });
+            int shrunk = Integer.getInteger("model.shrink", 12);
+            broken.entrySet().stream().limit(shrunk).forEach(entry -> {
+                long seed = entry.getValue().stream()
+                    .min(java.util.Comparator.comparingInt(s -> Script.of(s).size())).orElseThrow();
+                show(seed, Shrinker.shrink(seed, Script.of(seed)));
+            });
+            assertThat(broken.keySet()).isEmpty();
+        }
+    }
+
+    private static void show(long seed, List<Script.Step> steps) {
+        Run run = Run.play(seed, steps, true, true);
+        System.out.println("SEED " + seed + " order " + Hashes.ORDER + (run.fault == null ? " no fault"
+            : " " + run.fault.kind() + " at step "
+            + run.fault.step() + ": " + run.fault.detail()));
+        steps.forEach(step -> System.out.println("    " + step + ","));
+        int from = Math.max(0, run.log().size() - Integer.getInteger("model.tail", 80));
+        run.log().subList(from, run.log().size()).forEach(line -> System.out.println("      " + line));
+    }
+}

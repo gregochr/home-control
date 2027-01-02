@@ -47,6 +47,7 @@ public final class FakeSonos extends FakeRelayCalls {
     private final Map<PlayerId, Boolean> mutes = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> models = new ConcurrentHashMap<>();
     private final Map<PlayerId, PlayerStatus> statuses = new ConcurrentHashMap<>();
+    private final Map<PlayerId, PlayerStatus> later = new ConcurrentHashMap<>();
     private final Map<String, ArrayDeque<CallResult.Failure<?>>> failures = new ConcurrentHashMap<>();
     private final Map<String, CallResult.Failure<?>> standing = new ConcurrentHashMap<>();
     private final Map<String, Gate> gates = new ConcurrentHashMap<>();
@@ -96,9 +97,20 @@ public final class FakeSonos extends FakeRelayCalls {
         models.put(FakeIds.player(player), model);
     }
 
+    /** Sets the whole status of a player and says it changed. */
+    public void status(int player, PlayerStatus status) {
+        statuses.put(FakeIds.player(player), status);
+        statusChanged(player);
+    }
+
     /** Sets whether a fake player is online and whether it refuses the service. */
     public void statusOf(int player, boolean online, boolean apiDisabled) {
         statuses.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));
+    }
+
+    /** The next read of a player's status answers as now, and every read after it as given. */
+    public void statusAfterOneRead(int player, boolean online, boolean apiDisabled) {
+        later.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));
     }
 
     /** What a favourite or stream play does with its deadlines once it has the first, as a later call of it would. */
@@ -223,6 +235,31 @@ public final class FakeSonos extends FakeRelayCalls {
     /** Tells every listener what a player reported. */
     public void report(int player, PlayerReport report) {
         listeners.forEach(listener -> listener.playerReport(FakeIds.player(player), report));
+    }
+
+    /** Tells every listener that a change to what a player plays may have been missed. */
+    public void eventsLost(int player) {
+        lost(player, EventService.AV_TRANSPORT);
+    }
+
+    /** Tells every listener that a change on one of a player's services may have been missed. */
+    public void lost(int player, EventService service) {
+        listeners.forEach(listener -> listener.sourceLost(FakeIds.player(player), service));
+    }
+
+    /** Tells every listener that something complete was heard of one of a player's services. */
+    public void heard(int player, EventService service, PlayerReport report) {
+        listeners.forEach(listener -> listener.playerRead(FakeIds.player(player), service, report));
+    }
+
+    /** Tells every listener that a change of grouping may have been missed, up to a read number. */
+    public void topologyLost(long readSeq) {
+        listeners.forEach(listener -> listener.topologyLost(readSeq));
+    }
+
+    /** Tells every listener that a change to the favourites may have been missed. */
+    public void favouritesLost() {
+        listeners.forEach(DeviceListener::favouritesLost);
     }
 
     /** Tells every listener that a player's status changed. */
@@ -422,11 +459,18 @@ public final class FakeSonos extends FakeRelayCalls {
 
     @Override
     public PlayerStatus status(PlayerId player) {
-        return statuses.getOrDefault(player, new PlayerStatus(true, false));
+        statusRead.accept(player);
+        PlayerStatus now = statuses.getOrDefault(player, new PlayerStatus(true, false));
+        PlayerStatus next = later.remove(player);
+        if (next != null) {
+            statuses.put(player, next);
+        }
+        return now;
     }
 
     @Override
     public HouseholdStatus household() {
+        householdRead.run();
         return household;
     }
 

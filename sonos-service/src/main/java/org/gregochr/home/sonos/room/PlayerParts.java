@@ -1,6 +1,9 @@
 package org.gregochr.home.sonos.room;
 
+import java.util.Optional;
+
 import org.gregochr.home.sonos.device.ArtRef;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Track;
@@ -23,26 +26,100 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param avTransportArt where the art of what the player is loaded with is (a radio station's), or null; never shown
  * @param enqueuedUri what the queue was filled from, as the last event said (blank when an event cleared it);
  *     never shown
+ * @param trackSaid whether a report has said what the track is, or that there is none
+ * @param metadataSaid whether a report has carried the metadata of what is loaded
  */
 record PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
-                   Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt, String enqueuedUri) {
+                   Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt, String enqueuedUri,
+                   boolean trackSaid, boolean metadataSaid, Heard heard) {
+
+    /**
+     * What has been missed since it was last heard whole (ADR-0045). The values above are kept either way.
+     *
+     * @param avLost changes to the transport may have been missed
+     * @param rcLost changes to the volume, mute or fixed output may have been missed
+     * @param originLost what the queue was filled from may have changed unheard: only an event says it
+     * @param loadedOnce whether what this player is loaded with has ever been said, a queue's source or no; that it
+     *     follows another says nothing of it
+     */
+    record Heard(boolean avLost, boolean rcLost, boolean originLost, boolean loadedOnce) {
+
+        static final Heard ALL = new Heard(false, false, false, false);
+    }
 
     private static final String QUEUE_PREFIX = "x-rincon-queue:";
 
-    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null);
+    private static final String MEMBER_PREFIX = "x-rincon:";
+
+    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null,
+        false, false, Heard.ALL);
 
     PlayerParts merge(PlayerReport report) {
-        return new PlayerParts(
-            report.transport() != null ? report.transport() : transport,
-            report.avTransportUri() != null ? report.avTransportUri() : avTransportUri,
-            report.source() != null ? report.source() : source,
+        PlayerParts merged = new PlayerParts(
+            newest(report.transport(), transport),
+            newest(report.avTransportUri(), avTransportUri),
+            newest(report.source(), source),
             mergedTrack(report),
-            report.volume() != null ? report.volume() : volume,
-            report.muted() != null ? report.muted() : muted,
-            report.fixedVolume() != null ? report.fixedVolume() : fixedVolume,
+            newest(report.volume(), volume),
+            newest(report.muted(), muted),
+            newest(report.fixedVolume(), fixedVolume),
             mergedTrackArt(report),
             mergedAvTransportArt(report),
-            report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri);
+            newest(report.enqueuedUri(), enqueuedUri),
+            trackSaid || !(report.track() instanceof TrackState.Absent),
+            metadataSaid || report.avTransportMetadata() != null,
+            heard);
+        return merged.with(new Heard(heard.avLost(), heard.rcLost(),
+            heard.originLost() && report.enqueuedUri() == null,
+            heard.loadedOnce() || merged.saysWhatIsLoaded()));
+    }
+
+    private static <T> T newest(T reported, T before) {
+        return reported != null ? reported : before;
+    }
+
+    /** The same after a change on this service may have been missed. */
+    PlayerParts lost(EventService service) {
+        boolean av = service == EventService.AV_TRANSPORT;
+        return with(new Heard(heard.avLost() || av, heard.rcLost() || service == EventService.RENDERING_CONTROL,
+            heard.originLost() || av, heard.loadedOnce()));
+    }
+
+    /** The same when the player cannot be heard at all. */
+    PlayerParts unheard() {
+        return lost(EventService.AV_TRANSPORT).lost(EventService.RENDERING_CONTROL);
+    }
+
+    /** The same with what a queue was filled from lost or not, as given. */
+    PlayerParts originLost(boolean originLost) {
+        return with(new Heard(heard.avLost(), heard.rcLost(), originLost, heard.loadedOnce()));
+    }
+
+    /** The same once this service has been heard whole again. */
+    PlayerParts heardWhole(EventService service) {
+        return with(new Heard(heard.avLost() && service != EventService.AV_TRANSPORT,
+            heard.rcLost() && service != EventService.RENDERING_CONTROL, heard.originLost(), heard.loadedOnce()));
+    }
+
+    private PlayerParts with(Heard now) {
+        return new PlayerParts(transport, avTransportUri, source, track, volume, muted, fixedVolume, trackArt,
+            avTransportArt, enqueuedUri, trackSaid, metadataSaid, now);
+    }
+
+    /** Whether it is heard what the player plays from: what a queue was filled from only an event says. */
+    boolean mediaHeard() {
+        return !heard.avLost() && mediaSaid()
+            && !(heard.originLost() && avTransportUri.startsWith(QUEUE_PREFIX));
+    }
+
+    /** Whether the address names what is loaded, nothing included: a member's names only whom it follows. */
+    private boolean saysWhatIsLoaded() {
+        return avTransportUri != null && !avTransportUri.startsWith(MEMBER_PREFIX);
+    }
+
+    /** Whether it is known what the player plays from, nothing included. */
+    boolean mediaSaid() {
+        return avTransportUri != null && (!avTransportUri.startsWith(QUEUE_PREFIX) || enqueuedUri != null);
     }
 
     private Track mergedTrack(PlayerReport report) {
@@ -85,5 +162,18 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             return enqueuedUri == null || enqueuedUri.isBlank() ? null : enqueuedUri;
         }
         return avTransportUri;
+    }
+
+    /**
+     * The media key of what the player was already loaded with, when this is the first word of what it is loaded with
+     * and names the media: whether this service had started it cannot be told. A queue whose source is said only
+     * later was seen first, so nothing loaded after it was there before.
+     *
+     * @param before the parts as they were
+     * @return the key, or empty if this is not the first word or it names no media
+     */
+    Optional<String> foundSince(PlayerParts before) {
+        return before.heard().loadedOnce() || !saysWhatIsLoaded() || !mediaSaid() ? Optional.empty()
+            : Optional.ofNullable(MediaUris.key(mediaUri()));
     }
 }

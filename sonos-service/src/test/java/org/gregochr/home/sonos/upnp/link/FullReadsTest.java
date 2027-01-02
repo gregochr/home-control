@@ -1,5 +1,11 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import java.util.Optional;
+import java.util.List;
+import java.util.ArrayList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
@@ -37,7 +43,8 @@ class FullReadsTest {
     @BeforeEach
     void start() {
         rig = new LinkRig(1, 2);
-        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.ticker, TestPatience.SOCKET);
+        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources,
+            rig.ticker, TestPatience.SOCKET, LinkRig.atOnce(key -> { }));
         av = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
         rc = new LinkKey(rig.player(1), EventService.RENDERING_CONTROL);
     }
@@ -171,7 +178,7 @@ class FullReadsTest {
             }
         });
         EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), rig.hub,
-            rig.applied, rig.told, key -> { });
+            rig.applied, rig.told, rig.sources, key -> { });
         CompletableFuture<Void> running = CompletableFuture.runAsync(() -> reads.read(av));
         assertThat(inside.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
         Thread event = Thread.ofVirtual().start(() -> processor.handle(av,
@@ -192,5 +199,25 @@ class FullReadsTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** A player that has left is not read: the anchor is asked in its place, and nothing is retried as well. */
+    @ParameterizedTest
+    @CsvSource({"true,1,0", "false,0,1"})
+    void aGroupingOwedByAPlayerThatHasLeftIsAskedOfTheAnchorElseTriedAgainLater(boolean anchored, int asks,
+            int retries) {
+        List<LinkKey> asked = new ArrayList<>();
+        List<LinkKey> later = new ArrayList<>();
+        rig.sources.asks(asked::add);
+        rig.sources.anchor(() -> anchored ? Optional.of(rig.player(1)) : Optional.empty());
+        LinkKey gone = new LinkKey(FakeIds.player(9), EventService.ZONE_GROUP_TOPOLOGY);
+        rig.sources.lost(gone);
+        asked.clear();
+
+        new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker, TestPatience.SOCKET,
+            LinkRig.atOnce(later::add)).read(gone);
+
+        assertThat(asked).hasSize(asks);
+        assertThat(later).hasSize(retries);
     }
 }

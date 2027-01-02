@@ -71,13 +71,15 @@
         <!-- The JDK test servers close a response still going after this many seconds, the limit the Sonos NOTIFY
              listener runs with. A module whose fake streams a response for as long as the test needs overrides it. -->
         <test.httpserver.maxRspTime>5</test.httpserver.maxRspTime>
-        <!-- PIT shards (CI runs one per module, hue-service in two and sonos-service in four): the classes to
-             mutate, and two extra exclusions on top of the fixed list below. The defaults leave a plain local run
+        <!-- PIT shards (CI runs one per module, hue-service in two and sonos-service in six): the classes to
+             mutate, and four extra exclusions on top of the fixed list below. The defaults leave a plain local run
              exactly as it was: everything is mutated, and the extra patterns match no class. pit.targetClasses takes
              comma-separated globs; each extra exclusion is one glob, as a list item is not split at commas. -->
         <pit.targetClasses>org.gregochr.home.*</pit.targetClasses>
         <pit.excludedClasses.extra>org.gregochr.home.no-such-package.*</pit.excludedClasses.extra>
         <pit.excludedClasses.extra2>org.gregochr.home.no-such-package.*</pit.excludedClasses.extra2>
+        <pit.excludedClasses.extra3>org.gregochr.home.no-such-package.*</pit.excludedClasses.extra3>
+        <pit.excludedClasses.extra4>org.gregochr.home.no-such-package.*</pit.excludedClasses.extra4>
 
         <!-- SonarCloud (CI-based scan; the token comes from the SONAR_TOKEN secret, never from here) -->
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
@@ -442,9 +444,13 @@
                                 <param>org.gregochr.home.platform.web.*</param>
                                 <param>${pit.excludedClasses.extra}</param>
                                 <param>${pit.excludedClasses.extra2}</param>
+                                <param>${pit.excludedClasses.extra3}</param>
+                                <param>${pit.excludedClasses.extra4}</param>
                             </excludedClasses>
                             <excludedTestClasses>
                                 <param>*ArchitectureTest</param>
+                                <!-- the reference models judge the services; PIT scores what the units' own tests kill -->
+                                <param>org.gregochr.home.*.state.model.*</param>
                             </excludedTestClasses>
                             <excludedGroups>
                                 <excludedGroup>spring</excludedGroup>

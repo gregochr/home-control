@@ -82,7 +82,7 @@ class ListenerHubTest {
         hub.favouritesChanged();
         hub.statusChanged(FakeIds.player(1));
         hub.householdChanged();
-        hub.playerReport(FakeIds.player(1), null);
+        hub.playerReport(FakeIds.player(1), PlayerReport.empty());
         List<String> expected = List.of("topology 3", "favourites", "status", "household", "report");
         assertThat(first.calls()).isEqualTo(expected);
         assertThat(second.calls()).isEqualTo(expected);
@@ -210,7 +210,7 @@ class ListenerHubTest {
         Recorder recorder = new Recorder(false);
         hub.add(recorder);
         AtomicInteger resyncs = new AtomicInteger();
-        hub.onOverflow(resyncs::incrementAndGet);
+        hub.onOverflow(() -> { }, resyncs::incrementAndGet);
         for (int i = 0; i < 6; i++) {
             hub.favouritesChanged();
         }

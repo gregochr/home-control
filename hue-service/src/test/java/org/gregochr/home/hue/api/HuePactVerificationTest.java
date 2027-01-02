@@ -152,6 +152,11 @@ class HuePactVerificationTest extends HueApiTestBase {
         service.cacheChanged(Fx.changed(named()));
     }
 
+    @State("nothing has been heard from the bridge yet")
+    void nothingHeard() {
+        // the state itself is made with the message, and put back after it
+    }
+
     @State("this address already holds 8 event streams")
     void fullAddress() {
         for (int i = 0; i < SubscriberSlots.PER_ADDRESS; i++) {
@@ -195,6 +200,11 @@ class HuePactVerificationTest extends HueApiTestBase {
     String pendingMirek() throws InterruptedException {
         return pending(put("/v1/rooms/lounge/light").contentType("application/json").content("{\"mirek\":300}"),
             LOUNGE);
+    }
+
+    @PactVerifyProvider("a state event for a bridge the service has not yet tried")
+    String bridgeNotYetTried() throws InterruptedException {
+        return HuePactArrangements.bridgeNotYetTried(codec, store);
     }
 
     /**

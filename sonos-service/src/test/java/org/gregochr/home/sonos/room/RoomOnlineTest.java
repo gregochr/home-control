@@ -16,7 +16,12 @@ import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.RecordingReports;
@@ -101,6 +106,19 @@ class RoomOnlineTest {
         assertThat(home.apiDisabled()).isTrue();
     }
 
+    @Test
+    void aRoomThatLeadsItselfIsReadOnceForAReportSoItsMembersAgreeWithItsOnline() {
+        sonos.publish(Topologies.of(1, 1));
+        sonos.statusAfterOneRead(1, false, false);
+
+        sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-rincon-queue:" + FakeIds.PLAYER_1 + "#0",
+            SourceKind.QUEUE, "", null, null, TrackState.CLEARED, null, null, null));
+
+        assertThat(room(ROOM_1).online()).isTrue();
+        assertThat(room(ROOM_1).playback()).isEqualTo("PLAYING");
+        assertThat(room(ROOM_1).unknown().names()).doesNotContain("playback", "source");
+    }
+
     @ParameterizedTest
     @CsvSource({"true,false", "true,true", "false,false", "false,true"})
     void theHouseholdIsOnlineExactlyWhenSomePlayerIsUsableAndKeepsTheRefusalAsADiagnostic(boolean anyUsable,
@@ -109,7 +127,9 @@ class RoomOnlineTest {
         HouseholdStatus household = new HouseholdStatus(Discovery.SEED, HouseholdChoice.CHOSEN, List.of(chosen),
             chosen, 2, false, false);
 
-        HomeState home = StateProjector.home(Catalogue.EMPTY, household, anyUsable, anyRefuses, "off");
+        List<PlayerStatus> players = List.of(new PlayerStatus(anyUsable, false),
+            new PlayerStatus(anyUsable, anyRefuses));
+        HomeState home = StateProjector.home(Catalogue.EMPTY, household, players, "off", true, false);
 
         assertThat(home.online()).isEqualTo(anyUsable);
         assertThat(home.apiDisabled()).isEqualTo(anyRefuses);

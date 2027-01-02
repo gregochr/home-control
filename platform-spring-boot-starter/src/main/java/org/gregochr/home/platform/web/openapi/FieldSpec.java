@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
+import org.gregochr.home.platform.core.state.Unknown;
+
 /**
  * One field of a JSON object, described for the OpenAPI document. It holds text and numbers only: a service names no
  * springdoc or swagger type. A field is built from a factory for its kind and refined with the methods that return a
@@ -157,6 +159,17 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      */
     public static FieldSpec strings(String name) {
         return of(name, Kind.STRING_ARRAY);
+    }
+
+    /**
+     * The {@code unknown} member of a reported state, the same in every service (ADR-0045).
+     *
+     * @return the field
+     */
+    public static FieldSpec unknownMembers() {
+        return strings(Unknown.MEMBER).describe("The members the service does not know, sorted; left out when "
+            + "it knows them all. A member named here is not stood by: it shows the last value heard or a "
+            + "placeholder. Every other member is the service's word, null meaning empty");
     }
 
     /**

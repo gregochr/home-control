@@ -12,8 +12,12 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.testing.LogCapture;
+import org.gregochr.home.sonos.testing.Readings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A read that a missing alias asks for is allowed once per 30 seconds of monotonic time; everything else is not. */
 class FavouritesCacheMissLimitTest {
@@ -26,7 +30,7 @@ class FavouritesCacheMissLimitTest {
     private final FavouritesCache cache = new FavouritesCache(tasks::add, deadline -> {
         reads.incrementAndGet();
         return new CallResult.Ok<>(List.of());
-    }, clock.ticker(), TIMEOUT, list -> { });
+    }, clock.ticker(), TIMEOUT, Readings.into(list -> { }));
 
     private void settle() {
         while (!tasks.isEmpty()) {
@@ -124,7 +128,7 @@ class FavouritesCacheMissLimitTest {
         FavouritesCache refusing = new FavouritesCache(task -> {
             asked.incrementAndGet();
             throw new RejectedExecutionException("full");
-        }, deadline -> new CallResult.Ok<>(List.of()), clock.ticker(), TIMEOUT, list -> { });
+        }, deadline -> new CallResult.Ok<>(List.of()), clock.ticker(), TIMEOUT, Readings.into(list -> { }));
 
         refusing.requestOnMiss();
         refusing.requestOnMiss();
@@ -138,7 +142,7 @@ class FavouritesCacheMissLimitTest {
         FavouritesCache failing = new FavouritesCache(tasks::add, deadline -> {
             asked.incrementAndGet();
             return new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.BROWSE);
-        }, clock.ticker(), TIMEOUT, list -> { });
+        }, clock.ticker(), TIMEOUT, Readings.into(list -> { }));
 
         failing.requestOnMiss();
         settle();
@@ -146,5 +150,21 @@ class FavouritesCacheMissLimitTest {
         settle();
 
         assertThat(asked).hasValue(1);
+    }
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyAReadThatFailedIsLogged(boolean failed) {
+        List<Runnable> queued = new ArrayList<>();
+        FavouritesCache reading = new FavouritesCache(queued::add, deadline -> failed
+            ? new CallResult.Unreachable<>(Reason.CONNECT_REFUSED, Step.BROWSE) : new CallResult.Ok<>(List.of()),
+            clock.ticker(), TIMEOUT, Readings.into(list -> { }));
+
+        try (LogCapture log = new LogCapture(FavouritesCache.class)) {
+            reading.request();
+            queued.forEach(Runnable::run);
+
+            assertThat(log.everything()).filteredOn(line -> line.contains("could not be read"))
+                .hasSize(failed ? 1 : 0);
+        }
     }
 }

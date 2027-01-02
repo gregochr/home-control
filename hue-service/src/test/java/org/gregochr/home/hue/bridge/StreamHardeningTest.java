@@ -1,9 +1,15 @@
 package org.gregochr.home.hue.bridge;
 
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -44,6 +50,58 @@ class StreamHardeningTest {
             .isGreaterThanOrEqualTo(2);
         assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("the next connection came with no backoff")
             .hasSize(2);
+    }
+
+    @Test
+    void aFullReadOnAConnectionEndedWhileItRanIsNotHeardAndTheStreamIsLetGo() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream stream = new FakeStream();
+        CountDownLatch release = new CountDownLatch(1);
+        m.rig.fake.enqueueAt(FakeStream.PATH, stream.reply());
+        m.rig.fake.serveAlways(MonitorRig.RESOURCE,
+            FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.snapshot())));
+        m.monitor.start();
+        m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 1);
+        // the loop is not signalled: only the session's own look at its connection can stop it
+        m.health.onForcedReconnect(() -> { });
+        m.health.forceReconnect();
+
+        release.countDown();
+
+        stream.awaitClientGone();
+        // what was read is shown, as a full read always was, and says nothing of the bridge being heard or online
+        m.listener.awaitCount("cache", 1);
+        assertThat(m.listener.log()).doesNotContain("online:true");
+        assertThat(m.listener.stream()).contains("lost").doesNotContain("heard");
+    }
+
+    @Test
+    void aReconnectForcedAsTheReadWasAboutToCountBringsTheNextConnectionAtOnce() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream first = new FakeStream();
+        CountDownLatch release = new CountDownLatch(1);
+        m.rig.fake.enqueueAt(FakeStream.PATH, first.reply(), new FakeStream().reply());
+        m.rig.fake.serveAlways(MonitorRig.RESOURCE,
+            FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.snapshot())));
+        m.monitor.start();
+        m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 1);
+        // held here, the health lets the session get as far as counting its read and no further
+        long holder = Thread.currentThread().threadId();
+        synchronized (m.health) {
+            release.countDown();
+            await().atMost(TestPatience.NETWORK).until(() -> blockedBy(holder, "resync"));
+            m.health.forceReconnect();
+        }
+
+        first.awaitClientGone();
+        m.rig.fake.awaitRequestsTo(FakeStream.PATH, 2);
+    }
+
+    private static boolean blockedBy(long holder, String method) {
+        ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        return Arrays.stream(threads.getThreadInfo(threads.getAllThreadIds(), Integer.MAX_VALUE))
+            .anyMatch(info -> info != null && info.getLockOwnerId() == holder
+                && Arrays.stream(info.getStackTrace()).anyMatch(frame -> frame.getMethodName().equals(method)));
     }
 
     @Test

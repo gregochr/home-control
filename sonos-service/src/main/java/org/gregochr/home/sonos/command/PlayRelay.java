@@ -27,6 +27,7 @@ final class PlayRelay {
         if (offer != null) {
             note(coordinator(run), (FavouriteSpec) spec, offer.source().favouriteUri());
         }
+        noteSent(spec);
         return new CoordinatorHold.PlayMark() {
             @Override
             public RelaySource relay() {
@@ -56,6 +57,19 @@ final class PlayRelay {
         };
     }
 
+    /**
+     * What the play is to send, noted before any lock is taken: nothing then takes one between the last check of the
+     * group and the send. A favourite's address is its own as the list held has it.
+     */
+    private void noteSent(PlaySpec spec) {
+        switch (spec) {
+            case FavouriteSpec favourite -> states.favourites().uriOf(favourite.favouriteId())
+                .ifPresent(uri -> states.sending(uri, null));
+            case StreamSpec stream -> states.sending(stream.stream().uri(), stream.stream().title());
+            case ItemSpec item -> states.sending(item.uri(), null);
+        }
+    }
+
     private RelayHook.Offer offer(Run run, PlaySpec spec) {
         if (!(spec instanceof FavouriteSpec favourite)) {
             return null;
@@ -76,7 +90,7 @@ final class PlayRelay {
     private void note(PlayerId coordinator, FavouriteSpec favourite, String uri) {
         String id = favourite.favouriteId();
         relay.send(coordinator, RelayKey.of(id, uri), () -> {
-            states.listed(id, uri).ifPresent(copy -> relay.took(id, favourite.alias(), copy));
+            states.favourites().listed(id, uri).ifPresent(copy -> relay.took(id, favourite.alias(), copy));
             states.relayHolds(id, uri);
             return null;
         }, () -> null);

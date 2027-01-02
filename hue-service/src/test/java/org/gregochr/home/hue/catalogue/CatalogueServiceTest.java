@@ -33,6 +33,61 @@ class CatalogueServiceTest {
         assertThat(service.ready()).isFalse();
     }
 
+    private HomeState home() {
+        return (HomeState) sink.lastReport(HueKinds.HOME);
+    }
+
+    @Test
+    void aFailedFirstAttemptSaysOfflineAndNothingOfWhatItDidNotAnswer() {
+        service.start();
+        service.attempted();
+
+        assertThat(home().unknown().names()).containsExactly("id", "keyRejected", "on", "tlsFailed", "unresolved");
+        assertThat(home().online()).isFalse();
+    }
+
+    @Test
+    void whatAFailedAttemptAnsweredIsSaid() {
+        service.start();
+        service.tlsAnswered();
+        service.keyRejected(true);
+        service.attempted();
+
+        assertThat(home().unknown().names()).containsExactly("id", "on", "unresolved");
+        assertThat(home().tlsFailed()).isFalse();
+        assertThat(home().keyRejected()).isTrue();
+    }
+
+    @Test
+    void aBridgeReadButNotYetCaughtUpIsNotSaidToBeOffline() {
+        service.start();
+        service.cacheChanged(Fx.view());
+
+        assertThat(sink.of("report")).extracting(RecordingReports.Call::data).filteredOn(GroupState.class::isInstance)
+            .isNotEmpty().allSatisfy(state -> assertThat(((GroupState) state).unknown().names())
+                .containsExactly("online"));
+        assertThat(home().unknown().names()).contains("online").doesNotContain("id", "on", "unresolved");
+
+        service.tlsAnswered();
+        service.keyAnswered();
+        service.online(true);
+        service.attempted();
+
+        assertThat(home().unknown().names()).isEmpty();
+        assertThat(home().online()).isTrue();
+        assertThat(sink.of("report")).extracting(RecordingReports.Call::data).filteredOn(GroupState.class::isInstance)
+            .last().satisfies(state -> assertThat(((GroupState) state).unknown().names()).isEmpty());
+    }
+
+    @Test
+    void aBridgeCaughtUpButNotYetReadIsNeitherOnlineNorOffline() {
+        service.start();
+        service.online(true);
+        service.attempted();
+
+        assertThat(home().unknown().names()).contains("online");
+    }
+
     @Test
     void beforeTheFirstReadTheCatalogueIsA503() {
         assertThatThrownBy(service::catalogueBody).isInstanceOf(CommandRejectedException.class)

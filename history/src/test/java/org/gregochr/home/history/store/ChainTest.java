@@ -52,7 +52,7 @@ class ChainTest {
         private Run() throws StoreException {
             snapshot(Fixture.EPOCH, 1, volume(20));
             fixture.advance(Duration.ofSeconds(10));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
         }
 
         private void snapshot(String epoch, long seq, String state) throws StoreException {
@@ -164,7 +164,7 @@ class ChainTest {
             run.after(Duration.ofSeconds(50), Between.NOTHING);
             run.event(2, unread());
             run.after(Duration.ofHours(1), Between.NOTHING);
-            run.store.heartbeat(Fixture.SONOS);
+            run.store.heartbeat(Fixture.SONOS, run.fixture.clock.instant());
             run.store.disconnected(Fixture.SONOS);
             run.after(Duration.ofMinutes(5), between);
             run.snapshot("epoch-two", 1, volume(30));
@@ -248,7 +248,7 @@ class ChainTest {
         try (HistoryStore store = fixture.opened()) {
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 1, LOUNGE, unread());
             fixture.advance(Duration.ofSeconds(10));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.advance(Duration.ofSeconds(290));
             fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1, LOUNGE,
                 Fixture.state("{\"online\":false,\"volume\":30}", "null"));
@@ -268,7 +268,7 @@ class ChainTest {
             fixture.state(store, Fixture.SONOS, 2, LOUNGE,
                 Fixture.state("{\"b\":1,\"unknown\":[\"a\"]}", "null"));
             fixture.advance(Duration.ofSeconds(599));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             store.disconnected(Fixture.SONOS);
             fixture.advance(Duration.ofMinutes(10));
             fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1, LOUNGE,

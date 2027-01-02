@@ -43,6 +43,34 @@ the next 60 s probe even when it is back within seconds.
   (`AGENTS.md`, final checks). What an early mark costs is answered by the check asked for.
 - The detail is in `docs/STEP-4.md`.
 
+## Amended, 2027-01-01: a returning player is not read without end
+
+A speaker that fails one request and answers the rest goes offline on that request (a reset is a hard failure) and
+online on the next answer. Each return asked for the full reads, and the full reads made the failing request again.
+Measured against a speaker that failed one request for ever, in 40 s: over 4,000 requests with 401, which did not stop,
+and up to 400 with a reset, in bursts that ended by chance. A healthy speaker gets about 20.
+
+So the full reads a player's return asks for are spaced, for each player. The first is made at once. More within 10 s of
+the last become one, made when the 10 s are over, if the player is then usable and still in the topology; whether it
+asks for the anchor's two as well is decided then. A forgotten player starts afresh. Subscriptions are still brought in
+line at every change, and reads asked for by anything else are as before.
+
+Not changed: `online` may still change twice in 10 s while one request is reset or answered 401, and a read asked for by
+a check that found a difference may repeat as often.
+
+Not bounded: one speaker alone, events on, that answers 401 to its grouping or to its favourites, where its answer to
+the other of the two comes after the refusal. The 401 disables the only speaker, so nobody is usable and the two
+household subscriptions are dropped. The other answer clears it, they are subscribed again at once, and the first event
+of each asks for both again. These asks are not a return's reads, so the spacing does not cover them. Over a fake speaker
+on a test clock, 2,000 requests, the rig's limit, were made with no time passing. Timed on the real clock, with
+favourites 200 ms slower than the rest, it ran in bursts that ended by chance: 145 requests in 40 s, where a healthy
+speaker got 13. With what ADR-0045 asks for added, the timed run with a refused grouping did not end: 657 requests in
+40 s. With two speakers the anchor moves to the other one and the refusing speaker is asked nothing more, and a
+reset instead of a 401 is bounded with one speaker or two.
+
+The mend, not made: keep the last anchor's two subscriptions while nobody is usable, so that a recovery adds no new
+subscription and so no first event. It reaches into who the anchor is.
+
 ## Options considered
 
 - **Mend the deadline comparison** (count a command's timeout when it ran long enough). One stall seen by two

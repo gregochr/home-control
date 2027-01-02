@@ -71,14 +71,14 @@ final class Renewals {
     private final LinkClocks clocks;
     private final LinkTimings timings;
     private final PlayerHealth health;
-    private final SubscriptionManager.Owner owner;
+    private final SubscriptionOwner owner;
     private final SubscriptionBook book;
     private final Unsubscriber unsubscriber;
     private final CallRunner calls;
     private final Steps steps;
 
     Renewals(GenaClient gena, LinkClocks clocks, LinkTimings timings, PlayerHealth health,
-             SubscriptionManager.Owner owner, SubscriptionBook book, Unsubscriber unsubscriber, CallRunner calls,
+             SubscriptionOwner owner, SubscriptionBook book, Unsubscriber unsubscriber, CallRunner calls,
              Steps steps) {
         this.gena = gena;
         this.clocks = clocks;
@@ -147,12 +147,19 @@ final class Renewals {
             case GRANTED -> {
                 GenaResult.Granted granted = (GenaResult.Granted) sent.result();
                 Lane lane = entry.lane;
+                boolean late = renewing.lease().ended(clocks);
                 steps.activate(entry, renewing.token(), granted, sent);
                 after.add(() -> health.reachable(key.player(), sent.mark()));
+                long lapsed = Sources.NOT_COUNTED;
+                if (late) {
+                    // the lease had run out before the speaker answered, so events may not have been sent
+                    lapsed = owner.lost(key);
+                    after.add(() -> owner.fullRead(key));
+                }
                 if (granted.sid().equals(renewing.sid())) {
                     after.add(lane::releaseHeld);
                 } else {
-                    adopted(entry, lane, granted.sid(), after);
+                    adopted(entry, lane, granted.sid(), lapsed, after);
                 }
             }
             case PRECONDITION_FAILED -> {
@@ -185,12 +192,18 @@ final class Renewals {
     }
 
     /** A renewal moved to a new SID: the lane adopts it under the lock, as {@code activate} made it the active one. */
-    private void adopted(Entry entry, Lane lane, String sid, List<Runnable> after) {
+    private void adopted(Entry entry, Lane lane, String sid, long lapsed, List<Runnable> after) {
         LinkKey key = entry.key;
         long generation = entry.generation;
         entry.notified = false;
         entry.initialTimer = steps.later(timings.initialEventWait(), () -> steps.checkInitial(key, generation));
-        if (lane.adopt(sid)) {
+        // the loss before the adoption: what the new SID sends, held until now or not, is heard after it
+        long moved = owner.lost(key);
+        // only what arrived with nothing lost but by this answer is said to be newer than its losses; a loss that
+        // came between the two of them, as health's may, leaves every held event as it arrived
+        boolean alone = lapsed == Sources.NOT_COUNTED || moved == lapsed + 1;
+        long first = lapsed == Sources.NOT_COUNTED ? moved : lapsed;
+        if (lane.adopt(sid, alone ? first - 1 : Sources.NOT_COUNTED, moved)) {
             entry.notified = true;
             if (book.removeSilent(key)) {
                 after.add(book.silence().ended(key));

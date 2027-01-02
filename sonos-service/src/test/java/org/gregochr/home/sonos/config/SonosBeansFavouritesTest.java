@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RoomLookup;
+import org.gregochr.home.sonos.testing.Readings;
 import org.gregochr.home.sonos.testing.ExecutorRuns;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.SonosRig;
@@ -38,7 +39,7 @@ class SonosBeansFavouritesTest {
     private final FavouritesCache cache = new FavouritesCache(tasks::add, deadline -> {
         reads.incrementAndGet();
         return new CallResult.Ok<>(List.of());
-    }, clock.ticker(), Duration.ofSeconds(15), list -> { });
+    }, clock.ticker(), Duration.ofSeconds(15), Readings.into(list -> { }));
 
     private void settle() {
         while (!tasks.isEmpty()) {

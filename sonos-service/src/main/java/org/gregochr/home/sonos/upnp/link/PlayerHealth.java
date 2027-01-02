@@ -2,12 +2,14 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -77,11 +79,6 @@ final class PlayerHealth {
     record Mark(Object of, long answers, long signs, long started) {
     }
 
-    /** What a silent check comes to: nothing, another check now or in its turn, or the player offline. */
-    private enum Silence {
-        NOTHING, ASK, ASK_AT_ONCE, OFFLINE
-    }
-
     private static final Logger LOG = LoggerFactory.getLogger(PlayerHealth.class);
     /** The least time between the starts of the two silent checks that mark a player offline. */
     static final Duration SILENCE_APART = Duration.ofSeconds(10);
@@ -93,7 +90,10 @@ final class PlayerHealth {
     private final Map<PlayerId, PlayerState> players = new ConcurrentHashMap<>();
     private final Consumer<PlayerId> changed;
     private final LongSupplier ticker;
+    /** Whether any player has ever been tracked. */
+    private boolean trackedAny;
     private volatile HealthWatcher watcher = HealthWatcher.NONE;
+    private volatile BiConsumer<List<PlayerId>, Boolean> unusable = (players, nobodyLeft) -> { };
 
     PlayerHealth(Consumer<PlayerId> changed, LongSupplier ticker) {
         this.changed = changed;
@@ -108,7 +108,9 @@ final class PlayerHealth {
      */
     boolean track(PlayerId player) {
         synchronized (this) {
-            return players.putIfAbsent(player, new PlayerState()) == null;
+            boolean added = players.putIfAbsent(player, new PlayerState()) == null;
+            trackedAny |= added;
+            return added;
         }
     }
 
@@ -122,17 +124,39 @@ final class PlayerHealth {
     }
 
     /**
-     * Forgets the players that are not in the set.
+     * Who is told of a change that left a player unusable, before the listener is: what was decided with the change,
+     * however soon the player is back, and whether with it {@link #somebodyLeft} ended. It is told under this
+     * object's lock, so that no player can be heard to be back before it has returned: it must only take note, and
+     * never call back here from another thread.
      *
-     * @param visible the players the topology names
+     * @param who told the players that became unusable or left the topology, and whether with that no player is
+     *     usable any more
      */
-    void retain(Set<PlayerId> visible) {
+    void onUnusable(BiConsumer<List<PlayerId>, Boolean> who) {
+        this.unusable = who;
+    }
+
+    /**
+     * Takes the players a topology names, in one step: those it no longer names are forgotten and those it names for
+     * the first time are tracked, so that no result of a check comes between the two.
+     *
+     * @param named the players the topology names
+     * @return those not known before, in the order given
+     */
+    List<PlayerId> follow(Collection<PlayerId> named) {
         List<PlayerId> gone;
+        List<PlayerId> appeared;
         synchronized (this) {
-            gone = players.keySet().stream().filter(player -> !visible.contains(player)).toList();
+            boolean before = somebodyLeft();
+            gone = players.keySet().stream().filter(player -> !named.contains(player)).toList();
             gone.forEach(players::remove);
+            appeared = named.stream().filter(this::track).toList();
+            if (!gone.isEmpty()) {
+                unusable.accept(gone, before && !somebodyLeft());
+            }
         }
         gone.forEach(watcher::forgotten);
+        return appeared;
     }
 
     /**
@@ -218,6 +242,7 @@ final class PlayerHealth {
         answer(player, mark, state -> {
             state.online = true;
             state.apiDisabled = false;
+            state.apiAnswered = true;
         });
     }
 
@@ -244,6 +269,8 @@ final class PlayerHealth {
                     + "(docs/SETUP.md) player={}", player.hashed());
             }
             state.apiDisabled = true;
+            state.apiAnswered = true;
+            state.contacted = true;
         });
         answered(player, mark);
     }
@@ -255,6 +282,7 @@ final class PlayerHealth {
                 outdated[0] = true;
             } else {
                 state.heard();
+                state.contacted = true;
                 rule.accept(state);
             }
         });
@@ -282,6 +310,7 @@ final class PlayerHealth {
                 voided[0] = true;
             } else {
                 state.online = false;
+                state.contacted = true;
                 state.silent = false;
                 state.doubt(mark.started());
                 counted[0] = true;
@@ -318,42 +347,15 @@ final class PlayerHealth {
      * @return true if this marked the player offline
      */
     boolean silent(PlayerId player, Mark mark) {
-        Silence[] counted = {Silence.NOTHING};
-        update(player, state -> counted[0] = silence(state, mark));
-        if (counted[0] == Silence.ASK_AT_ONCE) {
+        PlayerState.Silence[] counted = {PlayerState.Silence.NOTHING};
+        update(player, state -> counted[0] = state.silence(mark));
+        if (counted[0] == PlayerState.Silence.ASK_AT_ONCE) {
             watcher.askAtOnce(player);
         }
-        if (counted[0] == Silence.ASK) {
+        if (counted[0] == PlayerState.Silence.ASK) {
             watcher.ask(player);
         }
-        return counted[0] == Silence.OFFLINE;
-    }
-
-    /** What a silent check comes to for a player, changing its state. */
-    private static Silence silence(PlayerState state, Mark mark) {
-        if (state != mark.of()) {
-            return Silence.NOTHING;
-        }
-        if (state.answers.get() != mark.answers()) {
-            return Silence.ASK;
-        }
-        if (!state.online) {
-            return Silence.NOTHING;
-        }
-        if (state.voids(mark)) {
-            return Silence.ASK_AT_ONCE;
-        }
-        state.doubt(mark.started());
-        if (state.silent && mark.started() - state.silentSince >= SILENCE_APART.toNanos()) {
-            state.silent = false;
-            state.online = false;
-            return Silence.OFFLINE;
-        }
-        if (!state.silent) {
-            state.silent = true;
-            state.silentSince = mark.started();
-        }
-        return Silence.ASK;
+        return counted[0] == PlayerState.Silence.OFFLINE;
     }
 
     /**
@@ -387,7 +389,9 @@ final class PlayerHealth {
     PlayerStatus status(PlayerId player) {
         synchronized (this) {
             PlayerState state = players.get(player);
-            return state == null ? new PlayerStatus(false, false) : new PlayerStatus(state.online, state.apiDisabled);
+            return state == null ? PlayerStatus.UNCONTACTED : new PlayerStatus(
+                Known.of(state.online).onlyIf(state.contacted),
+                Known.of(state.apiDisabled).onlyIf(state.apiAnswered));
         }
     }
 
@@ -430,10 +434,15 @@ final class PlayerHealth {
             }
             boolean wasOnline = state.online;
             boolean wasDisabled = state.apiDisabled;
+            boolean wasContacted = state.contacted;
+            boolean before = somebodyLeft();
             rule.accept(state);
             turned = wasOnline != state.online;
-            notify = turned || wasDisabled != state.apiDisabled;
+            notify = turned || wasDisabled != state.apiDisabled || wasContacted != state.contacted;
             line = logLine(state, wasOnline);
+            if (notify && !usable(player)) {
+                unusable.accept(List.of(player), before && !somebodyLeft());
+            }
         }
         if (line != null) {
             LOG.info(line, player.hashed());
@@ -443,6 +452,19 @@ final class PlayerHealth {
         }
         if (notify) {
             changed.accept(player);
+        }
+    }
+
+    /**
+     * Whether there is still somebody to read the household from (ADR-0045): a player that is usable, or one there is
+     * no word of yet, or none has been tracked at all. Nobody is left by the change that ends it.
+     *
+     * @return false once every player is known to be of no use
+     */
+    boolean somebodyLeft() {
+        synchronized (this) {
+            return !trackedAny || players.values().stream().anyMatch(state -> !state.contacted)
+                || players.keySet().stream().anyMatch(this::usable);
         }
     }
 

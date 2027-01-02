@@ -64,8 +64,8 @@ class BridgeTlsLogTest {
         try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
             health.record(new Unreachable<>(Reason.TLS));
 
-            health.caughtUp();
-            health.caughtUp();
+            BridgeKit.caughtUp(health);
+            BridgeKit.caughtUp(health);
 
             assertThat(at(log, Level.INFO)).extracting(ILoggingEvent::getFormattedMessage)
                 .containsExactly("The Hue bridge's TLS check passes again");
@@ -113,7 +113,7 @@ class BridgeTlsLogTest {
         try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
             health.identityMismatch();
             health.record(new Unreachable<>(Reason.TLS));
-            health.caughtUp();
+            BridgeKit.caughtUp(health);
 
             assertThat(at(log, Level.ERROR)).hasSize(1);
             assertThat(at(log, Level.INFO)).hasSize(1);

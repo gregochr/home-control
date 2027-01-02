@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.Set;
 
+import org.gregochr.home.platform.core.state.Known;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.Discovery;
@@ -20,7 +21,7 @@ class HouseholdStateAndLivenessTest {
 
     @Test
     void aNewStateHasFoundNothing() {
-        HouseholdStatus status = state.status(0, false, false);
+        HouseholdStatus status = state.status(0, Known.of(false), false);
         assertThat(status.discovery()).isEqualTo(Discovery.NONE);
         assertThat(status.choice()).isEqualTo(HouseholdChoice.NONE_FOUND);
         assertThat(status.households()).isEmpty();
@@ -34,7 +35,7 @@ class HouseholdStateAndLivenessTest {
         state.confirm(Set.of(FakeIds.HOUSEHOLD_2));
         state.confirm(Set.of(FakeIds.HOUSEHOLD_1));
         assertThat(state.confirmed()).containsExactly(FakeIds.HOUSEHOLD_1, FakeIds.HOUSEHOLD_2);
-        HouseholdStatus status = state.status(3, true, true);
+        HouseholdStatus status = state.status(3, Known.of(true), true);
         assertThat(status.households()).isSorted().containsExactlyInAnyOrder(
             HouseholdIds.hashed(FakeIds.HOUSEHOLD_1), HouseholdIds.hashed(FakeIds.HOUSEHOLD_2));
         assertThat(status.playersFound()).isEqualTo(3);
@@ -53,13 +54,14 @@ class HouseholdStateAndLivenessTest {
     void applyingASelectionSetsTheChoiceTheChosenHouseholdAndTheMethod() {
         state.apply(HouseholdSelection.select("", Set.of(FakeIds.HOUSEHOLD_1), null), Discovery.SSDP);
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
-        HouseholdStatus status = state.status(1, false, false);
+        HouseholdStatus status = state.status(1, Known.of(false), false);
         assertThat(status.choice()).isEqualTo(HouseholdChoice.CHOSEN);
         assertThat(status.chosen()).isEqualTo(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1));
         assertThat(status.discovery()).isEqualTo(Discovery.SSDP);
         state.none();
-        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.NONE);
-        assertThat(state.status(1, false, false).chosen()).isEqualTo(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1));
+        assertThat(state.status(1, Known.of(false), false).discovery()).isEqualTo(Discovery.NONE);
+        assertThat(state.status(1, Known.of(false), false).chosen())
+            .isEqualTo(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1));
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
     }
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import org.gregochr.home.sonos.testing.LogCapture;
@@ -106,13 +107,13 @@ class LaneTest {
     }
 
     @Test
-    void resolvingDiscardsHeldEventsOfAnotherSidAsAGap() {
+    void resolvingDiscardsHeldEventsOfAnotherSidWithNoGap() {
         Lane lane = direct(16, true);
         lane.offer(event(OTHER, 0));
         lane.offer(event(SID, 0));
         lane.resolve(SID);
         assertThat(sink.applied).containsExactly(0L);
-        assertThat(sink.gaps).isEqualTo(1);
+        assertThat(sink.gaps).isZero();
     }
 
     @Test
@@ -154,7 +155,7 @@ class LaneTest {
         Lane lane = direct(16, false);
         lane.offer(event(SID, 0));
         lane.offer(event(SID, 1));
-        lane.adopt(OTHER);
+        lane.adopt(OTHER, -1, -1);
         lane.offer(event(OTHER, 0));
         assertThat(sink.applied).containsExactly(0L, 1L, 0L);
         assertThat(sink.gaps).isZero();
@@ -165,7 +166,7 @@ class LaneTest {
         Lane lane = direct(16, true);
         lane.resolve(SID);
         lane.offer(event(SID, 0));
-        lane.adopt(OTHER);
+        lane.adopt(OTHER, -1, -1);
         lane.offer(event(SID, 57));
         lane.offer(event(OTHER, 0));
         lane.offer(event(OTHER, 1));
@@ -180,7 +181,7 @@ class LaneTest {
         lane.hold(event(OTHER, 0));
         lane.hold(event("uuid:FAKE-SID-3", 0));
         lane.hold(event(OTHER, 1));
-        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(lane.adopt(OTHER, -1, -1)).isTrue();
         assertThat(sink.applied).isEmpty();
         lane.resume();
         assertThat(sink.applied).containsExactly(0L, 1L);
@@ -193,13 +194,13 @@ class LaneTest {
         lane.resolve(SID);
         lane.hold(event(OTHER, 0));
         lane.releaseHeld();
-        assertThat(lane.adopt(OTHER)).isFalse();
+        assertThat(lane.adopt(OTHER, -1, -1)).isFalse();
         lane.resume();
         assertThat(sink.applied).isEmpty();
         lane.hold(event("uuid:FAKE-SID-3", 0));
         lane.close();
         lane.hold(event("uuid:FAKE-SID-3", 1));
-        assertThat(lane.adopt("uuid:FAKE-SID-3")).isFalse();
+        assertThat(lane.adopt("uuid:FAKE-SID-3", -1, -1)).isFalse();
         lane.resume();
         assertThat(sink.applied).isEmpty();
     }
@@ -212,10 +213,10 @@ class LaneTest {
         lane.hold(event(OTHER, 0));
         lane.hold(event("uuid:FAKE-SID-3", 0));
         lane.hold(event(OTHER, 1));
-        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(lane.adopt(OTHER, -1, -1)).isTrue();
         assertThat(lane.size()).isEqualTo(2);
         // The event held for the third SID went with the others: a later renewal finds nothing held.
-        assertThat(lane.adopt("uuid:FAKE-SID-3")).isFalse();
+        assertThat(lane.adopt("uuid:FAKE-SID-3", -1, -1)).isFalse();
         assertThat(lane.size()).isZero();
     }
 
@@ -237,8 +238,8 @@ class LaneTest {
         assertThat(lane.hold(event(OTHER, 0))).isFalse();
         assertThat(lane.hold(event(OTHER, 1))).isFalse();
         assertThat(lane.hold(event(OTHER, 2))).as("the third overflows").isTrue();
-        assertThat(sink.gaps).as("the caller signals the gap outside its lock").isZero();
-        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(sink.gaps).as("the caller signals the gap").isZero();
+        assertThat(lane.adopt(OTHER, -1, -1)).isTrue();
         assertThat(lane.size()).isEqualTo(2);
     }
 
@@ -249,7 +250,7 @@ class LaneTest {
         lane.close();
         assertThat(lane.hold(event(OTHER, 0))).isFalse();
         assertThat(lane.hold(event(OTHER, 1))).isFalse();
-        assertThat(lane.adopt(OTHER)).isFalse();
+        assertThat(lane.adopt(OTHER, -1, -1)).isFalse();
     }
 
     @Test
@@ -263,7 +264,7 @@ class LaneTest {
     void adoptingDropsWhatWasQueued() {
         Lane lane = direct(16, true);
         lane.offer(event(SID, 0));
-        lane.adopt(OTHER);
+        lane.adopt(OTHER, -1, -1);
         assertThat(lane.size()).isZero();
     }
 
@@ -361,5 +362,36 @@ class LaneTest {
     void anEventNeverPrintsItsBodyOrSid() {
         Event event = new Event(SID, 7, "secret body");
         assertThat(event.toString()).doesNotContain("secret").doesNotContain(SID).contains("seq=7");
+    }
+
+    @Test
+    void onlyAHeldEventWithNothingLostSinceIsTakenAsReceivedAfterTheNewSidsOwnLoss() {
+        List<Long> stamps = new ArrayList<>();
+        AtomicLong losses = new AtomicLong(1);
+        Lane lane = new Lane(16, Runnable::run, new Lane.Sink() {
+            @Override
+            public long losses() {
+                return losses.get();
+            }
+
+            @Override
+            public void apply(Event event) {
+                stamps.add(event.losses());
+            }
+
+            @Override
+            public void gap() {
+            }
+        }, false);
+        lane.resolve(SID);
+        lane.hold(lane.stamped(event(OTHER, 0)));
+        // a loss of another kind, between the two
+        losses.set(2);
+        lane.hold(lane.stamped(event(OTHER, 1)));
+
+        lane.adopt(OTHER, 2, 3);
+        lane.resume();
+
+        assertThat(stamps).containsExactly(1L, 3L);
     }
 }

@@ -271,11 +271,12 @@ final class Writer {
 
     void gap(Gap gap) throws SQLException {
         try (PreparedStatement insert = connection.prepareStatement(
-                "INSERT INTO gap (service, from_ts, to_ts, reason) VALUES (?, ?, ?, ?)")) {
+                "INSERT INTO gap (service, from_ts, to_ts, reason, resumed_ts) VALUES (?, ?, ?, ?, ?)")) {
             insert.setString(1, gap.service());
             insert.setString(2, gap.from());
             insert.setString(3, gap.to());
             insert.setString(4, gap.reason());
+            insert.setString(5, gap.resumed());
             insert.executeUpdate();
         }
     }

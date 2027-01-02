@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.time.Duration;
+import java.util.function.Consumer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -12,6 +14,7 @@ import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.HouseholdChoice;
@@ -35,6 +38,12 @@ import org.gregochr.home.sonos.upnp.ZoneGroupStateParser;
  */
 final class LinkRig implements AutoCloseable {
 
+    /** A {@link ReadAgain} that asks at once, without waiting. */
+    static ReadAgain atOnce(Consumer<LinkKey> request) {
+        return new ReadAgain(request, (task, wait) -> task.run(), key -> true, Duration.ofSeconds(1),
+            Duration.ofMinutes(1));
+    }
+
     /** What the listeners were told. */
     static final class Heard implements DeviceListener {
         final List<Topology> topologies = new CopyOnWriteArrayList<>();
@@ -46,6 +55,34 @@ final class LinkRig implements AutoCloseable {
         @Override
         public void topologyChanged(Topology topology) {
             topologies.add(topology);
+        }
+
+        /** What was said to be lost, and what was said to be heard whole, in the order told. */
+        final List<String> marks = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void sourceLost(PlayerId player, EventService service) {
+            marks.add("lost " + service);
+        }
+
+        @Override
+        public void playerRead(PlayerId player, EventService service, PlayerReport report) {
+            marks.add("read " + service);
+            playerReport(player, report);
+        }
+
+        /** The number each loss of the topology came with. */
+        final List<Long> lostAt = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void topologyLost(long readSeq) {
+            lostAt.add(readSeq);
+            marks.add("lost topology");
+        }
+
+        @Override
+        public void favouritesLost() {
+            marks.add("lost favourites");
         }
 
         @Override
@@ -79,6 +116,7 @@ final class LinkRig implements AutoCloseable {
     final PlayerHealth health = new PlayerHealth(hub::statusChanged, ticker);
     final AppliedCounters applied = new AppliedCounters();
     final LastTold told = new LastTold();
+    final Sources sources = new Sources(hub, cache);
     final List<LinkKey> refreshes = new ArrayList<>();
     final AtomicInteger topologyTriggers = new AtomicInteger();
     final SpeakerClient client = new SpeakerClient(ticker, TestPatience.SOCKET,

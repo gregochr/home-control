@@ -68,6 +68,7 @@ class SonosApiTest extends SonosApiTestBase {
         assertThat((String) JsonPath.read(accepted.getResponse().getContentAsString(), "$.commandId")).isNotBlank();
 
         Eventually.await(expectedCall, () -> sonos.calls().contains(expectedCall));
+        awaitSucceeded(accepted);
     }
 
     @Test

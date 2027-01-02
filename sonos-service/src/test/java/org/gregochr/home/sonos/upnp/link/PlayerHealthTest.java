@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.BadReason;
@@ -18,6 +19,16 @@ import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.LogCapture;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.gregochr.home.sonos.testing.TestSettings;
+import org.gregochr.home.sonos.testing.RecordingReports;
+import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.room.StateLock;
+import org.gregochr.home.sonos.room.SonosKinds;
+import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.RoomState;
+import org.gregochr.home.sonos.room.HomeState;
+import org.gregochr.home.platform.core.ResourceKey;
 import org.junit.jupiter.api.Test;
 
 class PlayerHealthTest {
@@ -46,15 +57,48 @@ class PlayerHealthTest {
     void aTrackedPlayerStartsOfflineAndTrackingTwiceIsNotNew() {
         assertThat(health.track(ONE)).isTrue();
         assertThat(health.track(ONE)).isFalse();
-        assertThat(health.status(ONE)).isEqualTo(new PlayerStatus(false, false));
+        assertUncontacted(health.status(ONE));
         assertThat(changes).isEmpty();
+    }
+
+    @Test
+    void aSpeakerSilentFromTheStartIsSaidToBeOfflineOnlyAtTheSecondCheck() {
+        FakeSonos sonos = new FakeSonos();
+        RecordingReports reports = new RecordingReports();
+        RoomStates states = new RoomStates(sonos, reports, TestSettings.defaults(), StateLock.plain());
+        sonos.addListener(states);
+        states.start();
+        track();
+        sonos.status(1, health.status(ONE));
+        sonos.publish(Topologies.of(1, 1));
+
+        health.silent(ONE, health.mark(ONE));
+        sonos.status(1, health.status(ONE));
+
+        assertOnline(reports, false);
+
+        clock.advance(Duration.ofSeconds(10));
+        health.silent(ONE, health.mark(ONE));
+        sonos.status(1, health.status(ONE));
+
+        assertOnline(reports, true);
+    }
+
+    /** The room and the household show offline either way; only whether that is said changes. */
+    private static void assertOnline(RecordingReports reports, boolean said) {
+        RoomState room = (RoomState) reports.latest().get(SonosKinds.room(ResourceKey.of("room_1")));
+        HomeState home = (HomeState) reports.latest().get(SonosKinds.HOME);
+        assertThat(room.online()).isFalse();
+        assertThat(home.online()).isFalse();
+        assertThat(room.unknown().names().contains("online")).isNotEqualTo(said);
+        assertThat(home.unknown().names().contains("online")).isNotEqualTo(said);
     }
 
     @Test
     void anUnknownPlayerIsOfflineAndIgnored() {
         health.record(TWO, health.mark(TWO), ok());
         health.reachable(TWO, health.mark(TWO));
-        assertThat(health.status(TWO)).isEqualTo(new PlayerStatus(false, false));
+        assertUncontacted(health.status(TWO));
         assertThat(changes).isEmpty();
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(0, 0, 0));
     }
@@ -136,6 +180,9 @@ class PlayerHealthTest {
     @Test
     void anOfflinePlayersSilentCheckAsksForNothing() {
         track();
+        silentCheck();
+        clock.advance(PlayerHealth.SILENCE_APART);
+        silentCheck();
         RecordedAsks asked = watched();
         assertThat(silentCheck()).isFalse();
         assertThat(asked.calls).isEmpty();
@@ -168,7 +215,7 @@ class PlayerHealthTest {
         health.track(ONE);
         health.track(TWO);
         RecordedAsks asked = watched();
-        health.retain(Set.of(TWO));
+        health.follow(Set.of(TWO));
         assertThat(asked.calls).containsExactly("forgotten " + ONE.hashed());
         assertThat(health.tracks(ONE)).isFalse();
         assertThat(health.tracks(TWO)).isTrue();
@@ -224,7 +271,7 @@ class PlayerHealthTest {
         health.track(TWO);
         health.reachable(ONE, health.mark(ONE));
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(2, 1, 0));
-        health.retain(Set.of(TWO));
+        health.follow(Set.of(TWO));
         assertThat(health.counts()).isEqualTo(new PlayerHealth.Counts(1, 0, 0));
         assertThat(health.status(ONE).online()).isFalse();
     }
@@ -389,5 +436,48 @@ class PlayerHealthTest {
         changes.clear();
         health.apiDisabled(ONE, health.mark(ONE));
         assertThat(changes).containsExactly(ONE);
+    }
+
+    /** Nothing is said of it, and it shows as neither online nor refusing. */
+    private static void assertUncontacted(PlayerStatus status) {
+        assertThat(status.reachable().said()).isFalse();
+        assertThat(status.refuses().said()).isFalse();
+        assertThat(status.online()).isFalse();
+        assertThat(status.apiDisabled()).isFalse();
+    }
+
+    @Test
+    void aPlayerBackBeforeAnyoneLooksIsStillSaidToHaveBeenUnusable() {
+        PlayerId player = FakeIds.player(1);
+        List<PlayerId> unusable = new ArrayList<>();
+        health.track(player);
+        health.reachable(player, health.mark(player));
+        health.onUnusable((players, nobodyLeft) -> unusable.addAll(players));
+        AtomicBoolean back = new AtomicBoolean();
+        health.watch(new HealthWatcher() {
+            @Override
+            public void ask(PlayerId asked) {
+            }
+
+            @Override
+            public void askAtOnce(PlayerId asked) {
+            }
+
+            @Override
+            public void turned(PlayerId turned) {
+                if (!back.getAndSet(true)) {
+                    health.reachable(turned, health.mark(turned));
+                }
+            }
+
+            @Override
+            public void forgotten(PlayerId gone) {
+            }
+        });
+
+        health.hardFailure(player, health.mark(player));
+
+        assertThat(health.usable(player)).isTrue();
+        assertThat(unusable).containsExactly(player);
     }
 }
