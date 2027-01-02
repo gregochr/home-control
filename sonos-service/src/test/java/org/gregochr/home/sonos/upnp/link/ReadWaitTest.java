@@ -16,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -63,6 +64,31 @@ class ReadWaitTest {
             assertThat(waits).as("the retry still to come stands for this failure")
                 .containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1),
                     Duration.ofSeconds(1), Duration.ofSeconds(1));
+        }
+    }
+
+    /**
+     * With no address and no anchor, only a grouping that is lost while its subscription is live is left to a read:
+     * one that is not lost, or whose subscription's first event will bring it, is not asked again.
+     */
+    @ParameterizedTest
+    @CsvSource({"false,true", "true,false"})
+    void nothingIsAskedAgainForAGroupingThatNeedsNoRead(boolean lost, boolean live) {
+        try (LinkRig link = new LinkRig(1)) {
+            List<Runnable> due = new ArrayList<>();
+            ReadAgain again = new ReadAgain(key -> { }, (task, wait) -> due.add(task), key -> true,
+                Duration.ofSeconds(1), Duration.ofMinutes(1));
+            FullReads reads = new FullReads(link.transport, link.hub, link.applied, link.told, link.sources,
+                link.ticker, TestPatience.SOCKET, again);
+            link.sources.liveness(key -> live);
+            LinkKey gone = new LinkKey(FakeIds.player(9), EventService.ZONE_GROUP_TOPOLOGY);
+            if (lost) {
+                link.sources.lost(gone);
+            }
+
+            reads.read(gone);
+
+            assertThat(due).isEmpty();
         }
     }
 
