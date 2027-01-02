@@ -224,6 +224,18 @@ refused subscription back, so it needs, with it:
 4. a speaker that resets everything still going offline (two silent checks), and commands to it still answering 503;
 5. the same for 401 or 403 to one request only: the API is disabled only if no call of a check was answered.
 
+Each offline and online cycle of the only speaker also subscribes to the grouping and the favourites again, and
+browses. Neither is spaced. Measured over one fake speaker that resets every `Browse` (2027-01-02, requests in a minute):
+
+- with the tests' rounds of events as they are: 103 to 143 in the first minute (200 runs);
+- with the answer to the grouping read forced last in one round: 97 to 163 (1,000 runs);
+- with it forced last every time: 104 to 159 in the first minute and 95 to 162 in the second, with 30 to 52 SUBSCRIBEs
+  and 42 to 96 `Browse` in the two minutes (200 runs).
+
+It is steady, not endless. The likely mend: space the subscribing and browsing after a return, as full reads are spaced.
+
+An answer to a request sent before the failure does not bring the speaker back; only calls started after it do.
+
 ## A silent subscription renewed before its first-event check is held as live
 
 Also on `main`; found by the model. Not an ordinary home: it needs the clocks to jump past a lease within 10 s of a

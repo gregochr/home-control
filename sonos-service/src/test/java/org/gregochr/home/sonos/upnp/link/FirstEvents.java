@@ -22,9 +22,10 @@ import org.gregochr.home.sonos.testing.RawHttp;
  * everything. By default they are sent one at a time, each left to have its effect.
  *
  * <p>Two of them ask for something: the grouping's for the grouping, the favourites' for the favourites. With
- * {@link #answerLast} the speaker's next answer to one of those two is kept back: its event is sent first, the others
- * only once the speaker is holding that request, and the answer goes out only once the speaker has had the other
- * request and nothing but the held one is still running. So it arrives after whatever the other was answered.
+ * {@link #keepBack} the speaker's next answer to one of those two is held while a round of events is sent: the event
+ * that asks for it first, the others once the speaker has the request, and the answer once the round has had its
+ * effect. A round whose events the link no longer takes holds nothing, so this says nothing of the order in which the
+ * two requests are answered.
  */
 final class FirstEvents {
 
@@ -40,7 +41,6 @@ final class FirstEvents {
     private String heldAction;
     private EventService askingFirst = EventService.ZONE_GROUP_TOPOLOGY;
     private FakeSpeaker.Answer heldAnswer;
-    private int answeredLast;
 
     /**
      * @param port           where the link takes events
@@ -62,16 +62,11 @@ final class FirstEvents {
      * From now on, in each round of events, this speaker's next answer to {@code action} ({@code GetZoneGroupState} or
      * {@code Browse}) is kept back until the round has had its effect.
      */
-    void answerLast(FakeSpeaker speaker, String action, FakeSpeaker.Answer answer) {
+    void keepBack(FakeSpeaker speaker, String action, FakeSpeaker.Answer answer) {
         held = speaker;
         heldAction = action;
         heldAnswer = answer;
         askingFirst = "Browse".equals(action) ? EventService.CONTENT_DIRECTORY : EventService.ZONE_GROUP_TOPOLOGY;
-    }
-
-    /** In how many rounds the kept-back answer went out after the other request had been made and dealt with. */
-    int answeredLast() {
-        return answeredLast;
     }
 
     /** Sends the event of every subscription granted since the last, and of those they lead to, up to a limit. */
@@ -107,7 +102,6 @@ final class FirstEvents {
         if (holding && otherAsks) {
             Eventually.await("the other request to be made and dealt with",
                 () -> asked(other) > others && onlyOneRunning.getAsBoolean() || requests() > endless);
-            answeredLast++;
         }
         gate.countDown();
         idle.run();

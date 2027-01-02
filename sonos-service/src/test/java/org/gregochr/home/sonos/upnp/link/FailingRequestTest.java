@@ -91,18 +91,21 @@ class FailingRequestTest {
         }
     }
 
-    /** One speaker, and the healthy one of the two things its events ask for is answered after the failing one. */
+    /**
+     * One speaker, and one of the two things its events ask for is reset: how much it is asked then, with the other's
+     * answer kept back through rounds of events. The order of the two answers is not asserted; that a return is not
+     * read again within 10 s is held by {@code ReturnReadsTest}.
+     */
     @ParameterizedTest
     @CsvSource({"GetZoneGroupState", "Browse"})
     void aSpeakerThatResetsWhatItsOwnEventsAskForIsAskedOnlySoOften(String action) {
         startHealthy();
         speaker.always(action, new FakeSpeaker.Reset());
-        answerTheOtherLast(action);
+        keepTheOtherBack(action);
 
         takeOfflineAndBack(action);
 
         assertThat(asked(60)).isLessThan(150);
-        assertThat(events.answeredLast()).as("rounds with the other's answer after the reset").isPositive();
     }
 
     /** Two speakers: the anchor moves to the other, and the one that refuses is asked nothing more of the kind. */
@@ -171,9 +174,9 @@ class FailingRequestTest {
         }
     }
 
-    private void answerTheOtherLast(String failing) {
+    private void keepTheOtherBack(String failing) {
         String healthy = "Browse".equals(failing) ? "GetZoneGroupState" : "Browse";
-        events.answerLast(speaker, healthy, "Browse".equals(healthy) ? OneSpeaker.favourites() : grouping);
+        events.keepBack(speaker, healthy, "Browse".equals(healthy) ? OneSpeaker.favourites() : grouping);
     }
 
     /** A second speaker comes into the household, as the grouping of both then says. */
