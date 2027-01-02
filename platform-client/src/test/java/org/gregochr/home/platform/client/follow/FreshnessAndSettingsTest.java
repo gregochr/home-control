@@ -177,6 +177,18 @@ class FreshnessAndSettingsTest {
     }
 
     @Test
+    void anotherReadingChangesNothingElseAndCannotBeNone() {
+        StreamSettings defaults = StreamSettings.defaults();
+
+        StreamSettings headers = defaults.withReading(EventReading.HEADER_ONLY);
+
+        assertThat(defaults.reading()).isEqualTo(EventReading.CHECKED);
+        assertThat(headers.reading()).isEqualTo(EventReading.HEADER_ONLY);
+        assertThat(headers.withReading(EventReading.CHECKED)).isEqualTo(defaults);
+        assertThatThrownBy(() -> defaults.withReading(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void theLinkWordsAreFixed() {
         assertThat(LinkState.OFFLINE.wire()).isEqualTo("offline");
         assertThat(LinkState.SYNCING.wire()).isEqualTo("syncing");

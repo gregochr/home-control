@@ -96,10 +96,14 @@ public final class StreamLoop {
         this.http = new LoopHttp(stream.httpThreadPrefix(), settings);
         this.progress = new LoopProgress(environment, settings.livenessLimit(), stream.service());
         this.parts = new StreamSession.Parts(http.client(), stream.eventsUri(), settings, environment, order,
-            new EventReader(stream.service()), freshness, progress::touch, openConnections, stream, beforeTail,
+            reader(stream, settings), freshness, progress::touch, openConnections, stream, beforeTail,
             reconnects::caughtUp, reconnects::alive);
         environment.liveness().register(stream.livenessName(),
             () -> progress.check(started && !stopped && !parked));
+    }
+
+    private static EventReader reader(FollowedStream stream, StreamSettings settings) {
+        return new EventReader(stream.service(), settings.maxEventBytes(), settings.reading());
     }
 
     /** Starts the loop's thread. */

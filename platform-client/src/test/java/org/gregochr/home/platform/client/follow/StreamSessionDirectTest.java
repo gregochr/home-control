@@ -223,6 +223,23 @@ class StreamSessionDirectTest {
         assertThat(other.link()).as("on a resumed one it is").isEqualTo(LinkState.OK);
     }
 
+    /** The rest of a read that ended the connection is not listened to: no time may follow what was not taken. */
+    @Test
+    void aTimeReadAfterTheConnectionHasEndedIsNotPassedOn() throws Exception {
+        newSession(false);
+        order = new StreamOrder(rig.handler(), null);
+        order.begin();
+        StreamSink sink = sink(false);
+        sink.event(RUN + "-1", Envelopes.snapshot("hue", RUN, 1,
+            Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null")));
+        sink.comment("ts 2027-01-10T09:00:00.000Z");
+
+        session.finish(StreamSession.End.SKIPPED, "unusable-event");
+        sink.comment("ts 2027-01-10T10:00:00.000Z");
+
+        assertThat(rig.heard).extracting(Object::toString).containsExactly("2027-01-10T09:00:00Z");
+    }
+
     @Test
     void waitingForQuietEndsWhenTheLastCallbackIsOverAndSaysFalseWhileOneRuns() throws Exception {
         newSession(false);

@@ -1,6 +1,8 @@
 package org.gregochr.home.platform.client.follow;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.sse.SseBodySubscriber;
@@ -15,6 +17,8 @@ import org.slf4j.LoggerFactory;
 final class StreamSink implements SseBodySubscriber.Handler {
 
     private static final Logger LOG = LoggerFactory.getLogger(StreamSink.class);
+
+    private static final String TIME_WORD = "ts ";
 
     private final String service;
     private final long generation;
@@ -70,8 +74,22 @@ final class StreamSink implements SseBodySubscriber.Handler {
                 session.caughtUp();
             }
             order.heartbeat(generation);
+            time(text).ifPresent(upTo -> order.heardUpTo(generation, upTo));
             session.good(arrived);
         });
+    }
+
+    /** The time of a {@code ts} comment, with or without the space after the colon; empty for any other comment. */
+    private static Optional<Instant> time(String comment) {
+        String words = comment.startsWith(" ") ? comment.substring(1) : comment;
+        if (!words.startsWith(TIME_WORD)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Instant.parse(words.substring(TIME_WORD.length())));
+        } catch (DateTimeParseException e) {
+            return Optional.empty();
+        }
     }
 
     @Override

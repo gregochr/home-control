@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.client.follow;
 
 import java.time.Duration;
+import java.util.Objects;
 
 /**
  * Every size and duration of one event-stream loop, so tests can run with small ones. The defaults are STEP-5's
@@ -18,12 +19,13 @@ import java.time.Duration;
  * @param backoffResetAfter how long a connection must stay caught up for the backoff to start again
  * @param progressSlice the longest the loop waits before it records progress again
  * @param livenessLimit how long the loop may go without progress before its liveness check fails
- * @param maxEventBytes the largest event the parser accepts
+ * @param maxEventBytes the largest event the parser accepts, and the most characters its payload may have
+ * @param reading how much of each event is read
  */
 public record StreamSettings(Duration connectTimeout, Duration headersTimeout, Duration joinTimeout,
         Duration idleTimeout, Duration idleCheckPeriod, Duration freshWindow, Duration backoffInitial,
         Duration backoffMax, Duration backoffResetAfter, Duration progressSlice, Duration livenessLimit,
-        long maxEventBytes) {
+        long maxEventBytes, EventReading reading) {
 
     private static final long MIB = 1_048_576L;
 
@@ -47,6 +49,43 @@ public record StreamSettings(Duration connectTimeout, Duration headersTimeout, D
         if (maxEventBytes <= 0) {
             throw new IllegalArgumentException("maxEventBytes must be positive: " + maxEventBytes);
         }
+        Objects.requireNonNull(reading, "reading");
+    }
+
+    /**
+     * Settings that read each event whole, to the usual depth.
+     *
+     * @param connectTimeout as the component
+     * @param headersTimeout as the component
+     * @param joinTimeout as the component
+     * @param idleTimeout as the component
+     * @param idleCheckPeriod as the component
+     * @param freshWindow as the component
+     * @param backoffInitial as the component
+     * @param backoffMax as the component
+     * @param backoffResetAfter as the component
+     * @param progressSlice as the component
+     * @param livenessLimit as the component
+     * @param maxEventBytes as the component
+     */
+    public StreamSettings(Duration connectTimeout, Duration headersTimeout, Duration joinTimeout,
+            Duration idleTimeout, Duration idleCheckPeriod, Duration freshWindow, Duration backoffInitial,
+            Duration backoffMax, Duration backoffResetAfter, Duration progressSlice, Duration livenessLimit,
+            long maxEventBytes) {
+        this(connectTimeout, headersTimeout, joinTimeout, idleTimeout, idleCheckPeriod, freshWindow, backoffInitial,
+            backoffMax, backoffResetAfter, progressSlice, livenessLimit, maxEventBytes, EventReading.CHECKED);
+    }
+
+    /**
+     * These settings, reading events another way.
+     *
+     * @param other how much of each event to read
+     * @return the settings
+     */
+    public StreamSettings withReading(EventReading other) {
+        return new StreamSettings(connectTimeout, headersTimeout, joinTimeout, idleTimeout, idleCheckPeriod,
+            freshWindow, backoffInitial, backoffMax, backoffResetAfter, progressSlice, livenessLimit, maxEventBytes,
+            other);
     }
 
     /**

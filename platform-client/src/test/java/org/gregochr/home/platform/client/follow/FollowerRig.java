@@ -3,6 +3,7 @@ package org.gregochr.home.platform.client.follow;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,6 +19,7 @@ final class FollowerRig extends LoopBench {
 
     final List<StreamEvent> given = new CopyOnWriteArrayList<>();
     final AtomicInteger heartbeats = new AtomicInteger();
+    final List<Instant> heard = new CopyOnWriteArrayList<>();
     final AtomicInteger disconnects = new AtomicInteger();
     final AtomicInteger unreadables = new AtomicInteger();
     /** Runs inside the handler, on each event; it may throw. */
@@ -30,7 +32,8 @@ final class FollowerRig extends LoopBench {
         follow(service, settings, target, custom, beforeTail, handler(), start);
     }
 
-    private StreamHandler handler() {
+    /** What the rig records a handler being told. */
+    StreamHandler handler() {
         return new StreamHandler() {
             @Override
             public Runnable handle(StreamEvent event) {
@@ -43,6 +46,11 @@ final class FollowerRig extends LoopBench {
             @Override
             public void heartbeat() {
                 heartbeats.incrementAndGet();
+            }
+
+            @Override
+            public void heardUpTo(Instant upTo) {
+                heard.add(upTo);
             }
 
             @Override
