@@ -19,8 +19,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.AbstractQueuedSynchronizer;
+import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
 
+import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -161,7 +167,8 @@ class RecoveryTest {
         fixture.opener = (url, properties) -> {
             opened.add(url);
             inside.countDown();
-            await(release);
+            // longer than the test waits for anything, so a slow run cannot let the open go on by itself
+            await(release, 2 * TestPatience.NETWORK_SECONDS, "the open to be let go");
             return DriverManager.getConnection(url, properties);
         };
         HistoryStore store = fixture.store();
@@ -169,17 +176,17 @@ class RecoveryTest {
         AtomicReference<Throwable> late = new AtomicReference<>();
         Thread writing = thread(first, store::open);
         writing.start();
-        await(inside);
+        await(inside, TestPatience.NETWORK_SECONDS, "the open to begin");
         Thread stopping = thread(new AtomicReference<>(), store::close);
         stopping.start();
-        parked(stopping);
+        queuedForTheLock("the stop to wait for the store", stopping);
         Thread sending = thread(late, () -> fixture.state(store, Fixture.SONOS, 2, "rooms/lounge", "{}"));
         sending.start();
-        parked(sending);
+        queuedForTheLock("the write to wait behind the stop", sending);
         release.countDown();
-        writing.join();
-        stopping.join();
-        sending.join();
+        finished("the open", writing);
+        finished("the stop", stopping);
+        finished("the write", sending);
 
         assertThat(first.get()).isNull();
         assertThat(late.get()).isInstanceOf(IllegalStateException.class).hasMessage("The history's store is closed");
@@ -202,16 +209,22 @@ class RecoveryTest {
         });
     }
 
-    /** Until the thread waits for the store's lock. */
-    private static void parked(Thread thread) {
-        while (thread.getState() != Thread.State.WAITING) {
-            Thread.onSpinWait();
-        }
+    /**
+     * Until the thread is queued for a lock: not merely waiting, which a class being loaded or a latch would also
+     * show. The store's lock is the only one it can queue for, and nothing of the store shows who is queued.
+     */
+    private static void queuedForTheLock(String what, Thread thread) {
+        Eventually.await(what, () -> LockSupport.getBlocker(thread) instanceof AbstractQueuedSynchronizer blocker
+            && blocker.getClass().getEnclosingClass() == ReentrantLock.class);
     }
 
-    private static void await(CountDownLatch latch) {
+    private static void finished(String what, Thread thread) throws InterruptedException {
+        assertThat(thread.join(TestPatience.NETWORK)).as(what + " ended").isTrue();
+    }
+
+    private static void await(CountDownLatch latch, long seconds, String what) {
         try {
-            latch.await();
+            assertThat(latch.await(seconds, TimeUnit.SECONDS)).as(what).isTrue();
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
         }
