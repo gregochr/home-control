@@ -11,6 +11,10 @@ import java.util.Map;
 
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.VariableFeed;
+import org.gregochr.home.deck.follow.EventReader;
+import org.gregochr.home.deck.follow.LinkState;
+import org.gregochr.home.deck.follow.StreamEvent;
+import org.gregochr.home.deck.follow.StreamHandler;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ManualTicker;
@@ -41,8 +45,7 @@ class UnknownOnlyChangeTest {
 
     private final ManualScheduler scheduler = new ManualScheduler();
     private final EnumMap<ServiceName, Mirror> mirrors = new EnumMap<>(ServiceName.class);
-    private final EnumMap<ServiceName, StreamApplier> appliers = new EnumMap<>(ServiceName.class);
-    private final EnumMap<ServiceName, Long> generations = new EnumMap<>(ServiceName.class);
+    private final EnumMap<ServiceName, MirrorFeed> feeds = new EnumMap<>(ServiceName.class);
     private final EnumMap<ServiceName, Long> seqs = new EnumMap<>(ServiceName.class);
     private final List<Map<String, String>> offers = new ArrayList<>();
     private VariableFeed feed;
@@ -52,8 +55,7 @@ class UnknownOnlyChangeTest {
         for (ServiceName service : ServiceName.values()) {
             Mirror mirror = new Mirror(service, 1_000, changed -> feed.mirrorChanged(changed));
             mirrors.put(service, mirror);
-            appliers.put(service, new StreamApplier(service, mirror, "deck"));
-            generations.put(service, appliers.get(service).begin(false));
+            feeds.put(service, new MirrorFeed(mirror, "deck"));
             seqs.put(service, 0L);
         }
         DeckLayout layout = DeckLayout.parse(new DeckLayout.Raw("http://127.0.0.1:8000", "http://127.0.0.1:8781",
@@ -63,17 +65,18 @@ class UnknownOnlyChangeTest {
             new VariableFeed.Environment(scheduler.clock(), scheduler.clock().ticker(), scheduler));
     }
 
-    private void apply(ServiceName service, String envelope, StreamApplier.Result expected) {
-        Envelope decoded = new EnvelopeDecoder(service).decode(envelope).orElseThrow();
-        assertThat(appliers.get(service).apply(generations.get(service), decoded, "run1-" + seqs.get(service)))
-            .isEqualTo(expected);
+    /** As the follower hands it over: read, applied to the mirror, then the listener told. */
+    private void apply(ServiceName service, String envelope) {
+        StreamEvent event = new EventReader(service.wire()).read(envelope, "run1-" + seqs.get(service)).orElseThrow();
+        Runnable announce = feeds.get(service).handle(event);
+        assertThat(announce).as("taken").isNotSameAs(StreamHandler.NOTHING);
+        announce.run();
     }
 
     private void snapshot(ServiceName service, Map<String, String> resources) {
         seqs.put(service, 1L);
         apply(service, Envelopes.snapshot(service.wire(), "run1", 1, resources.entrySet().stream()
-            .map(entry -> Envelopes.resource(entry.getKey(), entry.getValue(), "null")).toArray(String[]::new)),
-            StreamApplier.Result.SNAPSHOT);
+            .map(entry -> Envelopes.resource(entry.getKey(), entry.getValue(), "null")).toArray(String[]::new)));
     }
 
     /** Applies one state event, and says which offered values differ from what was last shown. */
@@ -81,8 +84,7 @@ class UnknownOnlyChangeTest {
             Map<String, String> shown) {
         int before = offers.size();
         long seq = seqs.merge(service, 1L, Long::sum);
-        apply(service, Envelopes.state(service.wire(), "run1", seq, path, reported, "null"),
-            StreamApplier.Result.STATE);
+        apply(service, Envelopes.state(service.wire(), "run1", seq, path, reported, "null"));
         Map<String, String> changed = new LinkedHashMap<>();
         offers.subList(before, offers.size()).forEach(offer -> offer.forEach((name, value) -> {
             if (!value.equals(shown.get(name))) {
