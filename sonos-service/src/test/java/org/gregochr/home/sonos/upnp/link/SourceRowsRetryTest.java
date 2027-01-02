@@ -181,9 +181,12 @@ class SourceRowsRetryTest {
         ManualClock clock = new ManualClock();
         ManualScheduler waits = new ManualScheduler(clock);
         AtomicReference<FullReads> asking = new AtomicReference<>();
+        ReadAgain again = new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true,
+            Duration.ofSeconds(1), Duration.ofMinutes(1));
+        // as the link wires it: every answered read of the grouping is told there, whoever made it
+        rig.transport.looksAtAnAnsweredGrouping(from -> again.answered(key));
         asking.set(new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.sources, rig.ticker,
-            TestPatience.SOCKET, new ReadAgain(k -> asking.get().read(k), waits::schedule, k -> true,
-                Duration.ofSeconds(1), Duration.ofMinutes(1))));
+            TestPatience.SOCKET, again));
         Answer good = new Answer(200, ZoneXml.answer(Map.of(1, rig.speaker(1).address().getPort(), 2,
             rig.speaker(2).address().getPort()), 1, 2), Map.of());
 
