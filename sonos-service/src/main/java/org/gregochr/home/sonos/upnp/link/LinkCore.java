@@ -59,6 +59,8 @@ final class LinkCore {
         transport.looksAtAFailedGrouping(sources::aCommandsGroupingReadFailed);
         this.again = new ReadAgain(this::readAgain, scheduler::schedule, this::inTopology,
             settings.timings().subscribeBackoffMin(), settings.timings().reconcilePeriod());
+        transport.looksAtAnAnsweredGrouping(
+            from -> again.answered(new LinkKey(from, EventService.ZONE_GROUP_TOPOLOGY)));
         this.fullReads = new FullReads(transport, hub, applied, told, sources, clocks.ticker(),
             settings.timings().callTimeout(), again);
         sources.asks(reads::request);

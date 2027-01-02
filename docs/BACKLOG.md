@@ -238,26 +238,6 @@ SUBSCRIBE.
 
 The likely mend: arm the first-event check again when it finds the entry renewing.
 
-## The wait for a failed read is not started over (bounded by the sweep)
-
-**Do next, in a small PR of its own after 221.** It can happen at home, with a router restart.
-
-Found by the model. The grouping or favourites can stay `unknown` up to 5 min after one failed read, where a few seconds
-would do. Main is no better in time: after a failed grouping read it asks nothing until the sweep, and shows the old
-grouping as sure. There is one root, that the wait in `ReadAgain` is not what the failures since the last answer make
-it, and two ways in, both after some minutes with no speaker to subscribe or call:
-
-1. With eventing off, each retry that finds no address makes no call and doubles the wait all the same. The speakers
-   return, a read fails once, and the retry already waiting stands for that failure. Likely mend: a retry that makes no
-   call does not double the wait. Model seeds: order 116, seed 4037.
-2. With eventing on, reads had failed in a row before the outage. Discovery's searches then read the grouping with
-   success, but only `FullReads`' own read starts the wait over (a command's does not either), so the first failure
-   after the speakers return is asked again at the old wait, doubled. Likely mend: any answered read of the grouping
-   starts it over. Model seeds: order 158, seed 12520.
-
-The model allows it only while such a grown retry is still to come, and never past the sweep (`Claims.grownWait`). That
-allowance goes with the mend.
-
 ## A speaker named back by a dropped grouping
 
 *Found by the random runs of PR 221's reference model, 2026-12-31. `main` has it too.*

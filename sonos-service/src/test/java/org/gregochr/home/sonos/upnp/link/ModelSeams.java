@@ -278,13 +278,6 @@ public final class ModelSeams {
         return at != null && now <= at[0] + callTimeoutNanos && anchor().equals(anchorThen.get(source));
     }
 
-    /** How long the retry still to come was set to wait, or nothing when none is. */
-    public long pendingWait(EventService source, long now, long callTimeoutNanos) {
-        // whoever the anchor is by now: a retry asks the one of its own time
-        long[] at = due.get(source);
-        return at != null && now <= at[0] + callTimeoutNanos ? at[1] : 0;
-    }
-
     /** Whether the link has counted a loss of this source that nothing has yet made up for. */
     public boolean counted(PlayerId player, EventService service) {
         LinkCore core = (LinkCore) get(link, "core");
