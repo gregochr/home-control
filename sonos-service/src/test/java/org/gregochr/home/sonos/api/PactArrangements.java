@@ -89,7 +89,7 @@ final class PactArrangements {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
         listed(sonos, states, PactHousehold.favourites());
         sonos.report(1, PactHousehold.playingFavourite());
-        sonos.report(2, PactHousehold.playingFavourite());
+        sonos.report(2, PactHousehold.followingTheFirst());
         for (String key : new String[] {"lounge", "bed1"}) {
             awaitRoom(store, key, "the " + key + " to play radio_one with the group, unmuted", state ->
                 state.pendingCommandId() == null && room(reported -> reported.online()

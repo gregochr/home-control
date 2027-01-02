@@ -51,7 +51,7 @@ class LaneStateTest {
 
         assertThat(lane.size()).isZero();
         assertThat(drains).isEmpty();
-        assertThat(gaps).isEqualTo(1);
+        assertThat(gaps).as("nothing of the granted subscription was missed").isZero();
     }
 
     @Test
@@ -77,7 +77,7 @@ class LaneStateTest {
 
         assertThat(lane.size()).isEqualTo(2);
         assertThat(drains).hasSize(1);
-        assertThat(gaps).isEqualTo(1);
+        assertThat(gaps).isZero();
         drains.get(0).run();
         assertThat(applied).containsExactly(0L, 1L);
     }
@@ -108,13 +108,13 @@ class LaneStateTest {
     @Test
     void holdOfAnotherSidsEventKeepsItApartAndSignalsNoOverflow() {
         Lane lane = lane(8, false);
-        lane.adopt(SID);
+        lane.adopt(SID, -1, -1);
 
         assertThat(lane.hold(event(OTHER, 0))).isFalse();
 
         assertThat(drains).isEmpty();
         assertThat(lane.size()).isZero();
-        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(lane.adopt(OTHER, -1, -1)).isTrue();
         assertThat(lane.size()).isEqualTo(1);
     }
 
@@ -127,15 +127,15 @@ class LaneStateTest {
         assertThat(lane.hold(event(OTHER, 2))).isTrue();
         assertThat(lane.hold(event(OTHER, 3))).isTrue();
 
-        assertThat(gaps).as("the caller signals the gap, outside its lock").isZero();
-        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(gaps).as("the caller signals the gap").isZero();
+        assertThat(lane.adopt(OTHER, -1, -1)).isTrue();
         assertThat(lane.size()).isEqualTo(2);
     }
 
     @Test
     void aClosedLaneHoldsNothingAndReportsItAsNotAdopted() {
         Lane lane = lane(8, false);
-        lane.adopt(SID);
+        lane.adopt(SID, -1, -1);
         lane.close();
 
         assertThat(lane.hold(event(SID, 0))).isFalse();
@@ -160,7 +160,7 @@ class LaneStateTest {
     @Test
     void anEventOfAnotherSidThatIsQueuedIsSkippedAtDrainAndTheNextOfTheCurrentSidIsApplied() {
         Lane lane = lane(8, false);
-        lane.adopt(SID);
+        lane.adopt(SID, -1, -1);
         lane.offer(event(OTHER, 0));
         lane.offer(event(SID, 0));
 

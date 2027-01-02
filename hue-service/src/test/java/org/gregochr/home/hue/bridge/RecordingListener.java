@@ -3,7 +3,10 @@ package org.gregochr.home.hue.bridge;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -25,6 +28,43 @@ final class RecordingListener implements BridgeStatusListener {
     private final List<CacheView> views = new ArrayList<>();
     private final AtomicReference<CountDownLatch[]> blockNext = new AtomicReference<>();
 
+    private final AtomicInteger attempts = new AtomicInteger();
+    private final CountDownLatch attempted = new CountDownLatch(1);
+
+    /** Whether the cache is fed, as told, apart from the log. */
+    private final List<String> stream = new CopyOnWriteArrayList<>();
+
+    @Override
+    public void streamLost() {
+        stream.add("lost");
+    }
+
+    @Override
+    public void caughtUp(CacheView view) {
+        stream.add("heard");
+        cacheChanged(view);
+    }
+
+    List<String> stream() {
+        return List.copyOf(stream);
+    }
+
+    /** Counted apart from the log, which is about what changed. */
+    @Override
+    public void attempted() {
+        attempts.incrementAndGet();
+        attempted.countDown();
+    }
+
+    /** Waits for the first attempt to be said to have ended. */
+    boolean awaitAttempt() throws InterruptedException {
+        return attempted.await(PATIENCE.toNanos(), TimeUnit.NANOSECONDS);
+    }
+
+    int attempts() {
+        return attempts.get();
+    }
+
     @Override
     public void online(boolean online) {
         add("online:" + online);
@@ -42,18 +82,22 @@ final class RecordingListener implements BridgeStatusListener {
 
     @Override
     public void cacheChanged(CacheView view) {
+        if (view == BridgeKit.NO_READ) {
+            return;
+        }
         CountDownLatch[] block = blockNext.getAndSet(null);
         if (block != null) {
             block[0].countDown();
             awaitWithoutGivingUp(block[1]);
         }
+        // one hold, so that whoever counts the "cache" entries finds as many views
         lock.lock();
         try {
             views.add(view);
+            add("cache");
         } finally {
             lock.unlock();
         }
-        add("cache");
     }
 
     /**
@@ -90,6 +134,16 @@ final class RecordingListener implements BridgeStatusListener {
         lock.lock();
         try {
             return List.copyOf(log);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The view told {@code index}th, from 0: the one the {@code index}th "cache" of the log came with. */
+    CacheView view(int index) {
+        lock.lock();
+        try {
+            return views.get(index);
         } finally {
             lock.unlock();
         }

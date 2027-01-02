@@ -141,8 +141,12 @@ class StreamWakeTest {
     void aLoopThatWasPausedAndResumedIsWatchedAgain() throws Exception {
         online(signalled);
         pauseUntilItWaits();
+        reconnectWaits.drainPermits();
         rig.loop.resume();
-        rig.server.awaitConnection(2);
+        // The server has the second connection before the loop has noted its headers as progress. Only once the loop
+        // waits inside that connection is there nothing left of it to note.
+        awaitEntry(reconnectWaits);
+        assertThat(rig.server.requests()).hasSize(2);
         assertThat(rig.liveness.evaluate().healthy()).isTrue();
 
         // Only the clock moves, so nothing runs that could record progress or end the quiet connection.

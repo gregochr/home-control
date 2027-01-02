@@ -36,7 +36,8 @@ class HueEventsPactTest {
             .containsExactlyInAnyOrder(HuePacts.SNAPSHOT, HuePacts.PENDING, HuePacts.RECALL_PENDING,
                 HuePacts.BRIGHTNESS_PENDING, HuePacts.MIREK_PENDING, HuePacts.RAMPING, HuePacts.NO_RAMP,
                 HuePacts.STALE, HuePacts.ZONE_GONE, HuePacts.FAILED,
-                HuePacts.SUCCEEDED, HuePacts.BRIDGE_OFFLINE, HuePacts.OCCURRENCE, HuePacts.REFUSED);
+                HuePacts.SUCCEEDED, HuePacts.BRIDGE_OFFLINE, HuePacts.OCCURRENCE, HuePacts.UNTRIED,
+                HuePacts.REFUSED);
     }
 
     @Test

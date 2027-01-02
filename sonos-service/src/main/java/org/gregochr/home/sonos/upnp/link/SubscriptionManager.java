@@ -41,49 +41,20 @@ final class SubscriptionManager {
     record Want(InetSocketAddress address, long bootSeq) {
     }
 
-    /** What the manager needs from the rest of the link. */
-    interface Owner {
-
-        /**
-         * The start of the callback URL.
-         *
-         * @return {@code http://<advertise>:<event-port>}, or empty while eventing is off
-         */
-        Optional<String> callbackBase();
-
-        /**
-         * Where the events of a subscription go.
-         *
-         * @param key the player and service
-         * @return the lane's sink
-         */
-        Lane.Sink sinkFor(LinkKey key);
-
-        /**
-         * Asks for a full read of a service.
-         *
-         * @param key the player and service
-         */
-        void fullRead(LinkKey key);
-
-        /** A subscription became silent, or stopped being so. */
-        void silenceChanged();
-    }
-
     private final GenaClient gena;
     private final LinkClocks clocks;
     private final Scheduler scheduler;
     private final Executor executor;
     private final LinkTimings timings;
     private final PlayerHealth health;
-    private final Owner owner;
+    private final SubscriptionOwner owner;
     private final SubscriptionBook book = new SubscriptionBook();
     private final Unsubscriber unsubscriber;
     private final CallRunner calls;
     private final Renewals renewals;
 
     SubscriptionManager(GenaClient gena, LinkClocks clocks, Scheduler scheduler, Executor executor,
-                        LinkTimings timings, PlayerHealth health, Owner owner) {
+                        LinkTimings timings, PlayerHealth health, SubscriptionOwner owner) {
         this.gena = gena;
         this.clocks = clocks;
         this.scheduler = scheduler;
@@ -158,6 +129,8 @@ final class SubscriptionManager {
                     drop(entry, false, after);
                 }
             }
+            // not heard until the first event or a read made while it is live
+            owner.lost(key);
             generation = book.begin(key, address, bootSeq, token,
                 new Lane(timings.laneCapacity(), executor, owner.sinkFor(key), true),
                 timings.subscribeBackoffMin()).generation;
@@ -267,8 +240,10 @@ final class SubscriptionManager {
             for (Entry entry : book.expired(clocks)) {
                 boolean wasSilent = book.removeSilent(entry.key);
                 Lane lane = book.absent(entry);
-                after.add(lane::discard);
-                after.add(lane::close);
+                owner.lost(entry.key);
+                lane.discard();
+                // closed under the lock: what was decided before this cannot be applied after what replaces it
+                lane.close();
                 if (wasSilent) {
                     after.add(book.silence().ended(entry.key));
                     after.add(owner::silenceChanged);
@@ -278,6 +253,19 @@ final class SubscriptionManager {
         }
         after.forEach(Runnable::run);
         restarts.forEach(this::restart);
+    }
+
+    /** Whether the last lease granted for a source has ended with no other granted since. It takes no lock. */
+    boolean leaseOver(Object source) {
+        return book.leaseOver(source, clocks);
+    }
+
+    /** Whether a subscription is held, its lease has not run out and its events arrive. */
+    boolean live(LinkKey key) {
+        synchronized (book) {
+            Entry entry = book.get(key);
+            return entry != null && entry.held() && !SubscriptionBook.leaseOf(entry).ended(clocks) && !book.silent(key);
+        }
     }
 
     /** How many subscriptions are active or renewing. */
@@ -390,7 +378,7 @@ final class SubscriptionManager {
     private void activate(Entry entry, String token, GenaResult.Granted granted, Sent sent) {
         Duration lease = Duration.ofSeconds(granted.timeoutSeconds());
         Duration renewAfter = Duration.ofMillis((long) (lease.toMillis() * timings.renewFraction()));
-        entry.state = new SubState.Active(granted.sid(), token, sent.lease(lease));
+        entry.state = new SubState.Active(granted.sid(), token, book.granted(entry.key, sent.lease(lease)));
         entry.backoff = timings.subscribeBackoffMin();
         LinkKey key = entry.key;
         long generation = entry.generation;
@@ -406,9 +394,15 @@ final class SubscriptionManager {
      * silence left over from an earlier refusal ends here. The refusal stays noted, so a later grant is logged.
      */
     private void fail(Entry entry, boolean retry, Sent answer, List<Runnable> after) {
+        // only a subscription that was held is lost: one still being asked for was never heard
+        boolean held = entry.held();
         Lane lane = book.absent(entry);
-        after.add(lane::discard);
-        after.add(lane::close);
+        if (held) {
+            owner.lost(entry.key);
+        }
+        // here, not with what runs later: a gap in what was held is a loss, of this subscription and not the next
+        lane.discard();
+        lane.close();
         if (retry) {
             renewals.retryLater(entry, answer, after);
         } else if (book.removeSilent(entry.key)) {
@@ -439,8 +433,13 @@ final class SubscriptionManager {
                 // A SUBSCRIBE granted after refusals found the key silent already: its read is still due, once.
                 read = newlySilent || entry.afterRefusal;
                 entry.afterRefusal = false;
+                if (newlySilent) {
+                    // granted, but nothing arrives: a change would not be heard
+                    owner.lost(key);
+                }
             }
         }
+        // after the loss, so that what the read finds is not taken back by it
         if (read) {
             owner.fullRead(key);
         }
@@ -467,7 +466,11 @@ final class SubscriptionManager {
      * whole lease; when the first one worked, the speaker answers 412, which is expected and logged at DEBUG.
      */
     private void drop(Entry entry, boolean release, List<Runnable> after) {
+        boolean live = entry.held();
         List<Lapsing> held = book.takeSids(entry, clocks);
+        if (live) {
+            owner.lost(entry.key);
+        }
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
         }

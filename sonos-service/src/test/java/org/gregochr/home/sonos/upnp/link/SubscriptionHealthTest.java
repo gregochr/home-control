@@ -67,6 +67,25 @@ class SubscriptionHealthTest {
     }
 
     @Test
+    void aRenewalThatRunsOutOnceAndIsThenGrantedLosesNothing() {
+        try (SubHarness h = new SubHarness(quick(), false)) {
+            h.grant(SID, 1800);
+            h.ensure();
+            h.lost.clear();
+            h.speaker.once(FakeSpeaker.subscribe(SubHarness.PATH),
+                new Held(h.speaker.gate(), new Answer(200, "")));
+            h.manager.renew(SubHarness.KEY, h.manager.generationOf(SubHarness.KEY));
+            assertThat(h.lost).as("one try that ran out is no loss").isEmpty();
+
+            h.scheduler.advance(quick().renewRetry());
+
+            assertThat(h.seen("SUBSCRIBE")).hasSize(3);
+            assertThat(h.lost).as("granted again inside the lease, the same SID").isEmpty();
+            assertThat(h.manager.live(SubHarness.KEY)).isTrue();
+        }
+    }
+
+    @Test
     void aRenewalRefusedWithPreconditionFailedIsAnAnswer() {
         try (SubHarness h = new SubHarness(TestTimings.normal(), false)) {
             h.grant(SID, 1800);

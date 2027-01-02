@@ -35,6 +35,8 @@ final class Eventing {
     private final SpeakerAddresses addresses;
     private final TopologyCache cache;
     private final Consumer<LinkKey> reads;
+    private final Sources sources;
+    private final EventProcessor processor;
     private final GenaClient gena;
     private final SubscriptionManager subscriptions;
     private final NotifyListener listener;
@@ -44,14 +46,16 @@ final class Eventing {
 
     Eventing(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, Executor executor,
              SpeakerAddresses addresses, PlayerHealth health, TopologyCache cache, ListenerHub hub,
-             Consumer<LinkKey> reads, AppliedCounters applied, LastTold told) {
+             Consumer<LinkKey> reads, AppliedCounters applied, LastTold told, Sources sources) {
         this.settings = settings;
         this.addresses = addresses;
         this.cache = cache;
         this.reads = reads;
         this.gena = new GenaClient(settings.connectTimeout(), MAX_BODY);
         EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied,
-            told, reads);
+            told, sources, reads);
+        this.sources = sources;
+        this.processor = processor;
         this.subscriptions = new SubscriptionManager(gena, clocks, scheduler, executor, settings.timings(), health,
             new Owner(processor, hub));
         this.listener = new NotifyListener(settings.eventBind(), this::hostAndPort, this::playerHosts, new Target(),
@@ -75,6 +79,9 @@ final class Eventing {
         }
         try {
             listener.start();
+            sources.liveness(subscriptions::live);
+            sources.leases(subscriptions::leaseOver);
+            sources.startUnheard();
             LOG.info("Events are sent to the local address chosen: {}", local.reason());
         } catch (IOException e) {
             LOG.error("The NOTIFY listener could not start: {}. Eventing is off", e.getClass().getSimpleName());
@@ -105,6 +112,10 @@ final class Eventing {
 
     int port() {
         return listener.port();
+    }
+
+    boolean listenerIdle() {
+        return listener.idle();
     }
 
     Liveness listenerLiveness() {
@@ -148,7 +159,7 @@ final class Eventing {
     }
 
     /** What the subscription manager needs from the link. */
-    private final class Owner implements SubscriptionManager.Owner {
+    private final class Owner implements SubscriptionOwner {
 
         private final EventProcessor processor;
         private final ListenerHub hub;
@@ -175,6 +186,11 @@ final class Eventing {
         }
 
         @Override
+        public long lost(LinkKey key) {
+            return sources.lost(key);
+        }
+
+        @Override
         public void silenceChanged() {
             hub.householdChanged();
         }
@@ -195,7 +211,7 @@ final class Eventing {
 
         @Override
         public void gap(LinkKey key) {
-            reads.accept(key);
+            processor.sinkFor(key).gap();
         }
     }
 }

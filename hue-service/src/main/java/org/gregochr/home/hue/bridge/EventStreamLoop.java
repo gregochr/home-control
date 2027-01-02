@@ -154,6 +154,7 @@ public final class EventStreamLoop implements AutoCloseable {
             health.teardownEnded();
         }
         if (end != StreamSession.End.STOPPED) {
+            health.attemptEnded();
             long generation = health.generation();
             control.armStale(() -> environment.scheduler().schedule(() -> health.streamStale(generation),
                 settings.backoffMax()));

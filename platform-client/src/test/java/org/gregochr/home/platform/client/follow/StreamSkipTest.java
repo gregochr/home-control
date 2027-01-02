@@ -215,7 +215,9 @@ class StreamSkipTest {
             rig.awaitAnnouncements(4);
             rig.keepAliveFor(good, 50);
 
-            rig.scheduler.advance(seconds(46));
+            // Exactly the idle timeout: the loop starts its wait as the connection is ended, so the clock must not
+            // move on after that.
+            rig.scheduler.advance(seconds(45));
             rig.reconnect(seconds(8));
             refuse("state");
             rig.server.awaitConnection(5).send(snapshot(5) + state(6));

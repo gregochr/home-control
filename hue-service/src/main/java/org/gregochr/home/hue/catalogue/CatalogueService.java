@@ -6,12 +6,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import org.gregochr.home.hue.bridge.BridgeStatusListener;
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.state.Known;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,6 +50,13 @@ public final class CatalogueService implements BridgeStatusListener {
     private volatile boolean keyRejected;
     private volatile Catalogue catalogue;
     private volatile boolean online;
+    private boolean attempted;
+    private boolean tlsAnswered;
+    private boolean keyAnswered;
+    /** The cache has stopped being fed since it was last read in full. */
+    private boolean unheard;
+    /** Whether a loss of the stream is counted and not yet told here. */
+    private volatile BooleanSupplier lossUntold = () -> false;
 
     /**
      * Creates the service. It does nothing until {@link #start()}.
@@ -73,23 +82,67 @@ public final class CatalogueService implements BridgeStatusListener {
     @Override
     public synchronized void online(boolean nowOnline) {
         this.online = nowOnline;
+        // a change of the connection is an answer of its own, whether or not the attempt has been told as over
+        this.attempted = true;
+        publish();
+    }
+
+    @Override
+    public synchronized void attempted() {
+        this.attempted = true;
         publish();
     }
 
     @Override
     public synchronized void tlsFailed(boolean failed) {
         this.tlsFailed = failed;
+        this.tlsAnswered = true;
         publish();
     }
 
     @Override
     public synchronized void keyRejected(boolean rejected) {
         this.keyRejected = rejected;
+        this.keyAnswered = true;
         publish();
     }
 
     @Override
+    public synchronized void tlsAnswered() {
+        this.tlsAnswered = true;
+        publish();
+    }
+
+    @Override
+    public synchronized void keyAnswered() {
+        this.keyAnswered = true;
+        publish();
+    }
+
+    @Override
+    public void lossesCountedBy(BooleanSupplier untold) {
+        this.lossUntold = untold;
+    }
+
+    @Override
+    public synchronized void streamLost() {
+        if (!unheard) {
+            unheard = true;
+            publish();
+        }
+    }
+
+    @Override
+    public synchronized void caughtUp(CacheView newView) {
+        show(newView, true);
+    }
+
+    @Override
     public synchronized void cacheChanged(CacheView newView) {
+        show(newView, false);
+    }
+
+    private void show(CacheView newView, boolean heardAgain) {
         Catalogue next = CatalogueBuilder.build(newView, pins);
         Catalogue previous = catalogue;
         next.groups().forEach(group -> {
@@ -100,11 +153,16 @@ public final class CatalogueService implements BridgeStatusListener {
             lastIds.put(group.resource(), group.id());
         });
         this.view = newView;
+        // only with the view in place: until then what is held is what was held over the gap
+        if (heardAgain) {
+            unheard = false;
+        }
         // A reader that finds a group in the catalogue must find its live state: the live groups' states first,
         // then the catalogue, then the gone states and the home, then the occurrence that tells clients to read it.
-        publishGroups(next);
+        boolean heard = heard();
+        publishGroups(next, heard);
         this.catalogue = next;
-        publishGoneAndHome(next);
+        publishGoneAndHome(next, heard);
         warnAboutUnresolved(next);
         if (!next.equals(previous)) {
             if (previous != null) {
@@ -201,18 +259,25 @@ public final class CatalogueService implements BridgeStatusListener {
 
     private void publish() {
         Catalogue current = catalogue == null ? Catalogue.EMPTY : catalogue;
-        publishGroups(current);
-        publishGoneAndHome(current);
+        boolean heard = heard();
+        publishGroups(current, heard);
+        publishGoneAndHome(current, heard);
     }
 
-    private void publishGroups(Catalogue current) {
+    /** Whether the cache may be stood by as this report is made: no loss told, and none counted and still to come. */
+    private boolean heard() {
+        return !unheard && !lossUntold.getAsBoolean();
+    }
+
+    private void publishGroups(Catalogue current, boolean heard) {
         for (Catalogue.Group group : current.groups()) {
-            reports.report(group.resource(), StateProjector.group(group, current, view, usable(),
-                snapshots.at(group.hueId())));
+            // until a first attempt has ended, the service has not found out whether the bridge is usable
+            reports.report(group.resource(), StateProjector.group(group, current, view,
+                Known.of(usable()).onlyIf(attempted), heard, snapshots.at(group.hueId())));
         }
     }
 
-    private void publishGoneAndHome(Catalogue current) {
+    private void publishGoneAndHome(Catalogue current, boolean heard) {
         Set<ResourceId> live = new HashSet<>();
         current.groups().forEach(group -> live.add(group.resource()));
         for (ResourceId resource : registered) {
@@ -220,7 +285,10 @@ public final class CatalogueService implements BridgeStatusListener {
                 reports.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        reports.report(HueKinds.HOME, StateProjector.home(current, view, ready(), tlsFailed, keyRejected));
+        // a bridge that is usable but not yet read is neither ready nor offline
+        reports.report(HueKinds.HOME, StateProjector.home(catalogue, view,
+            Known.of(ready()).onlyIf(attempted && !(usable() && catalogue == null)),
+            Known.of(tlsFailed).onlyIf(tlsAnswered), Known.of(keyRejected).onlyIf(keyAnswered), heard));
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

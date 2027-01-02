@@ -213,6 +213,13 @@
             "enum" : [ "on", "off", "unreachable" ],
             "type" : "string"
           },
+          "unknown" : {
+            "description" : "The members the service does not know, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "unresolved" : {
             "description" : "What matched nothing or collided, as kind/key labels",
             "items" : {
@@ -626,6 +633,13 @@
               "type" : "null"
             } ],
             "description" : "What the coordinator is playing"
+          },
+          "unknown" : {
+            "description" : "The members the service does not know, sorted; left out when it knows them all. A member named here is not stood by: it shows the last value heard or a placeholder. Every other member is the service's word, null meaning empty",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "volume" : {
             "description" : "This room's own volume. A JSON integer: 30.0 is refused.",

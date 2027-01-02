@@ -183,3 +183,102 @@ from hue-service: the event stream, the commands and the ramps cover it.
   Hue has a natural-light scene of its own (not checked recently). If Apple Home becomes a client of these services,
   exactly one thing must own adaptive behaviour per room, or they will fight.
 - Which rooms, the curve's end points, and whether brightness follows too: owner decisions.
+
+## A sweep that finds a change no event told
+
+With eventing on, a subscription that is live, has delivered and then goes quiet stays "known" (ADR-0045) until a
+sweep reads something else. When a sweep finds a change that no event told within a few seconds, count it as a loss and
+subscribe that source again. It helps the deck too. The milder Hue form is in `Reconciler`: a correction found by
+reconciliation that the stream never told. Its own PR, before the history goes live.
+
+## A read is marked by what has been applied, not by what has arrived
+
+A full read is discarded only if an event was applied while it ran. An event that arrived before the read began and is
+still waiting in its lane is applied after the read's answer, so the older value goes on top: a history shows new,
+old, new, and if the newer change's own event was lost, the old value stands as known until the next event shows the
+gap or a sweep reads. The read should be marked by what has arrived. Also on `main`; found by the model.
+
+## One speaker alone that refuses its grouping or favourites is asked without pause (only if it is ever seen)
+Not seen at home. It takes a home with a single speaker that answers 401 to one of those two requests, and answers the
+other after the refusal: the household subscriptions are dropped and taken again at once, and their first events ask for
+both again (ADR-0043). A test rig reached its limit of 2,000 requests with no time passing. Timed, with ADR-0045's reads
+in, a refused grouping did not stop: 657 requests in 40 s, about 20 a second, against 13 when healthy, with `online`
+changing 312 times.
+
+The mend: keep the last anchor's two subscriptions while nobody is usable. It reaches into who the anchor is, and needs a
+test over one speaker with the two answers in that order (`FirstEvents.answerLast` sets that up). Tried once, in
+`resync()` alone: the requests stayed in bounds, but with events on the household subscriptions were then never dropped, so
+their loss was not counted (ADR-0045) and `EveryoneBackWithEventsTest` failed. The loss would have to be counted some
+other way, where the speaker is silenced or in `LinkCore`'s wiring.
+
+## A speaker that fails one request still goes offline and back (only if it is ever seen)
+Not seen at home. A speaker that resets one request, and answers the rest, is marked offline by it and online again by
+the next answer. How often a return has it read is bounded (ADR-0043), but `online` still changes, up to twice in 10 s.
+
+The change looked at and not made: a reset only asks for a check, as a timeout does, and a check with one answer is not
+silent. Review found that it takes away what moves the anchor, what makes a failed read be made again and what brings a
+refused subscription back, so it needs, with it:
+1. the anchor still moving away from a speaker whose grouping cannot be read;
+2. a failed full read being made again, since no change of status would ask for it;
+3. a refused or reset SUBSCRIBE being retried on its own clock;
+4. a speaker that resets everything still going offline (two silent checks), and commands to it still answering 503;
+5. the same for 401 or 403 to one request only: the API is disabled only if no call of a check was answered.
+
+## A silent subscription renewed before its first-event check is held as live
+
+Also on `main`; found by the model. Not an ordinary home: it needs the clocks to jump past a lease within 10 s of a
+SUBSCRIBE.
+
+1. A speaker grants a SUBSCRIBE and sends no first event.
+2. Within 10 s the clocks jump past the lease (the host sleeps).
+3. The renewal runs before the first-event check.
+4. `checkInitial` finds the entry renewing, not active, skips it, and is never armed again.
+5. The renewal is answered, the subscription counts as live and a full read restores: the state is stood by, though no
+   change would be heard.
+
+The likely mend: arm the first-event check again when it finds the entry renewing.
+
+## A speaker named back by a dropped grouping
+
+*Found by the random runs of PR 221's reference model, 2026-12-31. `main` has it too.*
+
+sonos-service learns which players to check from the published grouping, and the listener hub drops a publication when
+its queue is full. In this order a speaker is never said to be reachable or offline again, while it does not answer:
+
+1. The household is settled.
+2. A speaker leaves the grouping, and that is heard.
+3. It is named back, and the hub's queue is full for exactly that publication.
+4. Before the next grouping is read, no speaker answers.
+
+The grouping held names it and player health does not, so what its checks find is thrown away and a command for it is
+not refused at once. Its room stays published as gone, and the household says its grouping is not known. It heals by
+itself: once it answers, discovery reads the grouping from it and health follows.
+
+It takes a full queue on that one publication and then nobody at all answering. The likely mend: at each tick, have
+health `follow` the held grouping when the two name different players.
+
+The test that shows it: `HubDropStoriesTest` (sonos-service).
+
+A second order of the same, found by the long run (2027-01-01): the dropped publication swaps the whole household, so
+every speaker health tracks has left it and every speaker it names is new to health. Then nothing need be silent: the
+speaker health knows still answers, so no search is made, and no speaker of the held grouping may be the anchor, so the
+grouping is never read again. **It lasts until a restart**, and the grouping and the favourites stay `unknown`. A
+speaker that comes back in that order can also stay `online: false, apiDisabled: true` until a restart (model seed
+19247, eventing off).
+
+`main` is stuck with the old grouping in the same order, and says it as if it were sure (read from its code, not run:
+its tick searches only when no tracked speaker is online, and its sweep and resync read the grouping only from an anchor
+health holds usable). It takes a full queue and every speaker of the household changing at once. The mend above would
+cover it.
+
+The same drop hides a speaker's restart: until the next grouping is heard, the subscriptions it lost by restarting are
+held as live, and a word it sent before restarting can have its state stood by.
+
+## An event that arrives under an ended lease and is applied under a live one is not counted lost
+
+*Read from the code, 2027-01-01; not run.*
+
+sonos-service judges whether a subscription is live when it applies an event, not when the event arrives. So a new event
+that arrives while the wall clock is forward, past the lease, and is applied after the clock is put back counts no
+loss, though ADR-0045 asks for one. It takes a clock jump past the lease and back within the time an event waits its
+turn. The value published is right: it is the event's own.

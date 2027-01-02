@@ -75,7 +75,7 @@ class TroubleTest {
             return connection;
         };
         try (HistoryStore store = fixture.opened()) {
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             String big = Fixture.state("{\"track\":{\"title\":\"" + "x".repeat(200_000) + "\"}}", "null");
             assertThatThrownBy(() -> fixture.state(store, Fixture.SONOS, 2, LOUNGE, big))
                 .isInstanceOfSatisfying(StoreException.class, failure -> {
@@ -144,7 +144,7 @@ class TroubleTest {
                 .isInstanceOf(StoreException.class);
             fixture.opener = DriverManager::getConnection;
             fixture.snapshot(store, Fixture.SONOS, "epoch-two", 1);
-            store.heartbeat(Fixture.HUE);
+            store.heartbeat(Fixture.HUE, fixture.clock.instant());
 
             assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "cannot-write");
         }
@@ -348,7 +348,7 @@ class TroubleTest {
                 .isInstanceOf(StoreException.class);
             fixture.free.set(1_000);
             fixture.advance(Duration.ofMinutes(2));
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
 
             assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "disk");
@@ -365,7 +365,7 @@ class TroubleTest {
         try (HistoryStore store = fixture.store()) {
             refuses(store, Trouble.DISK_LOW);
             fixture.free.set(1_000);
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
 
             assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "too-far-behind");
@@ -390,7 +390,7 @@ class TroubleTest {
             assertThatThrownBy(() -> fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 20))
                 .isInstanceOfSatisfying(StoreException.class, failure -> refused(failure, Trouble.FAULT));
             fixture.opener = working;
-            store.heartbeat(Fixture.SONOS);
+            store.heartbeat(Fixture.SONOS, fixture.clock.instant());
             fixture.snapshot(store, Fixture.SONOS, Fixture.EPOCH, 50);
 
             assertThat(reasonsOf(store, Fixture.SONOS)).containsExactly("first", "disk");

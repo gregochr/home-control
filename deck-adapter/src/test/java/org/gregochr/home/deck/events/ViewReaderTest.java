@@ -94,4 +94,14 @@ class ViewReaderTest {
         assertThat(entry("{\"gone\":true}").gone()).isTrue();
         assertThat(entry("null")).isEqualTo(new MusicEntryView(false, null, null, null));
     }
+
+    /** A sleeping speaker as sonos-service sends it (ADR-0045): the deck shows the same with or without the list. */
+    @Test
+    void aSonosRoomThatSaysWhatItDoesNotKnowReadsAsItWouldWithoutSayingSo() throws Exception {
+        String reported = "{\"reported\":{\"id\":\"a1\",\"online\":false,\"coordinator\":null,\"members\":[]%s}}";
+        String unknown = ",\"unknown\":[\"apiDisabled\",\"favourite\",\"playback\",\"volume\"]";
+
+        assertThat(sonos.read("rooms/lounge", JsonMapper.shared().readTree(reported.formatted(unknown))))
+            .isEqualTo(sonos.read("rooms/lounge", JsonMapper.shared().readTree(reported.formatted(""))));
+    }
 }

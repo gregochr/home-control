@@ -230,9 +230,10 @@ jobs:
   # shard uses the `pit` profile (same STRONGER mutators, threshold, exclusions and threads) and checks the
   # mutationThreshold on its own, which is at least as strict as one check over everything. One shard per module
   # covers exactly what one run over the reactor covers. Upstream modules are only built (`install -DskipTests`,
-  # no PIT). deck-adapter is one shard. hue-service is two shards, `bridge` and rest, and sonos-service is four,
-  # `upnp`, `link`, `command` and rest, split with the root-pom properties `pit.targetClasses`,
-  # `pit.excludedClasses.extra` and `pit.excludedClasses.extra2` (docs/DEVELOPMENT.md, "PIT shards"). A docs-only
+  # no PIT). deck-adapter is one shard. hue-service is two shards, `bridge` and rest, and sonos-service is six,
+  # `upnp`, `link-s` (`upnp.link`'s S* and Mdns* classes), `link` (the rest of `upnp.link`), `command`, `relay` (with
+  # `device`) and rest, split with the root-pom properties `pit.targetClasses`,
+  # `pit.excludedClasses.extra` to `pit.excludedClasses.extra4` (docs/DEVELOPMENT.md, "PIT shards"). A docs-only
   # change skips the work, like the build job.
   mutation-shard:
     needs: [changes, deps]
@@ -277,11 +278,21 @@ jobs:
               -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*'
           - shard: sonos-service-link
             module: sonos-service
-            extra: '-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.*'
+            extra: '-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.*
+              -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.S*
+              -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.upnp.link.Mdns*'
+          - shard: sonos-service-link-s
+            module: sonos-service
+            extra: '-Dpit.targetClasses=org.gregochr.home.sonos.upnp.link.S*,org.gregochr.home.sonos.upnp.link.Mdns*'
           - shard: sonos-service-rest
             module: sonos-service
             extra: '-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.*
-              -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.*'
+              -Dpit.excludedClasses.extra2=org.gregochr.home.sonos.command.*
+              -Dpit.excludedClasses.extra3=org.gregochr.home.sonos.relay.*
+              -Dpit.excludedClasses.extra4=org.gregochr.home.sonos.device.*'
+          - shard: sonos-service-relay
+            module: sonos-service
+            extra: '-Dpit.targetClasses=org.gregochr.home.sonos.relay.*,org.gregochr.home.sonos.device.*'
           - shard: sonos-service-command
             module: sonos-service
             extra: '-Dpit.targetClasses=org.gregochr.home.sonos.command.*'

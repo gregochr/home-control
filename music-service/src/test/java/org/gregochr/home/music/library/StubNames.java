@@ -8,6 +8,7 @@ import java.util.Map;
 
 import org.gregochr.home.music.provider.ArtistNames;
 import org.gregochr.home.platform.core.media.MusicItem;
+import org.gregochr.home.platform.core.state.Known;
 
 /** Artists the test sets, and what was asked for each time. */
 public final class StubNames implements ArtistNames {
@@ -16,8 +17,10 @@ public final class StubNames implements ArtistNames {
     final List<List<MusicItem>> wanted = new ArrayList<>();
 
     @Override
-    public String artist(MusicItem item) {
-        return artists.get(item);
+    public Known<String> artist(MusicItem item) {
+        // as the real one: unknown for an album or track until a name is set
+        return artists.containsKey(item) || !ArtistNames.hasArtist(item) ? Known.of(artists.get(item))
+            : Known.unknown();
     }
 
     @Override

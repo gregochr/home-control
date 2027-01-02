@@ -54,6 +54,22 @@ class SubscriptionManagerRefusalTest {
         return log.events().stream().filter(event -> event.getFormattedMessage().startsWith(start)).toList();
     }
 
+    @Test
+    void aGrantThatBringsNoEventAfterARefusalTellsNoLossTheSilenceHasNotToldAlready() {
+        start(Duration.ofSeconds(20));
+        h.speaker.once(FakeSpeaker.subscribe(PATH), new Answer(500, "", Map.of()));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.ensure();
+        h.scheduler.advance(Duration.ofSeconds(1));
+        assertThat(h.manager.activeCount()).isEqualTo(1);
+        int told = h.lost.size();
+
+        h.scheduler.advance(Duration.ofSeconds(20));
+
+        assertThat(h.fullReads).as("still read once, as after any refusal").hasSize(1);
+        assertThat(h.lost).hasSize(told);
+    }
+
     @ParameterizedTest
     @CsvSource({"500,OTHER", "412,PRECONDITION_FAILED"})
     void aRefusedSubscribeIsSilentAtOnceWarnedOnceAcrossRetriesAndTheGrantPlusFirstEventClearsIt(int status,

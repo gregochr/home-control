@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 
@@ -55,6 +56,11 @@ final class SubscriptionBook {
             return state instanceof SubState.Active;
         }
 
+        /** Whether a SID is held: granted, and not ended. */
+        boolean held() {
+            return state instanceof SubState.Active || state instanceof SubState.Renewing;
+        }
+
         /** Whether a SUBSCRIBE retry is due later than now: the backoff is not over. */
         boolean retryPending() {
             return retryAt != null && !retryAt.hasPassed();
@@ -85,12 +91,30 @@ final class SubscriptionBook {
 
     private final Map<LinkKey, Entry> entries = new HashMap<>();
     private final Map<String, Entry> byToken = new HashMap<>();
+    private final Map<Object, Lease> leases = new ConcurrentHashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
     private final SilenceLog silence = new SilenceLog();
     private long generations;
     private boolean closed;
     private Deadline shutdownEnd;
+
+    /**
+     * Keeps the lease where a report can read it without this lock; only a later grant replaces it. It is kept by the
+     * source as {@link Sources} names it, so the household's two hold the last lease granted, whoever the anchor was.
+     * An old anchor's grant cannot follow a new one's: a grant is taken only for an entry the book holds, under this
+     * lock, and the old anchor's entry is dropped before the new one's is begun.
+     */
+    Lease granted(LinkKey key, Lease lease) {
+        leases.put(Sources.source(key), lease);
+        return lease;
+    }
+
+    /** Whether the last lease granted for a source has ended. */
+    boolean leaseOver(Object source, LinkClocks clocks) {
+        Lease last = leases.get(source);
+        return last != null && last.ended(clocks);
+    }
 
     /** What is logged about silence; its refused-key set is guarded by this book's lock, which callers hold. */
     SilenceLog silence() {
@@ -156,6 +180,10 @@ final class SubscriptionBook {
         entries.remove(entry.key);
         silence.forget(entry.key);
         return silent.remove(entry.key);
+    }
+
+    synchronized boolean silent(LinkKey key) {
+        return silent.contains(key);
     }
 
     synchronized boolean addSilent(LinkKey key) {
@@ -224,11 +252,12 @@ final class SubscriptionBook {
             return Optional.empty();
         }
         Lane lane = entry.lane;
+        Lane.Event arrived = lane.stamped(event);
         Runnable deliver = switch (entry.state) {
-            case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
-            case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
-                : lane.hold(event) ? lane::gap : () -> { };
-            default -> () -> lane.offer(event);
+            case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(arrived) : null;
+            case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(arrived)
+                : held(lane, arrived);
+            default -> () -> lane.offer(arrived);
         };
         if (deliver == null) {
             return Optional.empty();
@@ -247,6 +276,14 @@ final class SubscriptionBook {
                 silenceChanged.run();
             }
         });
+    }
+
+    /** Holds an event of a SID a renewal may grant; one the held have no room for is a loss, counted at once. */
+    private static Runnable held(Lane lane, Lane.Event event) {
+        if (lane.hold(event)) {
+            lane.gap();
+        }
+        return () -> { };
     }
 
     /** The line for a silence that just ended (nothing to run if it did not), decided under the lock. */

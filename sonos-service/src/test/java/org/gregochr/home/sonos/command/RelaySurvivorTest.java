@@ -39,12 +39,12 @@ class RelaySurvivorTest {
     @Test
     void onlyTheFavouriteOfBothTheIdAndTheUriIsListed() {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            assertThat(relay.rig.states.listed(RelayRig.id(), RelayRig.URI)).map(Favourite::title)
+            assertThat(relay.rig.states.favourites().listed(RelayRig.id(), RelayRig.URI)).map(Favourite::title)
                 .contains("Radio One");
-            assertThat(relay.rig.states.listed(RelayKeys.other().favouriteId(), RelayRig.OTHER_URI))
+            assertThat(relay.rig.states.favourites().listed(RelayKeys.other().favouriteId(), RelayRig.OTHER_URI))
                 .map(Favourite::title).contains("Radio Two");
-            assertThat(relay.rig.states.listed(RelayRig.id(), RelayRig.OTHER_URI)).isEmpty();
-            assertThat(relay.rig.states.listed(RelayKeys.other().favouriteId(), RelayRig.URI)).isEmpty();
+            assertThat(relay.rig.states.favourites().listed(RelayRig.id(), RelayRig.OTHER_URI)).isEmpty();
+            assertThat(relay.rig.states.favourites().listed(RelayKeys.other().favouriteId(), RelayRig.URI)).isEmpty();
         }
     }
 

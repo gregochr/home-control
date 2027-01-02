@@ -2,7 +2,9 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -56,5 +58,22 @@ class LastToldTest {
         told.update(FakeIds.player(1), report(TransportState.PAUSED, null));
         assertThat(told.transport(FakeIds.player(1))).isEqualTo(TransportState.PAUSED);
         assertThat(told.volume(FakeIds.player(1))).isEqualTo(20);
+    }
+
+    @Test
+    void aReportWithoutBothTheSourceAndTheAddressDoesNotReplaceWhatWasLoaded() {
+        PlayerId member = FakeIds.player(2);
+        String following = "x-rincon:" + FakeIds.player(1).uuid();
+        told.update(member, loaded(SourceKind.MEMBER, following));
+        assertThat(told.contradicts(member, member)).isTrue();
+
+        told.update(member, loaded(null, ""));
+        told.update(member, loaded(SourceKind.NONE, null));
+
+        assertThat(told.contradicts(member, member)).isTrue();
+    }
+
+    private static PlayerReport loaded(SourceKind source, String uri) {
+        return new PlayerReport(null, uri, source, null, null, null, TrackState.ABSENT, null, null, null);
     }
 }

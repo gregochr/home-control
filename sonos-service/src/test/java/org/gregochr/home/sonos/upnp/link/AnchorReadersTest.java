@@ -73,8 +73,8 @@ class AnchorReadersTest {
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET, Optional.empty());
         ManualClock clock = new ManualClock();
-        LinkCore core = new LinkCore(settings, new LinkClocks(clock, clock.ticker()), Runnable::run,
-            SpeakerEndpointPolicy.production(), () -> null, () -> null);
+        LinkCore core = new LinkCore(settings, new LinkClocks(clock, clock.ticker()), new ManualScheduler(clock),
+            Runnable::run, SpeakerEndpointPolicy.production(), () -> null, () -> null);
         int port = speaker.address().getPort();
         Topology topology = Topologies.of(1, Map.of(1, port, 2, port), 1, 2);
         core.cache.offer(topology);

@@ -2,7 +2,6 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.Iterator;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,8 +24,13 @@ final class Lane {
      * @param sid the {@code SID} header
      * @param seq the {@code SEQ} header
      * @param body the property set; never printed
+     * @param losses how often its source had been lost when it was received
      */
-    record Event(String sid, long seq, String body) {
+    record Event(String sid, long seq, String body, long losses) {
+
+        Event(String sid, long seq, String body) {
+            this(sid, seq, body, 0);
+        }
 
         @Override
         public String toString() {
@@ -43,6 +47,11 @@ final class Lane {
          * @param event the event
          */
         void apply(Event event);
+
+        /** How often the source has been lost: noted on an event as it arrives. */
+        default long losses() {
+            return 0;
+        }
 
         /** An event was lost or discarded: read the service in full. */
         void gap();
@@ -69,7 +78,23 @@ final class Lane {
     }
 
     /**
+     * The event with what has been lost of its source so far noted on it. The subscription asks under its own lock, in
+     * the step that decides what becomes of the event, so that a loss counted after that step is one since it arrived.
+     *
+     * @param event the event as it arrived
+     * @return the event to {@link #offer} or {@link #hold}
+     */
+    Event stamped(Event event) {
+        return new Event(event.sid(), event.seq(), event.body(), sink.losses());
+    }
+
+    /**
      * Adds an event.
+     *
+     * <p>An overflow here, and a {@code SEQ} gap found as a queued event is polled, are told after this lane's lock is
+     * let go and outside the subscription's: the read they ask for follows the loss, so it is made up for. Do not mend
+     * that by calling {@code gap} under this lane's lock: it takes the subscriptions' lock while holding the lane's,
+     * which is taken the other way round as a delivery is decided, and the two could deadlock.
      *
      * @param event the event
      */
@@ -100,22 +125,13 @@ final class Lane {
      * @param sid the SID the speaker granted
      */
     void resolve(String sid) {
-        boolean discarded = false;
         boolean start;
         synchronized (this) {
             this.sid = sid;
-            Iterator<Event> waiting = queue.iterator();
-            while (waiting.hasNext()) {
-                if (!waiting.next().sid().equals(sid)) {
-                    waiting.remove();
-                    discarded = true;
-                }
-            }
+            // another SID's events are not this subscription's: nothing of it was missed with them
+            queue.removeIf(event -> !event.sid().equals(sid));
             paused = false;
             start = !queue.isEmpty() && startDrain();
-        }
-        if (discarded) {
-            safeGap();
         }
         if (start) {
             executor.execute(this::drain);
@@ -166,14 +182,22 @@ final class Lane {
      * active one, with no event of the new SID able to arrive in between and be cleared; {@link #resume} then starts
      * the processing.
      *
+     * <p>That a new SID is one, the subscription counts as a loss of its own, in the same step. An event that arrived
+     * with nothing lost since but that is taken as received after it; one that another loss came after keeps what it
+     * was stamped with.
+     *
      * @param newSid the SID the speaker granted
+     * @param before how often the source had been lost before this step's own losses, or a number no event carries
+     * @param after how often it had been lost with them
      * @return whether any held event carried it, so the subscription has already heard from the speaker
      */
-    synchronized boolean adopt(String newSid) {
+    synchronized boolean adopt(String newSid, long before, long after) {
         queue.clear();
         tracker = new SeqTracker();
         sid = newSid;
-        held.stream().filter(event -> event.sid().equals(newSid)).forEach(queue::add);
+        held.stream().filter(event -> event.sid().equals(newSid))
+            .map(event -> event.losses() == before ? new Event(newSid, event.seq(), event.body(), after) : event)
+            .forEach(queue::add);
         held.clear();
         return !queue.isEmpty();
     }

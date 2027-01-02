@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 
+import java.util.Set;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.Losses;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
@@ -278,5 +280,14 @@ class ReportedFavouriteTest {
 
         sonos.report(1, loaded(QUEUE, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1"));
         assertThat(favourite()).isEqualTo("favourite_1");
+    }
+    @Test
+    void aStreamMarkDoesNotVouchForAFavouriteTheListCanNoLongerTell() throws Exception {
+        states.playedStream(FakeIds.player(1), "Stream A", radioOne.uri());
+        sonos.report(1, event("avtransport-radio-flags-40"));
+
+        states.lost(new Losses(Set.of(), false, true));
+
+        assertThat(((RoomState) sink.latest().get(ROOM_1)).unknown().names()).contains("favourite");
     }
 }

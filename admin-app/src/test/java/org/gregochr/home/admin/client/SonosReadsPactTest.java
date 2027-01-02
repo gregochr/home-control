@@ -10,6 +10,7 @@ import java.util.concurrent.Executors;
 import au.com.dius.pact.consumer.MockServer;
 import au.com.dius.pact.consumer.dsl.DslPart;
 import au.com.dius.pact.consumer.dsl.LambdaDslObject;
+import au.com.dius.pact.consumer.dsl.PactDslJsonRootValue;
 import au.com.dius.pact.consumer.dsl.PactDslResponse;
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider;
 import au.com.dius.pact.consumer.junit.MockServerConfig;
@@ -97,6 +98,10 @@ class SonosReadsPactTest {
                     reported.booleanValue("online", false);
                     reported.booleanValue("apiDisabled", false);
                     reported.array("members", members -> { });
+                    // ADR-0045: a sleeping speaker really has unknown members; the app reads none of them.
+                    reported.minArrayLike("unknown", 1, PactDslJsonRootValue.stringMatcher(
+                        "apiDisabled|playback|volume|muted|fixedVolume|track|source|favourite|item|streamTitle|art",
+                        "volume"), 1);
                 }));
                 resources.object("rooms/study", room -> room.object("reported", reported -> {
                     reported.booleanValue("online", false);
@@ -210,6 +215,8 @@ class SonosReadsPactTest {
             assertThat(sleeper.online()).isFalse();
             assertThat(sleeper.gone()).isFalse();
             assertThat(sleeper.members()).isEmpty();
+            assertThat(sleeper.playback()).as("the unknown members change nothing shown").isNull();
+            assertThat(sleeper.volume()).isNull();
             assertThat(room(got, "study").gone()).isTrue();
             Catalogue names = ((Read.Got<Catalogue>) catalogue).value();
             assertThat(names.nameOf("rooms", "lounge")).isEqualTo("Lounge");

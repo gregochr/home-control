@@ -133,13 +133,7 @@ public final class BridgeCache {
         if (!response.path("data").isArray()) {
             return OptionalInt.empty();
         }
-        Map<String, JsonNode> fresh = new LinkedHashMap<>();
-        for (JsonNode resource : response.path("data")) {
-            String id = resource.path("id").asString("");
-            if (type.equals(resource.path("type").asString("")) && !id.isEmpty()) {
-                fresh.put(id, resource.deepCopy());
-            }
-        }
+        Map<String, JsonNode> fresh = listed(type, response);
         synchronized (writers) {
             State now = state;
             Map<String, JsonNode> current = now.trees().get(type);
@@ -154,6 +148,33 @@ public final class BridgeCache {
             }
             return OptionalInt.of(differences);
         }
+    }
+
+    /**
+     * How many differences {@link #reconcile} would find, merging nothing: for a caller that has something to say
+     * before the cache holds them.
+     *
+     * @return the count; empty where that merge would be dropped
+     */
+    OptionalInt differing(String type, JsonNode response, long sinceVersion) {
+        State now = state;
+        Map<String, JsonNode> current = now.trees().get(type);
+        if (!response.path("data").isArray() || now.version() != sinceVersion || current == null) {
+            return OptionalInt.empty();
+        }
+        return OptionalInt.of(differences(current, listed(type, response)));
+    }
+
+    /** The resources of this type that a read lists, by id. */
+    private static Map<String, JsonNode> listed(String type, JsonNode response) {
+        Map<String, JsonNode> fresh = new LinkedHashMap<>();
+        for (JsonNode resource : response.path("data")) {
+            String id = resource.path("id").asString("");
+            if (type.equals(resource.path("type").asString("")) && !id.isEmpty()) {
+                fresh.put(id, resource.deepCopy());
+            }
+        }
+        return fresh;
     }
 
     private static int differences(Map<String, JsonNode> current, Map<String, JsonNode> fresh) {

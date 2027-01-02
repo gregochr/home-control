@@ -40,6 +40,17 @@ class EventStreamLoopTest {
     }
 
     @Test
+    void aFirstConnectionThatFailsIsStillAnAttemptThatHasEnded() throws Exception {
+        rig(1_000);
+        m.rig.fake.serveAlways(FakeStream.PATH, FakeBridge.json(503, "{}"));
+
+        m.monitor.start();
+
+        assertThat(m.listener.awaitAttempt()).isTrue();
+        assertThat(m.listener.log()).as("nothing was ever online").doesNotContain("online:true");
+    }
+
+    @Test
     void anEventPushedWhileTheGetIsHeldIsAppliedAfterTheGetAndWins() throws Exception {
         rig(1_000);
         FakeStream stream = new FakeStream();

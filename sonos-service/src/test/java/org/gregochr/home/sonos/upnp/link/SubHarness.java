@@ -56,6 +56,8 @@ final class SubHarness implements AutoCloseable {
     final PlayerHealth health;
     final List<LinkKey> fullReads = new CopyOnWriteArrayList<>();
     final AtomicInteger silenceChanges = new AtomicInteger();
+    /** The subscriptions on which the manager said a change may have been missed. */
+    final List<LinkKey> lost = new CopyOnWriteArrayList<>();
     /** How many lanes the manager has made, so how many subscriptions it has begun. */
     final AtomicInteger begun = new AtomicInteger();
     final Map<LinkKey, Sink> sinks = new ConcurrentHashMap<>();
@@ -87,8 +89,8 @@ final class SubHarness implements AutoCloseable {
             timings, health, owner());
     }
 
-    private SubscriptionManager.Owner owner() {
-        return new SubscriptionManager.Owner() {
+    private SubscriptionOwner owner() {
+        return new SubscriptionOwner() {
             @Override
             public Optional<String> callbackBase() {
                 beforeCallbackBase.run();
@@ -104,6 +106,12 @@ final class SubHarness implements AutoCloseable {
             @Override
             public void fullRead(LinkKey key) {
                 fullReads.add(key);
+            }
+
+            @Override
+            public long lost(LinkKey key) {
+                lost.add(key);
+                return Sources.NOT_COUNTED;
             }
 
             @Override

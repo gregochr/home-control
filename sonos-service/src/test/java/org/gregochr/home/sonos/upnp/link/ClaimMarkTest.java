@@ -100,7 +100,7 @@ class ClaimMarkTest {
     @Test
     void aPlayerForgottenAndTrackedAgainBetweenClaimAndRunIsNotJudgedByTheCheck() {
         claimed(TestPatience.SOCKET);
-        rig.health.retain(Set.of());
+        rig.health.follow(Set.of());
         rig.health.track(one);
         rig.health.reachable(one, rig.health.mark(one));
         every(new Reset());
