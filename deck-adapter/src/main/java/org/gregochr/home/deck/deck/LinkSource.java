@@ -1,7 +1,7 @@
 package org.gregochr.home.deck.deck;
 
-import org.gregochr.home.deck.events.LinkState;
 import org.gregochr.home.deck.events.ServiceName;
+import org.gregochr.home.deck.follow.LinkState;
 
 /** Says what the adapter's own stream to a service looks like right now. */
 @FunctionalInterface

@@ -13,6 +13,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor;
 import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 import au.com.dius.pact.core.model.annotations.Pact;
+import org.gregochr.home.deck.follow.FollowKit;
 import org.gregochr.home.platform.core.media.MusicItem;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -47,7 +48,7 @@ class SonosEventsPactTest {
     void aSnapshotShowsAPlayingGroupedRoomAndTheHouseholdOnline() {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
 
-        assertThat(feed.apply(SonosPacts.SNAPSHOT)).isEqualTo(StreamApplier.Result.SNAPSHOT);
+        assertThat(feed.apply(SonosPacts.SNAPSHOT)).isEqualTo(MirrorFeed.Applied.SNAPSHOT);
 
         assertThat(feed.mirror().epoch()).isEqualTo(PactBodies.EPOCH);
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, "PLAYING", 20, false, BOTH,
@@ -61,7 +62,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.PENDING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(SonosPacts.PENDING)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, null, null, null, null, null,
             null, null, null, null, 35, BOTH, null, null));
@@ -72,7 +73,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.STREAM_TITLE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(SonosPacts.STREAM_TITLE)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view("rooms/lounge")).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
             null, null, null, "Stream A", null, null, null, null, null, null));
@@ -83,7 +84,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.FAVOURITE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(SonosPacts.FAVOURITE)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
             null, null, null, null, "radio_one", null, null, null, null, null));
@@ -94,7 +95,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.ITEM)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(SonosPacts.ITEM)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
             null, null, null, null, null, new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM,
@@ -106,7 +107,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.MUTED_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(SonosPacts.MUTED_PENDING)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, null, null, null, null, null,
             null, null, null, null, null, null, true, false));
@@ -119,8 +120,8 @@ class SonosEventsPactTest {
         ramping.apply(SonosPacts.SNAPSHOT);
         idle.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(ramping.apply(SonosPacts.RAMPING)).isEqualTo(StreamApplier.Result.STATE);
-        assertThat(idle.apply(SonosPacts.NO_RAMP)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(ramping.apply(SonosPacts.RAMPING)).isEqualTo(MirrorFeed.Applied.STATE);
+        assertThat(idle.apply(SonosPacts.NO_RAMP)).isEqualTo(MirrorFeed.Applied.STATE);
 
         SonosRoomView playing = new SonosRoomView(true, false, "PLAYING", 20, null, null, null, null, null, null, null,
             null, null, null, null);
@@ -135,7 +136,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.STALE)).isEqualTo(StreamApplier.Result.COMMAND);
+        assertThat(feed.apply(SonosPacts.STALE)).isEqualTo(MirrorFeed.Applied.COMMAND);
 
         assertThat(feed.mirror().latestFailure()).isEqualTo(new CommandOutcome("rooms/lounge", "set-volume",
             "dropped_stale", null, PactBodies.DECK, Instant.parse("2026-12-10T12:00:00Z")));
@@ -146,7 +147,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.ROOM_GONE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(SonosPacts.ROOM_GONE)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view("rooms/bed1")).hasValue(new SonosRoomView(null, true, null, null, null, null,
             null, null, null, null, null, null, null, null, null));
@@ -158,7 +159,7 @@ class SonosEventsPactTest {
         feed.apply(SonosPacts.SNAPSHOT);
         CommandOutcome decoded = ((Envelope.CommandEvent) feed.decode(SonosPacts.FAILED)).outcome();
 
-        assertThat(feed.apply(SonosPacts.FAILED)).isEqualTo(StreamApplier.Result.COMMAND);
+        assertThat(feed.apply(SonosPacts.FAILED)).isEqualTo(MirrorFeed.Applied.COMMAND);
 
         assertThat(decoded.problemType()).isNotNull();
         assertThat(decoded.finishedAt()).isNotNull();
@@ -172,7 +173,7 @@ class SonosEventsPactTest {
         feed.apply(SonosPacts.SNAPSHOT);
         CommandOutcome decoded = ((Envelope.CommandEvent) feed.decode(SonosPacts.SUCCEEDED)).outcome();
 
-        assertThat(feed.apply(SonosPacts.SUCCEEDED)).isEqualTo(StreamApplier.Result.IGNORED);
+        assertThat(feed.apply(SonosPacts.SUCCEEDED)).isEqualTo(MirrorFeed.Applied.IGNORED);
 
         assertThat(decoded.status()).isEqualTo("succeeded");
         assertThat(decoded.finishedAt()).isNotNull();
@@ -185,7 +186,7 @@ class SonosEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
         feed.apply(SonosPacts.SNAPSHOT);
 
-        assertThat(feed.apply(SonosPacts.HOUSEHOLD_OFFLINE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(SonosPacts.HOUSEHOLD_OFFLINE)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view("household/home")).hasValue(new SonosHomeView(false));
     }
@@ -196,7 +197,7 @@ class SonosEventsPactTest {
         feed.apply(SonosPacts.SNAPSHOT);
 
         assertThat(feed.decode(SonosPacts.OCCURRENCE)).isEqualTo(new Envelope.Other(PactBodies.EPOCH, 7));
-        assertThat(feed.apply(SonosPacts.OCCURRENCE)).isEqualTo(StreamApplier.Result.IGNORED);
+        assertThat(feed.apply(SonosPacts.OCCURRENCE)).isEqualTo(MirrorFeed.Applied.IGNORED);
     }
 
     /**
@@ -218,9 +219,9 @@ class SonosEventsPactTest {
         @PactTestFor(providerName = SonosPacts.PROVIDER, pactMethod = "eventsPact", pactVersion = PactSpecVersion.V4)
         @MockServerConfig(hostInterface = "127.0.0.1", port = "0")
         void aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer server) throws Exception {
-            StreamSession.Result result = PactFeed.openAgainst(ServiceName.SONOS, server);
+            FollowKit.Refused result = PactFeed.openAgainst(ServiceName.SONOS, server);
 
-            assertThat(result.end()).isEqualTo(StreamSession.End.REFUSED);
+            assertThat(result.end()).isEqualTo("REFUSED");
             assertThat(result.retryAfter()).isEqualTo(PactBodies.RETRY_AFTER);
         }
     }

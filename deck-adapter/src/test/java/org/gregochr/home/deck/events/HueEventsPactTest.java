@@ -12,6 +12,7 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 import au.com.dius.pact.core.model.annotations.Pact;
 import au.com.dius.pact.consumer.dsl.PactBuilder;
+import org.gregochr.home.deck.follow.FollowKit;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,7 @@ class HueEventsPactTest {
     void aSnapshotShowsALitRoomAZoneWithASceneAndTheBridgeOnline() {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
 
-        assertThat(feed.apply(HuePacts.SNAPSHOT)).isEqualTo(StreamApplier.Result.SNAPSHOT);
+        assertThat(feed.apply(HuePacts.SNAPSHOT)).isEqualTo(MirrorFeed.Applied.SNAPSHOT);
 
         assertThat(feed.mirror().epoch()).isEqualTo(PactBodies.EPOCH);
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, true, 40.0, null, null, null,
@@ -59,7 +60,7 @@ class HueEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.PENDING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(HuePacts.PENDING)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, true, null,
             null, true));
@@ -70,7 +71,7 @@ class HueEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.RECALL_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(HuePacts.RECALL_PENDING)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view("zones/guest_room")).hasValue(new HueGroupView(true, false, null, null, null,
             null, null, "guest_room_relax", true));
@@ -81,7 +82,7 @@ class HueEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.BRIGHTNESS_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(HuePacts.BRIGHTNESS_PENDING)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, null, 60.0,
             null, true));
@@ -92,7 +93,7 @@ class HueEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.MIREK_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(HuePacts.MIREK_PENDING)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, true, null,
             null, true));
@@ -105,8 +106,8 @@ class HueEventsPactTest {
         ramping.apply(HuePacts.SNAPSHOT);
         idle.apply(HuePacts.SNAPSHOT);
 
-        assertThat(ramping.apply(HuePacts.RAMPING)).isEqualTo(StreamApplier.Result.STATE);
-        assertThat(idle.apply(HuePacts.NO_RAMP)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(ramping.apply(HuePacts.RAMPING)).isEqualTo(MirrorFeed.Applied.STATE);
+        assertThat(idle.apply(HuePacts.NO_RAMP)).isEqualTo(MirrorFeed.Applied.STATE);
 
         HueGroupView lit = new HueGroupView(true, false, true, 40.0, null, null, null, null, false);
         assertThat(ramping.mirror().view(LOUNGE)).hasValue(lit);
@@ -120,7 +121,7 @@ class HueEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.STALE)).isEqualTo(StreamApplier.Result.COMMAND);
+        assertThat(feed.apply(HuePacts.STALE)).isEqualTo(MirrorFeed.Applied.COMMAND);
 
         assertThat(feed.mirror().latestFailure()).isEqualTo(new CommandOutcome(LOUNGE, "toggle", "dropped_stale",
             null, PactBodies.DECK, Instant.parse("2026-12-10T12:00:00Z")));
@@ -131,7 +132,7 @@ class HueEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.ZONE_GONE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(HuePacts.ZONE_GONE)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view("zones/guest_room")).hasValue(new HueGroupView(null, true, null, null, null,
             null, null, null, false));
@@ -143,7 +144,7 @@ class HueEventsPactTest {
         feed.apply(HuePacts.SNAPSHOT);
         CommandOutcome decoded = ((Envelope.CommandEvent) feed.decode(HuePacts.FAILED)).outcome();
 
-        assertThat(feed.apply(HuePacts.FAILED)).isEqualTo(StreamApplier.Result.COMMAND);
+        assertThat(feed.apply(HuePacts.FAILED)).isEqualTo(MirrorFeed.Applied.COMMAND);
 
         assertThat(decoded.problemType()).isNotNull();
         assertThat(decoded.finishedAt()).isNotNull();
@@ -157,7 +158,7 @@ class HueEventsPactTest {
         feed.apply(HuePacts.SNAPSHOT);
         CommandOutcome decoded = ((Envelope.CommandEvent) feed.decode(HuePacts.SUCCEEDED)).outcome();
 
-        assertThat(feed.apply(HuePacts.SUCCEEDED)).isEqualTo(StreamApplier.Result.IGNORED);
+        assertThat(feed.apply(HuePacts.SUCCEEDED)).isEqualTo(MirrorFeed.Applied.IGNORED);
 
         assertThat(decoded.status()).isEqualTo("succeeded");
         assertThat(decoded.finishedAt()).isNotNull();
@@ -170,7 +171,7 @@ class HueEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.BRIDGE_OFFLINE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(HuePacts.BRIDGE_OFFLINE)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(feed.mirror().view("bridge/home")).hasValue(new HueHomeView(false));
     }
@@ -181,7 +182,7 @@ class HueEventsPactTest {
         feed.apply(HuePacts.SNAPSHOT);
 
         assertThat(feed.decode(HuePacts.OCCURRENCE)).isEqualTo(new Envelope.Other(PactBodies.EPOCH, 7));
-        assertThat(feed.apply(HuePacts.OCCURRENCE)).isEqualTo(StreamApplier.Result.IGNORED);
+        assertThat(feed.apply(HuePacts.OCCURRENCE)).isEqualTo(MirrorFeed.Applied.IGNORED);
     }
 
     /**
@@ -203,9 +204,9 @@ class HueEventsPactTest {
         @PactTestFor(providerName = HuePacts.PROVIDER, pactMethod = "eventsPact", pactVersion = PactSpecVersion.V4)
         @MockServerConfig(hostInterface = "127.0.0.1", port = "0")
         void aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer server) throws Exception {
-            StreamSession.Result result = PactFeed.openAgainst(ServiceName.HUE, server);
+            FollowKit.Refused result = PactFeed.openAgainst(ServiceName.HUE, server);
 
-            assertThat(result.end()).isEqualTo(StreamSession.End.REFUSED);
+            assertThat(result.end()).isEqualTo("REFUSED");
             assertThat(result.retryAfter()).isEqualTo(PactBodies.RETRY_AFTER);
         }
     }

@@ -10,6 +10,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.deck.follow.LinkState;
+import org.gregochr.home.deck.follow.StreamSettings;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.Envelopes.Cmd;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
@@ -162,7 +164,7 @@ class StreamRobustnessTest {
         Thread advancing = null;
         try (LogCapture log = new LogCapture()) {
             Connection first = online(new StreamRig(ServiceName.HUE,
-                StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000), uri -> uri, null, stall));
+                StreamRig.settings(Duration.ofMillis(300), 1_048_576L), uri -> uri, null, stall));
             advancing = new Thread(() -> rig.scheduler.advance(seconds(45)), "advancing");
             advancing.start();
             assertThat(entered.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
@@ -237,7 +239,7 @@ class StreamRobustnessTest {
     @Test
     void aLoopParkedInTheBackoffIsWokenWhenTheConnectionEnds() throws Exception {
         BlockingWaiter blocking = new BlockingWaiter();
-        rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000),
+        rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L),
             uri -> uri, blocking, () -> { });
         rig.loop.start();
         Connection first = rig.server.awaitConnection(1);
@@ -255,7 +257,7 @@ class StreamRobustnessTest {
     void aLoopParkedInTheBackoffStopsAtOnceWhenClosed() throws Exception {
         try (LogCapture log = new LogCapture()) {
             BlockingWaiter blocking = new BlockingWaiter();
-            rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000),
+            rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L),
                 uri -> uri, blocking, () -> { });
             rig.server.script(FakeEventServer.status(500, null));
             rig.loop.start();
@@ -279,7 +281,7 @@ class StreamRobustnessTest {
                 }
                 return delegate.get().awaitUntil(condition, deadline);
             };
-            rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000),
+            rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L),
                 uri -> uri, flaky, () -> { });
             delegate.set(rig.waiter);
             rig.server.script(FakeEventServer.status(500, null));
@@ -416,7 +418,7 @@ class StreamRobustnessTest {
     void aLongBackoffKeepsReportingProgressSliceBySlice() throws Exception {
         StreamSettings tight = new StreamSettings(Duration.ofMillis(300), Duration.ofMillis(300),
             Duration.ofMillis(300), seconds(45), seconds(1), seconds(30), seconds(1), seconds(30), seconds(60),
-            seconds(2), seconds(3), 1_048_576L, 1_000);
+            seconds(2), seconds(3), 1_048_576L);
         rig = new StreamRig(ServiceName.HUE, tight);
         for (int index = 0; index < 4; index++) {
             rig.server.script(FakeEventServer.status(500, null));

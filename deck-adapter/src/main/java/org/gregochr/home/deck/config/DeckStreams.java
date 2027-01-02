@@ -6,13 +6,14 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.gregochr.home.deck.deck.DeckLayout;
-import org.gregochr.home.deck.events.Freshness;
 import org.gregochr.home.deck.events.Mirror;
+import org.gregochr.home.deck.events.MirrorFeed;
 import org.gregochr.home.deck.events.MirrorListener;
 import org.gregochr.home.deck.events.ServiceName;
-import org.gregochr.home.deck.events.StreamEnvironment;
-import org.gregochr.home.deck.events.StreamLoop;
-import org.gregochr.home.deck.events.StreamSettings;
+import org.gregochr.home.deck.follow.Freshness;
+import org.gregochr.home.deck.follow.StreamEnvironment;
+import org.gregochr.home.deck.follow.StreamLoop;
+import org.gregochr.home.deck.follow.StreamSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,6 +24,8 @@ import org.slf4j.LoggerFactory;
 final class DeckStreams {
 
     private static final Logger LOG = LoggerFactory.getLogger(DeckStreams.class);
+    /** The most resources each mirror keeps. */
+    private static final int MAX_RESOURCES = 1_000;
 
     private final Map<ServiceName, Mirror> mirrors = new EnumMap<>(ServiceName.class);
     private final Map<ServiceName, Freshness> freshness = new EnumMap<>(ServiceName.class);
@@ -32,17 +35,15 @@ final class DeckStreams {
 
     DeckStreams(DeckLayout layout, StreamSettings settings, StreamEnvironment environment) {
         for (ServiceName service : ServiceName.values()) {
-            Mirror mirror = new Mirror(service, settings.maxResources(), this::announce);
+            Mirror mirror = new Mirror(service, MAX_RESOURCES, this::announce);
             Freshness state = new Freshness(settings.freshWindow(), environment.ticker());
             mirrors.put(service, mirror);
             freshness.put(service, state);
         }
         services = layout.services();
         for (ServiceName service : services) {
-            Mirror mirror = mirrors.get(service);
-            Freshness state = freshness.get(service);
-            loops.put(service, new StreamLoop(service, layout.eventsUri(service), settings, environment, mirror,
-                state, layout.clientId()));
+            loops.put(service, new StreamLoop(MirrorFeed.stream(service, layout.eventsUri(service)), settings,
+                environment, freshness.get(service), new MirrorFeed(mirrors.get(service), layout.clientId())));
         }
     }
 

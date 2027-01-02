@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 class EnvelopeDecoderTest {
 
     private static final String RUN = "run1";
-    private final EnvelopeDecoder hue = new EnvelopeDecoder(ServiceName.HUE);
-    private final EnvelopeDecoder sonos = new EnvelopeDecoder(ServiceName.SONOS);
+    private final Decoding hue = new Decoding(ServiceName.HUE);
+    private final Decoding sonos = new Decoding(ServiceName.SONOS);
 
     private HueGroupView hueGroup(String reported, String desired) {
         Envelope envelope = hue.decode(Envelopes.state("hue", RUN, 5, "rooms/lounge", reported, desired))

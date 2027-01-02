@@ -8,19 +8,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.gregochr.home.deck.follow.StreamEvent;
 import org.gregochr.home.platform.core.json.Fields;
 import org.gregochr.home.platform.core.json.Json;
-import tools.jackson.core.JacksonException;
+import org.gregochr.home.platform.core.text.DeviceText;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads a service's event envelope (PLAN 3.4) as a tree with Jackson 3, ignoring every field it does not need
- * (tolerant reader, PLAN 3.1). It reads the service's wire format on its own, never through the platform's codec, so
- * the pacts test the producer against a real reader. Nothing here logs a payload.
- *
- * <p>A payload it cannot read (not JSON, over the read limits, or without a {@code type}, an {@code epoch} or a
- * {@code seq}) decodes to nothing, which the caller treats as a break in the stream.
+ * Reads what the adapter needs of a followed event's {@code data} (PLAN 3.4), ignoring every field it does not need
+ * (tolerant reader, PLAN 3.1). The follower has already checked the header, that a snapshot has its resources and
+ * that a state names its resource. Nothing here logs a payload.
  */
 public final class EnvelopeDecoder {
 
@@ -43,45 +41,26 @@ public final class EnvelopeDecoder {
     }
 
     /**
-     * Decodes one event's data.
+     * Decodes one event.
      *
-     * @param payload the joined {@code data} lines of one event
-     * @return the event, or empty if the payload cannot be read
+     * @param event the event as the follower hands it over
+     * @return the event as the adapter reads it
      */
-    public Optional<Envelope> decode(String payload) {
-        try {
-            return read(MAPPER.readTree(payload));
-        } catch (JacksonException e) {
-            return Optional.empty();
-        }
-    }
-
-    private Optional<Envelope> read(JsonNode root) {
-        JsonNode epoch = root.path("epoch");
-        JsonNode seq = root.path("seq");
-        JsonNode type = root.path("type");
-        if (!root.isObject() || !epoch.isString() || epoch.stringValue().isEmpty() || !seq.isIntegralNumber()
-            || !seq.canConvertToLong() || seq.longValue() < 0 || !type.isString()) {
-            return Optional.empty();
-        }
-        String epochText = epoch.stringValue();
-        long seqNumber = seq.longValue();
-        return switch (type.stringValue()) {
-            case "snapshot" -> snapshot(epochText, seqNumber, root.path("data"));
-            case "state" -> change(epochText, seqNumber, root);
-            case "command" -> command(epochText, seqNumber, root);
-            default -> Optional.of(new Envelope.Other(epochText, seqNumber));
+    public Envelope decode(StreamEvent event) {
+        String epoch = event.epoch();
+        long seq = event.seq();
+        return switch (event.type()) {
+            case "snapshot" -> snapshot(epoch, seq, MAPPER.readTree(event.data()));
+            case "state" -> change(epoch, seq, event.resource(), MAPPER.readTree(event.data()));
+            case "command" -> command(event, MAPPER.readTree(event.data()));
+            default -> new Envelope.Other(epoch, seq);
         };
     }
 
-    private Optional<Envelope> snapshot(String epoch, long seq, JsonNode data) {
-        JsonNode resources = data.path("resources");
-        if (!resources.isObject()) {
-            return Optional.empty();
-        }
+    private Envelope snapshot(String epoch, long seq, JsonNode data) {
         Map<String, View> kept = new LinkedHashMap<>();
         List<String> unexpected = new ArrayList<>();
-        for (Map.Entry<String, JsonNode> entry : resources.properties()) {
+        for (Map.Entry<String, JsonNode> entry : data.path("resources").properties()) {
             views.read(entry.getKey(), entry.getValue()).ifPresent(read -> {
                 kept.put(entry.getKey(), read.view());
                 if (read.unexpectedShape()) {
@@ -89,27 +68,22 @@ public final class EnvelopeDecoder {
                 }
             });
         }
-        return Optional.of(new Envelope.Snapshot(epoch, seq, kept, unexpected));
+        return new Envelope.Snapshot(epoch, seq, kept, unexpected);
     }
 
-    private Optional<Envelope> change(String epoch, long seq, JsonNode root) {
-        JsonNode resource = root.path("resource");
-        if (!resource.isString()) {
-            return Optional.empty();
-        }
-        String path = resource.stringValue();
-        Optional<ViewReader.Read> read = views.read(path, root.path("data"));
-        return Optional.of(new Envelope.Change(epoch, seq, path, read.map(ViewReader.Read::view).orElse(null),
-            read.map(ViewReader.Read::unexpectedShape).orElse(false)));
+    private Envelope change(String epoch, long seq, String path, JsonNode data) {
+        Optional<ViewReader.Read> read = views.read(path, data);
+        return new Envelope.Change(epoch, seq, path, read.map(ViewReader.Read::view).orElse(null),
+            read.map(ViewReader.Read::unexpectedShape).orElse(false));
     }
 
-    private static Optional<Envelope> command(String epoch, long seq, JsonNode root) {
-        JsonNode data = root.path("data");
+    private static Envelope command(StreamEvent event, JsonNode data) {
         JsonNode problem = data.path("problem");
-        CommandOutcome outcome = new CommandOutcome(Fields.text(root, "resource"), Fields.text(data, "command"),
+        String resource = event.resource() == null ? null : DeviceText.sanitize(event.resource(), Fields.TEXT_MAX);
+        CommandOutcome outcome = new CommandOutcome(resource, Fields.text(data, "command"),
             Fields.text(data, "status"), Fields.text(problem, "type"), Fields.text(data, "clientId"),
             instant(data, "finishedAt"));
-        return Optional.of(new Envelope.CommandEvent(epoch, seq, outcome));
+        return new Envelope.CommandEvent(event.epoch(), event.seq(), outcome);
     }
 
     private static Instant instant(JsonNode parent, String name) {

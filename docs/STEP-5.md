@@ -94,7 +94,8 @@ and actuator starters; test scope: `platform-core`'s test-fixtures jar, Pact's `
   - the shared rules: no standard streams, generic exceptions, java.util.logging or field injection.
 
   **Pre-split for Checkstyle** (fan-out 25, 500 lines a file): the loop is `StreamLoop` (connect, back off, join),
-  `StreamSession` (one connection's request, answer and body), `StreamApplier` (epoch, `seq` and the mirror) and
+  `StreamSession` (one connection's request, answer and body), `StreamOrder` (generation, epoch and `seq`),
+  `MirrorFeed` (the mirror) and
   `IdleWatch` (activity and the idle timeout), never one class.
 
   The rules cover main code only: 5a's compatibility test uses the starter's real `StateStore` on purpose.
@@ -260,9 +261,10 @@ What the 5a build had to decide (STEP-4's convention):
   ended any way other than `PROTOCOL_ERROR` (idle,
   closed by the service, reset). The other ends never reset: a refused, 403, 503 or failed open has no catch-up, and a
   stop ends the loop. Tested for malformed JSON, an oversized event and an epoch mismatch (waits the third step, 4 s,
-  not the first).
-- **A snapshot is announced after the connection catches up.** The sink passes `caughtUp` to
-  `StreamApplier.apply`, which runs it after the mirror is replaced and before the listener is told, so a listener
+  not the first). Since 13a.1 the delay it grew goes back only after 60 s caught up, shown by a sign of life, with
+  nothing broken again: STEP-13 section 3 has the rule, for a protocol error after 60 healthy seconds too.
+- **A snapshot is announced after the connection catches up.** The sink calls `caughtUp` after `StreamOrder.apply`
+  has had the mirror replaced and before it runs what tells the listener, so a listener
   (5b's pusher) never hears of a snapshot while `*_link` still reads `syncing`. (The compatibility test saw that
   race under load.)
 - **Decimals are read like integers.** `Fields.decimal` takes a floating-point number or an integer that fits a
@@ -270,7 +272,7 @@ What the 5a build had to decide (STEP-4's convention):
 - **A stop ends a stuck join.** The join loop is `while (!stopped && !awaitQuiescent(...))`, so a stop whose
   interrupt was swallowed still ends the loop; a connection that stays stuck is logged once at WARN and then at
   DEBUG each round.
-- **Only the deck's own failures count.** `StreamApplier` is given `deck.client-id` and keeps a failed or
+- **Only the deck's own failures count.** `MirrorFeed` is given `deck.client-id` and keeps a failed or
   `dropped_stale` command only if its `clientId` is that one, so a CineLight failure never becomes
   `deck_last_error` and never replaces the deck's own.
 - **The deck reads only `online` and `gone`** (H5 D1). A Sonos household or room that refuses the API reports
@@ -345,9 +347,9 @@ ends, liveness fails at 120 s and the watchdog halts the process (PLAN §3.6) ra
 
 The loop keeps, in memory only, the current `epoch` and the `seq` of the last event it applied.
 
-**Threading.** Events arrive on the connection's virtual thread. `StreamApplier` applies each one **under the
-mirror's lock, with the generation, epoch and `seq` checks in the same critical section**, so a check and its update
-can't be split by another connection's late event. The mirror's listener (5b's projector) is called after the lock
+**Threading.** Events arrive on the connection's virtual thread. `StreamOrder` hands each one over **under its own
+lock, with the generation, epoch and `seq` checks in the same critical section**, so a check and its update can't be
+split by another connection's late event; `MirrorFeed` takes the mirror's lock inside that one, never outside it. The mirror's listener (5b's projector) is called after the lock
 is released and **must not block**: it computes values and hands them to the pusher without waiting (5b).
 
 - **A snapshot** replaces the service's whole mirror (a resource missing from it is dropped), sets `epoch` and `seq`
@@ -436,7 +438,8 @@ with `reported: null` (a resource registered before its first report) is all unk
   45 s idle timeout followed by a join (up to 5 s) and a jittered backoff (up to 36 s), about 86 s; a join that keeps
   timing out records no progress on purpose (above). The watchdog halts a process failing for 60 s (PLAN §3.6).
 - **The `devices` component** (always UP, details off by default): per service `{link, lastActivityAgeSeconds,
-  epochChanges, protocolErrors, pendingKeys, unresolved}` (the last two are counts of configured keys a snapshot lacks,
+  epochChanges, protocolErrors, skippedEvents, pendingKeys, unresolved}` (`skippedEvents` counts events a handler
+  gave up as unusable, STEP-13 section 3; the deck gives none up) (the last two are counts of configured keys a snapshot lacks,
   never their names), and from 5b `companion: {reachable, pending, missing, parked}` (`reachable` is `unknown` until Companion has answered or failed once, then `yes` or `no`). No URL, address, key name, key value or
   variable value.
 

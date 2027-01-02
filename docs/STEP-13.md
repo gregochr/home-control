@@ -30,11 +30,19 @@ deck-adapter's `events` package can't be moved as it is: it can't start from a s
   half of `StreamApplier` (generation, epoch, `seq`, last id) under a lock of its own;
 - **the deck's half**: `ServiceName`, `Mirror`, `MirrorListener`, `ViewReader`, the views, `CommandOutcome`, and the half of the applier that fills the mirror.
 
-They meet at one interface. The follower hands over the header (type, epoch, `seq`, `ts`, resource, the event's id) and the raw `data`, for **every** type, unknown ones too. The service's name, the client id and
+They meet at one interface. The follower hands over the header (type, epoch, `seq`, `ts`, resource, the event's id) and the raw `data` (compact JSON text, every member and number as the service wrote it), for **every** type, unknown ones too. It also says when the stream gave a sign of life,
+when an open connection ended and when a payload could not be read; the deck ignores all three. The service's name, the client id and
 the thread and liveness names are given to it. Three things are new, and the deck uses none of them:
 - **a starting position.** A replay with no snapshot is then accepted if its epoch matches;
 - **the position moves only when the handler returns normally.** If it throws, the connection ends and the next resumes from the last position the handler gave back;
-- **pause and resume.** A paused loop counts as alive.
+- **pause and resume.** A paused loop counts as alive. A pause has taken effect only once the connection has ended and the handler has been told (`StreamLoop.parked()`): whatever must follow the last event waits for that.
+
+**What a handler's throw means.** `UnusableEvent` says this event can never be taken. The follower gives it up: one log line for the first (type and `seq` only) and, while the stream has not recovered, only a count, with a line at every hundredth and
+one with the total when it recovers; a count (`skippedEvents`), `unreadable()`, and a reconnect without an id, for a fresh snapshot. The delay grows from 1 s to 30 s as usual. It goes back only once the stream is past the skipped event (one at
+or after its `seq`, or of another epoch, has been taken; after an unusable snapshot, any snapshot) **and** has then stayed caught up for 60 s with no further skip or protocol error; a connection that ends for another reason sooner does not reset
+it, and protocol errors follow the same rule. The 60 s are judged by signs of life only (an event that was taken, or a heartbeat, that arrived at least 60 s after catching up; a payload that cannot be read or used, or whose handling throws, keeps the connection alive but is no sign of recovery), for the delay and the log alike: silence until an idle timeout is not staying caught up. (With the real services each reconnect's snapshot is past the last skip at once, so being past it alone would leave the delay at 1 s for ever.) Until a snapshot has been taken the handler is told
+nothing that would close its gap. **Any other throw** means "try again": the next connection resumes from the last event taken. A null `ts` is the handler's to judge. Once a connection is over, or the follower closed, nothing more of it reaches
+the handler. **Close** waits up to the join timeout and says whether the loop has ended; if a handler call outlasts it, nothing not yet begun (the `disconnected()` call too) is passed on, and `ended()` says when the handler's resources may be closed.
 
 **13a.2, the move**: the follower and its tests go to a new library module, `platform-client`, with `git mv` and nothing else. It depends on `platform-core` only; its tests also use the starter. The fake event server
 and the rig become its test jar. The proof for the deck: **its pact files don't change by a byte**, and its projection and start-up tests pass.

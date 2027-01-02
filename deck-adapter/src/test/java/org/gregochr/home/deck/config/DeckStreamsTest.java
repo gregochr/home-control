@@ -4,12 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.gregochr.home.deck.deck.DeckLayout;
+import org.gregochr.home.deck.events.HueGroupView;
+import org.gregochr.home.deck.events.Mirror;
+import org.gregochr.home.deck.events.MirrorKit;
 import org.gregochr.home.deck.events.ServiceName;
-import org.gregochr.home.deck.events.StreamEnvironment;
-import org.gregochr.home.deck.events.StreamSettings;
+import org.gregochr.home.deck.events.View;
+import org.gregochr.home.deck.follow.StreamEnvironment;
+import org.gregochr.home.deck.follow.StreamSettings;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;
@@ -30,6 +36,19 @@ class DeckStreamsTest {
             scheduler, new ParkingWaiter(scheduler.clock()),
             new FixedRandom(0.5), new LivenessRegistry());
         return new DeckStreams(layout, StreamSettings.defaults(), environment);
+    }
+
+    @Test
+    void eachMirrorKeepsAThousandResourcesAndRefusesTheNext() {
+        Mirror mirror = streams().mirror(ServiceName.HUE);
+        Map<String, View> views = new LinkedHashMap<>();
+        for (int index = 0; index < 1_001; index++) {
+            views.put("rooms/r" + index, HueGroupView.UNKNOWN);
+        }
+
+        MirrorKit.snapshot(mirror, "run1", views);
+
+        assertThat(mirror.views()).hasSize(1_000).containsKey("rooms/r999").doesNotContainKey("rooms/r1000");
     }
 
     @Test

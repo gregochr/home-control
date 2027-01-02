@@ -9,6 +9,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor;
 import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 import au.com.dius.pact.core.model.annotations.Pact;
+import org.gregochr.home.deck.follow.FollowKit;
 import org.gregochr.home.platform.core.media.MusicItem;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -35,7 +36,7 @@ class MusicEventsPactTest {
     void aSnapshotGivesTheEntriesAndTheStateOfTheList() {
         PactFeed feed = new PactFeed(ServiceName.MUSIC, PACT);
 
-        assertThat(feed.apply(MusicPacts.SNAPSHOT)).isEqualTo(StreamApplier.Result.SNAPSHOT);
+        assertThat(feed.apply(MusicPacts.SNAPSHOT)).isEqualTo(MirrorFeed.Applied.SNAPSHOT);
 
         assertThat(feed.mirror().view("library/home")).contains(new MusicHomeView(true, "ok"));
         assertThat(feed.mirror().view("entries/calm")).contains(new MusicEntryView(false, "Dinner",
@@ -50,14 +51,14 @@ class MusicEventsPactTest {
         PactFeed feed = new PactFeed(ServiceName.MUSIC, PACT);
         feed.apply(MusicPacts.SNAPSHOT);
 
-        assertThat(feed.apply(MusicPacts.CHANGED)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(MusicPacts.CHANGED)).isEqualTo(MirrorFeed.Applied.STATE);
         assertThat(feed.mirror().view("entries/dinner")).contains(new MusicEntryView(false, "Dinner",
             new MusicItem(MusicItem.Provider.APPLE_MUSIC, MusicItem.Type.ALBUM, "1234567890"), null));
-        assertThat(feed.apply(MusicPacts.GONE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(MusicPacts.GONE)).isEqualTo(MirrorFeed.Applied.STATE);
         assertThat(feed.mirror().view("entries/dinner")).contains(new MusicEntryView(true, null, null, null));
-        assertThat(feed.apply(MusicPacts.STALE)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(MusicPacts.STALE)).isEqualTo(MirrorFeed.Applied.STATE);
         assertThat(feed.mirror().view("library/home")).contains(new MusicHomeView(true, "stale"));
-        assertThat(feed.apply(MusicPacts.OCCURRENCE)).isEqualTo(StreamApplier.Result.IGNORED);
+        assertThat(feed.apply(MusicPacts.OCCURRENCE)).isEqualTo(MirrorFeed.Applied.IGNORED);
     }
 
     /** The one test that writes the pact file: the refused open, run against Pact's mock server. */
@@ -75,9 +76,9 @@ class MusicEventsPactTest {
         @PactTestFor(providerName = MusicPacts.PROVIDER, pactMethod = "eventsPact",
             pactVersion = PactSpecVersion.V4)
         void aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer server) throws Exception {
-            StreamSession.Result result = PactFeed.openAgainst(ServiceName.MUSIC, server);
+            FollowKit.Refused result = PactFeed.openAgainst(ServiceName.MUSIC, server);
 
-            assertThat(result.end()).isEqualTo(StreamSession.End.REFUSED);
+            assertThat(result.end()).isEqualTo("REFUSED");
             assertThat(result.retryAfter()).isEqualTo(PactBodies.RETRY_AFTER);
         }
     }

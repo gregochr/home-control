@@ -17,8 +17,9 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
  *
  * <p>From the top: {@code config} wires everything and nothing uses it. {@code api} is the loopback admin face and
  * reads the projection and the push status. {@code deck} projects the mirrored device state into Companion
- * variables, and {@code companion} pushes them; neither knows the other. {@code events} follows the services' event
- * streams and keeps the mirror. The finer rules in {@code DeckArchitectureTest} say what each package may import.
+ * variables, and {@code companion} pushes them; neither knows the other. {@code follow} follows a service's event
+ * stream and knows nothing of the deck; {@code events} fills the mirror from it. The finer
+ * rules in {@code DeckArchitectureTest} say what each package may import.
  *
  * <p>The adapter is a client. It talks to the services over HTTP, so it may use {@code platform-core} and the
  * starter's public wiring (the {@code spi} types and {@code HomePlatformWebAutoConfiguration}) and nothing the services
@@ -37,18 +38,20 @@ class DeckLayersArchitectureTest {
         .layer("Deck").definedBy(BASE + ".deck..")
         .layer("Companion").definedBy(BASE + ".companion..")
         .layer("Events").definedBy(BASE + ".events..")
+        .layer("Follow").definedBy(BASE + ".follow..")
         .whereLayer("Config").mayNotBeAccessedByAnyLayer()
         .whereLayer("Api").mayOnlyBeAccessedByLayers("Config")
         .whereLayer("Deck").mayOnlyBeAccessedByLayers("Api", "Config")
         .whereLayer("Companion").mayOnlyBeAccessedByLayers("Api", "Config")
         .whereLayer("Events").mayOnlyBeAccessedByLayers("Deck", "Config")
+        .whereLayer("Follow").mayOnlyBeAccessedByLayers("Events", "Deck", "Config")
         .because("config wires, api answers HTTP, deck and companion are independent, and the mirror in events "
             + "feeds the projection only");
 
     @ArchTest
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE + ".config..", BASE + ".api..", BASE + ".deck..", BASE + ".companion..",
-            BASE + ".events..")
+            BASE + ".events..", BASE + ".follow..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest

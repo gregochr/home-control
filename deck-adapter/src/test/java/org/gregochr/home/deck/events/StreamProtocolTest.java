@@ -105,7 +105,7 @@ class StreamProtocolTest {
     void anOversizedPayloadForcesAFreshSnapshotAndLogsOnlyItsSize() throws Exception {
         try (LogCapture log = new LogCapture()) {
             Connection connection = online(new StreamRig(ServiceName.HUE,
-                StreamRig.settings(Duration.ofMillis(300), 4_096L, 1_000)));
+                StreamRig.settings(Duration.ofMillis(300), 4_096L)));
 
             connection.send("id: run1-2\ndata: " + "x".repeat(8_000) + "\n\n");
             rig.reconnect(StreamRig.SECOND);

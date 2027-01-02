@@ -29,6 +29,9 @@ public final class ClaimingClient extends HttpClient {
 
     private final String contentType;
     private final int status;
+    private Runnable onSend;
+    private CompletableFuture<?> sent;
+    private boolean cancelled;
 
     /**
      * Makes a client that answers as a service would, without ever completing the future.
@@ -50,9 +53,50 @@ public final class ClaimingClient extends HttpClient {
         return new ClaimingClient(OK, "text/event-stream");
     }
 
+    /**
+     * Makes a client that never answers, and runs {@code onSend} as the request goes out.
+     *
+     * @param onSend what happens while the request is being sent
+     * @return the client
+     */
+    public static ClaimingClient silent(Runnable onSend) {
+        ClaimingClient client = new ClaimingClient(OK, "text/event-stream");
+        client.onSend = onSend;
+        return client;
+    }
+
+    /**
+     * Makes a client whose response future is already cancelled, by nobody the caller knows of.
+     *
+     * @return the client
+     */
+    public static ClaimingClient cancelled() {
+        ClaimingClient client = silent(() -> { });
+        client.cancelled = true;
+        return client;
+    }
+
+    /**
+     * The future of the last request a silent client was given.
+     *
+     * @return the future
+     */
+    public CompletableFuture<?> sent() {
+        return sent;
+    }
+
     @Override
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request,
             HttpResponse.BodyHandler<T> handler) {
+        if (onSend != null) {
+            onSend.run();
+            CompletableFuture<HttpResponse<T>> never = new CompletableFuture<>();
+            sent = never;
+            if (cancelled) {
+                never.cancel(false);
+            }
+            return never;
+        }
         HttpHeaders headers = HttpHeaders.of(Map.of("Content-Type", List.of(contentType)), (name, value) -> true);
         handler.apply(new HttpResponse.ResponseInfo() {
             @Override

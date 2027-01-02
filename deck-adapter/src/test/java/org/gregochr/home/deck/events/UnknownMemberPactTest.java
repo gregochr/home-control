@@ -20,7 +20,7 @@ class UnknownMemberPactTest {
         PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
         feed.apply(HuePacts.SNAPSHOT);
 
-        assertThat(feed.apply(HuePacts.UNTRIED)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(feed.apply(HuePacts.UNTRIED)).isEqualTo(MirrorFeed.Applied.STATE);
 
         assertThat(PactFeed.content(PACT, HuePacts.UNTRIED)).contains("\"unknown\":[\"online\"]");
         assertThat(feed.mirror().view("bridge/home")).hasValue(new HueHomeView(false));
