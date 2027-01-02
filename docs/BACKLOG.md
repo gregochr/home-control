@@ -273,3 +273,12 @@ cover it.
 
 The same drop hides a speaker's restart: until the next grouping is heard, the subscriptions it lost by restarting are
 held as live, and a word it sent before restarting can have its state stood by.
+
+## An event that arrives under an ended lease and is applied under a live one is not counted lost
+
+*Read from the code, 2027-01-01; not run.*
+
+sonos-service judges whether a subscription is live when it applies an event, not when the event arrives. So a new event
+that arrives while the wall clock is forward, past the lease, and is applied after the clock is put back counts no
+loss, though ADR-0045 asks for one. It takes a clock jump past the lease and back within the time an event waits its
+turn. The value published is right: it is the event's own.
