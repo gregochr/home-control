@@ -1,5 +1,6 @@
-### Tests — a sonos-service test of a failing speaker no longer fails by timing
+### Tests — a flaky sonos-service test of a failing speaker is removed
 
-`FailingRequestTest` asserted that a round of events had gone through in one order, which thread timing did not always
-allow. The assertion is gone; the spacing of reads after a return is held by `ReturnReadsTest`. The backlog records
-what a speaker that keeps failing one request still costs.
+`FailingRequestTest.aSpeakerThatResetsWhatItsOwnEventsAskForIsAskedOnlySoOften` is removed, with the code that held an
+answer back for it: it failed by thread timing, and it stayed green with the spacing of reads after a return taken out.
+The spacing is guarded by `ReturnReadsTest` and by the `GetVolume`, 401 case of `aRequestThatAlwaysFailsIsMadeOnlySoOften`,
+which now also covers a speaker that resets its favourites. The backlog records what such a speaker still costs.

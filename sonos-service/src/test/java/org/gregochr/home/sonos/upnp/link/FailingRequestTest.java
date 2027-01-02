@@ -62,7 +62,6 @@ class FailingRequestTest {
     private final FakeSpeaker speaker = FakeSpeaker.start();
     private SonosLink link;
     private FirstEvents events;
-    private FakeSpeaker.Answer grouping;
     private FakeSpeaker other;
 
     @AfterEach
@@ -76,7 +75,8 @@ class FailingRequestTest {
 
     @ParameterizedTest
     @CsvSource({"GetVolume,reset", "GetTransportInfo,reset", "GetMute,reset", "GetOutputFixed,reset",
-        "GetZoneGroupState,reset", "GetVolume,401"})
+        "GetZoneGroupState,reset", "Browse,reset",
+        "GetVolume,401"})
     void aRequestThatAlwaysFailsIsMadeOnlySoOften(String action, String how) {
         startHealthy();
         long quiet = asked(60);
@@ -89,23 +89,6 @@ class FailingRequestTest {
             assertThat(failing).as("requests in a minute, %s when healthy", quiet).isLessThan(150);
             assertThat(log.events().stream().filter(event -> event.getLevel() == Level.WARN)).hasSizeLessThan(40);
         }
-    }
-
-    /**
-     * One speaker, and one of the two things its events ask for is reset: how much it is asked then, with the other's
-     * answer kept back through rounds of events. The order of the two answers is not asserted; that a return is not
-     * read again within 10 s is held by {@code ReturnReadsTest}.
-     */
-    @ParameterizedTest
-    @CsvSource({"GetZoneGroupState", "Browse"})
-    void aSpeakerThatResetsWhatItsOwnEventsAskForIsAskedOnlySoOften(String action) {
-        startHealthy();
-        speaker.always(action, new FakeSpeaker.Reset());
-        keepTheOtherBack(action);
-
-        takeOfflineAndBack(action);
-
-        assertThat(asked(60)).isLessThan(150);
     }
 
     /** Two speakers: the anchor moves to the other, and the one that refuses is asked nothing more of the kind. */
@@ -174,16 +157,11 @@ class FailingRequestTest {
         }
     }
 
-    private void keepTheOtherBack(String failing) {
-        String healthy = "Browse".equals(failing) ? "GetZoneGroupState" : "Browse";
-        events.keepBack(speaker, healthy, "Browse".equals(healthy) ? OneSpeaker.favourites() : grouping);
-    }
-
     /** A second speaker comes into the household, as the grouping of both then says. */
     private FakeSpeaker joins() {
         other = FakeSpeaker.start();
         OneSpeaker.answers(other);
-        grouping = new FakeSpeaker.Answer(200, ZoneXml.answer(
+        FakeSpeaker.Answer grouping = new FakeSpeaker.Answer(200, ZoneXml.answer(
             Map.of(1, speaker.address().getPort(), 2, other.address().getPort()), 1, 2));
         speaker.always("GetZoneGroupState", grouping);
         other.always("GetZoneGroupState", grouping);
@@ -226,8 +204,6 @@ class FailingRequestTest {
 
     private void startHealthy() {
         OneSpeaker.answers(speaker);
-        grouping = new FakeSpeaker.Answer(200,
-            ZoneXml.answer(Map.of(1, speaker.address().getPort()), 1));
         InetAddress loopback = InetAddress.getLoopbackAddress();
         int port = speaker.address().getPort();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
@@ -252,7 +228,7 @@ class FailingRequestTest {
                 || other != null && address.getPort() == other.address().getPort());
         OneSpeaker.listensAsTheServiceDoes(link, counted, ticker);
         link.start();
-        events = new FirstEvents(link.eventPort(), this::idle, () -> running.get() == 1);
+        events = new FirstEvents(link.eventPort(), this::idle);
         events.of(speaker);
         asked(30);
     }
